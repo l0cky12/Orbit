@@ -31,7 +31,7 @@ const answeringRefusals = ([method, path, handle]: Route): Route => [
   },
 ];
 
-function routes(team: Orchestrator, selection: z.ZodType<Selection>, shared: () => boolean): Route[] {
+function routes(team: Orchestrator, selection: z.ZodType<Selection>, shared: () => boolean, settingsWait: () => boolean): Route[] {
   const SyncAgents = z.strictObject({
     agents: z.array(z.strictObject({ id: Id, name: z.string().trim().min(1).max(200), about: z.string().max(400).optional(), instructions: z.string().max(4_000), selection: selection.nullable().default(null), sessionId: Id })).max(200),
   });
@@ -69,7 +69,7 @@ function routes(team: Orchestrator, selection: z.ZodType<Selection>, shared: () 
         return ok({ subagent: await team.subagents.stop(param(request, 'id'), 'user') });
       },
     ],
-    ['GET', '/v1/rooms', () => ok({ rooms: team.rooms.list(), ...(team.roster.hasPending() && { pendingBots: true }) })],
+    ['GET', '/v1/rooms', () => ok({ rooms: team.rooms.list(), ...(team.roster.hasPending() && { pendingBots: true }), ...(settingsWait() && { pendingSettings: true }) })],
     [
       'POST',
       '/v1/rooms',
@@ -119,5 +119,5 @@ function routes(team: Orchestrator, selection: z.ZodType<Selection>, shared: () 
   ];
 }
 
-export const addMultiAgentRoutes = (server: Server, team: Orchestrator, selection: z.ZodType<Selection>, shared: () => boolean) =>
-  addRoutes(server, routes(team, selection, shared).map(answeringRefusals));
+export const addMultiAgentRoutes = (server: Server, team: Orchestrator, selection: z.ZodType<Selection>, shared: () => boolean, settingsWait: () => boolean) =>
+  addRoutes(server, routes(team, selection, shared, settingsWait).map(answeringRefusals));

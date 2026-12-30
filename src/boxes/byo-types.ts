@@ -26,6 +26,8 @@ export interface ByoBoxProvider {
   destroyBox(name: string): Promise<void>;
   status(name: string): Promise<ByoBox>;
   connectUrl(name: string): Promise<BoxConnection>;
+  /** Without it, a cloud may put the box to sleep while nobody is connected, also when a Bot is working there. */
+  setAlwaysOn(name: string, on: boolean): Promise<void>;
 }
 
 /** The token that each box asks for. It never leaves the keychain except to reach the box and the user. */
@@ -64,7 +66,8 @@ export type Cloud = {
   priceNote: string;
   connectHelp: string;
   regions: Choice[];
-  sizes: (Choice & { price: string })[];
+  /** The first one costs the least. The form starts with the recommended one. */
+  sizes: (Choice & { price: string; recommended?: true })[];
 };
 
 export const CLOUDS: Record<CloudId, Cloud> = {
@@ -72,12 +75,12 @@ export const CLOUDS: Record<CloudId, Cloud> = {
     id: 'fly',
     label: 'Fly.io',
     tokenUrl: 'https://fly.io/dashboard/personal/tokens',
-    tokenHelp: 'Create an organization token on Fly.io. A deploy token for one app cannot create boxes.',
+    tokenHelp: 'Create an organization token on Fly.io. A deploy token for one app cannot create boxes. Add a credit card there first. Without one, Fly.io stops every box after 5 minutes, even while you use it.',
     needsTailscaleKey: false,
     wakesOnConnect: true,
     stoppedCost: 'No compute cost while asleep. Storage costs about $1.80 a month.',
     priceNote: 'The box sleeps when nobody is connected, even if a Bot is still working, and wakes when you open it. Prices are for Ashburn in December 2026. Other regions can cost up to 30% more.',
-    connectHelp: 'The box can need a minute to wake up.',
+    connectHelp: 'The box can need a minute to wake up. If it stops after 5 minutes, your Fly.io account has no credit card.',
     regions: [
       { id: 'iad', label: 'Ashburn, US' },
       { id: 'ord', label: 'Chicago, US' },
@@ -89,7 +92,8 @@ export const CLOUDS: Record<CloudId, Cloud> = {
     ],
     sizes: [
       { id: '1x-1gb', label: '1 shared CPU, 1 GB', price: '$0.009 an hour awake, at most $6.70 a month, plus $1.50 for the disk' },
-      { id: '2x-2gb', label: '2 shared CPUs, 2 GB', price: '$0.019 an hour awake, at most $13.39 a month, plus $1.50 for the disk' },
+      /* With 1 GB, Linux ended tabs of Chromium when six pages were open. */
+      { id: '2x-2gb', label: '2 shared CPUs, 2 GB', price: '$0.019 an hour awake, at most $13.39 a month, plus $1.50 for the disk', recommended: true },
     ],
   },
   hetzner: {

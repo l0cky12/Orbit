@@ -123,12 +123,12 @@ const NoVoices = () => (
   </div>
 );
 
-export function VoicePicker({ botId, reason }: { botId: string; reason?: string | undefined }) {
+export function VoicePicker({ botId, reason, menu = false }: { botId: string; reason?: string | undefined; menu?: boolean }) {
   const bot = useWorld((world) => world.bots.find(({ id }) => id === botId));
-  return bot ? <Picker bot={bot} reason={reason} /> : null;
+  return bot ? <Picker bot={bot} reason={reason} menu={menu} /> : null;
 }
 
-function Picker({ bot, reason }: { bot: Bot; reason: string | undefined }) {
+function Picker({ bot, reason, menu }: { bot: Bot; reason: string | undefined; menu: boolean }) {
   const bots = useWorld((world) => world.bots);
   const prefs = useView((v) => v.prefs);
   const voices = useReadyVoices();
@@ -169,7 +169,7 @@ function Picker({ bot, reason }: { bot: Bot; reason: string | undefined }) {
     return <Card key={key} bot={bot} voice={voice} users={users.get(key) ?? []} chosen={sameVoice(voice, chosen)} reachable={voice === reachable} />;
   };
   return (
-    <div className="voice-picker" onKeyDown={(event) => { if (keepTabInside(event)) event.preventDefault(); }}>
+    <div className="voice-picker" onKeyDown={(event) => { if (menu && keepTabInside(event)) event.preventDefault(); }}>
       {reason && <p className="voice-reason" role="alert">{reason}</p>}
       <Speed bot={bot} />
       {showFilters && (
@@ -190,7 +190,7 @@ function Picker({ bot, reason }: { bot: Bot; reason: string | undefined }) {
 }
 
 export const openVoiceMenu = (anchor: Anchor, bot: Bot) =>
-  openMenu(anchor, [{ body: <VoicePicker botId={bot.id} /> }], { side: "end", width: 316, className: "menu-voices", dialogLabel: `Voice of ${bot.name}` });
+  openMenu(anchor, [{ body: <VoicePicker botId={bot.id} menu /> }], { side: "end", width: 316, className: "menu-voices", dialogLabel: `Voice of ${bot.name}` });
 
 /** A voice can go away while it speaks. Everything else that went wrong is only said. */
 export async function voiceFailed(bot: Bot, trouble: string) {

@@ -29,6 +29,19 @@ export function indexMessages(db: Db): void {
   `);
 }
 
+/** What the Bot writes after a call is a message of the chat. What was said in the call is not, and never reaches `events`. */
+export function indexCallResults(db: Db): void {
+  db.exec(`
+    DROP VIEW messages;
+    CREATE VIEW messages AS
+      SELECT seq, session_id, iif(kind = 'turn_started', 'user', 'assistant') AS role, created_at,
+        iif(kind IN ('turn_started', 'call_result'), json_extract(body, '$.text'), (
+          SELECT group_concat(json_extract(value, '$.text'), char(10, 10)) FROM json_each(body, '$.content') WHERE json_extract(value, '$.type') = 'text'
+        )) AS text
+      FROM events WHERE kind IN ('turn_started', 'assistant_message', 'call_result');
+  `);
+}
+
 /* A quoted string is plain text to FTS5, so no word can act as an operator. */
 const matchOf = (query: string) => (query.match(/[^\s"\0]+/g) ?? []).map((word) => `"${word}"*`).join(' ');
 
@@ -50,11 +63,12 @@ function prepareSearch(db: Db, singleSession: boolean) {
                   ELSE 0 END
        ORDER BY rank, messages.seq DESC LIMIT @limit
      )
-     SELECT messages.session_id AS sessionId, messages.seq, messages.role, messages.created_at AS at, best.rank, best.total,
+     SELECT coalesce(chat_tasks.parent, messages.session_id) AS sessionId, messages.seq, messages.role, messages.created_at AS at, best.rank, best.total,
        snippet(message_index, 0, '${MARK}', '${MARK}', '…', ${SNIPPET_TOKENS}) AS marked,
        (SELECT json_extract(body, '$.title') FROM events WHERE session_id = messages.session_id AND kind = 'session_created') AS title
      FROM main.message_index CROSS JOIN best ON message_index.rowid = best.seq
      CROSS JOIN main.messages ON messages.seq = best.seq
+     LEFT JOIN main.chat_tasks ON chat_tasks.session_id = messages.session_id
      WHERE message_index MATCH @match
        AND message_index.rowid BETWEEN (SELECT min(seq) FROM best) AND (SELECT max(seq) FROM best)
      ORDER BY best.rank, best.seq DESC`,
@@ -122,13 +136,14 @@ export class MessageSearch {
   }
 
   #find({ query, sessions, limit }: MessageQuery, committed: boolean) {
-    const parents = new Map(this.#db.prepare<[],{session_id:string;parent:string}>('SELECT session_id, parent FROM chat_tasks').all().map(row => [row.session_id,row.parent]));
-    if (sessions && parents.size) {
-      const wanted = new Set(sessions);
-      sessions = [...sessions,...[...parents].filter(([,parent])=>wanted.has(parent)).map(([id])=>id)];
-    }
     const match = matchOf(query);
-    if (!match) return { hits: [], total: 0 };
+    if (!match || sessions?.length === 0) return { hits: [], total: 0 };
+    if (sessions) {
+      const children = this.#db.prepare<[string], string>(
+        'SELECT session_id FROM chat_tasks WHERE parent IN (SELECT value FROM json_each(?))',
+      ).pluck().all(JSON.stringify(sessions));
+      if (children.length) sessions = [...sessions, ...children];
+    }
     const statement = sessions?.length === 1
       ? (this.#single ??= prepareSearch(this.#db, true))
       : (this.#many ??= prepareSearch(this.#db, false));
@@ -136,7 +151,7 @@ export class MessageSearch {
     const rows = this.#filter(this.#secrets, committed, () =>
       statement.all({ match, limit: limit === 0 ? 1 : limit, within: sessions ? JSON.stringify(sessions) : null, session: sessions?.[0] ?? null }),
     );
-    const hits = rows.map(({ marked, title, total, ...hit }) => ({ ...hit, sessionId: parents.get(hit.sessionId) ?? hit.sessionId, title: this.#secrets.redact(title), snippet: marked.split(MARK) }));
+    const hits = rows.map(({ marked, title, total, ...hit }) => ({ ...hit, title: this.#secrets.redact(title), snippet: marked.split(MARK) }));
     return { hits: limit === 0 ? [] : hits, total: rows[0]?.total ?? 0 };
   }
 }

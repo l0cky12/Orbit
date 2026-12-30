@@ -5,9 +5,9 @@ import { linuxProcessesNaming, root, runningPids, type Home } from './helpers.js
 
 const PROGRAMS = ['claude', 'codex', 'grok', 'opencode', 'npm'] as const;
 export type Program = (typeof PROGRAMS)[number];
-export type Reply = { answer?: { text: string; tool_calls: { name: string; input: string }[] }; error?: string; stderr?: string; ownTool?: string; reconnects?: boolean; refused?: boolean; crash?: boolean; hang?: boolean };
+export type Reply = { answer?: { text: string; tool_calls: { name: string; input: string }[] }; error?: string; stderr?: string; ownTool?: string; reconnects?: boolean; refused?: boolean; crash?: boolean; hang?: boolean; lingers?: boolean; noise?: string };
 export type Script = { signedIn?: boolean; catalogue?: boolean; version?: string; replies?: Reply[]; review?: Reply; rejects?: string[]; login?: 'completes' | 'fails'; install?: { stdout?: string; stderr?: string; code?: number; hang?: boolean } };
-export type RecordedCall = { args: string[]; env: Record<string, string>; prompt: string; image?: string; instructions: string };
+export type RecordedCall = { pid: number; args: string[]; env: Record<string, string>; prompt: string; image?: string; instructions: string };
 
 const packages = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex', grok: '@xai-official/grok', opencode: '@opencode/cli', npm: 'npm' };
 
@@ -48,6 +48,10 @@ export function installStubs(home: Home, scripts: Partial<Record<Program, Script
     if (!existsSync(journal)) return [];
     return readFileSync(journal, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line) as RecordedCall);
   };
+  const journal = (name: string) => (existsSync(join(directory, name)) ? readFileSync(join(directory, name), 'utf8') : '');
+  const started = (program: Program) => journal(`${program}.started`).length;
+  /** What came in on stdin so far, also while it is still open. */
+  const heard = (program: Program) => journal(`${program}.heard`);
   const path = [directory, process.platform === 'win32' ? join(process.env.SystemRoot!, 'System32') : process.env.PATH].join(delimiter);
-  return { directory, path, set, recorded, running: () => runningStubs(directory) };
+  return { directory, path, set, recorded, started, heard, running: () => runningStubs(directory) };
 }

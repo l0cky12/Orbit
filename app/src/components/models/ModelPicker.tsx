@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { openInOrbit, quickLayout } from "../../native/quick-chat";
 import { brandOf, brands, currentOf, EFFORT_NAMES, enabledOf, listedKeyOf, modelsOf, needsSignIn, whyEmpty, type BrandId, type Model } from "../../core/providers/catalog";
 import type { Effort, ModelChoice, Overview } from "../../core/providers/types";
-import { chooseModel, providers, toggleFavorite, useChoice, useDisabledModels, useFavorites, useProviders } from "../../ui/models";
+import { chooseModel, clearModel, providers, toggleFavorite, useChoice, useDisabledModels, useFavorites, useProviders } from "../../ui/models";
+import { useView } from "../../ui/session";
 import { openSettings } from "../dialogs/settings";
 import { Icon } from "../Icon";
 import { keepTabInside } from "../overlays/keep-tab-inside";
@@ -175,6 +176,7 @@ export function ModelPicker({ cleanup }: { cleanup?: CleanupPicker }) {
   const chat = useChoice();
   const choice = cleanup ? cleanup.choice : chat;
   const current = cleanup && !choice ? null : currentOf(choice, overview);
+  const hasOverride = useView(({ prefs }) => !!prefs.model && !prefs.picksModel);
   const effort = current?.effort ?? null;
   const listedChoice = models.find(({ key }) => key === current?.key);
   // A changed default may no longer list the model of a saved account. Keep its account control reachable.
@@ -198,6 +200,10 @@ export function ModelPicker({ cleanup }: { cleanup?: CleanupPicker }) {
     if (cleanup) cleanup.onPick(model);
     else chooseModel(model, model.isConfigured ? null : effort, model.provider === choice?.provider ? choice.account : undefined);
   };
+  const restoreDefaults = () => {
+    clearModel();
+    focusIn(root.current, "input");
+  };
   const pickShelf = (next: Shelf) => {
     setPicked(next);
     setSearch("");
@@ -209,6 +215,7 @@ export function ModelPicker({ cleanup }: { cleanup?: CleanupPicker }) {
     if (shelf === "favorites" && !query) focusIn(root.current, "input");
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing) return;
     const { key, ctrlKey, altKey, metaKey, shiftKey, target } = event;
     if (target instanceof HTMLSelectElement && key !== "Tab") return;
     const plainCtrl = ctrlKey && !altKey && !metaKey && !shiftKey;
@@ -263,6 +270,7 @@ export function ModelPicker({ cleanup }: { cleanup?: CleanupPicker }) {
           </ul>
           {overview && listed.length === 0 && <Empty shelf={shelf} query={query} overview={overview} off={off} />}
         </div>
+        {!cleanup && hasOverride && <button className="pill is-quiet" data-stop data-action="use-bot-defaults" onClick={restoreDefaults}>Use Bot defaults</button>}
       </section>
       {!cleanup && <Reasoning account={choice?.account} name={current?.name ?? ""} model={selected} effort={effort} />}
     </div>

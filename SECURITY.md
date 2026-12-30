@@ -51,20 +51,30 @@ Settings > Permissions applies to every bot. The daemon checks saved blocks firs
 |---|---|---|
 | A saved block or Never allow matches | Block | Block |
 | A secret form needs your input | Show form | Show form |
-| Create a Google Calendar event or change its time | Confirm availability and guest updates | Confirm availability and guest updates |
+| Create a Google Calendar event with guests or in another calendar, or change the time of an event | Confirm availability and guest updates | Confirm availability and guest updates |
+| A routine creates a Bot | Ask | Ask |
 | Ask first matches or a rule check fails | Ask | Ask |
+| A Bot moves to a cloud computer, connects a cloud account or creates a computer | Ask, with a form for the key | Ask, with a form for the key |
+| A command or a written file gets a Vault value | Ask | Ask |
+| A Bot turns notifications on or off, or renames a Bot | Ask | Ask |
+| A Bot changes another app setting after its chat read text from outside | Ask | Ask |
 | An outside event starts the run | Run only designated reads without secrets. Ask for everything else. | Run |
-| The action uses a saved secret | Review the request and destination | Run |
+| Another action uses a saved secret | Review the request and destination | Run |
 | Never ask matches | Run | Run |
 | Safe built-in tool or simple read command | Run | Run |
+| The name of the tool or the website button says that it deletes, cancels, pays, shares, publishes or restarts | Ask | Run |
+| Invite guests to a Google Calendar event | Ask | Run |
 | Scheduled network command | Ask | Run |
+| Create an event without guests in your own calendar | Review, and ask if the time is taken | Run |
 | Other action | Review | Run |
 
 Use the words “Never allow” for a prohibition inside a Never ask rule, or put the prohibition in Never allow. When two rules conflict, Never allow wins, followed by Ask first. A site receives the whole address a Bot opens, so the reviewer checks it for private details first. Run everything skips that check. In Run everything, an email or webhook can start actions without your approval.
 
-The reviewer has no tools. Its provider receives the proposed action and arguments, the rules and up to four recent user messages. Skydocked replaces known secret values before review. The reviewer must check that recent messages requested the task and that a saved secret goes only to its own service. A failed review, an unclear reply or a 60-second timeout asks you to decide.
+The reviewer has no tools. Its provider receives the proposed action and arguments, the rules and up to four recent user messages. For a routine these include its saved instructions. For work that another Bot or a background worker started, they include your request behind it. Text from Bots, workers and outside events never counts as yours. Skydocked replaces known secret values before review. The reviewer must check that recent messages requested the task and that a saved secret goes only to its own service. A failed review, an unclear reply or a 60-second timeout asks you to decide.
 
-In Settings > Permissions, choose a reviewer for all bots. “Same as the chat” uses the model for the current turn. A change takes effect without restarting. Even in Run everything, rule checks can send the action to the reviewer.
+The reviewer is told to always leave these to you, also when you asked for them: paying, deleting or cancelling, restarting or changing a server, changing access and publishing. Bots can delete the files that they made for a task and the memories that you ask them to forget. To let a Bot do one of these alone, add a Never ask rule. Run everything skips this review.
+
+In Settings > Permissions, choose a reviewer for all bots. “Automatic” uses the model for the current turn, or Sonnet of the same account when a Bot runs on Claude Haiku. “Same as the chat” always uses the model for the current turn. A change takes effect without restarting. Even in Run everything, rule checks can send the action to the reviewer.
 
 When you upgrade, Skydocked keeps your written rules. It ignores old tool, app and computer settings for Allow and Ask. Old blocks appear under Never allow. Clear removes one block.
 
@@ -72,6 +82,25 @@ An approval covers one call. Scheduled network commands still ask by default. Th
 
 `POST /hooks/:id` also accepts requests without the token. It checks an HMAC-SHA256 signature before it reads the event. The secrets of webhooks are in the system keychain, or in its encrypted file when the system has none.
 After a crash, `agentd` does not repeat a write or a command that had already started.
+
+### Settings that a Bot can change
+
+A Bot can change a fixed list of app settings with `change_setting` and `request_setting_change`. The list has no permission, rule, reviewer, account or secret, and the daemon refuses any other name.
+
+- Only a turn that your own message started can change a setting. A schedule, an outside event, a worker or a message from another Bot cannot.
+- After the chat has held a file, a web page, a command result or an answer of a connected app, each change shows a card, also in Run everything. The check is in the daemon. It does not depend on the model or the reviewer.
+- A message of another Bot, an attached file and the answers of a Bot on a cloud computer count as text from outside too.
+- Text that you paste into a message yourself counts as yours, so the daemon does not ask about it. The same is true for a memory, a skill or the instructions of a Bot. In Run everything a Bot can save a memory without a card, so a stranger's text could reach a later chat that way.
+
+### Keys that a setting needs
+
+When a cloud account needs a key, `agentd` writes the text of the form, not the Bot. The value goes from the form to `agentd`, which checks it with the cloud and keeps it in the keychain. It has no `{{secret:NAME}}` name, so no tool call can use it. A Tailscale key is used once and never stored.
+
+### A Bot on a cloud computer
+
+- The box holds the API key of the model, the chat and the files of the Bot. The key is encrypted there, but whoever controls the box or the cloud account can use it. Use a key with a spending limit.
+- Before each message, `agentd` sends your permission rules to the box. A box that does not take them runs nothing.
+- The box can write anything into the chat of that Bot. It cannot start a tool on your computer.
 
 ### The command sandbox
 
@@ -115,13 +144,14 @@ A Bot can use web pages in a Chromium that `agentd` starts without a window. It 
 - A click names the site and the label of the control. `agentd` refuses it if the open page no longer matches what you approved. Typing works the same way, and stops if the page moves the focus to another field.
 - Chromium keeps its own sandbox on. If the sandbox cannot start, pages do not open.
 - Downloads are refused.
+- When you choose **Set up browser**, `agentd` downloads Google Chrome from `dl.google.com` over HTTPS into `~/.agentd/browser`. It compares the file with the SHA-256 in Google's package list, and opens a page with the sandbox on before it uses the new version. It does not check the PGP signature of that list, so the download is as trustworthy as the HTTPS connection to Google. It looks for updates once a day while `agentd` runs. If an update fails, the old version stays in use, and the log says why.
 - You can watch the page of a Bot in Skydocked and use it yourself. What you do there needs no approval, but goes through the same filter. The Bot can read a page that you signed in to.
 
 ### Google Meet
 
-**Add meeting** starts a separate, receive-only Chrome participant on this computer. The normal browser tools cannot use its profile. Guest profiles are temporary. If you choose Google sign-in, Chrome saves a profile for that Bot under `~/.agentd/google-meet/profiles`. Treat that folder as a signed-in browser. Remove the profile in the meeting dialog to clear it on this computer.
+**Add meeting** starts a separate, receive-only Chrome participant on this computer. It is the ordinary Chrome with its sandbox and its own name, and it tells sites that a program controls it. It draws to no screen, so look for **View meeting** in the chat to see that a call is on. The normal browser tools cannot use its profile. Guest profiles are temporary. If you choose Google sign-in, Chrome saves a profile for that Bot under `~/.agentd/google-meet/profiles`. Treat that folder as a signed-in browser. Remove the profile in the meeting dialog to clear it on this computer.
 
-Notes and captions are local text in the daemon database. Anyone who can read that database or its backups can read them. The daemon leaves them out of Bot conversations, Pages and Skydocked Home transfers. Replies and model use start off. **Use the Bot’s model** sends caption text and any addressed questions to the configured provider. The request has no tools or conversation history. With replies on, anyone in the meeting can ask for a public excerpt or answer. Google may retain those replies in Chat. See [Google Meet setup](docs/google-meet.md).
+Notes and captions are local text in the daemon database. Anyone who can read that database or its backups can read them. The daemon leaves them out of Pages and Skydocked Home transfers. A call that you start with **Add meeting** stays out of the Bot’s conversation too, and there replies and model use start off. If you ask the Bot in its chat to join, it uses its model, and Skydocked posts the notes in that chat. No turn of the Bot starts from what people say in a call. The Bot can read the captions of a past call when you ask about it, and they are marked as data from other people. **Use the Bot’s model** sends caption text and any addressed questions to the configured provider. The request has no tools or conversation history. With replies on, anyone in the meeting can ask for a public excerpt or answer. Google may retain those replies in Chat. See [Google Meet setup](docs/google-meet.md).
 
 ### Secrets
 
@@ -145,9 +175,9 @@ The separate Website logins section for `browser_sign_in` saves its entries in t
 - MCP servers start in the workspace. A file that an approved command leaves there can change what a server does outside the sandbox.
 - On a computer that several people use, another user can pretend to be `agentd` while it is not running, and receive the token. This finding is still open.
 - A secret that a command changes, for example by printing half of it, can stay visible in its output.
-- A Bot can use every entry of the Vault without a question. If you also allow a tool that sends data out, text that the Bot reads somewhere could trick it into sending an entry there.
+- A command or a file that gets a Vault value always shows a card. Read it: a command can print the value in a form that Skydocked does not recognize, and the model then receives it. In Run everything, a connected app or a web page can still get a Vault value without a card.
 - `agentd` cannot look for a secret with fewer than 8 characters, or one that is a common word, in every text. It hides it only in the output of the call that used it. The Vault marks these entries.
-- Bots can read the contacts in the Vault, and the user names and the last four digits of cards.
+- Bots can read the contacts in the Vault, and the names and the last four digits of cards. They do not see the user name of a login in the Vault, but a website or a program can show it.
 - The model service that you choose receives your conversations.
 - A cloud speech provider that you choose for voice-to-text receives your recordings.
 - A web page can mislead a Bot with its text, and a label can say something other than what the control does. A rule that allows `browser_click` or `browser_type` on every site removes your chance to notice.

@@ -14,7 +14,7 @@ def kinds():
     return [kind for (kind,) in db.execute("SELECT kind FROM events WHERE kind LIKE 'call_%' ORDER BY seq")]
 
 
-begin(6)
+begin(6, recordings=["code", "thursday"])
 speaker = Speaker()
 say("code")
 speaker.reply(quiet=2)

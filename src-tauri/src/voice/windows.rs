@@ -1,7 +1,7 @@
 //! Windows shared-mode capture. WASAPI converts the input device's mix format to 16 kHz mono.
 use super::{
     Answer, plain,
-    sound::{BYTES_PER_SECOND, SAMPLES_PER_SECOND},
+    sound::{BYTES_PER_SECOND, SAMPLES_PER_SECOND, rms},
 };
 use cpal::{
     BufferSize, Device, Stream, StreamConfig,
@@ -297,9 +297,7 @@ pub async fn open_microphone(search: &[PathBuf], wanted: &[String], mut levels: 
             sound.extend_from_slice(&input.packet);
             if let Some(level) = levels.as_mut() {
                 for frame in sound[measured..].chunks_exact(FRAME) {
-                    let square =
-                        frame.as_chunks::<2>().0.iter().map(|s| (f64::from(i16::from_le_bytes(*s)) / 32768.0).powi(2)).sum::<f64>();
-                    level((square / (FRAME / 2) as f64).sqrt() as f32);
+                    level(rms(frame));
                     measured += FRAME;
                 }
             }

@@ -40,13 +40,14 @@ export const FormButtons = ({ confirm, danger, disabled }: FormButtonsProps) => 
 interface SubmitFormProps {
   confirm: string;
   busyLabel: string;
+  lockFields?: boolean;
   troubleClass: string;
   danger?: boolean | undefined;
   submit: (form: FormData) => Promise<void>;
   children: ReactNode;
 }
 /** Stays open with the reason when agentd refuses, so nothing has to be typed again. */
-export function SubmitForm({ confirm, busyLabel, submit, troubleClass, danger, children }: SubmitFormProps) {
+export function SubmitForm({ confirm, busyLabel, lockFields, submit, troubleClass, danger, children }: SubmitFormProps) {
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState("");
   const send = async (form: FormData) => {
@@ -65,10 +66,10 @@ export function SubmitForm({ confirm, busyLabel, submit, troubleClass, danger, c
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        void send(new FormData(event.currentTarget));
+        if (!busy) void send(new FormData(event.currentTarget));
       }}
     >
-      {children}
+      {lockFields ? <fieldset disabled={busy} style={{ display: "contents" }}>{children}</fieldset> : children}
       {trouble && <p className={troubleClass} role="alert">{trouble}</p>}
       <FormButtons confirm={busy ? busyLabel : confirm} danger={danger} disabled={busy} />
     </form>

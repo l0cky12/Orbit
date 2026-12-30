@@ -166,9 +166,13 @@ export interface EventItem extends ItemBase<"event"> {
   readonly detail?: string;
   /** A voice call. Its report opens on request. */
   readonly callId?: string;
+  /** The Bot still works on something from this call. */
+  readonly working?: boolean;
 }
 
 export interface TextItem extends ItemBase<"text"> {
+  readonly turnId?: string;
+  readonly replyable?: boolean;
   readonly from: Sender;
   readonly md: string;
   readonly reaction?: string;
@@ -226,6 +230,8 @@ export interface ApprovalItem extends ItemBase<"approval"> {
   readonly at?: number;
   readonly pageCall?: PageCall;
   readonly teammateMessage?: TeammateMessage;
+  /** The request on a voice call that asked. It becomes a request of the chat when the call is over. */
+  readonly callTurn?: string;
 }
 
 export interface DraftItem extends ItemBase<"draft"> {
@@ -349,6 +355,8 @@ export interface Core {
 
   createBot(look: BotDraft): string;
   updateBot(change: { botId: string; patch: BotPatch }): void;
+  /** The Bot that was the default becomes an ordinary one. */
+  setDefaultBot(botId: string): void;
   /** Gives these Bots their sections and this order. The other Bots stay where they are, and a pinned Bot stays pinned. */
   arrangeBots(order: readonly { readonly id: string; readonly section: string }[]): void;
   deleteBot(botId: string): void | Promise<void>;

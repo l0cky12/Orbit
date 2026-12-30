@@ -1,3 +1,4 @@
+import { useStore } from "../../lib/store";
 import { useEffect } from "react";
 import { activeRun } from "../../core/routines";
 import type { Bot, Routine, Suggestion } from "../../core/types";
@@ -6,7 +7,7 @@ import { sendMessage, toggleRoutine } from "../../ui/actions";
 import { findVoices, useFound, useVoiceOf } from "../../ui/bot-voices";
 import { useCapture } from "../../ui/capture";
 import { isNative } from "../../native/bridge";
-import { mode, useView, useWorld, view } from "../../ui/session";
+import { botComputers, mode, useView, useWorld, view } from "../../ui/session";
 import { cssVars } from "../Avatar";
 import { askRoutine, openManage } from "../dialogs/bot-dialogs";
 import { openComputer } from "../dialogs/computer";
@@ -146,6 +147,7 @@ function VoiceSettings({ bot }: { bot: Bot }) {
 
 export function Activity({ bot }: { bot: Bot }) {
   const quiet = useCapture((c) => c.quiet);
+  const place = useStore(botComputers, ({ places }) => places[bot.id]);
   const manage = () => openManage(bot.id);
   return (
     <>
@@ -203,7 +205,7 @@ export function Activity({ bot }: { bot: Bot }) {
         <button className="panel-card computer" data-action="open-computer" onClick={() => openComputer(bot.id)}>
           <span>
             <b>Bot's computer</b>
-            <small>{bot.computer.state === "awake" ? `Simulated: ${bot.computer.label}` : "Asleep"}</small>
+            <small>{place ? `On ${place.box}, in the cloud` : bot.computer.state === "awake" ? `Simulated: ${bot.computer.label}` : "Asleep"}</small>
           </span>
           <ComputerThumb bot={bot} />
         </button>

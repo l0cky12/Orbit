@@ -5,10 +5,9 @@
 set -euo pipefail
 fixture=("$1" "$2" "$3")
 shift 3
-tmp=$(mktemp -d "$PWD/node_modules/.routine-bench-XXXXXX")
+tmp=$(mktemp -d "$PWD/.routine-bench-XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-mkdir "$tmp/src"
-cat > "$tmp/src/main.rs" <<'RS'
+cat > "$tmp/main.rs" <<'RS'
 #![allow(dead_code)]
 mod agentd;
 mod providers;
@@ -38,15 +37,24 @@ for ref in "$@"; do
   mkdir "$build"
   git archive "$ref" src packages tsconfig.json tsconfig.build.json package.json src-tauri/{Cargo.toml,Cargo.lock,src} | tar -x -C "$build"
   node_modules/.bin/tsc -p "$build/tsconfig.build.json"
-  cp "$build/src-tauri/src/"{agentd,providers,routines,store}.rs "$tmp/src/"
-  echo 'pub fn benchmark_endpoint(home: &Path) -> Endpoint { Endpoint::read(home).unwrap() }' >> "$tmp/src/agentd.rs"
-  cp "$build/src-tauri/Cargo.lock" "$tmp/"
+  # Keep the client headless, including on older revisions without event triggers or Nightly.
+  client="$build/client-crate"
+  mkdir -p "$client/src"
+  cp "$build/src-tauri/src/"{agentd,providers,routines,store}.rs "$client/src/"
+  cp "$tmp/main.rs" "$client/src/"
+  if [[ -f "$build/src-tauri/src/triggers.rs" ]]; then
+    cp "$build/src-tauri/src/triggers.rs" "$client/src/"
+    echo 'mod triggers;' >> "$client/src/main.rs"
+  fi
+  sed -n '/^const NIGHTLY: /p' "$build/src-tauri/src/lib.rs" >> "$client/src/main.rs"
+  echo 'pub fn benchmark_endpoint(home: &Path) -> Endpoint { Endpoint::read(home).unwrap() }' >> "$client/src/agentd.rs"
+  cp "$build/src-tauri/Cargo.lock" "$client/"
   {
-    printf '[package]\nname="routine-bench"\nversion="0.1.0"\nedition="2024"\n[dependencies]\n'
-    grep -E '^(serde|serde_json|rustix|reqwest|tempfile|tokio|url) =' "$build/src-tauri/Cargo.toml"
-  } > "$tmp/Cargo.toml"
+    printf '[package]\nname="routine-bench"\nversion="0.1.0"\nedition="2024"\n[features]\nnightly=[]\n[dependencies]\n'
+    grep -E '^(futures-util|serde|serde_json|rustix|reqwest|tempfile|tokio|url|uuid) =' "$build/src-tauri/Cargo.toml"
+  } > "$client/Cargo.toml"
   target=${CARGO_TARGET_DIR:-"$tmp/target"}
-  cargo build --release --manifest-path "$tmp/Cargo.toml" --target-dir "$target"
+  cargo build --release --manifest-path "$client/Cargo.toml" --target-dir "$target"
   cp "$target/release/routine-bench" "$build/client"
   pairs+=("$build/dist/main.js" "$build/client")
 done

@@ -4,7 +4,7 @@ import { stopReading } from "../components/chat/reading";
 import { ask } from "../components/dialogs/form";
 import { selectionOf } from "../core/providers/catalog";
 import type { Bot } from "../core/types";
-import { checkRoute, conversation, type CallMode } from "../core/voice/call";
+import { checkRoute, conversation, type CallMode, type CallStatus } from "../core/voice/call";
 import { CLOUD_NAMES, speechEngine } from "../core/voice/config";
 import { shell, troubleOf } from "../native/bridge";
 import { instructionsOf } from "../native/core";
@@ -13,9 +13,11 @@ import { liveVoice } from "../native/live-speaking";
 import { hasSystemVoice, NO_VOICES } from "../native/speaking";
 import { standDown, warmUp } from "./call-line";
 import { refusalInCall, stopSample, troubleOfBot, voiceOfBot } from "./bot-voices";
+import { followVoice, heard } from "./call-sound";
 import { currentChoice, providers } from "./models";
 import { toast } from "./overlay-state";
 import { core, currentBot, native, view } from "./session";
+import { NO_CALL } from "./state";
 import { voiceOf } from "./voice";
 
 let active: { cancel(): void; mute(value: boolean): void } | null = null;
@@ -58,7 +60,8 @@ export function offerCall(bot: Bot) {
     let closed = false;
     let opening = false;
     let ready = false;
-    let changing = false;
+    let muted = false;
+    let telling = Promise.resolve();
     let echoCancelled = true;
     let callId: string | null = null;
     /** Until agentd has the call, what the caller says waits here. */
@@ -72,7 +75,7 @@ export function offerCall(bot: Bot) {
       if (missingPack || error === NO_VOICES) return askForVoice(bot, troubleOf(error));
       void voiceFailed(bot, troubleOf(error));
     };
-    const status = (callStatus: string) => {
+    const status = (callStatus: CallStatus) => {
       if (!closed) view.set({ callStatus });
     };
     const caller = () => core.snapshot().bots.find(({ id }) => id === bot.id);
@@ -89,6 +92,7 @@ export function offerCall(bot: Bot) {
     };
     // The sound output opens with the click that starts the call, and stays open until it ends.
     const speaker = liveVoice(voiceNow, { onChange: () => call.spoke(), onTrouble: fail });
+    followVoice(speaker.level);
     const call = conversation({
       voice: speaker,
       hearsItself: () => !echoCancelled,
@@ -108,26 +112,27 @@ export function offerCall(bot: Bot) {
       window.removeEventListener("pagehide", cancel);
       call.close();
       speaker.close();
+      followVoice(null);
       if (opening) void stop().then(standDown);
       else standDown();
       endCall();
-      view.set({ voiceChat: null, voiceMuted: false, callStatus: "" });
+      view.set(NO_CALL);
     }
     function endCall() {
       const ended = callId;
       callId = null;
       if (ended) shell.endVoiceCall(ended).catch((error: unknown) => toast(troubleOf(error)));
     }
+    /** Counts at once here. The microphone hears of each click in order, or of the last one as soon as it is open. */
     function mute(value: boolean) {
-      if (closed || !ready || changing) return;
-      changing = true;
-      if (value) call.mute(true);
-      shell.muteVoiceCall(id, value).then(() => {
-        if (closed) return;
-        changing = false;
-        call.mute(value);
-        view.set({ voiceMuted: value });
-      }, fail);
+      if (closed) return;
+      muted = value;
+      call.mute(value);
+      view.set({ voiceMuted: value });
+      if (ready) tellMicrophone(value);
+    }
+    function tellMicrophone(value: boolean) {
+      telling = telling.then(() => (closed ? undefined : shell.muteVoiceCall(id, value))).catch(fail);
     }
 
     async function checkVoice() {
@@ -162,12 +167,14 @@ export function offerCall(bot: Bot) {
 
     async function listen() {
       opening = true;
-      echoCancelled = await shell.startVoiceCall(id, engine, voice.microphones.map(({ id }) => id), call.input);
+      echoCancelled = await shell.startVoiceCall(id, engine, voice.microphones.map(({ id }) => id), call.input, heard);
       if (closed) return stop();
       // The microphone has given its first sound.
       ready = true;
+      if (muted) tellMicrophone(true);
       // Who calls once calls again. Before that, no microphone opens unasked.
       if (view.get().prefs.readyCalls === undefined) view.set({ prefs: { ...view.get().prefs, readyCalls: true } });
+      view.set({ callSince: Date.now() });
       status("Listening");
       if (!echoCancelled) toast("Echo cancellation is unavailable. Use headphones for this call.");
     }
@@ -176,7 +183,7 @@ export function offerCall(bot: Bot) {
     stopSample();
     cancelActiveRecording();
     active = { cancel, mute };
-    view.set({ voiceChat: { botId: bot.id, mode, speech }, voiceMuted: false, callStatus: "Connecting" });
+    view.set({ ...NO_CALL, voiceChat: { botId: bot.id, mode, speech }, callStatus: "Connecting" });
     const leaveCore = core.subscribe(() => { if (!caller()) cancel(); });
     window.addEventListener("pagehide", cancel);
     if (engine.runtime === "model" && !engine.id) return fail(new Error("Choose a recognition model in Settings › Voice first."));
@@ -193,7 +200,7 @@ export function offerCall(bot: Bot) {
   ask({
     title: "Call " + bot.name + "?",
     text: "Audio goes to " + recognition + ". Your conversation goes to " + (model ? model.provider + " (" + model.model + ")" : "the configured bot provider")
-      + ". It includes this chat and earlier calls. The call stays out of the chat, and a report of it is saved for the bot. " + spoken.name + " (" + sourceNames[spoken.source] + ") reads the replies."
+      + ". It includes this chat and earlier calls. The call stays out of the chat, and a report of it is saved for the bot. If the bot still works when you hang up, its answer comes in the chat. " + spoken.name + " (" + sourceNames[spoken.source] + ") reads the replies."
       + (speech === "kokoro" || speech === "system" ? "" : " This sends reply text, including any Google data, to " + sourceNames[spoken.source] + " for this call.")
       + " Providers may charge for use.",
     confirm: "Start call", onSubmit: start,

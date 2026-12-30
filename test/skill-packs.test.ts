@@ -45,6 +45,7 @@ class CatalogFiles {
   current = () => true;
   readonly files = new Map<string, string>();
   readonly reads: string[] = [];
+  readonly fetched: string[] = [];
   beforeRead?: (path: string) => Promise<void>;
 
   publish(contents: Record<string, string>, repo = repository) {
@@ -64,7 +65,9 @@ class CatalogFiles {
     event.throwIfAborted();
     const text = this.files.get(path);
     if (!text) throw new Error('GitHub answered 404: private');
-    return schema.parse({ type: 'file', encoding: 'base64', content: Buffer.from(text).toString('base64') });
+    const result = schema.parse({ type: 'file', encoding: 'base64', content: Buffer.from(text).toString('base64') });
+    this.fetched.push(path);
+    return result;
   }
 }
 
@@ -245,11 +248,33 @@ describe.concurrent('private skill packs', () => {
     github.files.set(file('dates'), 'Changed while reading');
     await expect(decide(request)).rejects.toThrow('changed after you opened');
     expect(packs.overview().downloads[0]).toEqual(old);
+    github.files.set(file('dates'), source('dates', 'New dates'));
+    github.fetched.length = 0;
     const abort = new AbortController();
-    abort.abort();
-    await expect(packs.change(request, hasBot, abort.signal)).rejects.toThrow();
+    const reason = new Error('cancelled during the dates download');
+    const reading = gate();
+    const resume = gate();
+    github.beforeRead = async (path) => {
+      if (path !== file('dates')) return;
+      reading.open();
+      await resume.opened;
+    };
+    const transfer = packs.change(request, hasBot, abort.signal);
+    try {
+      await reading.opened;
+      expect(github.fetched).toEqual([file('quotes')]);
+      abort.abort(reason);
+    } finally {
+      resume.open();
+      delete github.beforeRead;
+    }
+    await expect(transfer).rejects.toBe(reason);
+    expect(packs.overview().downloads).toEqual([old]);
     expect(packs.load('editing-quotes', 'ada').skill.instructions).toBe('Check quotes.');
     expect(() => packs.load('editing-dates', 'ada')).toThrow('no such skill');
+    expect((await decide(request)).downloads[0]?.skills).toEqual(['quotes', 'dates']);
+    expect(packs.load('editing-quotes', 'ada').skill.instructions).toBe('New copy');
+    expect(packs.load('editing-dates', 'ada').skill.instructions).toBe('New dates');
   });
 
   it('rejects a removed bot, invalid selections and a request to grant a new skill through access settings', async ({ expect }) => {
@@ -529,7 +554,7 @@ async function engineWithPacks() {
   const mcp = new McpServers({ config, secrets, log: logger, wasApproved: () => false });
   const tools = new ToolRegistry(builtin, mcp);
   const provider = new FakeProvider();
-  const engine = new Engine({ log, memory, skills: available, tools, providers: { configured: 'fake', resolve: () => provider }, sharing: { refused: () => null, holdsGoogleData: () => false }, attachments: new Attachments(workspace), secrets, limits: config, logger });
+  const engine = new Engine({ log, memory, skills: available, tools, providers: { configured: 'fake', resolve: () => provider, reviewerFor: (selection) => selection }, attachments: new Attachments(workspace), secrets, limits: config, logger });
   const routines = new Routines({ db, engine, secrets, logger });
   const completed = (id: string) => new Promise<void>((resolve) => {
     const unsubscribe = log.subscribe((changed) => {

@@ -42,7 +42,15 @@ function linksFiles(): boolean {
 const cleanups: Array<() => Promise<unknown>> = [];
 export const onFileFinished = (cleanup: () => Promise<unknown>) => void cleanups.unshift(cleanup);
 afterAll(async () => {
-  for (const cleanup of cleanups) await cleanup();
+  const errors: unknown[] = [];
+  for (const cleanup of cleanups) {
+    try {
+      await cleanup();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length) throw new AggregateError(errors, 'File cleanup failed');
 });
 
 const currentTest = new AsyncLocalStorage<TestContext>();
@@ -142,6 +150,8 @@ export class Session {
   decide = (callId: string, decision: 'approve' | 'deny', note = '') =>
     this.#api.call<{ result: string }>('POST', `/v1/sessions/${this.id}/approvals/${callId}`, { decision, note });
 
+  stop = () => this.#api.stopTurn(this.id);
+
   settled = () =>
     until('the session to settle', async () => {
       const view = await this.view();
@@ -201,7 +211,7 @@ export async function spawnDaemon(home: Home, options: { entry?: string; env?: R
   const kill = async (signal: NodeJS.Signals = 'SIGKILL') => {
     if (WINDOWS && signal === 'SIGTERM') child.stdin.end();
     else child.kill(signal);
-    await exited;
+    await outputRead;
   };
   stopWithTest(() => kill());
   await until('the daemon to start', async () => {
@@ -224,8 +234,8 @@ export async function runCli(home: Home, ...args: string[]): Promise<{ code: num
 export async function finished(child: ChildProcessWithoutNullStreams): Promise<{ code: number; stdout: string; stderr: string }> {
   let stdout = '';
   let stderr = '';
-  child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
-  child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk));
   const [code] = (await once(child, 'close')) as [number];
   return { code, stdout, stderr };
 }
@@ -287,8 +297,8 @@ export function runningPids(directory: string): number[] {
 let naps = 0;
 export const uniqueNap = () => `300.${process.pid}${String(naps++).padStart(4, '0')}`;
 
-export async function startInProcess(home: Home, provider: Provider = new FakeProvider(), override: Override = {}) {
-  const daemon = await startDaemon(home.path, { provider, openVault: () => openKeychain({ home: home.path, backend: 'encrypted-file' }), ...override });
+export async function startInProcess(home: Home, provider: Provider | null = new FakeProvider(), override: Override = {}) {
+  const daemon = await startDaemon(home.path, { ...(provider && { provider }), openVault: () => openKeychain({ home: home.path, backend: 'encrypted-file' }), ...override });
   stopWithTest(() => daemon.stop().catch(() => {}));
   return { daemon, api: new ApiClient(daemon.url, daemon.token) };
 }

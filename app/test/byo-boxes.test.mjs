@@ -69,3 +69,20 @@ test("the cost of a box follows its state, and a stopped Hetzner server is not s
   assert.match(cost(fly, "unhealthy", null), /can still cost money/);
   assert.match(cost(hetzner, "running", "cx99"), /does not know the price/);
 });
+
+test("removing a simulated token hides the provider inventory until reconnection", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const client = sampleClient({ changeMs: 10 });
+  await client.saveToken("fly", "sample");
+  await client.create("fly", spec);
+  await client.create("fly", { ...spec, name: "gone" });
+  t.mock.timers.tick(10);
+  await client.destroy("fly", "gone");
+  await client.deleteToken("fly");
+  assert.deepEqual((await client.overview())[0].status, { state: "no_token" });
+  await client.saveToken("hetzner", "other");
+  await client.saveToken("fly", "replacement");
+  const [fly, other] = await client.overview();
+  assert.deepEqual(other.status.boxes, []);
+  assert.deepEqual(fly.status.boxes, [{ ...spec, state: "running" }]);
+});

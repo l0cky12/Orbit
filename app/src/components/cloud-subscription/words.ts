@@ -12,12 +12,14 @@ const STATUS: Readonly<Record<string, string>> = {
 const boxes = (count: number) => `${count} ${count === 1 ? "box" : "boxes"}`;
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
 
-export const statusOf = ({ status }: CloudBox) => STATUS[status] ?? "Changing";
+export const canRestart = ({ status, paymentDue }: CloudBox) => status === "running" || (status === "failed" && !paymentDue);
+export const statusOf = ({ status, paymentDue }: CloudBox) => paymentDue ? "Payment due" : STATUS[status] ?? "Changing";
 
 const HOME_BOX = "Skydocked Home runs on this box. Sign in to Skydocked Home to use it.";
 export const RESERVED = "This box runs Skydocked Home, so it cannot be opened or deleted here.";
 
-export function noteOfBox({ status, isHome }: CloudBox): string | undefined {
+export function noteOfBox({ status, isHome, paymentDue }: CloudBox): string | undefined {
+  if (paymentDue) return "Skydocked Cloud will try again after you update your payment.";
   if (isHome && status === "running") return HOME_BOX;
   if (status === "suspended") return "Your plan does not cover this box now. Its files are kept.";
   if (status === "failed") return "The box did not start. Skydocked Cloud tries again on its own.";

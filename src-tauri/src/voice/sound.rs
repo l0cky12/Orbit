@@ -12,6 +12,13 @@ const LONGEST_PIECE: usize = 28 * SECOND;
 const SHORTEST_PIECE: usize = 18 * SECOND;
 const PAUSE: usize = SECOND / 5;
 
+/// The RMS of 16-bit samples, from 0 to 1.
+pub(super) fn rms(frame: &[u8]) -> f32 {
+    let samples = frame.as_chunks::<2>().0;
+    let squares: f64 = samples.iter().map(|sample| (f64::from(i16::from_le_bytes(*sample)) / 32768.0).powi(2)).sum();
+    (squares / samples.len() as f64).sqrt() as f32
+}
+
 /// Small models lose their way after about 30 seconds, so a long recording is cut at its quietest pauses.
 pub fn pieces(mut sound: &[u8]) -> Vec<&[u8]> {
     let mut pieces = vec![];

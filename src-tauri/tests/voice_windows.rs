@@ -17,7 +17,7 @@ async fn invalid_recognition_settings_are_rejected_before_recording() {
     let voice = Voice::new(home.path().join("models"), Catalog::of_the_page(), vec![], client);
     let missing = Engine::Model { id: "moonshine-tiny".into(), language: String::new() };
     for id in [2, 3] {
-        let reason = voice.start_call(id, missing.clone(), &[], |_| panic!("a refused call emitted an event")).await.unwrap_err();
+        let reason = voice.start_call(id, missing.clone(), &[], |_| panic!("a refused call emitted an event"), |_| {}).await.unwrap_err();
         assert!(reason.contains("not downloaded"), "{reason}");
     }
     for address in
@@ -57,7 +57,7 @@ async fn windows_captures_and_releases_the_microphone() {
     let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}/inference", server.local_addr().unwrap());
     let engine = Engine::Server { address, model: "small".into() };
-    voice.start_call(2, engine, &wanted, |_| true).await.unwrap();
+    voice.start_call(2, engine, &wanted, |_| true, |_| {}).await.unwrap();
     voice.mute_call(2, true);
     assert!(voice.start_test(3, &wanted).await.is_err());
     voice.mute_call(2, false);

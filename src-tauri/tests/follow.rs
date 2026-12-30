@@ -101,6 +101,8 @@ struct Agentd {
     listed_at: Mutex<Vec<Instant>>,
     listing_ms: AtomicU64,
     streams: AtomicUsize,
+    stall_once: Mutex<Option<&'static [u8]>>,
+    requested_after: Mutex<Vec<u64>>,
     failing: AtomicUsize,
     scheduled: AtomicBool,
     runs: Mutex<Vec<(String, bool)>>,
@@ -129,6 +131,8 @@ impl Agentd {
             listed_at: Mutex::new(Vec::new()),
             listing_ms: AtomicU64::new(0),
             streams: AtomicUsize::new(0),
+            stall_once: Mutex::default(),
+            requested_after: Mutex::default(),
             failing: AtomicUsize::new(0),
             scheduled: AtomicBool::new(false),
             runs: Mutex::new(runs.iter().map(|(session, ended, _)| ((*session).to_owned(), *ended)).collect()),
@@ -165,6 +169,13 @@ impl Agentd {
         let answer = if path.contains("/stream") {
             let session = session.unwrap();
             let after: u64 = path.rsplit("after=").next().and_then(|n| n.parse().ok()).unwrap_or(0);
+            self.requested_after.lock().unwrap().push(after);
+            let stall = self.stall_once.lock().unwrap().take();
+            if let Some(partial) = stall {
+                socket.write_all(partial).await.unwrap();
+                let _ = socket.read(&mut buffer).await;
+                return;
+            }
             let mut live = self.live.subscribe();
             let held: Vec<Value> =
                 self.history.lock().unwrap()[&session].iter().filter(|e| e["seq"].as_u64().unwrap() > after).cloned().collect();
@@ -172,7 +183,7 @@ impl Agentd {
             if socket.write_all(head.as_bytes()).await.is_ok() {
                 self.streams.fetch_add(1, Ordering::SeqCst);
                 while let Ok((to, text)) = live.recv().await {
-                    if to == session && socket.write_all(text.as_bytes()).await.is_err() {
+                    if to == session && (text.is_empty() || socket.write_all(text.as_bytes()).await.is_err()) {
                         break;
                     }
                 }
@@ -284,6 +295,39 @@ fn ended(seq: u64) -> Value {
 
 fn is_ended(listing: &Listing) -> bool {
     listing.runs.iter().all(|run| run.outcome == Outcome::Completed)
+}
+
+async fn stalled_open(partial: &'static [u8]) {
+    let home = tempfile::tempdir().unwrap();
+    let (agentd, client) = Agentd::start(home.path(), vec![("s1", false, running())]).await;
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let run = tokio::spawn(async move { follow_run(&client, "s1", |update| drop(tx.send(update))).await });
+    agentd.streaming(1).await;
+    timeout(Duration::from_secs(5), async { while !matches!(rx.recv().await.unwrap(), Update::Events { .. }) {} }).await.unwrap();
+    *agentd.stall_once.lock().unwrap() = Some(partial);
+    agentd.live.send(("s1".to_owned(), String::new())).unwrap();
+    timeout(Duration::from_secs(15), async {
+        while agentd.streams.load(Ordering::SeqCst) < 2 {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the stream should reconnect after a stalled handshake");
+    // A successful stream must outlive the 10-second handshake deadline.
+    sleep(Duration::from_secs(11)).await;
+    agentd.end("s1", &[ended(3)]);
+    timeout(Duration::from_secs(3), run).await.unwrap().unwrap();
+    assert_eq!(*agentd.requested_after.lock().unwrap(), [0, 2, 2]);
+}
+
+#[tokio::test]
+async fn stalled_stream_headers_do_not_block_reconnection() {
+    stalled_open(b"").await;
+}
+
+#[tokio::test]
+async fn stalled_stream_error_details_do_not_block_reconnection() {
+    stalled_open(b"HTTP/1.1 503 Busy\r\nContent-Length: 100\r\n\r\n{").await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

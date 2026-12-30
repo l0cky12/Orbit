@@ -1,12 +1,14 @@
-import { join } from 'node:path';
+import { existsSync, writeFileSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, it } from 'vitest';
 import { CliInstalls, type InstallView } from '../src/cli-install.js';
 import type { CliStatus } from '../src/cli-provider.js';
 import { CliRunner } from '../src/cli-runner.js';
 import type { ApiClient } from '../src/client.js';
 import { openCodeCli } from '../src/opencode-cli.js';
-import { makeHome, spawnDaemon, until } from './helpers.js';
-import { installStubs, type Script } from './stubs.js';
+import { makeHome, root, spawnDaemon, until } from './helpers.js';
+import { installNodeStub, installStubs, type Script } from './stubs.js';
 
 type InstallableCli = CliStatus & { install: { command: string; run: InstallView | null } };
 
@@ -16,9 +18,21 @@ const PATH = '/v1/providers/opencode-cli/install';
 async function start(install: NonNullable<Script['install']>) {
   const home = makeHome();
   const stubs = installStubs(home, { npm: { install } }, 'opencode');
-  const daemon = await spawnDaemon(home, { env: { PATH: stubs.path, HOME: home.path } });
+  const inherited = join(home.path, 'inherited');
+  const sentinel = join(inherited, 'invoked');
+  installNodeStub(inherited, 'opencode', `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(sentinel)}, 'invoked');`);
   const profile = process.platform === 'win32' ? join(home.path, 'profile') : home.path;
-  return { profile, stubs, daemon, api: daemon.api };
+  const destination = join(profile, process.platform === 'win32' ? '.local' : '.local/bin');
+  const entry = join(home.path, 'cli-install-daemon.mjs');
+  writeFileSync(entry, `
+    import { startDaemon } from ${JSON.stringify(pathToFileURL(join(root, 'dist/daemon.js')).href)};
+    const daemon = await startDaemon(process.env.AGENTD_HOME, { cliFolders: ${JSON.stringify([stubs.directory, destination])} });
+    const stop = () => daemon.stop().then(() => process.exit(0));
+    process.once('SIGTERM', stop);
+    if (process.platform === 'win32') process.stdin.once('end', stop).resume();
+  `);
+  const daemon = await spawnDaemon(home, { entry, env: { PATH: [inherited, stubs.path].join(delimiter), HOME: home.path } });
+  return { profile, stubs, daemon, api: daemon.api, sentinel };
 }
 
 const openCode = async (api: ApiClient) => (await api.call<{ cli: InstallableCli[] }>('GET', '/v1/providers')).cli.find(({ provider }) => provider === 'opencode-cli');
@@ -31,7 +45,7 @@ const installEnds = (api: ApiClient) =>
 
 describe.concurrent('installing a CLI', () => {
   it('installs a CLI with the command that it shows, and then finds the program', async ({ expect }) => {
-    const { profile, stubs, api } = await start({ stdout: 'added 2 packages in 3s' });
+    const { profile, stubs, api, sentinel } = await start({ stdout: 'added 2 packages in 3s' });
     expect(await api.call('GET', PATH)).toBeNull();
     const command = 'npm install --global --prefix ~/.local @opencode/cli@2';
     expect(await openCode(api)).toMatchObject({ path: null, version: null, install: { command, run: null } });
@@ -41,6 +55,7 @@ describe.concurrent('installing a CLI', () => {
     expect(ended).toMatchObject({ state: 'completed', output: 'added 2 packages in 3s\n', error: null });
     expect(stubs.recorded('npm').map(({ args }) => ['npm', ...args].join(' '))).toEqual([command.replace('~/.local', join(profile, '.local'))]);
     expect(await openCode(api)).toMatchObject({ path: join(profile, process.platform === 'win32' ? '.local/node_modules/@opencode/cli/cli.mjs' : '.local/bin/opencode'), version: '2.6.7', install: { command, run: ended } });
+    expect(existsSync(sentinel)).toBe(false);
   });
 
   it('shows the output of an installation that fails, and starts it again', async ({ expect }) => {

@@ -1,11 +1,14 @@
 import type { Entry } from "../../core/arrangement";
 import { exportConversation, type ExportFormat } from "../../core/export";
 import type { Bot, BotPatch } from "../../core/types";
+import { MAX_COPIES_MB } from "../../ui/imports";
+import { saveTransfer } from "../dialogs/export-parts";
 import { copyText } from "../../ui/actions";
 import { canStep, moveTo, sectionNames, sectionOf, step, stepSection, UNGROUPED } from "../../ui/arrange";
 import { build } from "../../ui/build";
 import { openMenu, toast, type Anchor, type MenuEntry } from "../../ui/overlay-state";
-import { core, mode, view } from "../../ui/session";
+import { botComputers, core, mode, view } from "../../ui/session";
+import { bringBack } from "../../native/app-settings";
 import { THEMES, type Theme } from "../../ui/state";
 import { openAbout } from "../dialogs/about";
 import { confirmDelete } from "../dialogs/bot-dialogs";
@@ -54,28 +57,25 @@ function roomEntries(bot: Bot): MenuEntry[] {
 }
 
 function download(botId: string, format: ExportFormat) {
-  const file = exportConversation(core.snapshot(), botId, format);
+  const file = exportConversation(core.snapshot(), botId, format, new Date(), MAX_COPIES_MB);
   if (!file) return toast("This conversation is still loading");
-  const url = URL.createObjectURL(new Blob([file.text], { type: file.type }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = file.name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  toast(`Downloading ${file.name}`);
+  saveTransfer(file);
 }
 
 export function openBotMenu(anchor: Anchor, bot: Bot) {
   const primary = bot.primary === true;
+  const place = botComputers.get().places[bot.id];
   const loading = core.snapshot().conversations[bot.id]?.phase !== "ready";
   const update = (patch: BotPatch) => () => core.updateBot({ botId: bot.id, patch });
   openMenu(
     anchor,
     [
+      { label: "Make default bot", icon: "star", disabled: primary, run: () => core.setDefaultBot(bot.id) },
       { label: bot.pinned ? "Unpin" : "Pin", icon: "pin", disabled: primary, run: update(bot.pinned ? { pinned: false } : { pinned: true, hidden: false }) },
       sectionEntry(botEntry(bot), primary),
       ...stepEntries(botEntry(bot)),
       ...roomEntries(bot),
+      ...(place ? [{ label: `Bring back from ${place.box}`, icon: "terminal" as const, run: () => void bringBack(bot.id) }] : []),
       { label: bot.unread ? "Mark as read" : "Mark as unread", icon: "bell", run: update({ unread: !bot.unread }) },
       { label: "New window", icon: "window", run: () => toast(build.notes.newWindow) },
       "-",

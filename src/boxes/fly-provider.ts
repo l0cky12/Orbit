@@ -54,6 +54,7 @@ const Machine = z.object({
   config: z.object({ guest: z.object({ cpus: z.number(), memory_mb: z.number() }).nullish() }).nullish(),
 });
 type Machine = z.infer<typeof Machine>;
+const WholeMachine = z.object({ config: z.looseObject({ services: z.array(z.looseObject({ autostop: z.unknown(), min_machines_running: z.unknown() })) }) });
 const Volume = z.object({ id: z.string() });
 const SecretsSaved = z.object({ version: z.number() });
 
@@ -154,6 +155,17 @@ export class FlyProvider implements ByoBoxProvider {
   async connectUrl(name: string): Promise<BoxConnection> {
     const { app } = await this.#find(name);
     return connectionTo(`https://${app}.fly.dev`, await this.#tokens.get(name));
+  }
+
+  /** Fly.io takes a whole config and no part of one, so this sends back what it gave with other sleep settings. The machine restarts when they change. */
+  async setAlwaysOn(name: string, on: boolean): Promise<void> {
+    const { app, machine } = await this.#find(name);
+    if (!machine) throw new ByoError('failed', `Fly.io did not finish creating ${name}. Destroy it, then create it again.`);
+    const path = `/apps/${app}/machines/${machine.id}`;
+    const { config } = await this.#api.call('GET', path, WholeMachine);
+    const wanted = { autostop: on ? 'off' : 'stop', min_machines_running: on ? 1 : 0 };
+    if (config.services.every((service) => service.autostop === wanted.autostop && service.min_machines_running === wanted.min_machines_running)) return;
+    await this.#api.call('POST', path, Anything, { config: { ...config, services: config.services.map((service) => ({ ...service, ...wanted })) } });
   }
 
   async #organization(): Promise<string> {

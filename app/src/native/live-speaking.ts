@@ -11,6 +11,8 @@ interface LiveEvents {
 }
 
 export interface LiveVoice extends CallVoice {
+  /** The RMS of what is heard right now, from 0 to 1. Null when the voice does not tell. */
+  level(): number | null;
   close(): void;
 }
 
@@ -57,6 +59,7 @@ export function liveVoice(voiceNow: () => BotVoice, events: LiveEvents): LiveVoi
     pause: () => both.forEach((each) => each.pause()),
     resume: () => both.forEach((each) => each.resume()),
     cut: () => current.cut(),
+    level: () => current.level(),
     next() {
       chosen = null;
       both.forEach((each) => each.next());
@@ -94,6 +97,17 @@ function pcmVoice(voice: () => BotVoice, { onChange, onTrouble }: LiveEvents): L
   let isClosed = false;
   let pending: { readonly id: string; readonly text: string } | null = null;
 
+  let meter: AnalyserNode | null = null;
+  const samples = new Float32Array(1024);
+
+  /** All sound goes through one meter to the speakers. */
+  function output() {
+    if (meter) return meter;
+    meter = new AnalyserNode(context, { fftSize: samples.length });
+    meter.connect(context.destination);
+    return meter;
+  }
+
   const isPlaying = () => sources.size > 0;
   const isBusy = () => clips.some(({ isWhole }) => !isWhole) || isPlaying();
 
@@ -101,7 +115,7 @@ function pcmVoice(voice: () => BotVoice, { onChange, onTrouble }: LiveEvents): L
     // An offline voice was already told how fast to speak.
     const rate = packOf(clip.voice.source) ? 1 : clip.voice.speed;
     const source = new AudioBufferSourceNode(context, { buffer, playbackRate: rate });
-    source.connect(context.destination);
+    source.connect(output());
     // Between sentences, the silence is the pause that the voice wants.
     const skipped = clip.from === null && !isPlaying() ? silenceBefore(buffer) : 0;
     const at = Math.max(free, context.currentTime + LEAD_S);
@@ -201,6 +215,11 @@ function pcmVoice(voice: () => BotVoice, { onChange, onTrouble }: LiveEvents): L
     next() {
       clips = [];
     },
+    level() {
+      if (!meter || !isPlaying() || isHeld) return 0;
+      meter.getFloatTimeDomainData(samples);
+      return Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length);
+    },
     close() {
       isClosed = true;
       this.cut();
@@ -264,6 +283,7 @@ function systemVoice(voice: () => BotVoice, { onChange, onTrouble }: LiveEvents)
     next() {
       heard = [];
     },
+    level: () => null,
     close() {
       this.cut();
     },

@@ -10,6 +10,7 @@ import type { Secrets } from '../secrets.js';
 import { complete, dueTime, finishedEvent, MINUTE, Plan, reevaluate, type State } from './plan.js';
 import { Source, type Sources } from './sources.js';
 
+const MAX_CHECKS = 4;
 const Revision = z.strictObject({ id: z.uuid(), version: z.int().positive() });
 const Action = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('list'), verify: z.boolean().optional() }),
@@ -28,12 +29,14 @@ type Options = {
 const stale = () => new HttpError(409, 'This reminder or conversation changed. Review it again.');
 const habit = (session: string, plan: Plan) => digest('remind', session, plan.timezone, plan.label.toLowerCase());
 const decode = (data: string) => JSON.parse(data) as State;
+const dateChanged = (plan: Plan, date: string | null) =>
+  plan.date !== date && !(plan.kind === 'prepare' && Date.parse(plan.date ?? '') === Date.parse(date ?? ''));
 
 export class Reminders {
   readonly #db: Db;
   readonly #owner: string;
   readonly #abort = new AbortController();
-  #running: Promise<void> | undefined;
+  readonly #running = new Map<string, Promise<void>>();
 
   constructor(private readonly options: Options) {
     this.#db = options.db;
@@ -47,6 +50,7 @@ export class Reminders {
         UNIQUE(owner,session,selection)
       ) STRICT;
       CREATE INDEX IF NOT EXISTS reminder_wake ON reminders(owner,next) WHERE next IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS reminder_local ON reminders(owner,next) WHERE next IS NOT NULL AND json_type(data,'$.plan.link') IS NULL;
       CREATE INDEX IF NOT EXISTS reminder_cleanup ON reminders(owner,undo_until) WHERE undo_until>0;
       CREATE INDEX IF NOT EXISTS reminder_notices ON reminders(owner) WHERE pending=1;
       CREATE TRIGGER IF NOT EXISTS forget_reminder_habits AFTER DELETE ON routine_suggestion_settings BEGIN
@@ -75,7 +79,7 @@ export class Reminders {
   #valid(bot: string, session: string, { source }: Plan): boolean {
     if (!this.options.owns(bot, session)) return false;
     if ('message' in source) {
-      return !!this.#db.prepare(`SELECT 1 FROM events WHERE seq=? AND kind IN ('chat_pending','turn_started','assistant_message')
+      return !!this.#db.prepare(`SELECT 1 FROM events WHERE seq=? AND kind IN ('chat_pending','turn_started','assistant_message','call_result')
         AND (session_id=? OR session_id IN (SELECT session_id FROM chat_tasks WHERE parent=?))`).get(source.message, session, session);
     }
     return !!this.#quote(bot, source);
@@ -100,16 +104,20 @@ export class Reminders {
     if (!active.some(data => habit(session, decode(data).plan) === recipe)) state.suggestedDays = [...new Set(dates.map((d) => new Date(d * 86400000).getUTCDay()))].sort();
   }
 
-  #update(row: Row, state: State, now: number, undo = false, notify = true) {
+  #update(row: Row, state: State, now: number, history: 'save' | 'keep' | 'clear', notify = true) {
     const before = decode(row.data);
+    const keep = Number(history === 'keep');
     const fresh = state.notice && (before.notice !== state.notice || before.plan.date !== state.plan.date);
-    const result = this.#db.prepare(`UPDATE reminders SET data=?, version=version+1, next=?, pending=?, previous=?, undo_until=?
+    const result = this.#db.prepare(`UPDATE reminders SET data=?, version=version+1, next=?, pending=?,
+      previous=CASE WHEN ? THEN previous ELSE ? END, undo_until=CASE WHEN ? THEN undo_until ELSE ? END
       WHERE owner=? AND id=? AND version=?`).run(JSON.stringify(state), state.next, state.notice && notify ? (fresh ? 1 : row.pending) : 0,
-      undo ? row.data : null, undo ? now + MINUTE : 0, this.#owner, row.id, row.version);
+      keep, history === 'save' ? row.data : null, keep, history === 'save' ? now + MINUTE : 0,
+      this.#owner, row.id, row.version);
     if (!result.changes) throw stale();
   }
 
-  async act(bot: string, session: string, input: unknown, signal: AbortSignal, now = Date.now()) {
+  async act(bot: string, session: string, input: unknown, signal: AbortSignal, at?: number) {
+    let now = at ?? Date.now();
     const action = Action.parse(input);
     if (!this.options.owns(bot, session)) throw stale();
     if (action.kind === 'choices') return this.options.secrets.redactDeep(await this.options.sources.choices(action.source, signal, now));
@@ -119,7 +127,8 @@ export class Reminders {
       if (!this.#valid(bot, session, plan)) throw stale();
       if (plan.link) {
         const current = await this.options.sources.check(plan.link, signal);
-        if (current.ended || current.date !== plan.date) throw new HttpError(409, 'This item changed. Reload the list and select it again.');
+        now = at ?? Date.now();
+        if (current.ended || dateChanged(plan, current.date)) throw new HttpError(409, 'This item changed. Reload the list and select it again.');
       }
       const due = dueTime(plan);
       const state: State = { plan, due, next: due };
@@ -134,7 +143,7 @@ export class Reminders {
         const saved = this.#db.prepare<[string,string,string],Row>('SELECT * FROM reminders WHERE owner=? AND session=? AND selection=?').get(this.#owner, session, selection);
         if (action.edit) {
           if (!saved || saved.id !== action.edit.id || saved.version !== action.edit.version) throw stale();
-          this.#update(saved, state, now, true);
+          this.#update(saved, state, now, 'save');
         } else {
           if (saved && !decode(saved.data).closed) throw new HttpError(409, 'Already saved. Edit the reminder in this chat.');
           if (saved) this.#db.prepare('DELETE FROM reminders WHERE id=?').run(saved.id);
@@ -153,13 +162,19 @@ export class Reminders {
         if (!row.previous || row.undo_until <= now) throw stale();
         const restored = decode(row.previous);
         if (restored.plan.link && !restored.closed) {
-          restored.next = now;
-          delete restored.checked;
+          const current = await this.options.sources.check(restored.plan.link, signal);
+          signal.throwIfAborted();
+          now = at ?? Date.now();
+          if (current.ended || dateChanged(restored.plan, current.date) || row.undo_until <= now || finishedEvent(restored, now)
+            || !this.options.active() || !this.#valid(bot, session, restored.plan)) throw stale();
+          restored.checked = now;
+          if (restored.notice === 'unavailable') delete restored.notice;
+          reevaluate(restored, now);
         }
-        this.#update(row, restored, now, false, false);
+        this.#update(row, restored, now, 'clear', false);
       } else if (action.kind === 'check') {
         if (!state.plan.link || state.closed) throw stale();
-        await this.#wake(row, now, signal);
+        await this.#wake(row, signal, at);
       } else {
         if (state.closed) throw stale();
         if (action.kind === 'done') complete(state, now);
@@ -178,7 +193,7 @@ export class Reminders {
           this.#db.prepare('INSERT OR IGNORE INTO routine_suggestion_dismissals VALUES (?)').run(habit(session, state.plan));
         }
         reevaluate(state, now);
-        this.#update(row, state, now, action.kind !== 'decline');
+        this.#update(row, state, now, action.kind === 'decline' ? 'clear' : 'save');
       }
     }
     if (!this.options.owns(bot, session)) throw stale();
@@ -190,10 +205,11 @@ export class Reminders {
         return state.plan.link && state.notice && state.notice !== 'unavailable' && (state.checked ?? 0) < now - 5 * MINUTE;
       });
       if (unverified.length) {
-        for (const row of unverified) await this.#wake(row, now, signal);
+        for (const row of unverified) await this.#wake(row, signal, at);
         rows = list();
       }
     }
+    now = at ?? Date.now();
     return this.options.secrets.redactDeep({ items: rows.flatMap((row) => {
       const state = decode(row.data);
       if ((state.closed && row.undo_until <= now && !state.proof) || finishedEvent(state, now) || !this.#valid(bot, session, state.plan)) return [];
@@ -215,7 +231,9 @@ export class Reminders {
     }) });
   }
 
-  async #wake(row: Row, now: number, signal: AbortSignal) {
+  async #wake(row: Row, signal: AbortSignal, at?: number) {
+    let now = at ?? Date.now();
+    let moved = false;
     const state = decode(row.data);
     const { plan } = state;
     if (!this.#valid(row.bot, row.session, plan)) {
@@ -226,13 +244,14 @@ export class Reminders {
       if (!this.#db.prepare('SELECT 1 FROM reminders WHERE id=? AND version=?').get(row.id, row.version)) return;
       try {
         const result = await this.options.sources.check(plan.link, signal);
+        now = at ?? Date.now();
         state.checked = now;
         if (result.ended) {
           state.closed = plan.kind === 'task' ? 'done' : 'stopped';
           if (plan.kind === 'task') state.proof = plan.link.id;
         } else {
           if (state.notice === 'unavailable') delete state.notice;
-          const moved = plan.date !== result.date && !(plan.kind === 'prepare' && Date.parse(plan.date ?? '') === Date.parse(result.date ?? ''));
+          moved = dateChanged(plan, result.date);
           if (moved) {
             if ((state.snooze ?? 0) <= now) delete state.snooze;
             state.previousDate = plan.date ?? null;
@@ -242,43 +261,45 @@ export class Reminders {
         }
       } catch {
         if (signal.aborted) return;
+        now = at ?? Date.now();
         state.notice = 'unavailable';
         state.next = this.options.sources.binding(plan.link)?.key === plan.link.binding ? now + 30 * MINUTE : null;
         if ((state.snooze ?? 0) > now || (plan.quiet && isQuiet(plan.quiet, new Date(now)))) delete state.notice;
-        if (this.options.active()) this.#update(row, state, now);
+        if (this.options.active()) this.#update(row, state, now, 'keep');
         return;
       }
     }
     if (!this.options.active() || signal.aborted || !this.#valid(row.bot, row.session, plan)) return;
     reevaluate(state, now);
     if (state.closed === 'stopped') this.#db.prepare('DELETE FROM reminders WHERE id=? AND version=?').run(row.id, row.version);
-    else this.#update(row, state, now);
+    else this.#update(row, state, now, moved || state.closed ? 'clear' : 'keep');
   }
 
-  tick(now = Date.now()) {
-    if (this.#running || !this.options.active() || this.#abort.signal.aborted) return;
+  tick(at?: number) {
+    const now = at ?? Date.now();
+    if (!this.options.active() || this.#abort.signal.aborted) return;
     const expired = this.#db.prepare<[string,number],Row>('SELECT * FROM reminders WHERE owner=? AND undo_until>0 AND undo_until<=? LIMIT 32').all(this.#owner, now);
     for (const row of expired) {
       if (decode(row.data).closed) this.#db.prepare('DELETE FROM reminders WHERE id=?').run(row.id);
       else this.#db.prepare('UPDATE reminders SET previous=NULL,undo_until=0 WHERE id=?').run(row.id);
     }
-    const rows = this.#db.prepare<[string,number],Row>('SELECT * FROM reminders WHERE owner=? AND next<=? ORDER BY next LIMIT 32').all(this.#owner, now);
-    if (!rows.length) return;
-    this.#running = this.#run(rows, now).catch(() => this.options.failed()).finally(() => { this.#running = undefined; });
-  }
-
-  async #run(rows: Row[], now: number) {
-    for (const row of rows) {
+    // A backlog of Google reads must not hide due local rows behind the batch limit.
+    const local = this.#db.prepare<[string,number],Row>(`
+      SELECT * FROM reminders WHERE owner=? AND next<=? AND json_type(data,'$.plan.link') IS NULL ORDER BY next LIMIT 32
+    `).all(this.#owner, now);
+    const remote = this.#running.size < MAX_CHECKS ? this.#db.prepare<[string,number,number],Row>(`
+      SELECT * FROM reminders WHERE owner=? AND next<=? AND json_type(data,'$.plan.link') IS NOT NULL ORDER BY next LIMIT ?
+    `).all(this.#owner, now, MAX_CHECKS).filter(row => !this.#running.has(row.id)).slice(0, MAX_CHECKS - this.#running.size) : [];
+    for (const row of [...local, ...remote]) {
       if (this.#abort.signal.aborted || !this.options.active()) return;
-      try {
-        await this.#wake(row, now, this.#abort.signal);
-      } catch (error) {
+      const work = this.#wake(row, this.#abort.signal, at).catch(error => {
         if (!(error instanceof HttpError)) this.options.failed();
-      }
+      }).finally(() => this.#running.delete(row.id));
+      this.#running.set(row.id, work);
     }
   }
 
-  settled() { return this.#running; }
+  async settled() { await Promise.all(this.#running.values()); }
   close() { this.#abort.abort(); return this.settled(); }
 
   claim(now = Date.now()) {

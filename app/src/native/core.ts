@@ -47,6 +47,8 @@ export interface NativeOptions {
   onTrouble(error: unknown): void;
   onNews(news: News): void;
   onBotCreated?(): void;
+  /** A Bot's change to a setting may run now. */
+  onSettingRequested?(): void;
   /** Includes stopped turns and routines. During replay, report the first batch with endings and coalesce the rest. */
   onTurnEnded(): void;
 }
@@ -72,10 +74,13 @@ export interface CreatedBot extends BotDesign {
 }
 
 interface Link {
+  cancel?: () => Promise<void>;
   chat: Chat;
   history: { readonly lastSeq: number | null; turns?: "reported" | "pending" } | null;
   readonly deciding: Set<string>;
   readonly creating: Set<string>;
+  readonly changing: Set<string>;
+  readonly moving: Set<string>;
 }
 
 const LOADING = { phase: "loading" } as const;
@@ -123,8 +128,9 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
       const asked = chat.items.find((item) => item.id === event.callId && item.kind === "approval" && item.state === "open");
       if (asked) return { kind: "approval", text: firstLine(asked) };
     }
-    if (event.kind !== "turn_ended" || event.status === "cancelled") continue;
+    if ((event.kind !== "turn_ended" && event.kind !== "call_result") || event.status === "cancelled") continue;
     if (event.status === "failed") return { kind: "failure", text: event.reason };
+    if (event.kind === "call_result" && !event.text) continue;
     const said = chat.items.findLast((item) => (item.kind === "text" && item.from === "bot" && !item.id.startsWith("draft:")) || item.kind === "question");
     return said ? { kind: "reply", text: firstLine(said) } : null;
   }
@@ -135,7 +141,7 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
 export const withoutMessage = (draft: string, text: string): string =>
   draft.trim() === text ? "" : `\n${draft}\n`.replace(`\n${text}\n`, "\n").slice(1, -1);
 
-export function createNative({ shell, saved, hasSession, routineSuggestions, onRefused, onArrived, onTrouble, onNews, onTurnEnded, onBotCreated }: NativeOptions): NativeCore {
+export function createNative({ shell, saved, hasSession, routineSuggestions, onRefused, onArrived, onTrouble, onNews, onTurnEnded, onBotCreated, onSettingRequested }: NativeOptions): NativeCore {
   const links = new Map<string, Link>();
   const undelivered = new Set<string>();
   const refused = new Map<string, { readonly message: Outgoing; readonly full: string }>();
@@ -220,16 +226,23 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
         finishHistory(link);
         link.deciding.clear();
         link.creating.clear();
+        link.changing.clear();
+        link.moving.clear();
         break;
       case "events": {
         for (const event of update.events) {
           if (event.kind === "turn_started" || event.kind === "chat_pending") arrived(event.turnId);
           if (event.kind === "tool_call" && event.tool === "create_bot") link.creating.add(event.callId);
           if (event.kind === "tool_result" && link.creating.delete(event.callId) && event.status === "ok") onBotCreated?.();
+          if (event.kind === "tool_call" && (event.tool === "change_setting" || event.tool === "request_setting_change")) link.changing.add(event.callId);
+          // The Bot is on its new computer only when the call is over.
+          if (event.kind === "tool_call" && event.tool === "use_cloud_computer") link.moving.add(event.callId);
+          if (event.kind === "tool_result" && link.moving.delete(event.callId)) onSettingRequested?.();
+          if (event.kind === "tool_started" && link.changing.delete(event.callId)) onSettingRequested?.();
         }
         link.chat = addEvents(link.chat, update.events);
         const { history } = link;
-        if (update.events.some(({ kind }) => kind === "turn_ended")) {
+        if (update.events.some(({ kind }) => kind === "turn_ended" || kind === "call_result")) {
           // Show files promptly even if replay stalls. Later chunks share one final workspace scan.
           if (history?.turns) history.turns = "pending";
           else {
@@ -258,13 +271,17 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
 
   function follow(id: string, start: Shell["follow"]) {
     if (links.has(id)) return;
-    const link: Link = { chat: emptyChat, history: { lastSeq: null }, deciding: new Set(), creating: new Set() };
+    const link: Link = { chat: emptyChat, history: { lastSeq: null }, deciding: new Set(), creating: new Set(), changing: new Set(), moving: new Set() };
     links.set(id, link);
-    start(id, (update) => onUpdate(id, link, update)).catch(onTrouble);
+    start(id, (update) => onUpdate(id, link, update)).then((cancel) => {
+      if (links.get(id) !== link) return cancel?.();
+      link.cancel = cancel;
+    }).catch(onTrouble);
   }
 
   function unfollow(id: string) {
     routineSuggestions?.invalidate(id);
+    links.get(id)?.cancel?.().catch(onTrouble);
     links.delete(id);
   }
 
@@ -327,7 +344,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
         routineSuggestions?.invalidate();
         undelivered.clear();
         refused.clear();
-        links.clear();
+        for (const id of links.keys()) unfollow(id);
         resets++;
         deleted.clear();
         listing = listing && withRoutines(listing, ({ botId }) => botId === null);
@@ -363,12 +380,13 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
       );
     },
     stopForMessage(botId, messageId) {
-      const request = () => links.get(botId)?.chat.active?.find(item => item.messageId === messageId);
-      const turnId = request()?.turnId;
-      if (!turnId) return undefined;
+      // A call can leave a request and a question on its side.
+      const requests = () => links.get(botId)?.chat.active?.filter(item => item.messageId === messageId).map(({ turnId }) => turnId) ?? [];
+      const asked = requests();
+      if (!asked.length) return undefined;
       return () => {
         // A menu can outlive its turn, or even the conversation.
-        if (request()?.turnId === turnId) shell.stopTurn({ botId, turnId }).catch(onTrouble);
+        for (const turnId of requests()) if (asked.includes(turnId)) shell.stopTurn({ botId, turnId }).catch(onTrouble);
       };
     },
     stop(id) {

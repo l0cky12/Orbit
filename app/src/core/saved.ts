@@ -70,8 +70,8 @@ const teammateMessage = object<TeammateMessage>({ to: text, priority: flag }, {}
 export const item = byKind<Item>({
   time: object({ id, kind: oneOf(["time"]), label: text }, { at: number }),
   note: object({ id, kind: oneOf(["note"]), label: text }, {}),
-  event: object({ id, kind: oneOf(["event"]), icon, lead: text }, { detail: text, callId: text }),
-  text: object({ id, kind: oneOf(["text"]), from: sender, md: text }, { reaction: text, replyTo: text, author: text }),
+  event: object({ id, kind: oneOf(["event"]), icon, lead: text }, { detail: text, callId: text, working: flag }),
+  text: object({ id, kind: oneOf(["text"]), from: sender, md: text }, { reaction: text, replyTo: text, author: text, turnId: text, replyable: flag }),
   question: object<Omit<QuestionItem, "card">>(
     { id, kind: oneOf(["question"]), title: text, options: list(text), state: oneOf(["open", "answered", "skipped"]) },
     { subtitle: text, multi: flag, other: flag, answer: list(number), otherText: text },
@@ -88,7 +88,7 @@ export const item = byKind<Item>({
       id, kind: oneOf(["approval"]), app: text, icon, title: text, rule: text,
       state: oneOf(["open", "processing", "allowed", "denied", "stopped"]),
     },
-    { calendar: object({ account: text, target: text, start: text, end: text, edit: flag }, {}), body: text, detail: text, vaultForm, always: flag, expanded: flag, at: number, teammateMessage, pageCall },
+    { calendar: object({ account: text, target: text, start: text, end: text, edit: flag }, {}), body: text, detail: text, vaultForm, always: flag, expanded: flag, at: number, teammateMessage, pageCall, callTurn: text },
   ),
   draft: object(
     { id, kind: oneOf(["draft"]), app: text, icon, title: text, body: text, action: text, state: oneOf(["open", "editing", "sent", "discarded"]) },

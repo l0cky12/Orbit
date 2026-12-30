@@ -3,7 +3,7 @@
 use std::{
     io::{self, Cursor},
     path::{Path, PathBuf},
-    process::Stdio,
+    process::{Output, Stdio},
     time::Duration,
 };
 
@@ -16,7 +16,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-use super::{Answer, child, complaint, no_recorder, on_path, plain, sound::BYTES_PER_SECOND};
+use super::{Answer, child, complaint, no_recorder, on_path, plain, sound::{BYTES_PER_SECOND, rms}};
 
 #[cfg(unix)]
 use super::programs::Group;
@@ -217,10 +217,45 @@ pub(super) async fn open_input(search: &[PathBuf], wanted: &[String], echo_cance
     Err(trouble.unwrap_or_else(no_recorder))
 }
 
+const DIAGNOSTIC_BYTES: usize = 4096;
+
+async fn diagnostic_tail(mut stderr: impl AsyncRead + Unpin) -> io::Result<Vec<u8>> {
+    let mut tail = Vec::with_capacity(DIAGNOSTIC_BYTES);
+    let mut bytes = [0; DIAGNOSTIC_BYTES];
+    loop {
+        let count = stderr.read(&mut bytes).await?;
+        if count == 0 {
+            return Ok(tail);
+        }
+        tail.drain(..(tail.len() + count).saturating_sub(DIAGNOSTIC_BYTES));
+        tail.extend_from_slice(&bytes[..count]);
+    }
+}
+
+struct RecorderProcess {
+    child: Child,
+    diagnostics: JoinHandle<io::Result<Vec<u8>>>,
+}
+
+impl RecorderProcess {
+    async fn finish(&mut self) -> Answer<Output> {
+        let status = self.child.wait().await.map_err(plain)?;
+        let stderr = (&mut self.diagnostics).await.map_err(plain)?.map_err(plain)?;
+        Ok(Output { status, stderr, stdout: vec![] })
+    }
+}
+
+impl Drop for RecorderProcess {
+    fn drop(&mut self) {
+        // A cancelled call or a timeout must not leave a detached pipe reader.
+        self.diagnostics.abort();
+    }
+}
+
 pub(super) struct Input {
     #[cfg(unix)]
     group: Group,
-    recorder: Child,
+    recorder: RecorderProcess,
     first: Cursor<Vec<u8>>,
     stdout: ChildStdout,
     echo: Option<Echo>,
@@ -236,12 +271,14 @@ impl Input {
         #[cfg(unix)]
         let group = Group::of(&recorder);
         let mut stdout = recorder.stdout.take().expect("stdout is piped");
+        let stderr = recorder.stderr.take().expect("stderr is piped");
+        let mut recorder = RecorderProcess { child: recorder, diagnostics: tokio::spawn(diagnostic_tail(stderr)) };
         let mut sound = Vec::with_capacity(4096);
         let opening = async {
             if stdout.read_buf(&mut sound).await.map_err(plain)? > 0 {
                 return Ok(recorder);
             }
-            Err(complaint(&recorder.wait_with_output().await.map_err(plain)?))
+            Err(complaint(&recorder.finish().await?))
         };
         let recorder = timeout(limit, opening).await.map_err(|_| "no sound arrived")??;
         Ok(Self {
@@ -278,7 +315,13 @@ impl Input {
     pub(super) async fn read(&mut self, bytes: &mut [u8]) -> Answer<usize> {
         let read = timeout(FIRST_SOUND_WITHIN, (&mut self.first).chain(&mut self.stdout).read(bytes)).await;
         match read {
-            Ok(Ok(0)) => Err("The microphone stopped during the call".into()),
+            Ok(Ok(0)) => {
+                let reason = "The microphone stopped during the call";
+                match timeout(Duration::from_millis(250), self.recorder.finish()).await {
+                    Ok(Ok(output)) => Err(format!("{reason}. {}", complaint(&output))),
+                    _ => Err(reason.into()),
+                }
+            }
             Ok(Ok(count)) => Ok(count),
             Ok(Err(error)) => Err(format!("The microphone stopped during the call. {error}")),
             Err(_) => Err("No audio is arriving from the microphone".into()),
@@ -343,7 +386,7 @@ impl Echo {
 }
 
 pub struct Recording {
-    recorder: Child,
+    recorder: RecorderProcess,
     #[cfg(unix)]
     group: Group,
     sound: JoinHandle<io::Result<Vec<u8>>>,
@@ -352,7 +395,7 @@ pub struct Recording {
 impl Recording {
     pub async fn stop(self) -> Answer<Vec<u8>> {
         let Self {
-            recorder,
+            mut recorder,
             #[cfg(unix)]
             group,
             sound,
@@ -360,7 +403,7 @@ impl Recording {
         let ended_early = sound.is_finished();
         #[cfg(unix)]
         drop(group);
-        let closing = async { Ok((recorder.wait_with_output().await.map_err(plain)?, sound.await.map_err(plain)?.map_err(plain)?)) };
+        let closing = async { Ok((recorder.finish().await?, sound.await.map_err(plain)?.map_err(plain)?)) };
         let closed: Answer<_> = timeout(RECORDER_CLOSES_WITHIN, closing).await.map_err(|_| "The microphone did not close")?;
         let (output, mut sound) = closed?;
         if ended_early && (sound.len() as u64) < LONGEST_RECORDING {
@@ -376,9 +419,7 @@ async fn collect_sound(mut stdout: impl AsyncRead + Unpin, mut sound: Vec<u8>, l
         let mut measured = 0;
         loop {
             for frame in sound[measured..].chunks_exact(LEVEL_BYTES) {
-                let samples = frame.as_chunks::<2>().0;
-                let squares: f64 = samples.iter().map(|sample| (f64::from(i16::from_le_bytes(*sample)) / 32768.0).powi(2)).sum();
-                levels((squares / samples.len() as f64).sqrt() as f32);
+                levels(rms(frame));
                 measured += LEVEL_BYTES;
             }
             if stdout.read_buf(&mut sound).await? == 0 {
@@ -394,6 +435,27 @@ async fn collect_sound(mut stdout: impl AsyncRead + Unpin, mut sound: Vec<u8>, l
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn diagnostics_keep_only_the_last_bytes() {
+        let mut messages = vec![0; 1024 * 1024];
+        messages.extend_from_slice(b"final message");
+        assert_eq!(diagnostic_tail(&messages[..]).await.unwrap(), messages[messages.len() - DIAGNOSTIC_BYTES..]);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn recorder_diagnostics_do_not_block_later_frames() {
+        let script = "printf ab; head -c 1048576 /dev/zero >&2; printf cd; echo >&2; echo 'Device lost' >&2; exit 1";
+        let mut input = Input::open(Path::new("/bin/sh"), &["-c".into(), script.into()], FIRST_SOUND_WITHIN).await.unwrap();
+        let mut frames = [0; 4];
+        let mut read = 0;
+        while read < frames.len() {
+            read += input.read(&mut frames[read..]).await.unwrap();
+        }
+        assert_eq!(&frames, b"abcd");
+        assert!(input.read(&mut frames).await.unwrap_err().ends_with("Device lost"));
+    }
 
     #[tokio::test]
     async fn levels_include_opening_bytes_and_keep_audio_intact() {

@@ -11,9 +11,11 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 #### Desktop app
 
+- **Set up browser** downloads Google Chrome for the Bots on Linux and keeps it up to date, so web pages and Google Meet work without a browser of your own
 - Skydocked as a native Linux app, with several Bots, a details pane, search, and dark and light themes ([#11], [#13])
 - Nine accent colors as swatches in the settings, and a **Compact** chat density next to the usual **Cozy** one
 - First-run setup with one Bot, the Chief of Staff, which asks for your name and then what you want to call it
+- **Default bot** in **Settings > Bot**. Skydocked opens on this Bot each time, also after you close the window to the tray. It starts as the Chief of Staff
 - Quick Chat window in four layouts, opened with a global shortcut, the tray, or `orbit --quick-chat` ([#13])
 - Tray icon and desktop notifications ([#13])
 - **Open at login** in the settings, which starts Skydocked in the tray
@@ -26,9 +28,9 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Library with the files in the workspace of `agentd`, which you can search, preview, save to your Downloads folder, and delete
 - Routines window with run history, approvals, and stop, connected to `agentd` ([#17], [#24])
 - Schedule builder in the routine dialog, which shows the next five runs before you save
-- **Settings > Vault** for API keys, website logins with 2FA codes, contacts, and payment cards, which Bots use without asking. It tests keys, imports `.env` files and exports of 1Password, Bitwarden, and Chrome, and makes an encrypted backup. The iPhone app has it too
+- **Settings > Vault** for API keys, website logins with 2FA codes, contacts, and payment cards for your Bots. A card always asks before a command or a file gets a value from it, and Bots do not see the user name of a login. It tests keys, imports `.env` files and exports of 1Password, Bitwarden, and Chrome, and makes an encrypted backup. The iPhone app has it too
 - Gmail, Google Calendar, Sheets, Docs, and Sites in **Connect apps**, with several accounts for each and one sign-in for each account
-- [Google Meet](docs/google-meet.md) in a local Bot’s chat. Paste a link to send the Bot to a call, save notes from captions on your computer and optionally answer `@Bot` questions in Meet chat
+- [Google Meet](docs/google-meet.md) in a local Bot’s chat. Paste a link and ask the Bot to join. It takes notes from the captions, answers in the Meet chat when someone says or types its name, and posts its notes in your chat after the call. It works in the background without a browser window, and leaves when everyone else has left
 - Slack in **Connect apps**, with several workspaces over Socket Mode or the Events API. A message, a mention, or a reaction can start a routine, and a routine can post its reply to a channel that you allow. Everything else that a Bot posts waits for your approval
 - Group rooms start in **Auto**. The Bots decide who should answer each message. Use `@` to ask one or more Bots directly in any mode, and send the next message without waiting
 - Choose **Who replies** on desktop or mobile. **Everyone** lets each Bot answer separately. **Speaker** lets one Bot combine the others’ answers. You can also type "only Pip respond to me" or "everyone respond"
@@ -36,12 +38,16 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Sections in the sidebar for Bots and rooms, which you create, rename, move, fold and delete with a right-click
 - Pills above the message field for the background workers of a Bot, with their state, their result, approvals, and **Stop**
 - Search results that open the conversation at the message ([#22])
+- Tell a Bot "make this my default Bot" or "use the dark theme", and it changes the setting and offers **Undo**. A Bot can change the default Bot, pins, the look, the send key and the sound. It asks first to change notifications or a Bot's name, or when its chat read something from outside. It cannot change permissions
+- Tell a Bot "connect my Hetzner account" or "create a cloud computer". Skydocked shows its own masked form for the key and checks it, and the Bot learns only whether it works. A card always shows the price before anything is created
+- Tell a Bot "use my cloud computer dev", and its chat moves there and goes on while your computer is off. A masked form asks for the API key of the model there. **Bring back** in the menu of the Bot undoes it
+- **Make default bot** in the menu of a Bot. A routine that has no Bot goes to the default Bot
 - Masked forms in the chat for a password, an API key, or a sign-in that a Bot needs, which save it in the keychain and tell the Bot only its name
 - The Ctrl K palette opens skills in Connect apps or in Settings, and routines in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])
 - **Preview** on HTML and SVG code blocks, which shows the result in a sandboxed panel beside the chat, with its source, **Copy**, and **Download**
 - Instructions and a default model for each Bot in **Manage**, and facts that a Bot saves in its own chat stay with that Bot
-- **BYO Cloud** in the settings: create, start, stop, connect to, and destroy a Skydocked box in your own Fly.io or Hetzner account, with its state and cost. The API tokens stay in the keychain of the computer
+- **BYO Cloud** in the settings: create, start, stop, connect to, and destroy a Skydocked box in your own Fly.io or Hetzner account, with its state and cost. The API tokens stay in the keychain of the computer. The image of the box is public, so **Create box** works without any setup
 - **Backup and import** in the settings: save a conversation as a web page, save every conversation in one file, and keep an imported file as read-only copies ([#70])
 - Select, find duplicates, export, and import in the settings, under **Memory**. An import shows which facts are new before it adds them
 - Filters and search in the activity log, by kind, by how an approval was decided, and by text
@@ -63,9 +69,11 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Clean up transcripts** in the settings, which lets a model fix the punctuation, numbers, lists, and spoken corrections of a dictation. It is off until you turn it on, and it never sends the sound
 - **Play** beside **Copy** on a reply, which reads it aloud with an offline voice, a system voice, xAI, Gemini, ElevenLabs or Deepgram
 - Calls answer with the first sentence while the Bot writes the rest, and stay out of the chat. A finished call leaves one line with its length and a report, which the Bot also uses for later messages and calls
+- Work that you ask for on a call goes on after you hang up. The chat shows that the Bot is still busy, with a **Stop** button, and then gets the full result as a message that search finds, and a notification tells you. The same holds when the connection drops, the window closes or Skydocked restarts
+- A call is a small island at the top of the chat, which opens into a full view of the Bot. The waveform and the face move with the real sound of both voices, and a question that needs your approval shows in the open call. The computer's own voice does not tell how loud it is, so the face then moves on its own
 - A voice for each Bot, chosen in its side panel or during a call, with samples and the icons of the Bots that use it. Bots you already had keep their voice
 - Voices on your own computer from Piper, KittenTTS and Kokoro, which now has 26 US and UK voices, with a recommendation for your computer in the **Voice** settings
-- Hands-free calls in a Bot’s chat, which start at once after the first one, with interruptions, changes to work that already runs, mute and a local-only option for installed Ollama models. Calls and Play use the voice of the Bot
+- Hands-free calls in a Bot’s chat, which start at once after the first one, with interruptions, changes to work that already runs, a labelled **Mute** button (Ctrl D) that also works while the call connects, and a local-only option for installed Ollama models. Calls and Play use the voice of the Bot
 - **Skydocked Cloud** in the settings: sign in, choose a plan, see how many boxes it has left, and create, open, restart, and delete boxes that Skydocked runs for you. It needs the address of a Skydocked Cloud in `cloudUrl`, and there is no public one yet
 - Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])
 - **Boxes** in the settings: run Bots in Debian 13 desktops on your own Docker host or Proxmox VM, which keep working while your computer is off. `scripts/proxmox-box-host.sh` prepares the VM
@@ -77,7 +85,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Group rooms and the pills for background workers on the iPhone
 - Hold a message in a chat to open **Copy**, **Copy as Markdown**, **Send again**, and **Ask again**
 - Create, edit, and delete routines on the iPhone, with a schedule builder that shows the next five runs
-- Notifications on the iPhone for replies, routines, and approval cards, with quiet hours and a switch for each Bot. They come through Apple with a paid account, and through the free ntfy app with a sideloaded Skydocked
+- Notifications on the iPhone for replies, routines, and approval cards, with quiet hours and a switch for each Bot. What happens in quiet hours arrives as one message when they end, and a routine with nothing to report stays silent. They come through Apple with a paid account, and through the free ntfy app with a sideloaded Skydocked
 - **Ask Skydocked** and **Send to Bot** for Siri, Shortcuts, and the iPhone share sheet, and `orbit://` links to a Bot, a chat, or a card
 - Search and filter chips in the **Activity** sheet of an iPhone chat
 - **Library** in the settings of the iPhone app, to search, preview, share, and delete the files in the workspace
@@ -88,12 +96,15 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 #### Daemon and command line
 
 - Fewer tokens for the same work: Bots ask for independent reads together, look up exact lines in a file, and get a skill you pick without an extra model call
+- Less text sent twice: a page that a Bot reads again sends only what changed, and a skill you pick again is not repeated. A search with the wrong letter case shows the likely lines instead of a long file, and Bots can add up a spreadsheet column without reading every cell
+- Quoted edits such as `In notes.md change "Friday" to "Monday"` finish in about half the time. Bots change one exact match in a file instead of writing the whole file again
 - `agentd`, a local daemon that keeps conversations in SQLite and continues open turns after a crash ([#1])
 - `agentctl`, a command-line client for messages, approvals, scheduled jobs, and memories ([#1])
 - Tools that read, list, and write files in one workspace folder, and run commands inside bubblewrap ([#1])
 - Approval before every file write, command, and saved memory, and before MCP tools that you did not mark as safe ([#1])
 - Rules per tool that run it without asking, ask first, or never run it, and an approval history that shows which decisions a rule made, at `/v1/tools` and `/v1/approvals/history`
 - MCP servers that run as local programs ([#1])
+- **Add a custom app** opens a form inside **Apps**, and Skydocked finds out by itself whether a server needs a browser sign-in
 - Connector health in **Connect apps**: a status badge, how long the last check took, **Check now**, **Reconnect**, and the latest tool errors of each server, without keys
 - Tailscale connects with a sign-in in the browser, with no key and no Tailscale on the computer. Skydocked joins each tailnet as a device of its own, and you can add several accounts and choose the default. A Tailscale connector from an earlier version asks you to connect an account
 - Stop for the active turn, which also ends the commands it started ([#10])

@@ -10,7 +10,6 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `vault.enc` | The entries of the Vault, encrypted. The key is in the Secret Service, or in `keychain/`. |
 | `secrets.json` | The API keys of providers, the Google client, and your connectors. Optional. Must have mode `0600`. |
 | `google-accounts.json`, `google-accounts-<client hash>.json` | Google accounts, their services, and each service’s default account. The packaged Google client has a separate file and keychain entries. Tokens stay in the keychain. |
-| `google-sharing.json` | Permission to send built-in Google data to each model provider in this daemon home. Stores default recipient IDs separately from explicit choices. A missing file enables listed providers by default. If Skydocked cannot read or initialize the file, sharing stays off. Repair the file or its permissions and restart Skydocked. A changed server needs a new choice. |
 | `google-meet/` | Chrome profiles for [Google Meet](google-meet.md). Each Bot has its own saved profile. Guest profiles last for one call. |
 | `vault-in-use` | A marker for older forms. Skydocked removes it after moving those forms into `vault.enc`. |
 | `slack-workspaces.json` | The Slack workspaces and their delivery channels, without any token. The daemon writes it. |
@@ -35,17 +34,17 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 |---|---|---|
 | `workspace` | `workspace` | The directory for file tools and commands. A relative path starts at the home. It must not contain the home. |
 | `port` | `7717` | The local port. `0` picks a free one. |
-| `approvalReviewer` | Current model | Optional `{ "provider": "...", "model": "..." }`. Permissions can override the reviewer while the daemon runs. Skill sorting still uses this configuration. |
+| `approvalReviewer` | Current model, or Sonnet for a Bot on Claude Haiku | Optional `{ "provider": "...", "model": "..." }`. Permissions can override the reviewer while the daemon runs. Skill sorting still uses this configuration. |
 | `provider` | Claude | The model service that answers. See the table below. |
 | `maxModelCallsPerTurn` | `50` | A turn fails after this many model calls. |
 | `compactAtTokens` | `150000` | A new turn starts with a summary when the conversation has reached this size. |
 | `memoryTokenBudget` | `8000` | The most memory the daemon stores and adds to a prompt, estimated as four characters for each token. |
-| `commandTimeoutMs` | `60000` | The default and the longest time for one command. |
+| `commandTimeoutMs` | `60000` | The default and the longest time for one command, up to 2,147,483,647 milliseconds. |
 | `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
-| `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. |
+| `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. You need to set it only to use an image of your own. |
 | `publicUrl` | none | The address at which the internet reaches this daemon, such as `https://box.example.ts.net`. Skydocked shows it in webhook addresses. See [Receive webhooks](#receive-webhooks). |
 | `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
-| `browser.path` | The first Chromium or Google Chrome on `PATH` | The absolute path of the Chromium that Bots browse with. |
+| `browser.path` | The Chrome that Skydocked downloaded, or else the first Chromium or Google Chrome on `PATH` | The absolute path of the Chromium that Bots browse with. With a path here, Skydocked downloads no browser. |
 | `browser.idleMs` | `600000` | A page that is not used for this long closes. Chromium stops with the last page. |
 | `skillCatalogs` | `[]` | Up to eight more GitHub repositories for [skill packs and bot templates](#skill-packs-and-bot-templates). Give each as `owner/repository`. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
@@ -141,7 +140,7 @@ The `auth` of a remote server has one of three types:
 
 | Type | Keys | Use |
 |---|---|---|
-| `none` | | The server is open. |
+| `none` | | The server is open. If it answers with 401, the daemon changes the type to `oauth`, and the connector needs a sign-in. |
 | `token` | `token`, `header` | The daemon sends the token in `Authorization` as a Bearer token. In any other `header`, it sends the token alone. |
 | `oauth` | `clientId`, `clientSecret`, `scope` | You sign in with the browser. Without a client ID, the daemon registers itself with the service. |
 
@@ -205,12 +204,12 @@ The table describes a user-started chat in Auto-review. Safe tools and allowed a
 | `web_search` | safe | `query`, up to 500 characters. Skydocked sends the search terms to Bing. |
 | `read_file` | safe | `path`, and `containing` for only the lines that have this exact text |
 | `list_files` | safe | `path` |
-| `write_file` | auto-review | `path`, `content` |
+| `write_file` | auto-review, and always asks with a Vault value | `path`, and either `content` for the whole file or `find` and `replace` for one exact match |
 | `ask_question` | safe | `questions`, 1 to 8, each with `id`, `prompt`, 1 to 9 `options` of `{id, label, style?}`, `select?`, `allowCustom?` |
-| `run_command` | simple reads allowed, otherwise auto-review | `program`, `args`, `cwd`, `env`, `timeoutMs` |
-| `run_command_with_network` | auto-review | Same arguments as `run_command`. Scheduled runs ask by default. |
+| `run_command` | simple reads allowed, otherwise auto-review. Always asks with a Vault value | `program`, `args`, `cwd`, `env`, `timeoutMs` |
+| `run_command_with_network` | auto-review, and always asks with a Vault value | Same arguments as `run_command`. Scheduled runs ask by default. |
 | `browser_open` | auto-review | `url`, which starts with `http://` or `https://` |
-| `browser_read` | safe | `from`, the line to start at, optional |
+| `browser_read` | safe | `from`, the line to start at, optional. Without it, a repeated read can return only the lines that changed. |
 | `browser_click` | auto-review | `site`, `element`, `label` |
 | `browser_type` | auto-review | `site`, `element`, `label`, `text`, and `submit` to press Enter afterwards |
 | `browser_sign_in` | auto-review | `site`, and `username`, `password`, or both. Each is a field, as `element` and `label`. |
@@ -218,7 +217,14 @@ The table describes a user-started chat in Auto-review. Safe tools and allowed a
 | `memory_write` | auto-review | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters |
 | `memory_forget` | auto-review | `fact`, the exact text, and its `subject` if it has one |
 | `memory_recall` | safe | `query`, `category`, `subject`, `limit`, all optional |
+| `list_computers` | safe | |
+| `connect_cloud` | always asks, with a form | `cloud`, `fly` or `hetzner` |
+| `create_cloud_computer` | always asks, with the price | `cloud`, `name`, `region`, `size` |
+| `use_cloud_computer` | always asks, with a form | `bot`, `cloud`, `computer`, `provider`, `model` |
 | `list_teammates` | safe | |
+| `read_settings` | safe | |
+| `change_setting` | safe, and always asks after the chat held text from outside | `change`, with `setting` and `bot` or `value`. The settings are `primary_bot`, `bot_pinned`, `theme`, `accent`, `density`, `send_key` and `sound`. |
+| `request_setting_change` | always asks | `change`, with `setting` `notifications` or `bot_name`, and `value` |
 | `send_to_agent` | safe | `to`, `message`, `priority` |
 | `read_transcript` | safe | `agent`, `limit` |
 | `spawn_subagent` | safe | `title`, `task` |
@@ -232,12 +238,15 @@ The table describes a user-started chat in Auto-review. Safe tools and allowed a
 | `mcp__orbit-slack__list_channels`, `read_messages`, `search_messages`, `post_message` | auto-review | `workspace` and the fields of the tool. The daemon offers them when a workspace is connected. |
 | `write_page`, `edit_page`, `read_page`, `list_pages` | safe | See [Pages](pages.md#tools) |
 | `draft_external_message` | safe | `gmail` or `slack`. It makes a card and never sends. See [Draft & Send cards](#draft--send-cards). |
+| `join_meeting` | auto-review | `link` of a Google Meet call and `replies`, which lets people in the call talk to the Bot. On Linux only. See [Google Meet](google-meet.md#join-from-the-chat). |
+| `control_meeting` | safe | `action`, which is `leave`, `mute` or `unmute` |
+| `read_meeting_notes` | safe | Optional `id` of a past call |
 | `mcp__<server>__<tool>` | auto-review | Set by the server or connector |
 
 A memory category is `user_profile`, `world`, `behavior`, or `workstream`. A new fact without a category gets `world`.
 `remember` is the old name of `memory_write`. It takes only `fact`. The daemon still runs it for a session that was offered it, but does not offer it to new sessions.
 
-With `containing`, `read_file` searches the whole file, up to 4 MB, and returns the number of matches, line 1, and each matching line with its number. If nothing matches and the file fits in `outputLimitBytes`, it returns the whole file. The search tells upper and lower case apart. It refuses a longer file, and a file that is not UTF-8 text, because it could miss lines. It searches the text after redaction, so it cannot find a secret.
+With `containing`, `read_file` searches the whole file, up to 4 MB, and returns the number of matches, line 1, and each matching line with its number. If nothing matches and the file fits in `outputLimitBytes`, it returns the whole file. The search tells upper and lower case apart. If a file of 8,000 characters or more has the text only in another letter case, it returns those lines as possible matches. It refuses a longer file, and a file that is not UTF-8 text, because it could miss lines. It searches the text after redaction, so it cannot find a secret.
 
 `run_command` starts one program without a shell, inside bubblewrap.
 The program sees only the workspace, the system programs in `/usr`, some read-only settings from `/etc`, and an empty `/tmp`. A program that keeps its settings elsewhere in `/etc`, such as Java on Debian, can fail.
@@ -246,7 +255,7 @@ If a signal ends the program, the exit code is 128 plus the signal number.
 On Windows, the program runs in an AppContainer. It sees the workspace as the drive `W:`, Windows, most programs in `Program Files`, and an empty `TEMP`. A program that is installed for one user only, such as in `AppData`, can fail. `run_command` refuses a batch file, because `cmd.exe` would read its arguments again. Run `cmd.exe` with `/d /c` instead.
 The daemon does not offer `run_command` when the sandbox cannot start.
 
-The browser tools open pages in a Chromium without a window. The daemon offers them only when it finds a Chromium at start. It looks on `PATH` for `chrome-headless-shell`, `chromium`, `chromium-browser`, `google-chrome-stable`, and `google-chrome`, in that order.
+The browser tools open pages in a Chromium without a window. The daemon offers them when it finds a Chromium at start, and always on a 64-bit x86 Linux desktop, where the user can [set up a browser](google-meet.md#set-up-the-browser) at any time. Without a downloaded browser, it looks on `PATH` for `chrome-headless-shell`, `chromium`, `chromium-browser`, `google-chrome-stable`, and `google-chrome`, in that order.
 Each chat has one page, and up to three more that the page itself opens. The tools use the newest one, and one more page closes the oldest. `browser_open` closes all but the newest and loads the address there. A page comes back as text, with each control written as `[button 12 "Pay now"]`. `browser_click` and `browser_type` take the number and the label from there.
 At most six chats have a page open at once. A seventh closes the page that was used longest ago, or is refused while all six are in use.
 `browser_sign_in` fills in the login that you saved for the site, and presses Enter in the last field. The password goes only into a password field. The Bot does not see what was filled in, but a site can show the user name elsewhere after the sign-in.
@@ -370,16 +379,18 @@ A box is a Debian 13 computer with `agentd` and a desktop, which runs in your ow
 | | Fly.io (`fly`) | Hetzner Cloud (`hetzner`) |
 |---|---|---|
 | You need | An organization token | A project token with read and write access, and a Tailscale auth key for each box |
-| Runs on | One Machine with a 10 GB volume | One Debian 13 server with Docker |
+| Runs on | One Machine with a 10 GB volume. The form starts with 2 GB of memory, because Chromium with six open pages ran out of memory with 1 GB. | One Debian 13 server with Docker |
 | Reached at | `https://<app>.fly.dev` | Port 7720 in your tailnet. The firewall of the server accepts nothing from the internet. |
-| When nobody is connected | It sleeps, even if a Bot is still working. Opening it wakes it. | It keeps running. |
+| When nobody is connected | It sleeps, even if a Bot is still working. Opening it wakes it. While a Bot of the desktop app lives there, it stays on and costs the full monthly price. | It keeps running. |
 | Cost when stopped | Storage, about $1.80 a month | The same as when it runs |
+
+A Fly.io account without a credit card is on a trial, and Fly.io then [stops every Machine after 5 minutes](https://docs.fly.io/about/free-trial), even while you use the box. Its files stay, and **Connect** starts it again.
 
 The daemon keeps the cloud tokens, and a key for each box, in the Secret Service of the computer. Without one, it keeps them in its own encrypted file, and the key of that file is on the same disk. It never writes them in plain text, and never shows a cloud token again.
 Only the computer that created a box has its key, so only that computer can connect to it. A computer with the same cloud token can still list, start, stop, and destroy it.
 The daemon does not keep the Tailscale key. Hetzner keeps it in the user data of the server, so use a key that works once.
 
-The daemon checks that everyone can download `byoBoxImage` before it creates anything. If Fly.io cannot create the whole box, the daemon deletes the parts it made. If that fails too, the box stays in the list as `unhealthy`, and you must destroy it to end its cost.
+The daemon checks that everyone can download `byoBoxImage` before it creates anything. It tells you whether the image is missing or private, or whether the registry is busy or down. In the second case, try again in a few minutes. If Fly.io cannot create the whole box, the daemon deletes the parts it made. If that fails too, the box stays in the list as `unhealthy`, and you must destroy it to end its cost.
 On Hetzner, all boxes share a firewall named `orbit-box`. It is free, and the daemon never deletes it.
 A box has a `state` of `starting`, `running`, `stopping`, `stopped`, or `unhealthy`. On Hetzner, `running` means that the server is on. The box in it needs a few more minutes the first time, and never answers if the Tailscale key was used or expired.
 An `unhealthy` box did not start, or is not complete. Its `region` and `size` are `null` if the cloud does not know them.
@@ -390,7 +401,7 @@ If a Hetzner box starts with `run_command` unavailable, see [Recover command exe
 | Command | Result |
 |---|---|
 | `agentctl new [title]` | Creates a session and prints its ID. |
-| `agentctl send <session> <text>` | Sends a message and follows the turn. |
+| `agentctl send <session> <text>` | Follows only the submitted turn. Exits with code 1 if the turn fails or is cancelled. |
 | `agentctl watch [session]` | Follows the events of one session, or of all. |
 | `agentctl sessions` | Lists the 50 newest sessions. |
 | `agentctl approvals` | Lists the calls that wait for you. |
@@ -436,8 +447,10 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/sessions` | `{title?}` | 201 and the session |
 | `POST /v1/sessions/:id/vault-forms/:callId` | `{values}`, with a text for each field | `{result}`, which is `saved` or `already_saved`. Never a value |
 | `POST /v1/sessions/:id/vault-forms/:callId/dismiss` | | `{result}`, which is `dismissed` or `already_dismissed` |
-| `GET /v1/sessions/:id` | | The session |
+| `GET /v1/sessions/:id` | Optional `?single=1` to exclude child topics from the status, approvals and event cursor | The session |
 | `POST /v1/sessions/:id/messages` | Optional `?skill=<slug>`, a skill to read before the first model call. `{text, turnId?, selection?, persona?, voiceCall?}`. Set `voiceCall` to `standard` or `offline` on each call turn. Offline turns disable tools. | 202 and `{result}`, which is `started` or `duplicate` |
+| `GET /v1/sessions/:id/follow-ups` | | `{sessionId, paused, messages}`. Each queued message has `id`, `text` and an opaque `revision` that changes when the daemon restarts. |
+| `PATCH /v1/sessions/:id/follow-ups/:messageId` | `{text, revision}` using the revision shown when editing began | The updated queue. A missing revision returns 400. A changed or removed message returns 409. Reload the queue and let the user compare the versions before replacing newer text. |
 | `GET /v1/sessions/:id/events?after=<seq>` | | `{events}`, up to 200 |
 | `GET /v1/sessions/:id/stream` | | The events of one session, as SSE |
 | `GET /v1/stream` | | The events of every session, as SSE |
@@ -445,7 +458,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/calls` | | `{calls}`, the running calls, each with its `sessionId` and `startedAt` |
 | `GET /v1/permissions` | | Returns permissions and cloud route status. `botBlocks` maps Bot IDs to blocked connector names. The read-only `inheritedReviewer` shows the configured model when `reviewer` is omitted. |
 | `PUT /v1/permissions` | Send only `{"botId":"bot-pip","blocked":{"notes":true}}` to change app blocks. Use `false` to remove a block. | Changes only the named connections for that Bot. All accounts on a connection share the block. |
-| `PUT /v1/permissions` | For general settings, send the full GET result. This leaves `botBlocks` unchanged. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
+| `PUT /v1/permissions` | For general settings, send the full GET result. This leaves `botBlocks` unchanged. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. Without either, the chat model reviews, and Sonnet of the same account reviews for a Bot on Claude Haiku. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
 | `PUT /v1/tools/:name/rule` | Only `{"rule":"deny"}` is accepted. | Older allow and ask requests return HTTP 400. |
 | `DELETE /v1/tools/:name/rule` | | Clears the saved tool block. |
 | `GET /v1/approvals/history?format=json` | Use `format=csv` for a spreadsheet. | Returns decisions by people and rules. |
@@ -460,6 +473,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `PUT /v1/agents` | `{agents}`, each with `id`, `name`, `about?` (up to 400 characters), `instructions`, `sessionId`, and `selection?` | `{agents}`. Replaces the whole list. A Bot that is missing leaves its rooms, and its workers stop. |
 | `GET /v1/subagents?session=` or `?agent=` | | `{subagents}`, every worker of one conversation that runs or waits for an answer, and then the 20 newest that ended. Each has its open `approvals` and `cards`. |
 | `POST /v1/subagents/:id/stop` | | `{subagent}`. Changes nothing when the worker has ended. |
+| `POST /v1/desktop/settings` | `{shown, done}`, the settings that the desktop shows and the changes that it saved, each with `id` and `problem` | `{changes, computers}`, the changes of Bots that wait for the desktop, and the cloud computer of each Bot that has one. A change comes again until `done` names it. Not on Skydocked Home. |
+| `DELETE /v1/desktop/bots/:id/computer` | | `{computers}`. Brings a Bot back to this computer. 409 while it works. |
 | `GET /v1/rooms` | | `{rooms}`, each with `members`, `lastMessage`, `replyMode` (`auto`, `everyone` or `speaker`) and `speakerId` (null outside Speaker mode). A room has `routing: true` while it chooses responders. |
 | `POST /v1/rooms` | `{title, members}`, with at least two Bot ids | 201 and `{room}` in Auto mode |
 | `GET /v1/rooms/:id` | | `{room}`, with the 200 newest `messages`, the open `approvals`, the `cards` that wait, and the `subagents` of its Bots. A card is a `question` with its `questions`, or a `draft` with its `draftId`. A member with `asks` has a card that waits. A reply or note carries the original user message’s `requestId`. The `runs` of a member are its turns, each with the `sessionId` and `turnId` that stop it and the `requestId` it works on. The `sessionId` and `turnId` of the member are those of the run that needs the user first. `gathers` holds, for each message that the speaker answers, the `reports` of the other Bots and the Bots it is `waitingFor`. |
@@ -482,8 +497,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/routines/:id/read-access` | | `{updatedAt, state, read?, review?, reason?}`. The state is `current`, `changed` or `unavailable`. |
 | `POST /v1/routines/:id/read-access` | `{review}` from the latest access check | Updates access for the same Google account and source. The routine stays paused until you resume it. |
 | `GET /v1/routines/:id` | | The routine |
-| `PATCH /v1/routines/:id` | `{title?, prompt?, schedule?, paused?}` | The routine |
-| `DELETE /v1/routines/:id` | | `{removed}` |
+| `PATCH /v1/routines/:id` | `{title?, prompt?, schedule?, paused?, baseUpdatedAt?}` | The routine or [409 on a stale version](#routines) |
+| `DELETE /v1/routines/:id` | Optional `?baseUpdatedAt=<URL-encoded updatedAt>` | `{removed}` or [409 on a stale version](#routines) |
 | `POST /v1/routines/:id/run` | | 202 and the run |
 | `GET /v1/routine-runs?routine=:id&routine=:id` | 1–16 routine IDs | `{histories}` maps each existing ID to its 100 newest runs, newest first. Missing routines are omitted. |
 | `GET /v1/routines/:id/runs` | | `{runs}`, the 100 newest |
@@ -509,11 +524,11 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/transcriptions` | `{provider, sound}`. `sound` is a WAV file in Base64. | `{text}`, which is empty when the provider heard no words. The status is 502, with the reason, when the provider refuses, cannot be reached, or sends an answer without a text field. |
 | `POST /v1/point-and-chat` | `{question, image, selection?}` | `{text, annotations, dropped}` |
 | `GET /v1/draft-cards/:id` | | `{card}` |
-| `PATCH /v1/draft-cards/:id` | `{changes}`, with only the fields that changed | `{card}` |
+| `PATCH /v1/draft-cards/:id` | `{changes, revision}`, with only the fields that changed | `{card}`. On 409, reload and reapply edits only to fields unchanged since that revision. |
 | `POST /v1/draft-cards/:id/review` | `{draft, revision}` for a Slack draft | `{card}`, with the resolved Slack destination |
 | `POST /v1/draft-cards/:id/send` | `{draft, revision}` | `{card}`, after the service answered |
 | `POST /v1/draft-cards/:id/follow-up` | `{action, revision}` for a sent Gmail card. Use `schedule` with `dueAt`, `cancel`, `check`, or `review` and `send` with `draft`. | `{card}` with the updated follow-up state. Use the follow-up’s own revision. |
-| `POST /v1/draft-cards/:id/discard` | | `{card}` |
+| `POST /v1/draft-cards/:id/discard` | `{revision}` | `{card}`. A stale open draft returns 409. Repeating a discard returns the closed card. |
 | `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
 | `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. |
 | `DELETE /v1/memories/:id` | | `{removed}` |
@@ -521,6 +536,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/dictionary` | `{words}`, up to 500 of 60 characters each | 201 and `{words}`, the whole list. A word that differs only in case, spaces, or punctuation replaces the saved spelling. |
 | `DELETE /v1/dictionary/:word` | | `{removed}` |
 | `POST /v1/voice/preflight` | `{voiceCall, selection?}` | `{ok: true}` when the provider resolves. `standard` checks configuration. `offline` also requires a text reply from the installed Ollama model on this computer. |
+| `POST /v1/voice/cleanup/prepare` | `{instructions?, selection?}` | `{ok}`. Starts Claude Code for the next cleanup with the same choices. It sends nothing to a model. Other providers do nothing. |
 | `POST /v1/voice/cleanup` | `{transcript, draft?, words?, cue?, instructions?, selection?, voiceCall?}` | `{text}`. `selection` names the model. Without it, the default model answers. Nothing is stored. |
 | `POST /v1/voice/speech` | `{provider, voice?, text}`. `provider` is `xai`, `gemini`, `elevenlabs` or `deepgram`, `voice` is the id that the provider gives the voice, and `text` has up to 2,000 characters. With `?stream=1` the sound arrives while the service makes it, except from Gemini. | The sound, as 24 kHz mono samples of 16 bits, little-endian |
 | `POST /v1/voice/sample` | `{provider, voice}` | One fixed line in the same format. The provider is asked once for each voice, and agentd keeps the sound in `voice-samples` in its home. |
@@ -544,14 +560,14 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/pulled-skills/access` | `{kind: "skill", slug, enabled?, bots?, category?}`, `{kind: "obsidian", slug, enabled?, bots?}` or `{kind: "group", group, enabled?, bots?}`. `bots` for a group applies to each skill in it. | The same list, after the change |
 | `POST /v1/pulled-skills/:id/decision` | | 409. Provider skills need no approval since the switches. The error says where to turn a skill off. |
 | `GET /v1/google` | | `{configured, services, login}`. Each service has its own `configured` flag and `accounts`. Each service lists its default account first. An account has a `problem` if it needs a new sign-in. |
-| `GET /v1/google/sharing` | | `{recipients, defaultId}`. Each recipient has an opaque `id`, a display `label` and an `allowed` flag. The default ID can be `null`. The flag includes default access and explicit choices. |
-| `PUT /v1/google/sharing` | `{recipient, allowed}`. Use the ID shown in the disclosure. Send `true` only after the user approves that recipient. Send `false` to withdraw permission. | Updated sharing choices. This does not change Google sign-in. |
-| `POST /v1/google/login` | `{service, account?, attempt?, shareWith?}`. Use one service ID and a unique attempt ID. To reuse an account, provide its ID. Older clients can send `shareWith`. The daemon ignores it. Signing in leaves sharing choices unchanged. | 202 and the overview. Open `login.url` in a browser. |
+| `POST /v1/google/login` | `{service, account?, attempt?, shareWith?}`. Use one service ID and a unique attempt ID. To reuse an account, provide its ID. Older clients can send `shareWith`. The daemon ignores it. | 202 and the overview. Open `login.url` in a browser. |
 | `POST /v1/google/login/cancel` | `{attempt?}`. Use the ID of the pending attempt. | The overview |
 | `PUT /v1/google/:service/default` | `{account}`. The ID of an account connected to that service. | The overview |
 | `DELETE /v1/google/:service/accounts/:account` | | `{removed}`. Revokes the sign-in if this was the last service of the account. |
 | `GET /v1/browser/bots/:bot/stream` | | What the browser of a Bot shows, as SSE. See [Live view](#live-view). |
 | `POST /v1/browser/bots/:bot/actions` | `{page, action}` | `{done}`. `page` is the one from the live view, or `null` when no page is open. The daemon refuses the action when the browser shows another page by then. It refuses a click, scrolling, text, or a key also when the page has another document. |
+| `GET /v1/browser/setup` | | `{state}`: `ready`, `missing`, `unsupported`, `installing` with `received` and `total` in bytes, or `failed` with `error`. `unsupported` means that the user has to install a browser. |
+| `POST /v1/browser/setup` | | 202 and the same answer. Starts the download when the state is `missing` or `failed`. |
 | `GET /v1/browser/logins` | | `{store, logins}`. `store` is `secret-service` or `encrypted-file`. Each login has a `site` and a `username`. |
 | `PUT /v1/browser/logins/:site` | `{username, password}` | `{site}` |
 | `DELETE /v1/browser/logins/:site` | | `{removed}` |
@@ -704,6 +720,10 @@ If Gmail could not confirm a send, check the Sent folder for that account. Disca
 
 ### Routines
 
+To avoid overwriting another edit, keep the exact `updatedAt` string from the routine you opened with `GET /v1/routines/:id`. For an edit, pause or resume, include it as `baseUpdatedAt` in the PATCH body, for example `{"paused":true,"baseUpdatedAt":"2026-12-20T12:00:00.000Z"}`. For DELETE, URL-encode it in the query, for example `?baseUpdatedAt=2026-12-20T12%3A00%3A00.000Z`.
+
+Omitting the version makes the write unconditional. On a version conflict (HTTP 409), reload the routine and reconcile your changes or confirm that you still want to delete it before retrying with the fresh version.
+
 A routine sends its `prompt` to a new session each time it runs. Its `schedule` has one of three shapes:
 
 - `{"kind": "cron", "expression": "0 9 * * 1-5", "timezone": "Europe/Berlin"}`. The default time zone is the daemon's.
@@ -776,7 +796,9 @@ Then set `publicUrl` in `config.json` to the address that Funnel prints, without
 
 ### Notifications
 
-The daemon tells each registered iPhone about a reply, a turn that failed, a routine that started, and a card that needs approval. It drops the message for a Bot in `mutedBots`, and for an event inside `quietHours`. A message that waits for the phone is held back during quiet hours too. A Bot is the `persona` of a session, or the routine that started it, or the session itself if it has neither.
+The daemon tells each registered iPhone about a reply, a turn that failed, and a card that needs approval. It drops the message for a Bot in `mutedBots`. During `quietHours` it holds every message back. When they end, it sends a single held message as it is, and several as one `summary`, without the cards that were decided meanwhile.
+
+A scheduled run whose whole reply is `Nothing to report.` sends no message, unless one of its steps failed. A routine that fails again for the same reason sends no second message. A Bot is the `persona` of a session, or the routine that started it, or the session itself if it has neither.
 
 The daemon tries these channels in order, and takes the next one when a channel fails:
 
@@ -804,12 +826,14 @@ A client that recognizes and speaks by itself uses these requests. The daemon ne
 | Request | Body | Reply |
 |---|---|---|
 | `POST /v1/sessions/:id/voice-calls` | `{voiceCall, selection?, persona?}`. `voiceCall` is `standard` or `offline`. | 201 and `{callId}`. Ends an earlier call in the same chat. |
-| `POST /v1/voice-calls/:call/turns` | `{turnId, text, heard?, joins?, aside?}`. `heard` is what the caller heard of an answer they interrupted. `joins` says that `text` replaces the last message, because the caller only went on. `aside` asks something else while a tool runs or an approval card waits. | 202. Stops an answer that still runs. With `aside`, the tool or the card stays, and the Bot answers next to it without tools. The request that runs the tool gets these words before its next step, so that it can act on them. Without `aside`, 409 while an approval card waits. |
+| `POST /v1/voice-calls/:call/turns` | `{turnId, text, heard?, joins?, aside?}`. `heard` is what the caller heard of an answer they interrupted. `joins` says that `text` replaces the last message, because the caller only went on. `aside` asks something else while a tool runs or an approval card waits. | 202. Reusing a turn ID in the same call acknowledges the earlier request without interrupting any answer. A new ID stops an answer that still runs. With `aside`, the tool or the card stays, and the Bot answers next to it without tools. The request that runs the tool gets these words before its next step, so that it can act on them. Without `aside`, 409 while an approval card waits. |
 | `GET /v1/voice-calls/:call/stream?after=` | | Server-sent events, each with a number `n`: `say` with a finished sentence, `waiting` for an approval, `acting` while a tool runs, `resumed` and `ended`. A call ends when nobody has listened for 20 seconds. |
-| `POST /v1/voice-calls/:call/end` | | `{result: "ended"}` |
+| `POST /v1/voice-calls/:call/end` | | `{result: "ended"}`. Open requests go on. Stop one with `POST /v1/sessions/:id/stop` and the `turnId` of its `call_task`. |
 | `GET /v1/voice-calls/:call/report` | | `{state: "ready", text}`, `{state: "writing"}` or `{state: "failed", reason}`. A failed report is tried again. |
 
 A finished call adds `call_ended` and then `call_report` to the events of the chat. The text of the report is only in the last request.
+
+Work that outlives the call adds two more events between them. `call_task` is `{callId, turnId}`. `call_result` is `{callId, turnId, status, reason, text}`, with the whole answer in Markdown. `status` is `completed`, `failed` or `cancelled`, and `text` is empty when there is nothing to say.
 
 The channel below carries raw sound instead.
 

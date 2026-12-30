@@ -1,16 +1,19 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { prepareEditor, startEditor, takeEditor } from './claude-editor.js';
 import type { CliRunner } from './cli-runner.js';
 import type { CommandResult } from './process.js';
-import { estimateTokens, newCallId, parseJson, RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelListener, type ModelRequest, type Provider } from './provider.js';
+import { estimateTokens, newCallId, parseJson, RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider } from './provider.js';
 import { ModelName, nativeEffort, type CliKind, type Effort, type ListedModel, type NativeEffort } from './selection.js';
 import type { ProviderSkills } from './skills/installed-skills.js';
 
 export type LoginMethod = 'browser' | 'device';
 type Choice = { model?: string | undefined; effort?: Effort | undefined };
+/** What the program returns: an answer that fits SCHEMA, bare text, or the edited text of a dictation, which it also reads as a stream. */
+type AnswerForm = 'structured' | 'text' | 'dictation';
 type TurnArgs = {
-  plainText?: boolean;
+  form: AnswerForm;
   instructionsFile: string;
   schemaFile: string;
   schema: string;
@@ -50,7 +53,7 @@ export type CliTool = {
   configFiles?(instructions: string, schema: string): Record<string, string>;
   turnArgs(turn: TurnArgs): string[];
   inputWithImage?(transcript: string, image: ImageBlock): string;
-  readTurn(stdout: string, stderr: string, plainText: boolean): CliReply;
+  readTurn(stdout: string, stderr: string, form: AnswerForm): CliReply;
 };
 export type CliStatus = { provider: CliKind; name: string; path: string | null; version: string | null; signedIn: boolean | null; models: ListedModel[]; problem: string | null };
 
@@ -81,13 +84,22 @@ const PROTOCOL = [
 ].join(' ');
 const USE_TOOLS =
   'agentd runs tools for you. To use one, put its name and its input (a JSON object encoded as a string) in tool_calls, and agentd returns the result in the next step. When you need no tool, leave tool_calls empty and answer in text.';
+/** Claude Code returns a structured answer through a tool of its own. "Do not call any tool" made smaller models drop the call or the whole answer. */
+const CLAUDE_PROTOCOL = [
+  'You are the reasoning step of agentd. The input is the conversation so far, with one JSON object on each line.',
+  'Write the next assistant message and return it with StructuredOutput. That is the only tool you can call yourself.',
+  'agentd has the tools listed below, and they work. You cannot call them directly: a direct call always fails and says nothing about the tool.',
+  'To use one, put its name and its input (a JSON object encoded as a string) in tool_calls of StructuredOutput. agentd runs it and returns the result in the next step. When you need no tool, leave tool_calls empty and answer in text.',
+].join(' ');
+const CLAUDE_TEXT = 'The input is the conversation so far, with one JSON object on each line. Write the text of the next assistant message.';
 const NO_TOOLS = 'No tools are available in this step. Leave tool_calls empty and answer in text.';
 
 const scrub = (text: string) => text.replace(TOKEN_LIKE, '[redacted]').slice(0, 500);
 
-function renderInstructions({ system, tools, allowTools }: ModelRequest): string {
-  const offered = tools.map(({ name, description, inputSchema }) => JSON.stringify({ name, description, input_schema: inputSchema }));
-  return [PROTOCOL, ...(allowTools ? [USE_TOOLS, `Tools:\n${offered.join('\n')}`] : [NO_TOOLS]), system].join('\n\n');
+function renderInstructions({ system, tools, allowTools }: ModelRequest, kind: CliKind): string {
+  const offered = `Tools:\n${tools.map(({ name, description, inputSchema }) => JSON.stringify({ name, description, input_schema: inputSchema })).join('\n')}`;
+  if (kind === 'claude-cli') return [...(allowTools ? [CLAUDE_PROTOCOL, offered] : [CLAUDE_TEXT]), system].join('\n\n');
+  return [PROTOCOL, ...(allowTools ? [USE_TOOLS, offered] : [NO_TOOLS]), system].join('\n\n');
 }
 
 const newestImage = (messages: Message[]) => messages.flatMap(({ content }) => content.filter((block) => block.type === 'image')).at(-1);
@@ -106,6 +118,12 @@ function describeEnd({ outcome }: CommandResult): string {
   if (outcome.kind === 'timed_out') return 'did not finish in time';
   if (outcome.kind === 'killed') return `crashed with ${outcome.signal}`;
   return outcome.code === 0 ? 'gave no usable reply' : `stopped with exit code ${outcome.code}`;
+}
+
+function writeIn(folder: string, name: string, content: string | Buffer): string {
+  const file = join(folder, name);
+  writeFileSync(file, content, { mode: 0o600 });
+  return file;
 }
 
 const queryIn =
@@ -163,11 +181,16 @@ export class CliProvider implements Provider {
     this.#choice = choice;
   }
 
-  complete(request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply> {
-    return this.#runner.withFolder((folder) => this.#completeIn(folder, request, signal, listener?.beforeSend));
+  /** Starts Claude Code before the person stops speaking. Other programs start too differently to share this. */
+  async prepare(system: string): Promise<void> {
+    if (this.#tool.kind === 'claude-cli') await prepareEditor(this.#runner, this.#editorKey(system), this.#editorSetUp(system, this.#choice.model));
   }
 
-  async #completeIn(folder: string, request: ModelRequest, signal: AbortSignal, beforeSend?: () => void): Promise<ModelReply> {
+  complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+    return this.#runner.withFolder((folder) => this.#completeIn(folder, request, signal));
+  }
+
+  async #completeIn(folder: string, request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
     const tool = this.#tool;
     const query = queryIn(tool, this.#runner, folder, signal);
     const problem = tool.versionProblem?.(await query(['--version']));
@@ -177,28 +200,11 @@ export class CliProvider implements Provider {
     const block = message?.content[0];
     const plainText = tool.kind === 'claude-cli' && request.dictation !== undefined && !request.allowTools &&
       request.messages.length === 1 && message?.role === 'user' && message.content.length === 1 && block?.type === 'text';
-    const instructions = plainText ? request.system : renderInstructions(request);
+    const instructions = plainText ? request.system : renderInstructions(request, tool.kind);
     const transcript = plainText ? block.text : request.messages.flatMap(renderMessage).map((line) => `${JSON.stringify(line)}\n`).join('');
-    this.#effort ??= await this.#supportedEffort(query, folder, plainText);
-    const write = (name: string, content: string | Buffer) => {
-      const file = join(folder, name);
-      writeFileSync(file, content, { mode: 0o600 });
-      return file;
-    };
-    const lastImage = request.messages.flatMap(({ content }) => content.filter((block) => block.type === 'image')).at(-1);
-    const image = lastImage && { ...lastImage, file: write(`screen.${lastImage.mediaType.slice('image/'.length)}`, Buffer.from(lastImage.data, 'base64')) };
-    for (const [name, content] of Object.entries(tool.configFiles?.(instructions, SCHEMA) ?? {})) write(name, content);
-    const files = { instructionsFile: write('instructions.md', instructions), schemaFile: plainText ? '' : write('schema.json', SCHEMA), schema: SCHEMA };
-    const input = (image && tool.inputWithImage?.(transcript, image)) ?? transcript;
-    const run = async (model: string | undefined) => {
-      const args = tool.turnArgs({ ...files, plainText, image, model, effort: this.#effort });
-      beforeSend?.();
-      // The CLI can sleep for the entire desktop cleanup deadline before retrying a 429.
-      const env = { ...tool.isolate?.(folder), ...(plainText && { CLAUDE_CODE_MAX_RETRIES: '0' }) };
-      const result = await this.#runner.run(tool.program, args, { env, feed: (stdin) => void stdin.end(input), timeoutMs: TURN_TIMEOUT_MS, signal });
-      signal.throwIfAborted();
-      return { result, turn: tool.readTurn(result.stdout.bytes.toString(), result.stderr.bytes.toString(), plainText) };
-    };
+    const run = plainText
+      ? (model: string | undefined) => this.#edit(instructions, transcript, model, signal)
+      : await this.#turnIn(folder, request, instructions, transcript, query, signal);
     const chosen = this.#choice.model;
     let { result, turn } = await run(chosen);
     const alias = chosen !== undefined && turn.rejectedModel === chosen ? await tool.aliasOf?.(chosen, query).catch(() => undefined) : undefined;
@@ -222,6 +228,47 @@ export class CliProvider implements Provider {
       stopReason,
       stopDetail: stopReason,
     };
+  }
+
+  async #turnIn(folder: string, request: ModelRequest, instructions: string, transcript: string, query: Query, signal: AbortSignal) {
+    const tool = this.#tool;
+    this.#effort ??= await this.#supportedEffort(query, folder, false);
+    const write = (name: string, content: string | Buffer) => writeIn(folder, name, content);
+    const lastImage = request.messages.flatMap(({ content }) => content.filter((block) => block.type === 'image')).at(-1);
+    const image = lastImage && { ...lastImage, file: write(`screen.${lastImage.mediaType.slice('image/'.length)}`, Buffer.from(lastImage.data, 'base64')) };
+    for (const [name, content] of Object.entries(tool.configFiles?.(instructions, SCHEMA) ?? {})) write(name, content);
+    const form = tool.kind === 'claude-cli' && !request.allowTools ? 'text' : 'structured';
+    const files = { form, instructionsFile: write('instructions.md', instructions), schemaFile: write('schema.json', SCHEMA), schema: SCHEMA } as const;
+    const input = (image && tool.inputWithImage?.(transcript, image)) ?? transcript;
+    return async (model: string | undefined) => {
+      const args = tool.turnArgs({ ...files, image, model, effort: this.#effort });
+      const result = await this.#runner.run(tool.program, args, { env: tool.isolate?.(folder) ?? {}, feed: (stdin) => void stdin.end(input), timeoutMs: TURN_TIMEOUT_MS, signal });
+      signal.throwIfAborted();
+      return { result, turn: tool.readTurn(result.stdout.bytes.toString(), result.stderr.bytes.toString(), form) };
+    };
+  }
+
+  #editorKey(instructions: string): string {
+    const { model, effort } = this.#choice;
+    return JSON.stringify([this.#tool.account, model, effort, instructions]);
+  }
+
+  #editorSetUp(instructions: string, model: string | undefined) {
+    const tool = this.#tool;
+    return async (folder: string) => {
+      this.#effort ??= await this.#supportedEffort(queryIn(tool, this.#runner, folder, new AbortController().signal), folder, true);
+      const args = tool.turnArgs({ form: 'dictation', instructionsFile: writeIn(folder, 'instructions.md', instructions), schemaFile: '', schema: '', image: undefined, model, effort: this.#effort });
+      // The CLI can sleep for the entire desktop cleanup deadline before retrying a 429.
+      return { program: tool.program, args, env: { ...tool.isolate?.(folder), CLAUDE_CODE_MAX_RETRIES: '0' } };
+    };
+  }
+
+  async #edit(instructions: string, text: string, model: string | undefined, signal: AbortSignal) {
+    const ready = model === this.#choice.model ? takeEditor(this.#runner, this.#editorKey(instructions)) : undefined;
+    const editor = await (ready ?? startEditor(this.#runner, this.#editorSetUp(instructions, model)));
+    const result = await editor.edit(text, signal);
+    signal.throwIfAborted();
+    return { result, turn: this.#tool.readTurn(result.stdout.bytes.toString(), result.stderr.bytes.toString(), 'dictation') };
   }
 
   async #supportedEffort(query: Query, folder: string, plainText: boolean): Promise<NativeEffort | undefined> {

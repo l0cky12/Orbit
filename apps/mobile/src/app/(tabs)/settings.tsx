@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Linking, StyleSheet, View } from 'react-native';
 import { problemText } from '../../api/client';
+import { CleanupError } from '../../state/connection';
 import { connection, useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
 import { Button } from '../../ui/Button';
@@ -55,8 +56,9 @@ export default function Settings() {
     try {
       const revoked = await connection.forget();
       if (!revoked) Alert.alert('Signed out on this iPhone', 'Skydocked Cloud did not confirm that it ended this session. It may stay valid until it expires.');
-    } catch {
+    } catch (error) {
       setLeaving(false);
+      if (error instanceof CleanupError) return Alert.alert('Signed out with cleanup pending', error.message);
       Alert.alert('Could not remove the token', 'Unlock the phone and try again.');
     }
   };

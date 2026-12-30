@@ -1,11 +1,18 @@
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { ApiKeys, savedKeyName } from './api-keys.js';
+import { AppSettings } from './app-settings/app-settings.js';
+import { addAppSettingsRoutes } from './app-settings/routes.js';
+import { appSettingsTools } from './app-settings/tools.js';
 import { Attachments } from './attachments.js';
+import { computerTools } from './boxes/bot-tools.js';
 import { ByoBoxes } from './boxes/byo-boxes.js';
+import { MovedBots } from './boxes/moved-bots.js';
+import { moveTool } from './boxes/move-tool.js';
 import { Browser } from './browser/browser.js';
-import { findChromium, removeChromiumProfile } from './browser/chromium.js';
+import { removeChromiumProfile } from './browser/chromium.js';
 import { SiteLogins } from './browser/logins.js';
+import { ManagedChrome } from './browser/managed-chrome.js';
 import { startHomeRoute } from './home-route.js';
 import { isBrowsable, startPublicProxy } from './browser/proxy.js';
 import { browserTools } from './browser/tools.js';
@@ -28,7 +35,6 @@ import { Engine } from './engine.js';
 import { EventLog } from './events.js';
 import { GoogleApps } from './google/apps.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient, GOOGLE_URLS, type GoogleUrls } from './google/oauth.js';
-import { addGoogleSharingRoutes, GoogleSharing } from './google/sharing.js';
 import { SLACK_SETTINGS, SlackApps, type SlackSettings } from './connectors/slack/apps.js';
 import { addSlackRoutes } from './connectors/slack/routes.js';
 import { bindAccount } from './home/account.js';
@@ -57,7 +63,9 @@ import { ConnectorStore } from './mcp/store.js';
 import type { TailnetsDeps } from './mcp/tailnets.js';
 import { McpServers } from './mcp.js';
 import { meetBrowser, type MeetBrowser } from './meet/browser.js';
+import { ChatNotes } from './meet/chat-notes.js';
 import { Meetings } from './meet/meetings.js';
+import { meetingTools } from './meet/tools.js';
 import { addMeetRoutes } from './meet/routes.js';
 import { MemoryStore } from './memory.js';
 import { relayUrl } from './pages/relay.js';
@@ -120,10 +128,13 @@ export type Override = {
   speechFetch?: typeof fetch;
   calls?: { leaseMs?: number; retryMs?: readonly number[] };
   vaultFetch?: typeof fetch;
+  cloudFetch?: typeof fetch;
+  movedBots?: { addressOf?: (address: string) => string; retryMs?: number; giveUpAfterMs?: number };
   keychain?: KeychainKind;
   google?: { urls: GoogleUrls; desktopClientFile?: URL };
   isBrowsable?: (address: string) => boolean;
   browserArgs?: string[];
+  browserSource?: string;
   meetBrowser?: MeetBrowser;
   githubUrl?: string;
   openVault?: () => Promise<Keychain>;
@@ -198,7 +209,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const isTaken = (server: string) => Object.hasOwn(config.mcpServers, server) || connectorStore.get(server) !== undefined;
   const providers = new Providers(config.provider, configs, keys, cliRunner, new ProviderAccounts(config.home, secrets), override.provider);
-  const sharing = new GoogleSharing({ home: config.home, db, recipients: providers });
   const google = new GoogleApps({
     config,
     mcp,
@@ -242,15 +252,22 @@ async function start(config: Config, override: Override, releases: (() => void)[
   releases.push(() => sorting.abort());
   pulledSkills.sortWith(sortSkills(() => providers.resolve(config.approvalReviewer ?? null)), sorting.signal);
   await removeChromiumProfile(config.home);
-  const program = findChromium(config.browser.path);
-  if (program === null) logger.info('the browser tools are off, because there is no Chromium', { path: config.browser.path ?? 'PATH' });
-  const browser = program === null ? null : new Browser({ ...(homeRoute && { route: homeRoute.dial }), program, args: override.browserArgs ?? [], home: config.home, idleMs: config.browser.idleMs, logger, secrets, isAllowed: override.isBrowsable ?? isBrowsable });
+  const chrome = new ManagedChrome({
+    home: config.home, configured: config.browser.path, logger, args: override.browserArgs, source: override.browserSource,
+    // Google has this Chrome for 64-bit x86 only. A cloud computer comes with its own Chromium.
+    canInstall: !accountId && process.platform === 'linux' && process.arch === 'x64',
+  });
+  const hasTools = chrome.canInstall || chrome.find() !== null;
+  if (!hasTools) logger.info('the browser tools are off, because there is no Chromium', { path: config.browser.path ?? 'PATH' });
+  const browser = new Browser({ ...(homeRoute && { route: homeRoute.dial }), program: () => chrome.find(), args: override.browserArgs ?? [], home: config.home, idleMs: config.browser.idleMs, logger, secrets, isAllowed: override.isBrowsable ?? isBrowsable });
   const attachments = new Attachments(workspace);
   reloadBrowserTrust = () => {
-    void browser?.reloadTrust().catch((error: unknown) => logger.error('browser trust could not reload', { error: errorMessage(error) }));
+    void browser.reloadTrust().catch((error: unknown) => logger.error('browser trust could not reload', { error: errorMessage(error) }));
   };
   const siteLogins = new SiteLogins(openVault, secrets);
-  if (browser) tools.add(browserTools({ browser, logins: siteLogins, attachments, config, secrets }));
+  chrome.onInstalled(() => browser.recheck());
+  chrome.keepUpdated();
+  if (hasTools) tools.add(browserTools({ browser, logins: siteLogins, attachments, config, secrets }));
   tools.add([vaultFormTool(vault), vaultListTool(vaultStore, config.outputLimitBytes, secrets)]);
   const suggestions = new RoutineSuggestions({
     db, google, tools, providers,
@@ -260,14 +277,26 @@ async function start(config: Config, override: Override, releases: (() => void)[
     },
   });
   const followUps = new ChatFollowUps(db, accountId ?? 'local', secrets);
-  const engine = new Engine({ google, workspace, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, sharing, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
-  const chrome = findChromium(config.browser.path, true);
+  const engine = new Engine({ google, workspace, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
   // Nobody has checked the sign-in window or the profile's permissions on Windows.
   const meetings = accountId || process.platform === 'win32' ? null : new Meetings({
     db, providers, secrets, logger,
-    browser: override.meetBrowser ?? meetBrowser({ program: chrome, args: override.browserArgs ?? [], home: config.home, logger, isAllowed: override.isBrowsable ?? isBrowsable }),
+    browser: override.meetBrowser ?? meetBrowser({ program: () => chrome.find(true), args: override.browserArgs ?? [], home: config.home, logger, isAllowed: override.isBrowsable ?? isBrowsable }),
   });
-  const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); meetings?.forget(bot); } });
+  let moved: MovedBots | null = null;
+  const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); meetings?.forget(bot); moved?.forget(bot); }, isOnCall: (sessionId) => voiceCalls.isLive(sessionId) });
+  // Skydocked Home has no single desktop that owns these settings.
+  const appSettings = accountId ? null : new AppSettings({ db, bots: team.roster, secrets });
+  if (appSettings) tools.add(appSettingsTools(appSettings));
+  if (meetings) {
+    const chat = new ChatNotes(engine, log);
+    releases.push(() => chat.close());
+    const botOf = (sessionId: string) => {
+      const agent = team.roster.ofSession(sessionId);
+      return agent && !team.rooms.isSeat(sessionId) ? agent : null;
+    };
+    tools.add(meetingTools({ meetings, botOf, chat, secrets, outputLimitBytes: config.outputLimitBytes }));
+  }
   const cron = new CronScheduler({
     db,
     secrets,
@@ -278,7 +307,16 @@ async function start(config: Config, override: Override, releases: (() => void)[
       return sessionId;
     },
   });
-  const vaultForms = new VaultForms({ engine, log, vault });
+  const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault, ...(override.cloudFetch && { send: override.cloudFetch }) });
+  // A box has no keychain of the user, and it cannot reach the clouds for them.
+  const computers = accountId ? null : computerTools(byoBoxes);
+  moved = accountId ? null : new MovedBots({
+    db, log, logger, policy, secrets, boxes: byoBoxes, bots: team.roster, isIdle: (id) => engine.view(id)?.status === 'idle', ...override.movedBots,
+  });
+  if (moved) engine.useRemote(moved);
+  const move = moved && moveTool(moved, team.roster);
+  if (computers && move) tools.add([...computers.tools, move.tool]);
+  const vaultForms = new VaultForms({ engine, log, vault, ...(computers && move && { appForms: new Map([...computers.forms, ...move.forms]) }) });
   const routines = new Routines({ db, engine, secrets, logger, suggestions });
   const triggers = new Triggers({ db, routines, secrets });
   const hooks = new Hooks({ routines, triggers, secrets, openVault, logger });
@@ -288,12 +326,12 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const draftCards = new DraftCards({ db, secrets, google, policy, connectors: { gmail: sendWithGmail(google), slack: sendWithSlack(slack) } });
   tools.add([draftTool(draftCards.create.bind(draftCards), secrets, (wanted) => google.draftAddress(wanted))]);
 
-  const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
   const boxHosts = new BoxHosts(config.home);
   releases.push(() => boxHosts.close());
-  const profile = new HomeProfile({ db, team, engine, secrets, selection: providers.selection });
-  const storage = { db, profile, log, secrets, sharing };
+  const tasks = new ChatTasks(db, log, engine, team.roster, secrets);
+  const profile = new HomeProfile({ db, team, engine, tasks, secrets, selection: providers.selection });
+  const storage = { db, profile, log, secrets };
   const moves = new Moves(db, followUps);
   const reminders = new Reminders({
     db, owner: accountId ?? 'local', secrets, meetings, sources: new Sources(google, tools),
@@ -302,19 +340,18 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const index = decisionIndex(db, secrets);
   const cards = pendingCards({ index, drafts: draftCards, log, secrets });
-  const tasks = new ChatTasks(db, log, engine, team.roster, secrets);
-  const voiceCalls = new VoiceCalls({ db, log, words, engine, sharing, secrets, logger, ...override.calls });
-  const server = createApi({ tasks, home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage: new UsageHistory(db, secrets), skills, availableSkills, pulledSkills, skillAccess, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, config.home, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
+  const voiceCalls = new VoiceCalls({ db, log, words, engine, secrets, logger, hasWorker: (sessionId) => team.hasWorker(sessionId), ...override.calls });
+  const server = createApi({ tasks, placeOf: (id) => moved?.placeOf(id) ?? null, home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage: new UsageHistory(db, secrets), skills, availableSkills, pulledSkills, skillAccess, library: new Library(workspace), attachments, browser, chrome, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, config.home, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms, moved ?? undefined), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
   const dispatch = followUps.connect({ engine, log, ready, logger, active: () => !moves.frozen });
   releases.push(dispatch.close);
   addChatFollowUpRoutes(server, { engine, queue: followUps, selection: providers.selection, kick: dispatch.kick });
   if (!accountId) addLocalQueueRoutes(server, followUps);
+  if (appSettings && moved) addAppSettingsRoutes(server, appSettings, moved);
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
   addReminderRoutes(server, reminders);
   addSuggestionRoutes(server, suggestions, routines);
-  addGoogleSharingRoutes(server, sharing);
   addNotificationRoutes(server, notifications);
   addMarketRoutes(server, packs, (id) => !!team.roster.get(id));
   addSlackRoutes(server, slack);
@@ -355,7 +392,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       resume,
     });
   }
-  addMultiAgentRoutes(server, team, providers.selection, () => !!accountId || profile.shared());
+  addMultiAgentRoutes(server, team, providers.selection, () => !!accountId || profile.shared(), () => appSettings?.hasWaiting() ?? false);
   writeEndpoint(config.home, url);
   if (!moves.frozen) {
     voiceCalls.recover();
@@ -364,7 +401,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const tick = () => {
     if (moves.frozen) return;
     team.reconcile();
-    for (const [name, scheduler] of Object.entries({ cron, routines, triggers: pollers, reminders, suggestions, gmail: draftCards.followUps })) {
+    for (const [name, scheduler] of Object.entries({ cron, routines, triggers: pollers, reminders, suggestions, notifications, gmail: draftCards.followUps })) {
       try {
         scheduler.tick();
       } catch (error) {
@@ -390,8 +427,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
       await voiceCalls.close();
       server.close();
       server.closeAllConnections();
-      await Promise.all([reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser?.close(), meetings?.close()]);
+      await Promise.all([reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser.close(), chrome.close(), meetings?.close()]);
       await Promise.all([connectors.close(), google.close(), slack.close()]);
+      await cliRunner.close();
       killOwned(config.home);
       release(releases);
       logger.info('daemon stopped');

@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { launch } from '../../tools/visual/browser.mjs';
-import { call, daemonFlow, root, servePage, until } from './harness.mjs';
+import { call, daemonFlow, readyHelper, root, servePage, until } from './harness.mjs';
 import { watching } from './page.mjs';
 
 /** The build step of verify-live makes this program, which is a Tailscale control server for tests. */
@@ -13,8 +11,7 @@ export const controlServer = join(root, 'artifacts/tailnet-control');
 
 async function startControl() {
   const child = spawn(controlServer, { stdio: ['pipe', 'pipe', 'ignore'] });
-  const [url] = await once(createInterface({ input: child.stdout }), 'line');
-  return { url, close: () => child.stdin.end() };
+  return readyHelper(child);
 }
 
 // agentd runs this in place of the program that opens the browser, so the flow decides when the person signs in.
@@ -135,7 +132,7 @@ async function useTab(tab, { agent, step, folder }) {
     await shows('[data-action="make-default"]');
     await shoot('4-two-accounts');
     await tab.click('[data-action="make-default"]');
-    await says('.connector-accounts', `${second.login} · Default`);
+    await says(`.connector-accounts [data-account="${second.id}"]`, ' · Default');
     assert.equal((await accounts())[0].id, second.id);
   });
   await step('a Bot sees both accounts and pings the device of the other one', async () => {
@@ -175,11 +172,11 @@ async function useTab(tab, { agent, step, folder }) {
 export const tailscaleFlow = {
   name: 'tailscale',
   async run(context) {
-    const control = await startControl();
+    const control = await context.step('Tailscale control server starts', startControl);
     const flow = daemonFlow({
       name: 'tailscale',
       causes: ['connect a Tailscale account'],
-      config: () => ({ tailscaleControlUrl: control.url }),
+      config: () => ({ tailscaleControlUrl: control.address }),
       async run({ agent, step, folder }) {
         const [page, browser] = await Promise.all([servePage(agent), launch()]);
         try {
@@ -195,7 +192,7 @@ export const tailscaleFlow = {
     try {
       await flow.run(context);
     } finally {
-      control.close();
+      await control.close();
     }
   },
 };

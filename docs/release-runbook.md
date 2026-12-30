@@ -3,8 +3,6 @@
 This page is for maintainers. It shows how to release Skydocked v1.0, check it, and undo it.
 To install Skydocked, see [Install Skydocked on Linux](install.md). For problems on a user's computer, see [Troubleshooting](troubleshooting.md).
 
-The facts here were checked against `main` at `95c658f`. At that commit, the repository has no tag and no GitHub release.
-
 ## Decisions that the owner still has to make
 
 Nobody has made these decisions yet. Do not fill them in on the owner's behalf.
@@ -12,9 +10,9 @@ Nobody has made these decisions yet. Do not fill them in on the owner's behalf.
 | Decision | State on `main` | Needed for |
 |---|---|---|
 | License | The repository has no license file, and `packaging/arch/PKGBUILD` says `LicenseRef-none`. | v1.0 |
-| Updater signing key | No key exists. PR #38 adds the updater with a placeholder public key. The owner makes the key pair, and decides who holds the private key and its backup. | The first package that has the updater |
+| Updater signing key | The updater ships with a placeholder public key. [Set up signing](install.md#set-up-signing) before publishing. The owner makes the key pair, and decides who holds the private key and its backup. | The first package that has the updater |
 | Signature of `SHA256SUMS` | [Install](install.md#check-your-download) promises a signed list. Nobody has chosen the key or the tool. | v1.0 |
-| Address for update checks | PR #38 uses `latest.json` in the newest GitHub release. The [update Worker](../infra/update-worker/README.md) is an alternative with staged rollouts and a kill switch. An installed app keeps the address that it shipped with. | The first package that has the updater |
+| Address for update checks | Stable uses `latest.json` in the newest full GitHub release. The [update Worker](../infra/update-worker/README.md) is an alternative with staged rollouts and a kill switch. An installed app keeps the address that it shipped with. | The first package that has the updater |
 | Cloudflare Worker deploys | The repository deploys none of the three Workers. The owner chooses which ones to deploy, and the account, the host names, and the secrets. | Only the features that use them |
 | AUR package | The README plans one for v1.0. It does not exist, and nobody has named the account that publishes it. | v1.0, or a change to the README |
 
@@ -64,7 +62,7 @@ Revoke access in the Google account and restart the daemon. Try another search a
 Reconnect and remove the account. Check that Skydocked no longer offers that mailbox.
 
 Check [Google data sharing and verification](google-data-review.md) before a public release.
-Use a local recording provider and fictional data to test refusal, approval and withdrawal.
+Use a local recording provider and fictional data to see what each request contains.
 Check requests after a restart and after switching providers in a conversation that already contains Google results.
 
 Google [expires test grants after seven days](https://support.google.com/cloud/answer/15549945).
@@ -77,13 +75,13 @@ Google requires a security assessment when restricted data passes through or res
 
 A tag that starts with `v` starts the `Package` workflow in `.github/workflows/release.yml`. You can also start it by hand. The workflow never makes a GitHub release.
 
-| Package | On `main` | With PR #38 (open) |
-|---|---|---|
-| Arch package | Built, installed, started, and removed. Artifact `orbit-desktop`. | The same, with Node 24 |
-| `.deb` | Not built by the workflow. A local `tauri build` makes one without `agentd`, so do not publish it. | Built and started. Artifact `orbit-linux`. |
-| `AppImage` | Not built | Built and started. Artifact `orbit-linux`. |
-| Update manifest and signatures | Not built | Artifact `updater`. It is signed only when the secret `TAURI_SIGNING_PRIVATE_KEY` is set. |
-| `SHA256SUMS` | Not built | Not built |
+| Artifact | Contents |
+|---|---|
+| `orbit-desktop` | Arch package and the preview script |
+| `orbit-linux` | The tested `.deb` and `AppImage` |
+| `updater` | Package signatures and `latest.json` when signing is configured. An unsigned run only supplies `latest.unsigned.json` and cannot be released. |
+
+Maintainers create and sign `SHA256SUMS` after staging the downloads.
 
 ## Release checklist
 
@@ -91,7 +89,6 @@ Finish this list before you push the tag.
 
 - [ ] The owner made every decision that the table above lists for v1.0.
 - [ ] The [security audit](security-audit.md) has no High or Medium finding left, or the owner accepted the rest in writing. H2 and M1 are not finished at `95c658f`.
-- [ ] PR #38 is merged, or the README and `docs/install.md` no longer promise a `.deb` and an `AppImage` for v1.0.
 - [ ] The version is the same in `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `pkgver` in `packaging/arch/PKGBUILD`. All three say `0.2.0` today.
 - [ ] `CHANGELOG.md` has the release date and no draft note. Its **In progress** list still names the sandbox limits, the restart of `agentd`, the activity log, and connectors, which are on `main` now.
 - [ ] `SECURITY.md` and `docs/design.md` describe the current sandbox. Both still say that a command can use the network, which stopped being true with PR #44.
@@ -130,7 +127,7 @@ cd packaging/arch
 makepkg -s
 ```
 
-[Install](install.md#build-the-package-from-this-repository) explains what the package contains. PR #38 adds the steps for the `.deb` and the `AppImage`.
+[Install](install.md#build-the-package-from-this-repository) explains what the package contains. Use the [Package workflow](../.github/workflows/release.yml) for the `.deb` and the `AppImage`.
 
 ## Smoke checks
 
@@ -179,7 +176,7 @@ A published tag is final. If you find a mistake after you publish, release a new
 	export VERSION=1.0.0
 	```
 
-2. Check that the versions match. Each command must print a line. The workflow on `main` does not check this.
+2. Check that the versions match. Each command must print a line. The Linux job also checks the tag against Cargo.toml and PKGBUILD.
 
 	```sh
 	grep -x "version = \"$VERSION\"" src-tauri/Cargo.toml
@@ -194,43 +191,65 @@ A published tag is final. If you find a mistake after you publish, release a new
 	git push origin "v$VERSION"
 	```
 
-4. Find the run, and wait until it passes.
+4. Wait for the tag push run to succeed. Use one Bash shell from the repository root for the rest of these steps. Stop on any error. If the query returns no run, check the **Package** workflow before continuing.
 
-	```sh
-	gh run list --workflow release.yml --limit 1
+	```bash
+	set -euo pipefail
+	tag="v$VERSION"
+	commit=$(git rev-parse "$tag^{commit}")
+	run=$(gh run list --workflow release.yml --event push --branch "$tag" --commit "$commit" \
+	  --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+	test -n "$run"
+	stage=$(mktemp -d)
+	printf 'Run %s, staging in %s\n' "$run" "$stage"
+	gh run download "$run" --name orbit-desktop --dir "$stage/arch"
+	gh run download "$run" --name orbit-linux --dir "$stage/linux"
+	gh run download "$run" --name updater --dir "$stage/updater"
 	```
 
-5. Download the packages. With PR #38, do the same for the artifact `orbit-linux`.
+5. Stage exactly one of each package and the final signed update manifest. Leave the preview script, screenshots and loose updater signatures out. Check that the manifest names these packages and includes their signatures.
 
-	```sh
-	gh run download <run-id> --name orbit-desktop --dir release
+	```bash
+	out="$stage/downloads"
+	mkdir "$out"
+	one_package() { test "$#" -eq 1 && test -s "$1" && basename "$1"; }
+	arch=$(one_package "$stage"/arch/*.pkg.tar.zst)
+	deb=$(one_package "$stage"/linux/*.deb)
+	image=$(one_package "$stage"/linux/*.AppImage)
+	cp "$stage/arch/$arch" "$stage/linux/$deb" "$stage/linux/$image" "$stage/updater/latest.json" "$out/"
+	jq -e --arg version "$VERSION" --arg deb "$deb" --arg image "$image" '
+	  .version == $version and
+	  (.platforms["linux-x86_64-deb"] | (.url | endswith("/v" + $version + "/" + $deb)) and (.signature | length > 0)) and
+	  (.platforms["linux-x86_64-appimage"] | (.url | endswith("/v" + $version + "/" + $image)) and (.signature | length > 0))
+	' "$out/latest.json"
+	(cd "$out" && sha256sum -- "$arch" "$deb" "$image" latest.json > SHA256SUMS)
 	```
 
-6. Run the [smoke checks](#smoke-checks) with these files.
+6. Run the [smoke checks](#smoke-checks) on these packages. Sign `$out/SHA256SUMS` with the owner's chosen tool and key. Save the detached signature as `$out/SHA256SUMS.sig`. Put the release notes in `$stage/notes.md`, including the signature filename, trusted public key and verification command. If the key or tool is undecided, stop here.
 
-7. Write the list of checksums.
+7. Create a draft. Compare the draft's asset names with the complete inventory and download a fresh copy of every asset.
 
-	```sh
-	(cd release && sha256sum -- * > SHA256SUMS)
+	```bash
+	test -s "$out/SHA256SUMS.sig"
+	gh release create "$tag" --verify-tag --draft --title "Skydocked $VERSION" --notes-file "$stage/notes.md" "$out"/*
+	printf '%s\n' "$arch" "$deb" "$image" latest.json SHA256SUMS SHA256SUMS.sig | sort > "$stage/expected"
+	gh release view "$tag" --json isDraft,assets --jq 'select(.isDraft) | .assets[].name' | sort > "$stage/actual"
+	diff -u "$stage/expected" "$stage/actual"
+	gh release download "$tag" --dir "$stage/check"
+	while IFS= read -r file; do cmp "$out/$file" "$stage/check/$file"; done < "$stage/expected"
 	```
 
-8. Sign `SHA256SUMS` with the key that the owner chose. This step has no command yet, because that decision is open. Without a signature, do not publish.
+8. In `$stage/check`, verify the downloaded signature using the exact command in the draft notes. Follow [Check your download](install.md#check-your-download) for each package. Require an explicit `OK` for all three packages and the manifest. A missing file, failed check or unverified signature blocks publication.
 
-9. Make a draft release. Name the signature file, the public key, and the command that checks the signature in the notes, because [Install](install.md#check-your-download) promises them.
-
-	```sh
-	gh release create "v$VERSION" --verify-tag --draft --title "Skydocked $VERSION" --notes-file <notes> release/*
+	```bash
+	(cd "$stage/check" && sha256sum --check --strict SHA256SUMS)
 	```
 
-10. If the packages have the updater, also upload the signed `latest.json` from the artifact `updater`. Do not upload `latest.unsigned.json`, because it has no signatures.
+9. Only after every check passes, publish the unchanged draft.
 
-11. Read the draft, then publish it.
-
-	```sh
-	gh release edit "v$VERSION" --draft=false
+	```bash
+	gh release edit "$tag" --draft=false
 	```
-
-12. Download a package from the release page, and follow [Check your download](install.md#check-your-download) as a user does.
 
 ## Roll back
 
@@ -273,14 +292,36 @@ Tell people to make that copy before they update. It contains API keys, so they 
 	systemctl --user stop agentd
 	```
 
-2. Copy the two data directories.
+2. Make a fresh private snapshot for this update. Record the printed path with the installed version. If either copy fails, leave the programs stopped and retry with a new snapshot. Use only a snapshot marked complete.
 
 	```sh
-	cp -a ~/.agentd ~/.agentd.backup
-	cp -a ~/.local/share/io.github.l0cky12.Orbit ~/.local/share/io.github.l0cky12.Orbit.backup
+	(
+	  set -e
+	  snapshot=$(mktemp -d "$HOME/skydocked-backup.XXXXXXXX")
+	  cp -a "$HOME/.agentd" "$snapshot/agentd"
+	  cp -a "$HOME/.local/share/io.github.l0cky12.Orbit" "$snapshot/desktop"
+	  touch "$snapshot/complete"
+	  printf 'Backup saved in %s\n' "$snapshot"
+	)
 	```
 
-To go back, stop both programs again and install the older package. On Arch Linux, the command is `sudo pacman -U <older file>`. Then rename the current data directories, and put the copies in their place.
+To go back, stop both programs again and install the older package. On Arch Linux, use `sudo pacman -U <older file>`. Replace the example path below with the recorded snapshot for that version. The restore saves the current directories separately. If any step fails, keep both programs stopped and check the printed location before retrying.
+
+```sh
+(
+  set -e
+  snapshot="$HOME/skydocked-backup.EXAMPLE"
+  test -f "$snapshot/complete"
+  test -d "$snapshot/agentd"
+  test -d "$snapshot/desktop"
+  previous=$(mktemp -d "$HOME/skydocked-before-restore.XXXXXXXX")
+  printf 'Saving current data in %s\n' "$previous"
+  mv "$HOME/.agentd" "$previous/agentd"
+  mv "$HOME/.local/share/io.github.l0cky12.Orbit" "$previous/desktop"
+  cp -a "$snapshot/agentd" "$HOME/.agentd"
+  cp -a "$snapshot/desktop" "$HOME/.local/share/io.github.l0cky12.Orbit"
+)
+```
 
 ## Common failures
 
@@ -291,11 +332,11 @@ To go back, stop both programs again and install the older package. On Arch Linu
 | The tag started no workflow | The name of the tag does not start with `v`. | Before you publish, delete the tag and push the right one. |
 | `makepkg` says that a file did not pass the validity check | `_nodever` and `sha256sums` in the `PKGBUILD` do not belong together, or the download is damaged. | Take the checksum from `SHASUMS256.txt` of that Node version on `nodejs.org`. Do not skip the check. |
 | The Arch package has old code | `makepkg` builds the last commit and ignores other changes. | Commit, then run `makepkg -Csf`. |
-| `does not contain /usr/bin/agentd` | The `.deb` comes from a plain `tauri build`, which packs only the app. | Use the `.deb` from the workflow of PR #38. |
+| `does not contain /usr/bin/agentd` | The `.deb` comes from a plain `tauri build`, which packs only the app. | Use the `.deb` from `orbit-linux`. |
 | `Could not locate the bindings file` | `better-sqlite3` was built for another version of Node. | Use the Node version from `package.json`, and run `npm rebuild better-sqlite3`. |
 | Daemon tests time out in different places | The computer is busy. | Run them again while nothing else runs. A test that fails alone is a real failure. |
 
-These two belong to the workflow of PR #38:
+The updater job can also report these problems.
 
 | Symptom | Cause | Fix |
 |---|---|---|

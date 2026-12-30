@@ -1,4 +1,4 @@
-import type { DaemonClient } from '../api/client';
+import { DaemonError, type DaemonClient } from '../api/client';
 import type { AgentEvent, Session } from '../api/schema';
 import { itemsOf } from './events';
 import type { Conversation } from './items';
@@ -14,7 +14,7 @@ export async function readConversation(client: Source, session: Pick<Session, 'i
   while (after < session.lastSeq) {
     const page = await client.events(session.id, after);
     const last = page.at(-1)?.seq ?? 0;
-    if (last <= after) break;
+    if (last <= after) throw new DaemonError('malformed', `Incomplete history for “${nameOf(session)}”. The backup stopped at event ${after} before ${session.lastSeq}.`);
     events.push(...page);
     after = last;
   }

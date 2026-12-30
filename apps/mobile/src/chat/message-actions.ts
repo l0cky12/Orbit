@@ -17,8 +17,16 @@ function resendOf(entries: readonly Entry[], at: number): Resend | null {
   const entry = entries[at];
   if (entry?.kind === 'user') return entry.text.trim() ? { label: 'Send again', text: entry.text } : null;
   if (entry?.kind !== 'assistant' || entries.slice(at + 1).some(({ kind }) => kind === 'assistant')) return null;
-  const question = entries.slice(0, at).filter((other) => other.kind === 'user').at(-1);
-  return question?.text.trim() ? { label: 'Ask again', text: question.text } : null;
+  if (!entry.turnId) return null;
+  const questions = entries.filter((other) => other.kind === 'user' && other.turnId === entry.turnId);
+  const question = questions[0];
+  if (questions.length !== 1 || question?.kind !== 'user' || entries.indexOf(question) >= at) return null;
+  return question.text.trim() ? { label: 'Ask again', text: question.text } : null;
+}
+
+export function replyQuoteOf(entry: Entry | undefined): string | null {
+  if (!entry || !/^e[0-9]+$/.test(entry.id)) return null;
+  return entry.kind === 'assistant' || (entry.kind === 'user' && entry.replyable !== false) ? entry.text : null;
 }
 
 const REPLY_QUOTE = /^> .+\n\n(?=[\s\S])/;

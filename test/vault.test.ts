@@ -1,6 +1,6 @@
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
 import { FakeProvider } from '../src/fake.js';
@@ -25,6 +25,12 @@ const CONTACT = { category: 'contact', fullName: 'Ana Example', email: 'ana@exam
 const PAYMENT_CARD = { category: 'card', cardholder: 'Ana Example', number: '4242 4242 4242 4242', expiry: '08/29', billingZip: '62701' };
 const ALL = [API_KEY, LOGIN, CONTACT, PAYMENT_CARD];
 
+/** A file that holds a Vault value shows a card in every mode. */
+async function writeAllowed(api: ApiClient, file: { path: string; content: string }) {
+  const session = await Session.create(api);
+  await session.send(call('write_file', file));
+  await session.approveAll();
+}
 const add = async (api: ApiClient, entry: object) => (await api.call<{ entry: EntryView }>('POST', '/v1/vault/entries', entry)).entry;
 const list = async (api: ApiClient) => (await api.call<{ entries: EntryView[] }>('GET', '/v1/vault')).entries;
 const edit = async (api: ApiClient, id: string, change: object) => (await api.call<{ entry: EntryView }>('PATCH', `/v1/vault/entries/${id}`, change)).entry;
@@ -158,7 +164,8 @@ describe.concurrent('Bots and the vault', () => {
     const session = await Session.create(api);
     const code = () => api.call<TotpCode>('GET', `/v1/vault/entries/${login.id}/code`);
     const before = await code();
-    expect((await session.send(call('write_file', { path: 'form.txt', content: names.map((name) => `{{secret:${name}}}`).join('|') }))).approvals).toEqual([]);
+    expect((await session.send(call('write_file', { path: 'form.txt', content: names.map((name) => `{{secret:${name}}}`).join('|') }))).approvals).toHaveLength(1);
+    await session.approveAll();
     const [username, password, typed, ...card] = (home.read('form.txt') ?? '').split('|');
     expect([username, password, ...card]).toEqual(['ana', PASSWORD, CARD, '08/29', '62701']);
     expect([before.code, (await code()).code]).toContain(typed);
@@ -197,7 +204,7 @@ describe.concurrent('Bots and the vault', () => {
     const [all, found] = await session.results();
     expect(all?.output.split('\n').map((line) => JSON.parse(line) as unknown)).toEqual([
       { kind: 'API key', name: 'OPENAI_API_KEY', use: ['{{secret:OPENAI_API_KEY}}'] },
-      { kind: 'website login', title: 'GitHub', url: 'https://github.com/login', username: 'ana', use: ['{{secret:GITHUB_USERNAME}}', '{{secret:GITHUB_PASSWORD}}', '{{secret:GITHUB_TOTP}}'] },
+      { kind: 'website login', title: 'GitHub', url: 'https://github.com/login', use: ['{{secret:GITHUB_USERNAME}}', '{{secret:GITHUB_PASSWORD}}', '{{secret:GITHUB_TOTP}}'] },
       { kind: 'contact', fullName: 'Ana Example', email: 'ana@example.com', phone: '+1 555 0100', shipping: ADDRESS, billing: null },
       { kind: 'payment card', title: 'Visa ending in 4242', cardholder: 'Ana Example', use: ['{{secret:CARD_4242_NUMBER}}', '{{secret:CARD_4242_EXPIRY}}', '{{secret:CARD_4242_ZIP}}'] },
     ]);
@@ -274,7 +281,7 @@ describe.concurrent('secrets that were in secrets.json', () => {
     await first.daemon.stop();
     const { api } = await startInProcess(home);
     await runEverything(api);
-    await (await Session.create(api)).send(call('write_file', { path: 'a.txt', content: '{{secret:GITHUB_TOKEN}} {{secret:CUSTOM_THING}}' }));
+    await writeAllowed(api, { path: 'a.txt', content: '{{secret:GITHUB_TOKEN}} {{secret:CUSTOM_THING}}' });
     expect(home.read('a.txt')).toBe('ghp_dummy_old_token_1 dummy-custom-value-2');
   });
 
@@ -288,7 +295,7 @@ describe.concurrent('secrets that were in secrets.json', () => {
     await until('the move', () => !('GITHUB_TOKEN' in inFile(home)));
     expect(inFile(home)).toEqual({ CUSTOM_THING: OLD.CUSTOM_THING });
     await runEverything(api);
-    await (await Session.create(api)).send(call('write_file', { path: 'a.txt', content: '{{secret:CUSTOM_THING}}' }));
+    await writeAllowed(api, { path: 'a.txt', content: '{{secret:CUSTOM_THING}}' });
     expect(home.read('a.txt')).toBe('dummy-rotated-value-9');
   });
 
@@ -308,7 +315,7 @@ describe.concurrent('secrets that were in secrets.json', () => {
     await until('the move', () => !('GITHUB_TOKEN' in inFile(home)));
     expect(Object.keys(inFile(home))).toEqual(['HUGE']);
     await runEverything(api);
-    await (await Session.create(api)).send(call('write_file', { path: 'a.txt', content: '{{secret:HUGE}}' }));
+    await writeAllowed(api, { path: 'a.txt', content: '{{secret:HUGE}}' });
     expect(home.read('a.txt')).toHaveLength(80_000);
   });
 
@@ -363,16 +370,17 @@ describe.concurrent('testing a key', () => {
   });
 
   it.for([
-    ['a refused key', () => Response.json({ error: `bad key ${KEY}` }, { status: 401 }), 'refused'],
-    ['a key that xAI refuses with 400', () => Response.json({ error: 'Incorrect API key provided.' }, { status: 400 }), 'refused'],
-    ['a key with few permissions', () => Response.json({ detail: { status: 'missing_permissions' } }, { status: 401 }), 'works'],
-    ['a check that is not allowed', () => new Response('', { status: 403 }), 'unknown'],
-    ['a rate limit', () => new Response('', { status: 429 }), 'unknown'],
-    ['a provider that is down', () => new Response('', { status: 500 }), 'unknown'],
-    ['no network', () => Promise.reject(new TypeError(`fetch failed for ${KEY}`)), 'unknown'],
-  ] as const)('explains %s without the key', async ([, answer, result], { expect }) => {
-    const { api } = await start(answer);
-    const tested = await test(api, API_KEY);
+    ['a refused key', 'openai', () => Response.json({ error: `bad key ${KEY}` }, { status: 401 }), 'refused'],
+    ['a key that xAI refuses with 400', 'xai', () => Response.json({ error: 'Incorrect API key provided.' }, { status: 400 }), 'refused'],
+    ['a key with few permissions', 'openai', () => Response.json({ detail: { status: 'missing_permissions' } }, { status: 401 }), 'works'],
+    ['a check that is not allowed', 'openai', () => new Response('', { status: 403 }), 'unknown'],
+    ['a rate limit', 'openai', () => new Response('', { status: 429 }), 'unknown'],
+    ['a provider that is down', 'openai', () => new Response('', { status: 500 }), 'unknown'],
+    ['no network', 'openai', () => Promise.reject(new TypeError(`fetch failed for ${KEY}`)), 'unknown'],
+  ] as const)('explains %s without the key', async ([, provider, answer, result], { expect }) => {
+    const { api, asked } = await start(answer);
+    const tested = await test(api, { ...API_KEY, provider });
+    expect(asked.map(({ url }) => new URL(url).host)).toEqual([PROBES.find(([name]) => name === provider)![1]]);
     expect(tested.result).toBe(result);
     expect(tested.message).not.toContain(KEY);
   });
@@ -414,7 +422,8 @@ describe.concurrent('encrypted backup', () => {
     const placeholders = '{{secret:PROJECT_TENANT}} {{secret:PROJECT_TOKEN}}';
     for (const name of placeholders.split(' ')) expect((await bot.results())[0]?.output).toContain(name);
     await runEverything(api);
-    expect((await bot.send(call('write_file', { path: 'project.txt', content: placeholders }))).approvals).toEqual([]);
+    await bot.send(call('write_file', { path: 'project.txt', content: placeholders }));
+    await bot.approveAll();
     expect(home.read('project.txt') === `${values.tenant} ${values.token}`).toBe(true);
     await bot.send(call('read_file', { path: 'project.txt' }));
     const visible = JSON.stringify([bundle, await list(api), await session.events(), await bot.events(), provider.requests]);
@@ -433,7 +442,7 @@ describe.concurrent('encrypted backup', () => {
     expect(await list(fresh)).toEqual(await list(api));
     expect(await restore(fresh, bundle)).toEqual({ added: 0, updated: 0, unchanged: 4 });
     await runEverything(fresh);
-    await (await Session.create(fresh)).send(call('write_file', { path: 'a.txt', content: '{{secret:GITHUB_PASSWORD}} {{secret:CARD_4242_NUMBER}}' }));
+    await writeAllowed(fresh, { path: 'a.txt', content: '{{secret:GITHUB_PASSWORD}} {{secret:CARD_4242_NUMBER}}' });
     expect(home.read('a.txt')).toBe(`${PASSWORD} ${CARD}`);
   });
 
@@ -516,14 +525,27 @@ describe.concurrent('importing', () => {
     await add(api, { category: 'api_key', name: 'LATE_KEY', value: 'dummy-typed-later-2' });
     expect(await api.call('POST', '/v1/vault/import', { text, rows: [0], replace: [] })).toEqual({ added: 0, updated: 0, unchanged: 1 });
     await runEverything(api);
-    await (await Session.create(api)).send(call('write_file', { path: 'a.txt', content: '{{secret:LATE_KEY}}' }));
+    await writeAllowed(api, { path: 'a.txt', content: '{{secret:LATE_KEY}}' });
     expect(home.read('a.txt')).toBe('dummy-typed-later-2');
   });
 
   it('imports 1,000 logins in one write', async ({ expect }) => {
-    const { api } = await startInProcess(makeHome());
+    const home = makeHome();
+    const { api } = await startInProcess(home);
     const rows = Array.from({ length: 1_000 }, (_, index) => `Site ${index},https://site${index}.example/,user${index},Dummy-pass-${index}!x`);
-    expect(await importAll(api, ['name,url,username,password', ...rows].join('\n'))).toEqual({ added: 1_000, updated: 0, unchanged: 0 });
+    const vault = join(home.path, 'vault.enc');
+    const rename = fs.renameSync;
+    let writes = 0;
+    const spy = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      rename(from, to);
+      if (to === vault) writes++;
+    });
+    try {
+      expect(await importAll(api, ['name,url,username,password', ...rows].join('\n'))).toEqual({ added: 1_000, updated: 0, unchanged: 0 });
+      expect(writes).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
     const session = await Session.create(api);
     expect((await session.send('hello Dummy-pass-77!x')).lastTurn).toMatchObject({ status: 'completed' });
     expect(JSON.stringify(await session.events())).not.toContain('Dummy-pass-77!x');

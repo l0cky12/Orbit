@@ -10,6 +10,7 @@ export const CleanupRequest = z.strictObject({
   cue: z.string().trim().max(60).default(''),
   instructions: z.string().trim().min(1).max(2_000).optional(),
 });
+export const CleanupPreparation = CleanupRequest.pick({ instructions: true });
 
 const NEARBY_CHARS = 1_000;
 
@@ -24,13 +25,19 @@ const RULES = [
   'cue is what the speaker says to correct themselves. It may be several cues, separated by commas. When one introduces a correction, remove the cue and the words it replaces, and keep the correction. "Meet on Monday, scratch that, Tuesday" becomes "Meet on Tuesday". Keep the cue when it is an ordinary part of the sentence.',
 ].join('\n');
 
+const systemFor = (instructions = BUILT_IN) => `${RULES}\n\nHow to edit:\n${instructions}`;
+
+export async function prepareCleanup(provider: Provider, secrets: Secrets, asked: z.infer<typeof CleanupPreparation>): Promise<void> {
+  await provider.prepare?.(systemFor(secrets.redactDeep(asked).instructions));
+}
+
 /** The draft is cut here, after its secrets are hidden, because half a secret is not recognized. */
 export async function cleanTranscript(provider: Provider, secrets: Secrets, asked: z.infer<typeof CleanupRequest>, signal: AbortSignal): Promise<string> {
   const { instructions, draft, words, cue, transcript } = secrets.redactDeep(asked);
   const spoken = { draft: [...draft].slice(-NEARBY_CHARS).join(''), words, cue, transcript };
   const reply = await provider.complete(
     {
-      system: `${RULES}\n\nHow to edit:\n${instructions ?? BUILT_IN}`,
+      system: systemFor(instructions),
       dictation: instructions === undefined ? 'built-in' : 'custom',
       tools: [],
       messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify(spoken) }] }],

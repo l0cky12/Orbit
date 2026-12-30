@@ -6,7 +6,7 @@ import type { ModelChoice } from "../core/providers/types";
 import type { RoomPlace, SidebarLayout } from "../core/arrangement";
 import type { Color } from "../core/types";
 import { parseCleanup, type Cleanup } from "../core/voice/cleanup";
-import type { CallMode } from "../core/voice/call";
+import type { CallMode, CallStatus } from "../core/voice/call";
 import { parseVoice, type VoiceConfig } from "../core/voice/config";
 import { SPEECH_PROVIDERS, type SpeechProvider } from "../core/voice/read-aloud";
 import { VOICE_SOURCES, type VoiceSource } from "../core/voice/voices";
@@ -99,6 +99,8 @@ export interface SavedView {
   readonly followUpAttempts?: Readonly<Record<string, { id: string; sessionId: string; text: string }>>;
   readonly hiddenSuggestions: readonly string[];
   readonly sidebar?: SidebarLayout;
+  /** The changes of Bots that this file already holds, newest last, so a repeated one changes nothing. */
+  readonly appliedChanges?: readonly string[];
   readonly prefs: Prefs;
 }
 
@@ -117,10 +119,16 @@ export interface View extends SavedView {
   readonly replyTo: string | null;
   readonly recording: "simulated" | DictationPhase | "cleaning" | null;
   readonly voiceChat: { readonly botId: string; readonly mode: CallMode; readonly speech: SpeechProvider } | null;
-  readonly callStatus: string;
+  readonly callStatus: CallStatus | "";
   readonly voiceMuted: boolean;
+  /** The call fills the chat of its Bot. Otherwise it is a pill. */
+  readonly callOpen: boolean;
+  /** When the Bot began to listen, in milliseconds since 1970. */
+  readonly callSince: number | null;
   readonly reading: { readonly id: string; readonly paused: boolean; readonly started: boolean } | null;
 }
+
+export const NO_CALL = { voiceChat: null, callStatus: "", voiceMuted: false, callOpen: false, callSince: null } as const;
 
 export const firstView: SavedView = {
   theme: "dark",
@@ -154,8 +162,8 @@ export const freshChat = {
 } satisfies Partial<View>;
 
 export const savedPart = ({
-  theme, compact, details, selected, tab, sort, drafts, followUpAttempts, hiddenSuggestions, sidebar, prefs,
-}: View): SavedView => ({ theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs, ...(sidebar && { sidebar }), ...(followUpAttempts && { followUpAttempts }) });
+  theme, compact, details, selected, tab, sort, drafts, followUpAttempts, hiddenSuggestions, sidebar, appliedChanges, prefs,
+}: View): SavedView => ({ theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs, ...(sidebar && { sidebar }), ...(appliedChanges && { appliedChanges }), ...(followUpAttempts && { followUpAttempts }) });
 
 const parseDensity: Parse<Density> = (input, path) => (input === undefined ? firstView.prefs.density : oneOf(DENSITIES)(input, path));
 
@@ -199,5 +207,6 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     sections: list(text), collapsed: list(text),
     rooms: list(object<RoomPlace>({ id: text, section: text, after: (input, path) => (input === null ? null : text(input, path)) }, {})),
   }, {}),
+  appliedChanges: list(text),
   followUpAttempts: record(object({ id: text, sessionId: text, text }, {})),
 });

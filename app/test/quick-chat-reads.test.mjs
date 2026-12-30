@@ -5,11 +5,13 @@ import { load } from "./vite.mjs";
 
 const ready = ({ updates }) => updates.onmessage({ kind: "opening", lastSeq: 0 });
 answers.follow = ready;
+let visible;
+answers.looking_at = ({ botId }) => void (visible = botId);
 await openUsedWindow("?quick=palette");
 
 const { core, currentBot, start, view } = await load("/src/ui/session.ts");
 const { savedPart } = await load("/src/ui/state.ts");
-const { runQuickChat } = await load("/src/native/quick-chat.ts");
+const { runQuickChat, setTalking, stepBot } = await load("/src/native/quick-chat.ts");
 const { canReadAloud } = await load("/src/components/chat/reading.ts");
 const { onQuickChatRead } = await load("/src/native/desktop.ts");
 
@@ -33,7 +35,24 @@ test("the list of Bots reads nobody", async () => {
   await emit("quick-chat-opened", null);
   await focus(true);
   assert.ok(currentBot());
+  assert.equal(visible, null);
+  stepBot(1);
+  assert.equal(visible, null);
   assert.deepEqual(reported(), []);
+});
+
+test("returning to the list or blurring stops suppressing notices", async () => {
+  await emit("quick-chat-opened", first);
+  assert.equal(visible, first);
+  setTalking(false);
+  assert.equal(visible, null);
+  setTalking(true);
+  assert.equal(visible, first);
+  await focus(false);
+  assert.equal(visible, null);
+  assert.deepEqual(reported(), [first, null, first, null]);
+  setTalking(false);
+  await focus(true);
 });
 
 test("opening one Bot does not read the Bot before it", async () => {
@@ -80,6 +99,7 @@ test("a Bot is read when its conversation is on the screen, not before", async (
   await emit("quick-chat-opened", "late");
   await focus(true);
   assert.equal(currentBot().id, "late");
+  assert.equal(visible, null);
   assert.deepEqual(reported(), []);
 
   const connected = answers.desktop_status;

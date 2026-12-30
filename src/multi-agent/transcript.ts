@@ -14,6 +14,7 @@ const clip = (text: string) => (text.length > ENTRY_CHARS ? `${text.slice(0, ENT
 
 function speakerOf(event: Extract<AgentEvent, { kind: 'turn_started' }>): string {
   if (event.from?.kind === 'teammate') return `teammate ${event.from.name}`;
+  if (event.from?.kind === 'meeting') return 'Google Meet notes';
   return event.from?.kind === 'subagent' ? 'background worker' : 'user';
 }
 

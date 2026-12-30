@@ -1,9 +1,10 @@
 /**
  * Runs in an isolated Chromium world on the one meeting the owner chose.
  * Keep Google's changing labels and caption markup out of the daemon state machine.
+ * A meeting of a Workspace account can have its chat in a frame of Google Chat. There, `panel` is true and only the chat works.
  */
-export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, maxText) {
-  const here = () => location.origin === 'https://meet.google.com' && location.pathname === '/' + code;
+export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, maxText, panel) {
+  const here = () => panel ? location.origin === 'https://chat.google.com' : location.origin === 'https://meet.google.com' && location.pathname === '/' + code;
   const visible = (node) => !!node && node.getClientRects().length > 0 && !node.closest('[aria-hidden=true]');
   const active = (node) => visible(node) && !node.disabled && node.getAttribute('aria-disabled') !== 'true';
   const first = (selector) => Array.from(document.querySelectorAll(selector)).find(visible);
@@ -12,13 +13,21 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
   const label = (node) => clean(node.getAttribute('aria-label') || node.getAttribute('data-tooltip') || node.innerText);
   const button = (pattern) => controls().find((node) => pattern.test(label(node)));
   const leaveButton = () => button(/^(leave (the )?(call|meeting)|hang up)\b/i);
-  const inCall = () => here() && !!leaveButton();
+  const inCall = () => here() && (panel || !!leaveButton());
+  // The waiting room of a signed-in account has the controls of a call, and even a chat, which only the hosts read.
+  const isHeld = () => /wait (?:until|for) (?:a|the) (?:meeting )?host (?:to )?(?:brings?|lets?|admits?) you/i.test(document.body.innerText);
+  // Meet shows how many people are in the call as a number on a button of its own.
+  const people = () => Number(controls().map(label).find((text) => /^\d{1,4}$/.test(text)) ?? 0) || null;
   const editable = (node) => node && (node.isContentEditable || node.matches('input,textarea'));
-  const input = () => Array.from(document.querySelectorAll('textarea,[contenteditable=true][role=textbox]')).find((node) =>
-    visible(node) && /^(?:(?:send|write|type|enter) (?:a )?message|message (?:everyone|the group))\b/i.test(clean(node.getAttribute('aria-label') || node.getAttribute('placeholder'))));
+  // The field of Google Chat says whether history is on, or leaves its name to the element around it.
+  const namesChat = (node) => /^(?:(?:send|write|type|enter) (?:a )?message|message (?:everyone|the group)|history is (?:on|off))\b/i
+    .test(clean(node?.getAttribute('aria-label') || node?.getAttribute('placeholder')));
+  const input = () => Array.from(document.querySelectorAll('textarea,[contenteditable]:not([contenteditable=false])')).find((node) =>
+    visible(node) && (namesChat(node) || (!node.getAttribute('aria-label') && namesChat(node.parentElement?.closest('[aria-label]')))));
   const available = (node) => active(node) && !node.readOnly;
   const fieldText = (node) => node.isContentEditable ? node.textContent : node.value;
   const type = (node, text) => {
+    if (panel) window.focus();
     node.focus();
     if (!here() || document.activeElement !== node) return false;
     if (node.isContentEditable) getSelection().selectAllChildren(node);
@@ -146,7 +155,17 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     }
   }
 
-  /** Only return new messages addressed to this Bot. Never replay a room's earlier conversation. */
+  // "@Sam when?" or "Sam, when?". Replies start with "Sam (AI):" and have no @, so the Bot never answers itself.
+  const isAddressed = (text) => {
+    const at = text.startsWith('@') ? 1 : 0;
+    return text.slice(at, at + name.length).toLowerCase() === name.toLowerCase() &&
+      (at ? /^[\s,:!?]|^$/ : /^[,:]/).test(text.slice(at + name.length));
+  };
+
+  /**
+   * Only return new messages addressed to this Bot. Never replay a room's earlier conversation.
+   * They can come from the Bot's own account, because its owner can be in the call with it.
+   */
   function mentions(seed) {
     const messages = [];
     const rows = document.querySelectorAll('[data-message-id],.Ge9Kpc[aria-live="polite"] > *,[role="list"][aria-live="polite"] [jsname="dTKtvb"]');
@@ -155,18 +174,20 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
       if (row.matches('[jsname="dTKtvb"]') && row.parentElement.closest('[data-message-id]')) continue;
       const id = row.getAttribute('data-message-id') || idOf(row);
       if (seen.has(id)) continue;
-      if (row.querySelector('[data-message-id]') || row.closest('[data-is-self=true],[data-is-sent-by-self=true]')) continue;
+      // In Google Chat, the button that pins a message has the id of the message too.
+      if (row.matches('button,[role=button]') || row.querySelector('[data-message-id]:not(button,[role=button])')) continue;
       if (!row.hasAttribute('data-message-id') && row.querySelector('[jsname="dTKtvb"]')) continue;
-      const group = row.closest('.Ss4fHf') || row;
-      if (row.closest('[data-sender-name="You"]') || clean(group.querySelector('.poVWob,.YTbUzc')?.textContent) === 'You') continue;
       const grouped = row.parentElement.matches('.Ge9Kpc') && row.firstElementChild?.firstElementChild?.lastElementChild?.lastElementChild;
-      const body = row.querySelector('[data-message-text],[jsname="dTKtvb"]') || grouped || row;
-      const text = clean(body.innerText || body.textContent);
+      const body = row.querySelector('[data-message-text],[jsname="dTKtvb"]') || grouped;
+      // Without a known body, the name of the sender and the time are lines of their own.
+      const lines = ((body || row).innerText || row.textContent).split('\n').map(clean).filter(Boolean);
+      const text = body ? lines.join(' ') : lines.find(isAddressed) || lines[0];
       if (!text) continue;
       seen.add(id);
       if (seen.size > 5000) { overflow = true; break; }
-      if (!seed && messages.length < 4 && text.toLowerCase().startsWith('@' + name.toLowerCase()) &&
-          /^[\s,:!?]|^$/.test(text.slice(name.length + 1))) messages.push(text.slice(0, 600));
+      // A message with an id is new even if the panel was closed when it came.
+      const isHistory = seed === 'all' || (seed === 'unnamed' && !row.hasAttribute('data-message-id'));
+      if (!isHistory && messages.length < 4 && isAddressed(text)) messages.push(text.slice(0, 600));
     }
     return messages;
   }
@@ -242,15 +263,37 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
   }
 
   let chatField;
+  let historyUntil;
+  /** The messages of a room load after its field in Google Chat, so those of the first moments are history. */
+  function readChat() {
+    const field = input();
+    if (!available(field)) return { chat: false, messages: [] };
+    historyUntil ??= Date.now() + (panel ? 2500 : 0);
+    const seed = Date.now() <= historyUntil && (panel || chatField === undefined) ? 'all' : chatField !== field ? 'unnamed' : null;
+    chatField = field;
+    return { chat: true, messages: mentions(seed) };
+  }
+  /** Says what the page has, without the text or the name of anyone. */
+  const outline = () => ({
+    host: location.host, fields: document.querySelectorAll('textarea,[contenteditable]').length, isNamed: !!input(),
+    messages: document.querySelectorAll('[data-message-id]').length, frames: document.querySelectorAll('iframe').length,
+    hasChatButton: !!chatButton(), width: innerWidth, controls: controls().length, people: people() ?? 0,
+  });
+  const chatButton = () => button(/^(chat with (?:everyone|others)|open chat|in-call messages|chat)\b/i) ||
+    first('button[data-panel-id="2"],[role="button"][data-panel-id="2"]');
   let lastField;
   let unsent;
   function userEdited(event) {
     if (event.target === lastField) unsent = undefined;
   }
   return {
-    step() {
+    readChat,
+    outline,
+    /** With the chat in a frame, elsewhere is true and this page has none to open. */
+    step(elsewhere) {
       if (!here()) return { state: 'redirect' };
       if (!inCall()) return admitted ? afterCall() : lobby();
+      if (!admitted && isHeld()) return lobby();
       admitted = true;
       watchCaptions();
       const cc = button(/^(turn (?:on|off) captions|captions and translation)\b/i);
@@ -260,27 +303,26 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
       if (!enabled && active(cc) && Date.now() - captionAttempt > 5000) {
         captionAttempt = Date.now();
         if (/^turn on/i.test(label(cc))) cc.click();
-        else if (!editable(document.activeElement)) shortcut = true;
+        else {
+          // Meet puts the cursor in the chat when it opens, and there the shortcut would be a letter.
+          const field = document.activeElement;
+          if (editable(field) && field === input() && !fieldText(field)) field.blur();
+          shortcut = !editable(document.activeElement);
+        }
       }
       let messages = [];
       let chat = false;
       if (replies) {
-        const field = input();
-        chat = available(field);
-        if (chat) {
-          messages = mentions(chatField !== field);
-          chatField = field;
-        } else if (Date.now() - chatAttempt > 10_000) {
-          chatField = undefined;
-          const open = button(/^(chat with (?:everyone|others)|open chat|in-call messages|chat)\b/i) ||
-            first('button[data-panel-id="2"],[role="button"][data-panel-id="2"]');
+        ({ chat, messages } = readChat());
+        if (!chat && !elsewhere && Date.now() - chatAttempt > 10_000) {
+          const open = chatButton();
           if (active(open) && open.getAttribute('aria-pressed') !== 'true' && open.getAttribute('aria-expanded') !== 'true') {
             chatAttempt = Date.now();
             open.click();
           }
         }
       }
-      return { state: 'live', enabled, chat, shortcut, messages, ...takeCaptions() };
+      return { state: 'live', enabled, chat, shortcut, messages, people: people(), ...takeCaptions() };
     },
     write(text) {
       if (!replies || !inCall()) return false;
@@ -299,6 +341,15 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     submitted() {
       if (!inCall() || lastField !== input() || clean(fieldText(lastField))) return false;
       unsent = undefined;
+      return true;
+    },
+    /** For a field that takes Enter as a new line. Presses nothing unless our own reply is still there. */
+    send() {
+      const field = input();
+      if (!inCall() || !field || field !== lastField || fieldText(field).trim() !== unsent?.trim()) return false;
+      const control = button(/^send (?:a )?message\b/i);
+      if (!active(control)) return false;
+      control.click();
       return true;
     },
     leave() {

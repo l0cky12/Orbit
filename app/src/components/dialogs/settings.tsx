@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useRef, useState, type ComponentType } from "react";
+import { defaultBot } from "../../core/default-bot";
 import { account } from "../../core/sample";
 import type { IconName } from "../../lib/icon-paths";
 import { openDialog } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
-import { mode, routineSuggestions, useView, useWorld, view } from "../../ui/session";
-import { ACCENTS, LANGUAGES, type Accent, type Density, type Theme } from "../../ui/state";
+import { core, mode, routineSuggestions, useView, useWorld, view } from "../../ui/session";
+import { ACCENTS, type Accent, type Density, type Theme } from "../../ui/state";
 import { Avatar } from "../Avatar";
 import { BoxesPage } from "../boxes/BoxesPage";
 import { ByoCloudPage } from "../byo-boxes/ByoCloudPage";
@@ -31,7 +32,6 @@ export type SettingsPage = "general" | "providers" | "voice" | "home" | "account
 
 const LATER = "Takes effect in the desktop build";
 
-const named = <T extends string>(values: readonly T[]) => values.map((value): Choice<T> => ({ value, label: value }));
 const THEME_CHOICES: readonly Choice<Theme>[] = [
   { value: "system", label: "Follow system" },
   { value: "light", label: "Light" },
@@ -47,7 +47,6 @@ const DENSITY_CHOICES: readonly Choice<Density>[] = [
   { value: "cozy", label: "Cozy" },
   { value: "compact", label: "Compact" },
 ];
-const LANGUAGE_CHOICES = named(LANGUAGES);
 const SEND_CHOICES: readonly Choice<boolean>[] = [
   { value: false, label: "Enter" },
   { value: true, label: "Ctrl Enter" },
@@ -79,7 +78,6 @@ function General() {
   const theme = useView((v) => v.theme);
   const accent = useView((v) => v.prefs.accent);
   const density = useView((v) => v.prefs.density);
-  const language = useView((v) => v.prefs.language);
   const modifierSend = useView((v) => v.prefs.modifierSend);
   return (
     <>
@@ -90,7 +88,6 @@ function General() {
           label="Density" name="density" note="Space between messages and list rows" choices={DENSITY_CHOICES} value={density}
           onPick={(value) => setPref("density", value)}
         />
-        <PickRow label="Language" name="language" choices={LANGUAGE_CHOICES} value={language} onPick={(value) => setPref("language", value)} />
       </Section>
       <Section title="Input">
         <ToggleRow label="Check spelling while typing" name="spelling" />
@@ -141,17 +138,29 @@ const Account = () => (
 
 function Roster() {
   const bots = useWorld((world) => world.bots);
+  const chosen = defaultBot(bots);
+  const choices = bots.filter((bot) => !bot.shared && (!bot.hidden || bot === chosen)).map(({ id, name }) => ({ value: id, label: name }));
   return (
-    <Section title="Roster">
-      {bots.map((bot) => (
-        <Fact
-          key={bot.id}
-          lead={<Avatar bot={bot} size="26px" />}
-          label={bot.name}
-          value={bot.shared ? "Shared room" : bot.primary ? "Primary" : ""}
-        />
-      ))}
-    </Section>
+    <>
+      {chosen && (
+        <Section>
+          <PickRow
+            label="Default bot" name="defaultBot" note="Skydocked opens on this bot and keeps it at the top of the sidebar"
+            choices={choices} value={chosen.id} onPick={core.setDefaultBot}
+          />
+        </Section>
+      )}
+      <Section title="Roster">
+        {bots.map((bot) => (
+          <Fact
+            key={bot.id}
+            lead={<Avatar bot={bot} size="26px" />}
+            label={bot.name}
+            value={bot.shared ? "Shared room" : bot === chosen ? "Default" : ""}
+          />
+        ))}
+      </Section>
+    </>
   );
 }
 

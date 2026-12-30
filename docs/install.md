@@ -104,7 +104,7 @@ The `AppImage` is one file that runs without installation. When v1.0 is on the [
 
 1. Download the `.AppImage` file, and [check your download](#check-your-download).
 
-2. Install `ca-certificates`, `fuse3`, and `bubblewrap` with the package manager of your distribution. An `AppImage` cannot install other packages. Without CA certificates, Skydocked does not work. Without bubblewrap, Skydocked works, but Bots cannot run commands.
+2. Install `ca-certificates`, `fuse3`, and `bubblewrap` with the package manager of your distribution. An `AppImage` cannot install other packages. Without CA certificates, Skydocked does not work. Without bubblewrap, Skydocked works, but Bots cannot run commands. To [set up a browser for your Bots](google-meet.md#set-up-the-browser), also install NSS, ALSA and xz: `nss alsa-lib xz` on Arch and Fedora, `libnss3 libasound2t64 xz-utils` on Debian and Ubuntu.
 
 3. Make the file executable, and start it.
 
@@ -150,7 +150,27 @@ To stop the service, run `systemctl --user stop agentd`. To stop it from startin
 
 ## Update Skydocked
 
-Skydocked contains an updater, but the app does not look for updates and has no button for it yet. Until it does, install each new version yourself.
+Open **Settings → General → Updates** to see the installed version and choose a channel. Standard builds default to **Stable**, which tracks the latest full release. **Nightly** tracks the rolling `nightly` tag. On either channel, click **Check** to look for updates. The [Windows nightly installer](nightly.md) does not provide a Linux update manifest.
+
+- **Skydocked is up to date** means the selected channel has no newer version. For a Stable or Nightly update, read the notes and choose **Update and restart** when ready.
+- **This build cannot check for updates** means the build lacks a verification key. [Install an update manually](#install-an-update-manually).
+- **No stable release has been published yet** or **No nightly release has been published yet** means the channel has no manifest. Check again later or install a package manually when available.
+
+### Linux Preview
+
+The signed [Preview AppImage](https://github.com/l0cky12/Skydocked/releases/tag/preview) is for Linux x86_64. Keep it in a writable folder on a filesystem that supports hard links. Use the same file each time. It uses your regular Skydocked profile and starts its bundled service when no service is already running. Back up your profile before switching. A manually installed Arch package, Debian package or development binary needs a one-time switch to this AppImage.
+
+Preview builds default to Preview unless you saved a channel choice. With **Download updates automatically** on, the app checks at startup, when the window becomes visible, when connectivity returns and every 15 minutes. Data Saver pauses automatic checks where the system reports it. You can still check and download manually.
+
+- **Update ready** means you can review the notes. Once the download is verified, **Restart to update** works offline. Finish active calls, recordings and bot work first.
+- If another build appears, **Get latest** replaces the pending download only after verification. Leaving it alone keeps your original download.
+- After an update, reopen **Updates** to see the guide. **Use prompt** fills an empty draft for review. You decide whether to send it. When the previous revision is unknown, the guide shows recent changes.
+
+Before the switch, the app checks the candidate's version and key and tries its database migration on a disposable copy. The old executable remains next to the AppImage with a `.previous` suffix. The service saves a database backup before changing an existing schema. If startup fails, preserve the current profile and inspect the failure before restoring anything. An older executable may require its matching database, and restoring an earlier database can lose later conversations.
+
+### Install an update manually
+
+Use these steps for Arch, which updates through `makepkg`, and for builds without a working updater. [Back up your data](release-runbook.md#a-user-goes-back-to-an-older-version) before updating.
 
 1. Quit Skydocked from its tray menu.
 
@@ -173,7 +193,7 @@ Skydocked contains an updater, but the app does not look for updates and has no 
 
 ### How Skydocked checks an update
 
-The updater reads `latest.json` from the latest release on GitHub, over HTTPS. That file names the new version, and gives the address and the signature of the `.deb` and the `AppImage`. The updater makes these checks:
+The updater reads the selected channel’s `latest.json` from GitHub over HTTPS. It lists the version, package addresses and signatures for supported platforms. Skydocked verifies the following before installing a package.
 
 1. The version in `latest.json` must be newer than the installed one. A beta such as `1.2.0-beta.3` is older than `1.2.0`.
 
@@ -183,9 +203,7 @@ The updater reads `latest.json` from the latest release on GitHub, over HTTPS. T
 
 If a check fails, the updater installs nothing, and the installed version stays. Skydocked has no setting that turns these checks off.
 
-The public key in this repository is still a placeholder. A copy of Skydocked that you build today therefore refuses every update. A maintainer adds the real key when they [set up signing](#set-up-signing).
-
-The updater has no beta channel. The [update Worker](../infra/update-worker/README.md) in this repository has one, but the app does not use that Worker yet.
+The source configuration contains a placeholder. The Preview workflow supplies its own public key at build time. Other packagers must [set up signing](#set-up-signing).
 
 ## Remove Skydocked
 
@@ -216,6 +234,16 @@ Delete these directories only if you no longer want that data. You cannot undo i
 
 This section is for maintainers. The `Package` workflow builds the three packages when you push a `v*` tag. You can also start it from the Actions tab.
 
+### Publish Linux Preview
+
+Use a GitHub environment named `preview` restricted to the `main` branch. Store the dedicated Tauri private key in the environment secret `SKYDOCKED_PREVIEW_KEY` and its base64 public key in the repository variable `SKYDOCKED_PREVIEW_PUBLIC_KEY`. The workflow uses a key without a password. Protect and back up the original separately. Configure both desktop sign-in clients before enabling releases.
+
+Set the repository variable `SKYDOCKED_PREVIEW_ENABLED` to `true` to allow public prereleases. The Package workflow looks for a new commit when CI or Desktop finishes on main. An hourly schedule and a manual run with Preview selected are backups, because GitHub can start schedules hours late. Changes that merge during a build go into the next one together. Set it to `false` to pause future publication.
+
+The workflow selects the newest first-parent commit with successful main CI and no pending or failed Desktop run, then tests the updater and packaged startup on that commit. It publishes nothing when there is no new tested commit. It uses the next patch number with a Preview suffix and the workflow run and attempt numbers. The signing job verifies the signature before uploading the versioned file and signature, then replaces `latest.json` on the Preview prerelease. It retains 64 builds.
+
+Fill out **What changes**, **Try it**, **Expected result** and optionally **Test prompt** in each pull request. The guide includes up to 500 first-parent changes and uses commit titles when matching instructions are unavailable. Write **Internal only** under **What changes** to hide maintenance entries.
+
 ### Set up signing
 
 Do this once, before the first release. [How Skydocked checks an update](#how-skydocked-checks-an-update) explains what the updater does with the key.
@@ -244,17 +272,4 @@ To build a package on your own computer without the key, add `--no-sign` to `tau
 
 ### Release a version
 
-1. Set the same version in `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `pkgver` in `packaging/arch/PKGBUILD`, and merge that change into `main`.
-
-2. Push a tag for that version, for example `v1.0.0`. The workflow fails if the tag does not match.
-
-3. When the workflow is done, download its files and publish them. Skydocked looks for `latest.json` in the latest release, so upload it with the packages.
-
-	```sh
-	gh run download <run-id> --dir release
-	gh release create v1.0.0 --verify-tag release/{orbit-desktop,orbit-linux}/* release/updater/latest.json
-	```
-
-The workflow does not make `SHA256SUMS` or its signature yet. Add both to the release, because [Check your download](#check-your-download) tells people to use them.
-
-`latest.json` lists the `.deb` and the AppImage only. The Arch package updates through `makepkg`.
+Follow [Tag and publish](release-runbook.md#tag-and-publish) for the tag, packages, signed checksums and draft verification. For a version tag, the workflow builds the packages. The maintainer signs the checksum list and publishes the release. Only [Linux Preview](#publish-linux-preview) publishes automatically.

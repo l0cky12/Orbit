@@ -29,13 +29,20 @@ the sidebar and composer. A listening port alone does not establish readiness.
 Run `app/.agents/skills/verify/run doctor` first and repeat it if the UI looks wrong.
 This read-only smoke test requires the Skydocked title, eight Bots, Marlow's composer,
 the model picker and the simulated conversation notice. Require one pass and exit 0.
-The helper ignores inherited base URLs and disables server reuse. For concurrent
-runs set a separate port, e.g. `export ORBIT_E2E_PORT=4189`. Leave occupied ports alone.
+The helper ignores inherited base URLs and disables server reuse. If port 4173 is
+taken set another, e.g. `export ORBIT_E2E_PORT=4189`. Leave occupied ports alone.
+
+Run one helper at a time in a checkout. Vite allows one dev server per checkout, on
+any port, so your own `npm --prefix app run dev` also blocks the helper. It then fails
+with `Found another Vite dev process for this project`. Use another worktree with its
+own `npm ci` and port for concurrent runs.
 
 ## Drive
 
-Run the command in each relevant map entry. The helper uses the repo's Playwright
-tests with one worker and no retries. Each invocation repeats launch and teardown.
+Run the command in each relevant map entry. For a surface without an entry, pass the
+name of its spec, e.g. `run routines` for `e2e/routines.spec.ts`. The helper uses the
+repo's Playwright tests with one worker and no retries. Each invocation repeats launch
+and teardown.
 For a missing path, extend the matching spec using `openApp(page)` in
 `e2e/helpers.ts` and the controls in the map. Keep each journey in a fresh test.
 Use the UI for changes. Never call internal setters or test endpoints.

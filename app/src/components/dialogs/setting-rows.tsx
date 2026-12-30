@@ -66,6 +66,7 @@ export function PickButton<T>({ label, name, choices, value, onPick, disabled }:
   const chosen = choices.find((choice) => choice.value === value)?.label;
   return (
     <button
+      type="button"
       className="select"
       data-pick={name}
       disabled={disabled}

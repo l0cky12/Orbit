@@ -13,6 +13,7 @@ import type { Attachments } from './attachments.js';
 import { CloudToken, type ByoBoxes } from './boxes/byo-boxes.js';
 import { ByoBoxSpec, ByoError, CloudId, type ByoProblem } from './boxes/byo-types.js';
 import { profileOf, type Browser, type BrowserView } from './browser/browser.js';
+import type { ManagedChrome } from './browser/managed-chrome.js';
 import { LoginSite, SaveLogin, type SiteLogins } from './browser/logins.js';
 import { PersonAction } from './browser/person.js';
 import type { BoxHosts } from './boxes/hosts.js';
@@ -46,6 +47,7 @@ import { findCliTool, type Providers } from './providers.js';
 import type { RoutineRun, Routines } from './routines/routines.js';
 import type { MessageSearch } from './search.js';
 import type { Secrets } from './secrets.js';
+import { ATTACHED_FILE } from './session.js';
 import { SkillDraft, SkillError, SkillSlug, SkillText } from './skills/skill-file.js';
 import type { PulledSkillStore } from './skills/pulled-skills.js';
 import { AccessChange, type SkillAccess } from './skills/skill-access.js';
@@ -54,7 +56,7 @@ import { MAX_TRANSCRIPTION_BYTES, SpeechProviderId, type SpeechProviders, Transc
 import { setTrustedCAs, trustedCAs, TrustedCAInputError } from './trusted-ca.js';
 import type { ToolRegistry } from './tools.js';
 import { OFFLINE_ASSISTANT, offlineCallSystem, OfflineRouteRefused, VoiceCall } from './voice/call-mode.js';
-import { CleanupRequest, cleanTranscript } from './voice/cleanup.js';
+import { CleanupPreparation, CleanupRequest, cleanTranscript, prepareCleanup } from './voice/cleanup.js';
 import { WordRefused, Words, type Dictionary } from './voice/dictionary.js';
 import { SpeechRequest } from './voice/speech.js';
 import { VoiceSample } from './voice/voices.js';
@@ -125,6 +127,8 @@ export class HttpError extends Error {
 
 export type ApiDeps = {
   tasks: import('./chat-tasks.js').ChatTasks;
+  /** The cloud computer that a chat runs on. */
+  placeOf: (sessionId: string) => { box: string } | null;
   home: boolean;
   cloud: OrbitCloud;
   engine: Engine;
@@ -144,7 +148,8 @@ export type ApiDeps = {
   skillAccess: SkillAccess;
   library: Library;
   attachments: Attachments;
-  browser: Browser | null;
+  browser: Browser;
+  chrome: ManagedChrome;
   siteLogins: Pick<SiteLogins, 'list' | 'save' | 'remove'>;
   /** Rejects while the saved secrets cannot be read, because a message that repeats one would be stored as it is. */
   ready?: () => Promise<void>;
@@ -288,7 +293,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ tasks, home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, skills, availableSkills, pulledSkills, skillAccess, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
+function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, skills, availableSkills, pulledSkills, skillAccess, library, attachments, browser, chrome, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -300,6 +305,7 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
   const AskAboutScreen = ScreenQuestion.extend({ selection });
   const VoicePreflight = z.strictObject({ selection, voiceCall: VoiceCall });
   const CleanUp = CleanupRequest.extend({ selection, voiceCall: VoiceCall.optional() });
+  const PrepareCleanUp = CleanupPreparation.extend({ selection });
   const cliTool = (request: Request) => {
     const tool = findCliTool(param(request, 'provider'));
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
@@ -388,7 +394,10 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
         return ok(engine.view(engine.createSession(created.title, { kind: 'chat' }, created.selection)), 201);
       },
     ],
-    ['GET', '/v1/sessions/:id', (request) => ok(tasks.view(session(request)))],
+    ['GET', '/v1/sessions/:id', (request) => {
+      const view = session(request);
+      return ok(request.url.searchParams.get('single') === '1' ? view : tasks.view(view));
+    }],
     [
       'POST',
       '/v1/sessions/:id/messages',
@@ -399,7 +408,11 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
         await request.canStoreText();
         const id = param(request, 'id');
         if (tasks.parent(id)) throw new HttpError(404, 'Send your message to the Bot chat.');
-        const result = request.url.searchParams.get('concurrent') === '1' && message.turnId && !message.voiceCall
+        const place = placeOf(id);
+        if (place && message.voiceCall) throw new HttpError(409, `This Bot is on ${place.box}, and voice calls do not reach a cloud computer yet.`);
+        if (place && ATTACHED_FILE.test(message.text)) throw new HttpError(409, `This Bot is on ${place.box}, and files do not reach a cloud computer yet. Send the text without the file.`);
+        if (place && skill.success) throw new HttpError(409, `This Bot is on ${place.box}, and the skills of this computer are not there. Send the text without the skill.`);
+        const result = !place && request.url.searchParams.get('concurrent') === '1' && message.turnId && !message.voiceCall
           ? tasks.submit(id, { ...message, turnId: message.turnId, skill: skill.data }, request.url.searchParams.get('replyTo'))
           : engine.post(id, message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined, 'user');
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
@@ -587,9 +600,19 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
       '/v1/browser/bots/:bot/actions',
       async (request) => {
         const { page, action } = await request.body(BrowserAction);
-        if (!browser) throw new HttpError(409, 'there is no Chromium on this computer');
         await orRefuse(browser.perform(profileOf(param(request, 'bot')), page, action, request.signal));
         return ok({ done: true });
+      },
+    ],
+    ['GET', '/v1/browser/setup', () => ok(chrome.view())],
+    [
+      'POST',
+      '/v1/browser/setup',
+      () => {
+        const setup = chrome.install();
+        // The user can have installed a browser in the meantime.
+        if (setup.state === 'ready') browser.recheck();
+        return ok(setup, 202);
       },
     ],
     ['GET', '/v1/browser/logins', async () => ok(await orRefuse(siteLogins.list()))],
@@ -854,6 +877,19 @@ function routes({ tasks, home, cloud, engine, providers, log, cron, routines, ha
     ],
     [
       'POST',
+      '/v1/voice/cleanup/prepare',
+      async (request) => {
+        const { selection: chosen, ...asked } = await request.body(PrepareCleanUp);
+        try {
+          await prepareCleanup(providers.resolve(chosen ?? null), secrets, asked);
+          return ok({ ok: true });
+        } catch (error) {
+          throw new HttpError(502, errorMessage(error));
+        }
+      },
+    ],
+    [
+      'POST',
       '/v1/voice/speech',
       async (request) => {
         const { text, ...asked } = await request.body(SpeechRequest);
@@ -1014,11 +1050,11 @@ async function* newEvents(log: EventLog, tasks: ApiDeps['tasks'], sessionId: str
 }
 
 /** A reader that is slow misses views in between, never the newest one. */
-async function* newViews(browser: Browser | null, profile: string, closed: AbortSignal): AsyncGenerator<string> {
+async function* newViews(browser: Browser, profile: string, closed: AbortSignal): AsyncGenerator<string> {
   let wake = () => {};
-  let newest: BrowserView | null = browser ? null : { kind: 'missing' };
+  let newest: BrowserView | null = null;
   closed.addEventListener('abort', () => wake());
-  const stop = browser?.watch(profile, (view) => {
+  const stop = browser.watch(profile, (view) => {
     newest = view;
     wake();
   });
@@ -1033,7 +1069,7 @@ async function* newViews(browser: Browser | null, profile: string, closed: Abort
         });
     }
   } finally {
-    stop?.();
+    stop();
   }
 }
 

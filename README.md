@@ -44,7 +44,7 @@ You need an Anthropic API key, or the Claude Code or Codex program with a subscr
 
 4. Close the settings, type a message, and press **Enter**.
 
-The Bot answers in the conversation. If it wants to write a file or run a command, a card shows the whole call. Nothing runs until you choose **Allow**.
+The Bot answers in the conversation. In **Auto-review** (the default), routine actions can run automatically, including file writes and commands the reviewer considers ordinary. **Run everything** skips risk review. Both modes honor blocks and matching **Ask first** rules. If an approval card appears, read the call before choosing **Allow**. See [how Skydocked decides](SECURITY.md#approvals).
 
 To use OpenAI, xAI, Gemini, OpenRouter, or Ollama:
 
@@ -106,11 +106,11 @@ For the nine conversation voices, download Paradee 1.3 (Puck and Fable), Superto
 
 On Windows x64, select Moonshine Tiny under **Settings > Voice > Models** for local English recognition. If it is installed and no recognition model is selected, Skydocked picks it automatically. Use **Microphone > Test** to check your input. Skydocked keeps up to 12 fixed preview clips in memory for quick replay. It does not cache the text or audio of your replies for this feature.
 
-Each Bot has its own voice for calls and Play. Open the Bot's side panel and choose Voice to hear samples, choose a voice and set the speed. New Bots start with the first voice of the voice model in use. During a call, use Change voice beside Mute to change the next reply.
+Each Bot has its own voice for calls and Play. Open the Bot's side panel and choose Voice to hear samples, choose a voice and set the speed. New Bots start with the first voice of the voice model in use. During a call, open the call and choose **Voice** to change the next reply.
 
-Open a Bot's chat and choose Start voice chat beside the microphone. Wait for Listening. The Bot starts to answer with its first sentence, while it still writes the rest. Speak to interrupt, for example with “Change the report to use bullet points”. A noise or a short “okay” does not cut the Bot off. If a tool runs at that time, the Bot answers you first and makes the change when the tool ends. Other people who talk near the microphone can interrupt too. If you pause inside a sentence and go on, the Bot takes it as one message. Use the chat cards to approve or deny tools. A spoken “yes” cannot approve a tool. Use headphones if Skydocked reports that echo cancellation is unavailable. After your first call, Skydocked keeps the speech models loaded and the microphone open, so that the next call starts at once. It does not record between calls. To save up to 900 MB of memory, turn off **Settings > Voice > Advanced > Keep calls ready**.
+Open a Bot's chat and choose Start voice chat beside the microphone. Wait for Listening. The Bot starts to answer with its first sentence, while it still writes the rest. Speak to interrupt, for example with “Change the report to use bullet points”. A noise or a short “okay” does not cut the Bot off. If a tool runs at that time, the Bot answers you first and makes the change when the tool ends. Other people who talk near the microphone can interrupt too. If you pause inside a sentence and go on, the Bot takes it as one message. Use the cards in the chat or in the open call to approve or deny tools. A spoken “yes” cannot approve a tool. Use headphones if Skydocked reports that echo cancellation is unavailable. After your first call, Skydocked keeps the speech models loaded and the microphone open, so that the next call starts at once. It does not record between calls. To save up to 900 MB of memory, turn off **Settings > Voice > Advanced > Keep calls ready**.
 
-You can type in another chat, use a room or open Settings while you talk. The bar at the bottom right shows which Bot is listening. Say “end call” on its own or choose **End voice chat** in the bar. While muted, use the button.
+You can type in another chat, use a room or open Settings while you talk. The call is a small island at the top of the chat, and it follows you. Its waveform shows your voice in white and the Bot's in its color. Click the island to open the call over the chat, and press Escape or choose **Back to the chat** to fold it. A message that you type folds it too. Say “end call” on its own or choose **End voice chat**. While muted, use the button.
 
 The words of a call stay out of the chat. After you hang up, the chat shows one line, such as **Call · 4 min**. Choose **Open** to read the report, which lists facts, decisions, corrections, actions and open questions. The Bot reads the same report before its next answer, so you can go on by typing or in another call. Until the report is saved, Skydocked keeps the words in a private file, and the Bot uses those instead. It deletes them once the report is saved.
 
@@ -153,11 +153,11 @@ In Settings > Skydocked Home, choose “Move this installation to an empty Skydo
 
 **Where are my API keys?** The local Vault encrypts them and keeps its key in your computer's keyring. The local file `~/.agentd/secrets.json` is private to your user and unencrypted. A move leaves both behind. A provider key you add while signed in to Skydocked Home goes to your Cloud box.
 
-**Can a Bot change my files without asking?** The built-in tools ask before every write and every command. An MCP server is a program that you add yourself. Its tools ask too, unless you list them in `safeTools`. The [security policy](SECURITY.md) explains the limits.
+**Can a Bot change my files without asking?** Yes. Both **Auto-review** and **Run everything** can allow changes without a card, including through connected tools. To request confirmation, open **Settings > Permissions** and add “Ask before writing or changing any file” to **Ask first**. This applies to every Bot. A model matches the rule and can misunderstand it. See the [decision table](SECURITY.md#approvals).
 
 **Do routines run while Skydocked is closed?** Skydocked Home runs scheduled routines while your devices are off. In local mode, [run agentd as a service](docs/install.md#choose-how-agentd-runs) and leave that computer on.
 
-**Does Skydocked update itself?** Not yet. You install each new version yourself, as [Update Skydocked](docs/install.md#update-skydocked) explains. The app already contains an updater that refuses unsigned packages. [How Skydocked checks an update](docs/install.md#how-skydocked-checks-an-update) lists its checks.
+**Does Skydocked update itself?** Checks are manual. Choose **Settings > Updates > Check**. For Arch or a build without a configured updater, [install the new version yourself](docs/install.md#update-skydocked).
 
 **Does Skydocked run on macOS or Windows?** No package is planned for them in v1.0. You can build a [preview for Windows 11](docs/windows.md) yourself. The daemon is untested on macOS.
 

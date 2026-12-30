@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use reqwest::Method;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -6,6 +8,9 @@ use crate::{
     agentd::{ApiError, Client, path_of},
     providers::Selection,
 };
+
+/// Fly.io restarts the machine when it may sleep again.
+const CLOUD_ANSWERS_WITHIN: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -22,6 +27,8 @@ pub struct Bot {
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum Action {
     SyncAgents { bots: Vec<Bot> },
+    SyncSettings { shown: Value, done: Vec<Value> },
+    BringBack { bot: String },
     ListRooms {},
     ReadRoom { room: String },
     CreateRoom { title: String, members: Vec<String> },
@@ -45,6 +52,12 @@ impl Client {
         let nothing = || Some(json!({}));
         match action {
             Action::SyncAgents { bots } => self.sync_agents(&bots).await,
+            Action::SyncSettings { shown, done } => {
+                self.call(Method::POST, &path_of(&["desktop", "settings"]), Some(json!({ "shown": shown, "done": done }))).await
+            }
+            Action::BringBack { bot } => {
+                self.call_within(CLOUD_ANSWERS_WITHIN, Method::DELETE, &path_of(&["desktop", "bots", &bot, "computer"]), None).await
+            }
             Action::ListRooms {} => self.call(Method::GET, &path_of(&["rooms"]), None).await,
             Action::ReadRoom { room } => self.call(Method::GET, &path_of(&["rooms", &room]), None).await,
             Action::CreateRoom { title, members } => {

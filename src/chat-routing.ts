@@ -1,7 +1,7 @@
 /** Only user requests and short, visible result excerpts are candidates. No tool arguments. */
 export type Topic = { session: string; turnId: string; request: string; answer: string; active: boolean };
 export type Clarification = { text: string; stop: boolean; choices: string[] };
-type Route = { stop: boolean; target?: Topic; notice?: string; clarify?: Clarification; instruction?: string };
+export type Route = { stop: boolean; target?: Topic; notice?: string; clarify?: Clarification; instruction?: string };
 
 const ignored = new Set(
   'the my in at to for all and of on please from that it thi those these them one task job search find stop cancel with what about you can do now just me again your continue'.split(

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AccessibilityInfo, ActionSheetIOS } from 'react-native';
 import type { Chat } from '../state/chat';
 import { haptics } from '../ui/haptics';
-import { actionsOf, resendTextOf } from './message-actions';
+import { actionsOf, replyQuoteOf, resendTextOf } from './message-actions';
 
 const NOTICE_MS = 3_000;
 
@@ -21,7 +21,7 @@ export function useMessageMenu(chat: Chat, onSent: () => void) {
       const actions = actionsOf(chat.store.get(), entryId);
       if (actions.length === 0) return;
       const entry = chat.store.get().transcript.entries.find(item => item.id === entryId);
-      const quote = entry && (entry.kind === 'user' || entry.kind === 'assistant') && /^e\d+$/.test(entryId) ? entry.text : null;
+      const quote = replyQuoteOf(entry);
       haptics.light();
       ActionSheetIOS.showActionSheetWithOptions(
         {
@@ -43,7 +43,7 @@ export function useMessageMenu(chat: Chat, onSent: () => void) {
             const text = resendTextOf(chat.store.get(), entryId);
             if (text === null) return setNotice({ text: 'Not sent, because the chat changed' });
             onSent();
-            void chat.send(text);
+            void chat.resend(text);
           }
         },
       );

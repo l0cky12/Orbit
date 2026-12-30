@@ -12,7 +12,7 @@ import { space, useTheme } from '../ui/theme';
 import { writtenPage } from './calls';
 import { PageMenu } from './PageMenu';
 import { routeOf } from './schema';
-import { closePage, setFull, showVersion, useViewer } from './viewer';
+import { OpenPage } from './viewer';
 
 /** Enough room for a chat and a Page next to each other: an iPad, or an iPhone on its side. */
 const SIDE_BY_SIDE_WIDTH = 700;
@@ -47,9 +47,11 @@ function Document({ html }: { html: string }) {
   );
 }
 
-type DockProps = { id: string; version: number | null; isFull: boolean; isWide: boolean; newest: number };
+type DockProps = { id: string; isWide: boolean; newest: number; closePage(): void };
 
-function Dock({ id, version, isFull, isWide, newest }: DockProps) {
+function Dock({ id, isWide, newest, closePage }: DockProps) {
+  const [version, showVersion] = useState<number | null>(null);
+  const [isFull, setFull] = useState(false);
   const theme = useTheme();
   const paper = usePaper();
   const insets = useSafeAreaInsets();
@@ -91,13 +93,14 @@ function Dock({ id, version, isFull, isWide, newest }: DockProps) {
 }
 
 export function PageSplit({ transcript, children }: { transcript: Transcript; children: ReactNode }) {
-  const { id, version, isFull } = useViewer();
+  const [id, openPage] = useState<string | null>(null);
   const isWide = useWindowDimensions().width >= SIDE_BY_SIDE_WIDTH;
-  useEffect(() => closePage, []);
   return (
     <View style={[styles.fill, isWide && styles.row]}>
-      <View style={styles.fill}>{children}</View>
-      {id !== null && <Dock key={id} id={id} version={version} isFull={isFull} isWide={isWide} newest={newestVersion(transcript, id)} />}
+      <OpenPage.Provider value={openPage}>
+        <View style={styles.fill}>{children}</View>
+      </OpenPage.Provider>
+      {id !== null && <Dock key={id} id={id} closePage={() => openPage(null)} isWide={isWide} newest={newestVersion(transcript, id)} />}
     </View>
   );
 }

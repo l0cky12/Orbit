@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { ASK_QUESTION, type SettledCard } from './cards/question/card.js';
+import type { AppForm } from './cards/vault-form/app-forms.js';
 import type { Db } from './db.js';
 import type { AssistantBlock, StopReason, ToolSpec, Usage } from './provider.js';
 import type { Secrets } from './secrets.js';
@@ -20,7 +21,7 @@ export type RestrictedOrigin = Extract<SessionOrigin, { kind: 'cron' }> & { rest
 export const isRestricted = (origin: SessionOrigin): origin is RestrictedOrigin => origin.kind === 'cron' && origin.restrictedRead === true;
 
 /** Who wrote the text of a turn, when it was not the user. */
-export type TurnSource = { kind: 'teammate'; id: string; name: string } | { kind: 'subagent'; id: string; title: string; status: 'completed' | 'failed' | 'stopped' };
+export type TurnSource = { kind: 'teammate'; id: string; name: string } | { kind: 'subagent'; id: string; title: string; status: 'completed' | 'failed' | 'stopped' } | { kind: 'meeting' };
 export type Decision = 'approve' | 'deny';
 export type ToolStatus = 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled';
 export type TurnStatus = 'completed' | 'failed' | 'cancelled';
@@ -29,7 +30,6 @@ export type Persona = { id: string; instructions: string };
 /** What one model reply used. Older events do not name the provider. */
 export type ModelCall = { usage: Usage; model: string; provider?: string };
 
-/** `google` marks an event whose content came from, or was made with, data from a built-in Google service. */
 export type ChatInput = { instruction?: string; text: string; turnId: string; selection?: Selection | undefined; persona?: Persona | undefined; skill?: string | undefined };
 export type EventBody =
   | ({ kind: 'chat_pending'; notice?: string; clarify?: import('./chat-routing.js').Clarification } & ChatInput)
@@ -37,19 +37,22 @@ export type EventBody =
   | { kind: 'model_deferred'; turnId: string; retryAt: number }
   | { kind: 'chat_cancel'; turnId: string }
   | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }
-  | { kind: 'segment_started'; packRevision?: string; skillRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; summaryCall?: ModelCall; memory?: string; offline?: true; google?: true }
-  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall; userStarted?: true; assisted?: true; google?: true }
+  | { kind: 'segment_started'; packRevision?: string; skillRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; summaryCall?: ModelCall; memory?: string; offline?: true }
+  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall; userStarted?: true; assisted?: true; /** A cloud computer runs it, never this daemon. */ isRemote?: true }
   | { kind: 'turn_steered'; turnId: string; text: string }
-  | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason; google?: true } & ModelCall
+  | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason } & ModelCall
   | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; revision?: string; policyReason?: string; review?: import('./permissions.js').Review; access: 'safe' | 'needs_approval' | 'rejected' }
-  | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string }
+  | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string; form?: AppForm }
   | { kind: 'approval_decided'; turnId: string; callId: string; decision: Decision; note: string }
   | { kind: 'tool_started'; turnId: string; callId: string }
-  | { kind: 'tool_result'; turnId: string; callId: string; status: ToolStatus; output: string; packRevision?: string; google?: true }
+  | { kind: 'tool_result'; turnId: string; callId: string; status: ToolStatus; output: string; packRevision?: string }
   | { kind: 'request_rejected'; turnId: string }
   /** In the chat: a call that is over. Its report follows when it is written. */
-  | { kind: 'call_ended'; callId: string; startedAt: string; endedAt: string; google?: true }
-  | { kind: 'call_report'; callId: string; text: string; google?: true }
+  | { kind: 'call_ended'; callId: string; startedAt: string; endedAt: string }
+  /** In the chat: a request from a call that nobody listens to any more, and then its answer in writing. `text` is empty when there is nothing to say. */
+  | { kind: 'call_task'; callId: string; turnId: string }
+  | { kind: 'call_result'; callId: string; turnId: string; status: TurnStatus; reason: string; text: string; botId?: string; offline?: true }
+  | { kind: 'call_report'; callId: string; text: string }
   /** In the call: what the report used. After it, the words of the call are gone. */
   | ({ kind: 'call_closed' } & ModelCall)
   | { kind: 'turn_ended'; turnId: string; status: TurnStatus; reason: string; failedCall?: ModelCall };
@@ -104,7 +107,8 @@ function summarizedPrefix(events: AgentEvent[]): number {
 /** An app asks for the report of a call only when the user opens it. */
 const withoutReport = (event: AgentEvent): AgentEvent => (event.kind === 'call_report' ? { ...event, text: '' } : event);
 
-const isAboutCall = ({ kind }: AgentEvent) => kind === 'call_ended' || kind === 'call_report' || kind === 'call_closed';
+const isAboutCall = ({ kind }: AgentEvent) =>
+  kind === 'call_ended' || kind === 'call_task' || kind === 'call_result' || kind === 'call_report' || kind === 'call_closed';
 
 function hasValidViewSuffix(events: AgentEvent[]): boolean {
   const [start, ...rest] = events.slice(2).filter((event) => !isAboutCall(event));
@@ -113,6 +117,14 @@ function hasValidViewSuffix(events: AgentEvent[]): boolean {
   return rest.every((event) =>
     event.kind === 'segment_started' || ('turnId' in event && event.kind !== 'turn_started' && event.turnId === start.turnId),
   );
+}
+
+/** What the user wrote or picked in this event. Text from teammates, workers and outside events is never theirs. */
+export function wordsOfUser(event: AgentEvent): string[] {
+  if (event.kind !== 'turn_started') return [];
+  // messageOf quotes each model-written question on its own line.
+  if (event.card?.state === 'answered') return [event.text.split('\n').filter((line) => !line.startsWith('You asked: ')).join('\n')];
+  return event.userStarted && !event.from ? [event.text] : [];
 }
 
 export class EventLog {
@@ -233,7 +245,10 @@ export class EventLog {
           (SELECT MAX(seq) FROM events WHERE session_id = @sessionId AND seq BETWEEN 1 AND @seq
             AND kind = 'turn_started' AND json_extract(body, '$.persona') IS NOT NULL),
           (SELECT MAX(seq) FROM events WHERE @completed AND session_id = @sessionId AND seq BETWEEN 1 AND @seq
-            AND kind = 'assistant_message')
+            AND kind = 'assistant_message'),
+          -- One failed step is enough to know that the run was not uneventful.
+          (SELECT MAX(seq) FROM events WHERE @completed AND session_id = @sessionId AND seq BETWEEN 1 AND @seq
+            AND kind = 'tool_result' AND json_extract(body, '$.status') != 'ok')
         ) ORDER BY seq`)
       .all({ sessionId, seq, completed: Number(status === 'completed') });
     const events = this.#load(rows);
@@ -273,6 +288,11 @@ export class EventLog {
 
   read(sessionId: string, after = 0, limit = -1): AgentEvent[] {
     return this.#load(this.#rows(sessionId, after, limit));
+  }
+
+  /** The start of a turn, in whichever session it ran. */
+  readTurnStart(turnId: string): AgentEvent[] {
+    return this.#load(this.#db.prepare<[string], Row>("SELECT seq, session_id, body, created_at FROM events WHERE kind = 'turn_started' AND json_extract(body, '$.turnId') = ?").all(turnId));
   }
 
   /**

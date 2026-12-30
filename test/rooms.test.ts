@@ -8,7 +8,7 @@ import type { RoomSummary, RoomView } from '../src/multi-agent/rooms.js';
 import type { Provider } from '../src/provider.js';
 import { Secrets } from '../src/secrets.js';
 import { Cast, enlist, gate, quietRoom, readRoom, syncBots } from './cast.js';
-import { closeLater, makeHome, startInProcess, until, type Home } from './helpers.js';
+import { closeLater, makeHome, Session, startInProcess, until, type Home } from './helpers.js';
 
 const say = (api: ApiClient, room: RoomView, text: string, id?: string) => api.call<{ result: string }>('POST', `/v1/rooms/${room.id}/messages`, { text, ...(id && { id }) });
 const lines = ({ messages }: RoomView) => messages.map(({ kind, authorName, text }) => (kind === 'note' ? `* ${text}` : `${authorName}: ${text}`));
@@ -328,7 +328,7 @@ describe.concurrent('a group room', () => {
     });
     expect(cards).toMatchObject([{ kind: 'draft', agentId: 'bot-pip', draftId: expect.any(String) }]);
     const draftId = cards[0]!.kind === 'draft' ? cards[0]!.draftId : '';
-    await api.call('POST', `/v1/draft-cards/${draftId}/discard`, {});
+    await api.call('POST', `/v1/draft-cards/${draftId}/discard`, { revision: 0 });
     expect((await readRoom(api, room.id)).cards).toEqual([]);
   });
 
@@ -354,24 +354,38 @@ describe.concurrent('a group room', () => {
 
   it('shows every worker that runs, however many there are', async ({ expect }) => {
     const names = ['Ada', 'Ben', 'Cam', 'Dot', 'Eve'];
-    const provider = new Cast(({ heard, results, request }) => {
+    const provider = new Cast(({ request }) => {
       if (JSON.stringify(request.messages[0]).includes('You are a background worker')) return { tool: 'write_file', input: { path: 'a.txt', content: 'a' } };
-      const wanted = heard.includes('three') ? 3 : 2;
-      const made = request.messages.slice(request.messages.findLastIndex(({ content }) => content.some((block) => block.type === 'text' && String(block.text).includes('begin')))).filter(({ role }) => role === 'assistant').length;
-      return made < (results.length > 0 ? 3 : wanted) ? { tool: 'spawn_subagent', input: { title: 'Job', task: 'work' } } : 'fine';
+      const start = request.messages.findLastIndex(({ role, content }) => role === 'user' && content.some((block) => block.type === 'text' && /begin (three|two)$/.test(block.text)));
+      if (start < 0) throw new Error('Missing worker batch request');
+      const wanted = request.messages[start]!.content.some((block) => block.type === 'text' && block.text.endsWith('begin three')) ? 3 : 2;
+      const made = request.messages.slice(start).filter(({ role }) => role === 'assistant').length;
+      return made < wanted ? { tool: 'spawn_subagent', input: { title: 'Job', task: 'work' } } : 'fine';
     });
     const { api } = await startInProcess(makeHome(), provider);
     await enlist(api, ...names);
     const { room } = await api.call<{ room: RoomView }>('POST', '/v1/rooms', { title: 'Busy', members: names.map((name) => `bot-${name.toLowerCase()}`) });
     const all = names.map((name) => `@${name}`).join(' ');
-    await say(api, room, `${all} begin three`);
-    await until('the first workers', async () => (await readRoom(api, room.id)).subagents.length === 15);
-    await say(api, room, `${all} begin again`);
-    const busy = await until('all workers', async () => {
-      const now = await readRoom(api, room.id);
-      return now.subagents.length > 20 && now;
-    });
-    expect(busy.subagents.every(({ status }) => status === 'running')).toBe(true);
+    const parents = room.members.map(({ sessionId }) => new Session(api, sessionId));
+    expect(parents).toHaveLength(names.length);
+    for (const [batch, count] of [['three', 3], ['two', 5]] as const) {
+      await say(api, room, `${all} begin ${batch}`);
+      const busy = await quietRoom(api, room.id);
+      const spawned: string[] = [];
+      for (const parent of parents) {
+        const results = await parent.results();
+        expect(results).toHaveLength(count);
+        for (const { status, output } of results) {
+          expect(status).toBe('ok');
+          expect(output).toMatch(/^started worker \S+$/);
+          spawned.push(output.slice('started worker '.length));
+        }
+      }
+      const listed = busy.subagents.map(({ id }) => id);
+      expect(new Set(listed).size).toBe(names.length * count);
+      expect(listed.sort()).toEqual(spawned.sort());
+      expect(busy.subagents.every(({ status }) => status === 'running')).toBe(true);
+    }
   });
 
   it('checks its members, loses a deleted Bot, and can be deleted', async ({ expect }) => {

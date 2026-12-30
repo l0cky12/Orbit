@@ -11,8 +11,8 @@ import { Icon } from '../../ui/Icon';
 import { Label } from '../../ui/Label';
 import { Chip } from '../../ui/Row';
 import { space, TOUCH, useTheme } from '../../ui/theme';
-import { draftOnScreen, reviewedSlack, sharedEditor, type DraftEditor, type Shown } from './editor';
-import type { Changes, Draft, DraftCard, GmailDraft, SlackDraft } from './schema';
+import { conflictWarning, draftOnScreen, reviewedSlack, sharedEditor, type DraftCard, type DraftEditor, type Shown } from './editor';
+import type { Changes, Draft, GmailDraft, SlackDraft } from './schema';
 
 const POLL_MS = 4_000;
 
@@ -160,27 +160,47 @@ function SettledCard({ card: { draft, state, sentAt, unconfirmed, slackDelivery 
   );
 }
 
-type ViewProps = Omit<Shown, 'card'> & { card: DraftCard; editor: Pick<DraftEditor, 'edit' | 'flush' | 'review' | 'send' | 'discard'> };
+type ViewProps = Omit<Shown, 'card'> & { card: DraftCard; editor: Pick<DraftEditor, 'edit' | 'flush' | 'review' | 'send' | 'discard' | 'resolve'> };
 
 const FAILED = { note: 'Not sent', tone: 'danger', action: 'Send again' } as const;
 const UNCONFIRMED = { note: 'Not confirmed', tone: 'danger', action: 'Send anyway' } as const;
 const PENDING = { note: 'Draft', tone: 'quiet', action: 'Send' } as const;
 
-export function DraftSendView({ card, unsaved, busy, trouble, editor }: ViewProps) {
+function LocalCopy({ card, conflicts, unsaved, editor }: ViewProps) {
+  const canMerge = !isSettled(card) && card.state !== 'sending' && !(card.draft.service === 'slack' && card.unconfirmed);
+  return (
+    <View style={styles.card}>
+      <Label variant="small" color="danger" accessibilityRole="alert">{conflictWarning(card)}</Label>
+      {conflicts.map(field => (
+        <View key={field}>
+          <Label selectable>{`Local ${field}  ${unsaved[field] || '(empty)'}`}</Label>
+          {canMerge && <Label selectable>{`Saved ${field}  ${Reflect.get(card.draft, field) || '(empty)'}`}</Label>}
+        </View>
+      ))}
+      {canMerge && <Button label="Keep my edits" kind="soft" onPress={() => editor.resolve('local')} />}
+      <Button label={canMerge ? 'Use saved values' : 'Dismiss local edits'} kind="soft" onPress={() => editor.resolve('remote')} />
+    </View>
+  );
+}
+
+export function DraftSendView(props: ViewProps) {
+  const { card, unsaved, busy, trouble, editor, conflicts } = props;
   const theme = useTheme();
-  if (isSettled(card)) return <SettledCard card={card} />;
-  const draft = draftOnScreen(card, unsaved);
+  const blocked = conflicts.length > 0;
+  const localCopy = blocked && <LocalCopy {...props} />;
+  if (isSettled(card)) return <><SettledCard card={card} />{localCopy}</>;
+  const draft = blocked && card.unconfirmed ? card.draft : draftOnScreen(card, unsaved);
   const isSending = card.state === 'sending' || busy === 'send';
   const isSlack = draft.service === 'slack';
   const isUnconfirmed = isSlack && card.unconfirmed;
-  const disabled = isSending || busy !== null;
+  const disabled = isSending || busy !== null || blocked;
   const editable = !disabled && !isUnconfirmed;
   const workspaces = card.slackWorkspaces ?? [];
   const reviewed = reviewedSlack(card, unsaved);
   const needsReview = isSlack && !reviewed;
   const canPost = !isSlack || workspaceOf(draft, workspaces) !== undefined;
   const { note, tone, action } = card.state !== 'failed' ? { ...PENDING, note: reviewed ? 'Ready to send' : PENDING.note } : card.unconfirmed ? UNCONFIRMED : FAILED;
-  const problems = isSending ? [] : [...new Set([card.error, trouble?.text])].flatMap((text) => text ?? []);
+  const problems = blocked || isSending ? [] : [...new Set([card.error, trouble?.text])].flatMap((text) => text ?? []);
   const fields = { editable, onEdit: editor.edit };
   return (
     <Card style={[styles.card, card.state === 'failed' && !isSending && { borderColor: theme.danger }]}>
@@ -199,6 +219,7 @@ export function DraftSendView({ card, unsaved, busy, trouble, editor }: ViewProp
           {isReply(draft) && <TextButton label="Remove reply" disabled={!editable} onPress={() => editor.edit(draft.service === 'gmail' ? { threadId: '' } : { threadTs: '' })} />}
         </View>
       )}
+      {localCopy}
       {problems.map((text) => (
         <Label variant="small" color="danger" accessibilityRole="alert" selectable key={text}>
           {text}

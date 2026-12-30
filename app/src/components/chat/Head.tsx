@@ -6,10 +6,10 @@ import { openShare } from "../dialogs/share";
 import { Icon } from "../Icon";
 import { MeetingButton } from "../meetings/Meetings";
 
-export function Head({ bot }: { bot: Bot }) {
+export function Head({ bot, inert }: { bot: Bot; inert: boolean }) {
   const { detailsOpen, sidebarOpen } = useLayout();
   return (
-    <header className="chat-head">
+    <header className="chat-head" inert={inert}>
       <button
         className="round menu-button"
         id="menu-button"

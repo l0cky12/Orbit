@@ -3,6 +3,7 @@ import type { Bot } from "../../core/types";
 import { cloudNameOf } from "../../core/voice/config";
 import { cx } from "../../lib/cx";
 import { useStore } from "../../lib/store";
+import { heightOf } from "../../core/voice/loudness";
 import { dictationLevels } from "../../native/dictation";
 import {
   cancelDictation, finishDictation, startDictation, startVoiceChat, writeMessage,
@@ -13,6 +14,7 @@ import { PickerTrigger } from "../models/PickerTrigger";
 import { keepEndAboveFiles, onPasteFiles, sendWithFiles, useFileDrop, usePending } from "./attachments";
 import { PendingFiles } from "./AttachmentViews";
 import { ChatFollowUpList, useChatFollowUps } from "./ChatFollowUps";
+import { foldCall } from "../overlays/call-stage";
 import { useSelection } from "./use-selection";
 import { fitComposer } from "./fit-composer";
 import { openComposerMenu } from "./menus";
@@ -25,9 +27,7 @@ function DictationWave() {
   return (
     <span className="wave" aria-hidden="true">
       {history.map((rms, i) => {
-        // Show speech between -54 and -12 dBFS. Quieter samples stay dots.
-        const level = Math.max(0, Math.min(1, (20 * Math.log10(rms) + 54) / 42));
-        return <i key={i} style={{ height: 2.5 + level * 19.5 }} />;
+        return <i key={i} style={{ height: 2.5 + heightOf(rms) * 19.5 }} />;
       })}
     </span>
   );
@@ -47,6 +47,8 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (mode !== "idle") return;
+    // The answer to a typed message shows in the chat, which an open call would hide.
+    foldCall();
     if (followUps.isRetry) void followUps.change("enqueue");
     else sendWithFiles(bot.id, draft);
   };

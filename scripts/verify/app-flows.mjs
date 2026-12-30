@@ -259,7 +259,7 @@ const triggersFlow = {
       await press('open-connectors');
       await dialogs(3);
       await tab.click('dialog[open] [data-google-connect="gmail"]');
-      await becomes('document.querySelector("[data-google-service=\\"gmail\\"] [data-google-remove]")');
+      await becomes('document.querySelector("[data-google-service=\\"gmail\\"] [data-account-state=connected]")');
       await tab.key('Escape');
       await dialogs(2);
       await becomes('document.querySelector("dialog[open] select[name=\\"account\\"]")');

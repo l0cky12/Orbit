@@ -1,5 +1,5 @@
 """One whole call: facts, an interruption, hang-up, the line and report in the chat, and a typed question that needs the call."""
-import json, sqlite3, struct
+import json, sqlite3
 from call import *
 
 agentd = home / "agentd"
@@ -24,9 +24,10 @@ def tell(name, value):
     print(json.dumps({name: value}), flush=True)
 
 
-begin(6)
+facts = ["phrase", "code", "thursday", "friday", "cake"]
+begin(6, recordings=[*facts, "pack", "stop"])
 speaker = Speaker()
-for name in ["phrase", "code", "thursday", "friday", "cake"]:
+for name in facts:
     speaker.skip()
     say(name)
     speaker.reply()
@@ -35,28 +36,13 @@ PHRASE = "walrus"
 tell("files with the phrase during the call", files_with(PHRASE))
 
 # Interrupt an answer and time how long the voice goes on.
+stop = pcm("stop")
 speaker.skip()
 say("pack")
-for at, loud in speaker.blocks(20):
-    if loud:
-        break
-time.sleep(0.6)
-sound = pcm("stop")
-before = len(starts())
-(home / "queued").write_bytes(sound)
-(home / "queued").rename(home / "next.pcm")
-while len(starts()) == before:
-    time.sleep(0.002)
-quiet = next(at for at in range(0, len(sound), 320) if max(map(abs, struct.unpack("<160h", sound[at : at + 320]))) > LOUD) / 32000
-began = starts()[before] + quiet
-last = None
-for at, loud in speaker.blocks(1.2):
-    if loud and at < began + 0.9:
-        last = at
-tell("voice stopped after the caller began, seconds", round(last - began, 3) if last and last > began else 0)
+tell("voice stopped after the caller began, seconds", round(speaker.interrupt(stop), 3))
 time.sleep(4)
 shot("talking")
-click(CALL)
+click(END)
 time.sleep(2.5)
 shot("ended")
 kinds = [event["kind"] for event in events()]

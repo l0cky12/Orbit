@@ -12,6 +12,7 @@ use tokio::sync::{oneshot, watch};
 use super::{
     Answer, Engine, Recognizer, Session, Stage, Voice,
     microphones::{Input, open_input, prepare_input},
+    sound::rms,
 };
 
 mod speech;
@@ -138,6 +139,7 @@ impl Voice {
         engine: Engine,
         microphones: &[String],
         mut send: impl FnMut(CallEvent) -> bool + Send + 'static,
+        mut levels: impl FnMut(f32) + Send + 'static,
     ) -> Answer<bool> {
         let (control, mut capture) = watch::channel(Capture { mode: Mode::Listening, revision: 0 });
         let fresh;
@@ -147,6 +149,7 @@ impl Voice {
                 return Err("The microphone is already in use in Skydocked".into());
             }
             fresh = self.recognizer(&engine)?;
+            self.idle().take();
             *session = Some(Session { id, stage: Stage::Call(CallControl(control)) });
         }
         let lease = Lease { session: std::sync::Arc::downgrade(&self.session), id };
@@ -185,7 +188,7 @@ impl Voice {
             match line {
                 Ok((recognizer, mut input)) => {
                     if ready.send(Ok(input.echo_cancelled())).is_ok() {
-                        let result = listen(&mut input, &recognizer, &mut capture, &mut send).await;
+                        let result = listen(&mut input, &recognizer, &mut capture, &mut send, &mut levels).await;
                         let input = if result.is_ok() { input.rest() } else { None };
                         *standby.lock().await = Some(Line { engine, microphones, recognizer, input });
                         if let Err(message) = result {
@@ -244,6 +247,7 @@ async fn listen(
     recognizer: &Recognizer,
     capture: &mut watch::Receiver<Capture>,
     send: &mut (impl FnMut(CallEvent) -> bool + Send),
+    levels: &mut (impl FnMut(f32) + Send),
 ) -> Answer {
     let mut detector = Detector::default();
     let mut queue = VecDeque::<Sentence>::new();
@@ -251,6 +255,7 @@ async fn listen(
     let mut frame = [0; FRAME_BYTES];
     let mut filled = 0;
     let mut discard_frame = false;
+    let mut earlier = None;
     let mut current = *capture.borrow_and_update();
     loop {
         if current.mode == Mode::Stopped {
@@ -311,6 +316,12 @@ async fn listen(
                 filled = 0;
                 if std::mem::take(&mut discard_frame) || current.mode == Mode::Muted {
                     continue;
+                }
+                // The louder of two frames is enough to draw, and halves the messages to the window.
+                let level = rms(&frame);
+                match earlier.take() {
+                    Some(before) => levels(level.max(before)),
+                    None => earlier = Some(level),
                 }
                 match detector.frame(&frame) {
                     Some(Detection::Started) => Some(CallEvent::Speech),

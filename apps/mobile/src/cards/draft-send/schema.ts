@@ -33,8 +33,6 @@ const DraftCard = z.object({
 export type DraftCard = z.infer<typeof DraftCard>;
 export const DraftCardAnswer = z.object({ card: DraftCard });
 
-export const isOpen = ({ state }: DraftCard) => state === 'pending' || state === 'failed';
-
 const MADE = /^\{"draftCard":"([\da-f-]{36})"/;
 
 export const draftCardOf = ({ tool, state, output }: { tool: string; state: string; output: string }): string | undefined =>

@@ -104,11 +104,11 @@ it.runIf(LINUX)('changes TLS trust for new sandboxed network commands', async ({
   }
 }, 30_000);
 
-it.skipIf(chromium === null || !hasCertutil)('reloads Chromium trust when a CA is added or removed', async ({ expect }) => {
+it.skipIf(chromium === null || !hasCertutil)('reloads Chromium trust when a CA is added or removed', async ({ expect, signal }) => {
   if (chromium === null) throw new Error('Chromium is required');
   const { home, cert, url, close } = await fixture();
   const browser = new Browser({
-    program: chromium,
+    program: () => chromium,
     args: [],
     home: home.path,
     idleMs: 30_000,
@@ -117,8 +117,9 @@ it.skipIf(chromium === null || !hasCertutil)('reloads Chromium trust when a CA i
     isAllowed: (address) => address === '127.0.0.1',
   });
   const stop = initializeTrustedCAs(home.path, () => void browser.reloadTrust());
-  const open = () => browser.open({ profile: 'test', chat: 'test' }, AbortSignal.timeout(10_000),
-    (page, signal) => page.open(url, signal));
+  // Each trust change requires a cold start. Share the test deadline across all three opens.
+  const open = () => browser.open({ profile: 'test', chat: 'test' }, signal,
+    (page, actionSignal) => page.open(url, actionSignal));
   try {
     await expect(open()).rejects.toThrow('ERR_CERT_AUTHORITY_INVALID');
     setTrustedCAs(home.path, [cert]);

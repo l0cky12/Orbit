@@ -36,7 +36,7 @@ it('runs the whole product through agentctl', async ({ expect }) => {
 
   await daemon.kill('SIGTERM');
   expect((await runCli(home, 'sessions')).code).toBe(1);
-  await spawnDaemon(home);
+  const restarted = await spawnDaemon(home);
   expect(await cli('sessions')).toContain(`${session}  idle  errands`);
   const later = (await cli('new')).trim();
   expect(await cli('send', later, 'recall shopping')).toContain('- the shopping list is in notes/list.txt');
@@ -50,8 +50,9 @@ it('runs the whole product through agentctl', async ({ expect }) => {
   const scheduled = new Session(ApiClient.fromHome(home.path), woken);
   expect(await scheduled.settled()).toMatchObject({ status: 'idle', title: 'Scheduled: recall shopping', lastTurn: { status: 'completed' } });
   expect(await scheduled.reply()).toContain('- the shopping list is in notes/list.txt');
-  expect(daemon.log.filter((line) => line.includes('"level":"error"'))).toEqual([]);
 
   await cli('memory', 'remove', '1');
   expect(await cli('memory', 'list')).toBe('');
+  await restarted.kill('SIGTERM');
+  for (const { log } of [daemon, restarted]) expect(log.filter((line) => line.includes('"level":"error"'))).toEqual([]);
 });

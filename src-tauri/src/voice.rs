@@ -19,6 +19,7 @@ use url::{Host, Url};
 use crate::agentd::end_with_this_thread;
 use crate::agentd::{ApiError, Client};
 use call::CallControl;
+use dictation::{Dictation, Idle};
 use downloads::{Catalog, Downloads, Progress};
 use microphones::{Microphone, Recording, open_microphone};
 use programs::{SHERPA, Tool, WHISPER, check_whisper_model, run_sherpa, run_whisper};
@@ -28,6 +29,7 @@ use sound::{BYTES_PER_SECOND, wav_header};
 use std::{fs, os::unix::fs::PermissionsExt, process::Output};
 
 mod call;
+mod dictation;
 pub use call::CallEvent;
 pub mod downloads;
 #[cfg_attr(windows, path = "voice/windows.rs")]
@@ -95,7 +97,7 @@ enum Stage {
     /// A microphone test has no engine.
     Listening {
         recording: Box<Recording>,
-        engine: Option<Engine>,
+        dictation: Option<Box<Dictation>>,
     },
 }
 
@@ -120,6 +122,7 @@ pub struct Voice {
     client: Arc<Client>,
     session: Arc<Mutex<Option<Session>>>,
     standby: call::Standby,
+    idle: Mutex<Option<Idle>>,
 }
 
 impl Voice {
@@ -127,7 +130,16 @@ impl Voice {
         let here = LOOPBACK.map(|ip| SocketAddr::new(ip, 0));
         let http = reqwest::Client::builder().no_proxy().redirect(Policy::none()).resolve_to_addrs(LOCALHOST, &here).build();
         let http = http.expect("the HTTP client has a fixed, valid setup");
-        Self { downloads: Downloads::new(place.clone(), catalog), place, search, http, client, session: Arc::default(), standby: Arc::default() }
+        Self {
+            downloads: Downloads::new(place.clone(), catalog),
+            place,
+            search,
+            http,
+            client,
+            session: Arc::default(),
+            standby: Arc::default(),
+            idle: Mutex::default(),
+        }
     }
 
     pub async fn status(&self, engine: &Engine) -> Status {
@@ -148,44 +160,44 @@ impl Voice {
 
     /// Records with the first of the microphones that is connected, or with another one.
     pub async fn start(&self, id: u32, engine: Engine, microphones: &[String], levels: impl FnMut(f32) + Send + 'static) -> Answer {
-        let ready = async { self.ready(&engine).await.map(drop) };
-        self.listen(id, ready, microphones, Some(engine.clone()), Some(Box::new(levels))).await
+        self.listen(id, microphones, Some(engine), Some(Box::new(levels))).await
     }
 
     pub async fn start_test(&self, id: u32, microphones: &[String]) -> Answer {
-        self.listen(id, async { Ok(()) }, microphones, None, None).await
+        self.listen(id, microphones, None, None).await
     }
 
-    async fn listen(
-        &self,
-        id: u32,
-        ready: impl Future<Output = Answer>,
-        microphones: &[String],
-        engine: Option<Engine>,
-        levels: Option<microphones::Levels>,
-    ) -> Answer {
-        let opening = async {
-            ready.await?;
-            open_microphone(&self.search, microphones, levels).await
-        };
+    async fn listen(&self, id: u32, microphones: &[String], engine: Option<Engine>, levels: Option<microphones::Levels>) -> Answer {
         let (working, cancelled) = working(id);
-        {
+        let idle = {
             let mut session = self.lock();
             if session.as_ref().is_some_and(|current| matches!(current.stage, Stage::Call(_))) {
                 return Err("End the voice call before using the microphone here".into());
             }
             *session = Some(working);
-        }
+            self.idle().take()
+        };
+        let opening = async {
+            let dictation = if let Some(engine) = engine {
+                let recognizer = self.recognizer(&engine)?;
+                recognizer.ready().await?;
+                Some(Box::new(Dictation::start(recognizer, idle)))
+            } else {
+                None
+            };
+            let recording = Box::new(open_microphone(&self.search, microphones, levels).await?);
+            Ok(Stage::Listening { recording, dictation })
+        };
         match unless_cancelled(cancelled, opening).await {
-            Ok(recording) => self.settle(id, Some(Stage::Listening { recording: Box::new(recording), engine })),
-            Err(reason) => self.settle(id, None).and(Err(reason)),
+            Ok(stage) => self.settle(id, Some(stage), None),
+            Err(reason) => self.settle(id, None, None).and(Err(reason)),
         }
     }
 
     pub async fn finish(&self, id: u32) -> Answer<String> {
-        self.end(id, async |engine, sound| match engine {
-            Some(engine) => {
-                let words = self.recognizer(&engine)?.transcribe(&sound).await?;
+        self.end(id, async |recognizer, sound| match recognizer {
+            Some(recognizer) => {
+                let words = recognizer.transcribe(&sound).await?;
                 if words.is_empty() { Err("No words were heard".into()) } else { Ok(words) }
             }
             None => Err(ended()),
@@ -198,22 +210,27 @@ impl Voice {
         self.end(id, async |_, sound| Ok(wav(&sound))).await
     }
 
-    async fn end<T>(&self, id: u32, using: impl AsyncFnOnce(Option<Engine>, Vec<u8>) -> Answer<T>) -> Answer<T> {
-        let (recording, engine, cancelled) = self.take_recording(id)?;
+    async fn end<T>(&self, id: u32, using: impl AsyncFnOnce(Option<&Recognizer>, Vec<u8>) -> Answer<T>) -> Answer<T> {
+        let (recording, dictation, cancelled) = self.take_recording(id)?;
+        let mut recognizer = None;
         let work = async {
             let sound = recording.stop().await?;
             if sound.iter().all(|byte| *byte == 0) {
                 return Err("The microphone gave only silence. Check that it is not muted.".into());
             }
-            using(engine, sound).await
+            if let Some(dictation) = dictation {
+                recognizer = Some(dictation.finish().await);
+            }
+            using(recognizer.as_ref(), sound).await
         };
         let done = unless_cancelled(cancelled, work).await;
-        self.settle(id, None)?;
+        let idle = if done.is_ok() { recognizer.and_then(|recognizer| Idle::keep(recognizer, dictation::KEEP_WARM)) } else { None };
+        self.settle(id, None, idle)?;
         done
     }
 
     pub fn cancel(&self, id: u32) {
-        let _ = self.settle(id, None);
+        let _ = self.settle(id, None, None);
     }
 
     pub fn stop(&self) {
@@ -221,29 +238,31 @@ impl Voice {
             standby.take();
         }
         let mut session = self.lock();
+        self.idle().take();
         match session.as_ref().map(|current| &current.stage) {
             Some(Stage::Call(control)) => control.stop(),
             _ => *session = None,
         }
     }
 
-    fn settle(&self, id: u32, next: Option<Stage>) -> Answer {
+    fn settle(&self, id: u32, next: Option<Stage>, idle: Option<Idle>) -> Answer {
         let mut session = self.lock();
         if session.as_ref().is_none_or(|current| current.id != id || matches!(current.stage, Stage::Call(_))) {
             return Err(ended());
         }
+        *self.idle() = idle;
         *session = next.map(|stage| Session { id, stage });
         Ok(())
     }
 
     /// Leaves a working session behind under the same lock, so a cancel always finds the dictation.
-    fn take_recording(&self, id: u32) -> Answer<(Recording, Option<Engine>, oneshot::Receiver<()>)> {
+    fn take_recording(&self, id: u32) -> Answer<(Recording, Option<Box<Dictation>>, oneshot::Receiver<()>)> {
         let mut session = self.lock();
         match session.take_if(|session| session.id == id && matches!(session.stage, Stage::Listening { .. })) {
-            Some(Session { stage: Stage::Listening { recording, engine }, .. }) => {
+            Some(Session { stage: Stage::Listening { recording, dictation }, .. }) => {
                 let (working, cancelled) = working(id);
                 *session = Some(working);
-                Ok((*recording, engine, cancelled))
+                Ok((*recording, dictation, cancelled))
             }
             _ => Err(ended()),
         }
@@ -251,6 +270,10 @@ impl Voice {
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<Session>> {
         self.session.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn idle(&self) -> std::sync::MutexGuard<'_, Option<Idle>> {
+        self.idle.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn found(&self, tool: &Tool) -> Option<PathBuf> {
@@ -313,7 +336,7 @@ impl Drop for Voice {
 }
 
 enum Recognizer {
-    Model { program: PathBuf, arguments: Vec<OsString>, loaded: Option<Resident> },
+    Model { program: PathBuf, arguments: Vec<OsString>, loaded: Option<Arc<Resident>> },
     File { program: PathBuf, model: PathBuf },
     Server { http: reqwest::Client, url: Url, sockets: Vec<SocketAddr>, model: String },
     Cloud { client: Arc<Client>, provider: String },
@@ -326,11 +349,11 @@ impl Recognizer {
             let resident = Resident::load(program, arguments).await;
             #[cfg(windows)]
             {
-                *loaded = Some(resident?);
+                *loaded = Some(Arc::new(resident?));
             }
             #[cfg(unix)]
             {
-                *loaded = resident.ok();
+                *loaded = resident.ok().map(Arc::new);
             }
         }
         Ok(())
@@ -344,7 +367,7 @@ impl Recognizer {
 
     fn is_loaded(&self) -> bool {
         match self {
-            Self::Model { loaded, .. } => loaded.as_ref().is_some_and(Resident::is_running),
+            Self::Model { loaded, .. } => loaded.as_ref().is_some_and(|loaded| !loaded.is_closed()),
             _ => true,
         }
     }

@@ -14,7 +14,8 @@ interface CallEvent extends EventBase {
 /** Who wrote the text of a turn, when it was not the user. */
 type TurnSource =
   | { readonly kind: "teammate"; readonly id: string; readonly name: string }
-  | { readonly kind: "subagent"; readonly id: string; readonly title: string; readonly status: "completed" | "failed" | "stopped" };
+  | { readonly kind: "subagent"; readonly id: string; readonly title: string; readonly status: "completed" | "failed" | "stopped" }
+  | { readonly kind: "meeting" };
 
 type ShownEvent =
   | (EventBase & { readonly kind: "assistant_draft"; readonly turnId: string; readonly text: string })
@@ -30,7 +31,7 @@ type ShownEvent =
       readonly access: "safe" | "needs_approval" | "rejected";
       readonly policyReason?: string;
     })
-  | (CallEvent & { readonly kind: "waiting_approval"; readonly reason: string })
+  | (CallEvent & { readonly kind: "waiting_approval"; readonly reason: string; readonly form?: unknown })
   | (CallEvent & { readonly kind: "approval_decided"; readonly decision: "approve" | "deny" })
   | (CallEvent & { readonly kind: "tool_started" })
   | (CallEvent & {
@@ -42,6 +43,11 @@ type ShownEvent =
 
 type ShownCall = EventBase & { readonly kind: "call_ended"; readonly callId: string; readonly startedAt: string; readonly endedAt: string };
 
+/** What the Bot goes on with after a call, and its answer in writing. */
+type CallWork =
+  | (EventBase & { readonly kind: "call_task"; readonly callId: string; readonly turnId: string })
+  | (EventBase & { readonly kind: "call_result"; readonly callId: string; readonly turnId: string; readonly status: "completed" | "failed" | "cancelled"; readonly reason: string; readonly text: string });
+
 type HiddenEvent = EventBase & { readonly kind: "model_deferred" | "session_created" | "segment_started" | "request_rejected" | "turn_steered" | "call_report" | "call_closed" };
 
-export type AgentEvent = ShownEvent | ShownCall | HiddenEvent;
+export type AgentEvent = ShownEvent | ShownCall | CallWork | HiddenEvent;

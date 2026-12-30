@@ -17,7 +17,7 @@ Skydocked shows **Connected** only after the service, or its program on this com
 
 ## Block an app for one Bot
 
-Open the Bot’s **Manage** dialog. Under **Block connected apps**, turn on the block and choose **Save**. The block covers every account on that connection, including future sign-ins. It applies to the Bot’s chat, background workers and routines. A different Bot follows its own settings. Turning a block off leaves **Settings > Permissions** and Google sharing rules in force.
+Open the Bot’s **Manage** dialog. Under **Block connected apps**, turn on the block and choose **Save**. The block covers every account on that connection, including future sign-ins. It applies to the Bot’s chat, background workers and routines. A different Bot follows its own settings. Turning a block off leaves **Settings > Permissions** in force.
 
 Manage shows the default account when the app supplies one. A request can select a different account. If access is unavailable, check Marketplace and the daemon version before relying on any changes. Old example switches have no effect.
 
@@ -81,11 +81,9 @@ Skydocked requests `repo` and `read:org`. These allow access to private reposito
 
 ### Connect Google apps
 
-1. Open **Apps**. Review **Google data and AI** and stop sharing with any providers you want to exclude.
+1. Open **Apps**.
 2. Select **Connect** next to a Google app. Choose an account in your browser and approve the requested permissions.
 3. Return to Skydocked. Check that **Connected** appears next to the right email address.
-
-Signing in, cancelling and reconnecting leave your sharing choices unchanged.
 
 If you only need one app, start there. You can add more later. When you connect another Google app, choose a saved account or sign in with another one. Sheets, Docs, Slides, and Sites use Drive metadata to find files. This permission alone does not connect the Drive tools.
 If you decline part of a request, Skydocked leaves your existing apps connected. Try again with just the apps you want.
@@ -100,21 +98,13 @@ Use **Settings > Permissions** to write rules for Google actions. For example, a
 
 To remove every account from one app, open it and choose **Uninstall**. All local Bots lose access to that app's tools. Other Google apps keep using their existing accounts. Choose **Connect** to install the app again.
 
-### Choose who receives Google data
+### AI providers and Google data
 
-Skydocked lets the provider you use for a chat or routine access connected apps by default. This includes Google apps you connected before the update. Switching providers can send the new provider account addresses, tool results and earlier chat content. Connecting an app does not send its contents to every provider at once.
+The AI provider you use for a chat or routine can use every Google app and account you connect. There is no setting to turn this off for one provider. Versions with a **Stop sharing** button saved your choices, but Skydocked no longer applies them after the update.
 
-In **Apps > Google data and AI**, check the default provider used by routines and any providers you use for chat. Choose **Stop sharing** to block a provider or **Allow** to restore access. Skydocked keeps saved choices when you update. Bot blocks and tool approval rules still apply.
+A provider can receive account addresses, tool results and earlier chat content, including when a routine runs while you are away. Switching providers sends the new one the chat so far. Connecting an app does not send its contents to every provider at once. Check the provider’s data settings and terms first. Google prohibits training shared models on this data.
 
-Permission covers all built-in Google apps and accounts in this workspace, including accounts added later. The provider can receive Google results in chat history, summaries and routines, even when you are away. Check the provider’s data settings and terms first. Google prohibits training shared models on this data.
-
-Stopping sharing leaves your Google sign-in in place. It stops new transfers to that model provider. It cannot recall earlier requests or erase saved chats. Removing a Google account stops future reads. To stop using old results too, withdraw sharing separately.
-
-If Skydocked blocks a conversation, start a new chat or use a provider with sharing on. Even a tool description can include your email address. Skydocked protects chats that exposed those descriptions and older chats that may quote saved Google data. In a new chat with sharing off, Skydocked leaves out Google tools and saved facts from protected chats.
-
-When you move chats with Google data, update Skydocked Home first. The chats keep their protections. The destination uses its own sharing defaults and saved choices. Check them before you move chats.
-
-Changing the server address requires a new choice. For OpenCode, configure a model with a service name such as `service/model`. Only that configured service can receive permission. If you select another service, Skydocked withholds Google data.
+To keep a Bot away from an app, use **Block connected apps** in its **Manage** dialog. To stop all future reads, remove the Google account. Neither recalls earlier requests or erases saved chats, so later messages in a chat can still include old Google results.
 
 Hosted voices use a separate permission for each reply you play or call you start. Give the Bot a downloaded voice to keep playback on your computer. Text you copy into other apps or prompts can still leave this workspace.
 
@@ -254,6 +244,17 @@ To use a second tailnet, select **Add another account**. Bots use the default ac
 A tailnet that records [network flow logs](https://tailscale.com/kb/1219/network-flow-logs) refuses this device, because Skydocked sends no logs to Tailscale.
 
 Earlier versions used an API access token or the Tailscale program. Such a connector asks you to connect an account. You can then revoke the old token in the admin console.
+
+## Your own server
+
+1. Select **Add a custom app** at the end of **Apps**.
+2. Enter a name with letters, digits and hyphens.
+3. For a server at a web address, keep the type **Remote HTTPS** and enter its URL. For a program on this computer, choose **Local command** and enter the command.
+4. If the server needs a key, enter the HTTP header and its value. For `Authorization`, Skydocked sends a Bearer token.
+5. Select **Add plugin**. If the server asks for a browser sign-in, Skydocked starts it.
+
+Leave **Client ID** empty unless the server gave you one. When you select that field, Skydocked shows the redirect address for the client, and fields for its secret and scope.
+A server that needs a key or a sign-in must use `https`, unless it runs on this computer.
 
 ## When a connector stops working
 

@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { runUpdates } from "./components/dialogs/updates";
 import { runReminders } from "./components/reminders/client";
 import { followPointer } from "./components/Avatar";
 import { openPointAndChat, PointAndChatWindow } from "./components/point-and-chat/window";
@@ -12,6 +13,7 @@ import "./styles/brand.css";
 import "./styles/avatar.css";
 import "./styles/sidebar.css";
 import "./styles/chat.css";
+import "./styles/call.css";
 import "./styles/details.css";
 import "./styles/overlays.css";
 import "./styles/dialogs.css";
@@ -47,10 +49,11 @@ else if (mode.kind !== "error") {
   const started = start();
   if (isQuickChat) void runQuickChat(started);
   else if (isNative) {
-    void runMainWindow();
+    void runMainWindow(started);
     void started.then(runReminders);
     void started.then(watchTemplates);
     void started.then(keepCallsReady);
+    void started.then(runUpdates);
   }
 }
 

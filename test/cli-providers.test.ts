@@ -1,12 +1,14 @@
 import { once } from 'node:events';
-import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { delimiter, join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { describe, it, onTestFinished, vi } from 'vitest';
 import { AnthropicProvider } from '../src/anthropic.js';
 import { claudeCli } from '../src/claude-cli.js';
+import { prepareEditor, startEditor, takeEditor } from '../src/claude-editor.js';
 import { CliLogins, type LoginView } from '../src/cli-login.js';
 import { CliProvider, readStatus, type CliStatus, type CliTool } from '../src/cli-provider.js';
 import { CliRunner } from '../src/cli-runner.js';
@@ -75,12 +77,136 @@ describe('Claude Code dictation', () => {
   const selection = { provider: 'claude-cli', model: 'claude-opus-5-6', effort: 'low' } as const;
   const spoken = { transcript: 'meet on monday scratch that tuesday', cue: 'scratch that', words: ['Ada'], draft: 'Hi Ada,' };
 
+  const dictated = ({ prompt }: RecordedCall): unknown => JSON.parse((JSON.parse(prompt) as { message: { content: [{ text: string }] } }).message.content[0].text);
+  const prepare = (api: ApiClient, more = {}) => api.call('POST', '/v1/voice/cleanup/prepare', { selection, ...more });
+  const clean = (api: ApiClient, more = {}) => api.call('POST', '/v1/voice/cleanup', { ...spoken, selection, ...more });
+
+  it('starts Claude Code before the text exists, and uses that process once', async ({ expect }) => {
+    const { daemon, stubs } = await start({ kind: 'fake' }, { claude: { replies: [says('Meet on Tuesday.')] } });
+    await prepare(daemon.api);
+    await prepare(daemon.api);
+    await until('Claude Code to start', () => Promise.resolve(stubs.started('claude') === 1));
+    expect(stubs.heard('claude')).toBe('');
+    expect(await clean(daemon.api)).toEqual({ text: 'Meet on Tuesday.' });
+    expect(stubs.started('claude')).toBe(1);
+    expect(stubs.recorded('claude').map(dictated)).toEqual([spoken]);
+    expect(await clean(daemon.api)).toEqual({ text: 'Meet on Tuesday.' });
+    expect(stubs.started('claude')).toBe(2);
+  });
+
+  it('never gives a dictation to a process that was prepared for other instructions, models or efforts', async ({ expect }) => {
+    const { daemon, stubs } = await start({ kind: 'fake' }, { claude: { replies: [says('ok')] } });
+    for (const change of [{ instructions: 'Write in French.' }, { selection: { ...selection, model: 'sonnet' } }, { selection: { ...selection, effort: 'high' } }]) {
+      await prepare(daemon.api);
+      await clean(daemon.api, change);
+    }
+    const [french, sonnet, high] = stubs.recorded('claude').filter(({ prompt }) => prompt !== '');
+    expect(french!.instructions).toContain('Write in French.');
+    expect(modelOf(sonnet!)).toBe('sonnet');
+    expect(effortOf(high!)).toBe('high');
+  });
+
+  it('keeps one process waiting, and lets the one that it replaces exit unused', async ({ expect }) => {
+    const { daemon, stubs } = await start({ kind: 'fake' }, { claude: { replies: [says('ok')] } });
+    await prepare(daemon.api);
+    await prepare(daemon.api, { instructions: 'Write in French.' });
+    await until('the first process to end', () => Promise.resolve(stubs.recorded('claude').length === 1));
+    expect(stubs.recorded('claude')[0]!.prompt).toBe('');
+    await clean(daemon.api, { instructions: 'Write in French.' });
+    expect(stubs.started('claude')).toBe(2);
+  });
+
+  it('returns the text without waiting for Claude Code to exit, and leaves no process or folder behind', async ({ expect }) => {
+    const { home, daemon, stubs } = await start({ kind: 'fake' }, { claude: { replies: [{ ...says('Meet on Tuesday.'), lingers: true }] } });
+    expect(await clean(daemon.api)).toEqual({ text: 'Meet on Tuesday.' });
+    // Check the answering process immediately, before a slow Windows process listing can outlast its exit grace period.
+    expect(process.kill(stubs.recorded('claude')[0]!.pid, 0)).toBe(true);
+    await prepare(daemon.api);
+    await until('the second editor to start', () => stubs.started('claude') === 2);
+    await daemon.kill('SIGTERM');
+    expect(stubs.running()).toEqual([]);
+    expect(existsSync(join(home.path, 'cli'))).toBe(false);
+  });
+
+  it('closes a waiting CLI before removing its folder without relying on daemon cleanup', async ({ expect }) => {
+    const home = makeHome();
+    const stubs = installStubs(home);
+    const runner = new CliRunner(home.path, [stubs.directory]);
+    const stop = new AbortController();
+    const options = { feed: () => {}, signal: stop.signal, timeoutMs: 60_000 };
+    const waiting = runner.run('claude', [], options);
+    try {
+      await until('the CLI to wait for input', () => stubs.started('claude') === 1);
+      await runner.close();
+      expect(stubs.running()).toEqual([]);
+      expect(existsSync(join(home.path, 'cli'))).toBe(false);
+      expect((await waiting).outcome.kind).toBe('killed');
+      await expect(runner.run('claude', [], options)).rejects.toMatchObject({ name: 'AbortError' });
+    } finally {
+      stop.abort();
+      await waiting;
+    }
+  });
+
+  it('takes the answer only from stdout, whatever stderr says around it', async ({ expect }) => {
+    const fake = JSON.stringify({ type: 'result', is_error: false, result: 'not the answer', stop_reason: 'end_turn', usage: { output_tokens: 1 } });
+    for (const noise of ['a warning without an end', `${fake}\n`]) {
+      const { daemon } = await start({ kind: 'fake' }, { claude: { replies: [{ ...says('Café on Tuesday.'), noise, lingers: true }] } });
+      expect(await clean(daemon.api)).toEqual({ text: 'Café on Tuesday.' });
+    }
+  });
+
+  it('writes nothing to a prepared process before the dictation, then exactly one message', async ({ expect }) => {
+    const runner = new CliRunner(makeHome().path);
+    const input = new PassThrough();
+    const answer = `${JSON.stringify({ type: 'result', is_error: false, result: 'é'.repeat(20_000) })}\n`;
+    vi.spyOn(runner, 'run').mockImplementation((_program, _args, { feed, onOutput }) => {
+      feed?.(input);
+      input.once('end', () => { for (const byte of Buffer.from(answer)) onOutput?.(Buffer.from([byte]), 'stdout'); });
+      return new Promise(() => {});
+    });
+    const setUp = () => Promise.resolve({ program: 'claude', args: [], env: {} });
+    await prepareEditor(runner, 'key', setUp);
+    expect(input.writableLength + input.readableLength).toBe(0);
+    expect(input.writableEnded).toBe(false);
+    const editor = await takeEditor(runner, 'key')!;
+    const edited = editor.edit('the words', AbortSignal.timeout(20_000));
+    expect(await text(input)).toBe(`${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'the words' }] } })}\n`);
+    expect((await edited).stdout.bytes.toString()).toBe(answer.trimEnd());
+    expect(takeEditor(runner, 'key')).toBeUndefined();
+  });
+
+  it('waits for the complete output when the answer is too long to read as it arrives', async ({ expect }) => {
+    const home = makeHome();
+    const long = 'word '.repeat(300_000).trim();
+    const stubs = installStubs(home, { claude: { replies: [says(long)] } });
+    const reply = await new CliProvider(claudeCli, new CliRunner(home.path, [stubs.directory]), {})
+      .complete({ ...request, dictation: 'built-in', allowTools: false }, AbortSignal.timeout(20_000));
+    expect(reply.content).toEqual([{ type: 'text', text: long }]);
+  });
+
+  it('gives no text to a process whose dictation was cancelled first', async ({ expect }) => {
+    const home = makeHome();
+    const stubs = installStubs(home, { claude: { replies: [says('ok')] } });
+    const editor = await startEditor(new CliRunner(home.path, [stubs.directory]), () => Promise.resolve({ program: 'claude', args: ['--system-prompt-file', join(stubs.directory, 'claude.json')], env: {} }));
+    await until('Claude Code to start', () => Promise.resolve(stubs.started('claude') === 1));
+    await expect(editor.edit('private words', AbortSignal.abort())).rejects.toThrow();
+    await until('the process to end', () => Promise.resolve(stubs.running().length === 0));
+    expect(stubs.heard('claude')).toBe('');
+  });
+
+  it('still gives the reason when Claude Code fails after it was prepared', async ({ expect }) => {
+    const { daemon } = await start({ kind: 'fake' }, { claude: { replies: [{ error: 'overloaded' }] } });
+    await prepare(daemon.api);
+    await expect(clean(daemon.api)).rejects.toThrow('overloaded');
+  });
+
   it('asks for just the edited text with retries off and leaves chat alone', async ({ expect }) => {
     const { daemon, stubs } = await start({ kind: 'fake' }, { claude: { replies: [says('Meet on Tuesday.')] } });
     expect(await daemon.api.call('POST', '/v1/voice/cleanup', { ...spoken, selection })).toEqual({ text: 'Meet on Tuesday.' });
     await (await createSession(daemon.api, selection)).send('hello');
     const [edit, chat] = stubs.recorded('claude');
-    expect(JSON.parse(edit!.prompt)).toEqual(spoken);
+    expect(dictated(edit!)).toEqual(spoken);
     expect(edit!.instructions).toContain('Fix punctuation');
     expect(edit!.args).toEqual(expect.arrayContaining(['--safe-mode', '--tools', '', '--no-session-persistence', selection.model]));
     expect(edit!.args).not.toContain('--json-schema');
@@ -106,7 +232,7 @@ describe('Claude Code dictation', () => {
   });
 
   it('rejects partial replies and hides the account details in a rate limit', ({ expect }) => {
-    const read = (fields: object) => claudeCli.readTurn(JSON.stringify({ is_error: false, result: 'partial', usage: { output_tokens: 1 }, ...fields }), '', true);
+    const read = (fields: object) => claudeCli.readTurn(JSON.stringify({ is_error: false, result: 'partial', usage: { output_tokens: 1 }, ...fields }), '', 'dictation');
     expect(() => read({ stop_reason: 'max_tokens' })).toThrow('cut off');
     expect(() => read({ stop_reason: 'tool_use' })).toThrow('cut off');
     expect(read({ stop_reason: 'refusal' }).refused).toBe(true);
@@ -116,6 +242,28 @@ describe('Claude Code dictation', () => {
 });
 
 describe.concurrent('a turn on a CLI subscription', () => {
+  it('tells Claude Code how to call a tool of agentd, and asks for bare text when a step has none', async ({ expect }) => {
+    const home = makeHome();
+    const stubs = installStubs(home, { claude: { replies: [says('fine')] } });
+    const provider = new CliProvider(claudeCli, new CliRunner(home.path, [stubs.directory]), {});
+    const tools = [{ name: 'read_file', description: '', inputSchema: {} }];
+    for (const allowTools of [true, false]) {
+      expect((await provider.complete({ ...request, tools, allowTools }, AbortSignal.timeout(5_000))).content).toEqual([{ type: 'text', text: 'fine' }]);
+    }
+    const [withTools, without] = stubs.recorded('claude');
+    expect(withTools!.args).toContain('--json-schema');
+    expect(withTools!.instructions).toContain('return it with StructuredOutput');
+    expect(withTools!.instructions).not.toContain('must not call any');
+    expect(without!.args).not.toContain('--json-schema');
+    expect(without!.instructions).not.toMatch(/StructuredOutput|tool_calls|read_file/);
+  });
+
+  it('refuses an answer of bare text that was cut off', ({ expect }) => {
+    const read = (stop_reason: string) => claudeCli.readTurn(JSON.stringify({ is_error: false, result: 'partial', usage: { output_tokens: 1 }, stop_reason }), '', 'text');
+    expect(() => read('max_tokens')).toThrow('the answer was cut off');
+    expect(read('end_turn').answer).toEqual({ text: 'partial', tool_calls: [] });
+  });
+
   it.for(each)('runs the tools of agentd through %s, and asks before an unsafe one', async ([kind, program], { expect }) => {
     const { home, stubs, daemon } = await start({ kind }, { [program]: { replies: [calls('write_file', { path: 'note.txt', content: 'hi' }), says('done')], review: says('ask') } });
     const session = await createSession(daemon.api);

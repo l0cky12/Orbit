@@ -3,10 +3,11 @@ import json, sys
 from call import *
 
 GAPS = [int(gap) for gap in sys.argv[2:]] or [200, 300, 400, 500, 700]
-begin(6)
+sentences = range(int(sys.argv[1]))
+begin(6, recordings=[f"pause{gap}-{i}" for gap in GAPS for i in sentences])
 speaker = Speaker()
 for gap in GAPS:
-    for sentence in range(int(sys.argv[1])):
+    for sentence in sentences:
         speaker.skip()
         began = time.time()
         ended = say(f"pause{gap}-{sentence}")

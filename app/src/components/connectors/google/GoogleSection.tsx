@@ -12,10 +12,11 @@ import { AppDetail, AppRow, openAppDetail, type OpenAppDetail } from "../AppDeta
 import { closeDialog, openDialog } from "../../../ui/overlay-state";
 import { Icon } from "../../Icon";
 import { ask, Field, SubmitForm, textIn } from "../../dialogs/form";
+import { maskedEmail } from "../words";
 import { GoogleUninstall } from "./Uninstall";
 import { Row, Section } from "../../dialogs/setting-rows";
 import "./google.css";
-import { cancelSignIn, changeGoogle, otherAccounts, renameGoogleAccount, sharingOnConnect, signIn, useGoogle } from "./state";
+import { cancelSignIn, changeGoogle, otherAccounts, renameGoogleAccount, signIn, useGoogle } from "./state";
 
 const LOGOS: Readonly<Record<GoogleServiceId, string>> = { gmail, calendar, sheets, docs, sites, drive, tasks, slides, contacts };
 
@@ -24,6 +25,8 @@ export const GoogleTile = ({ id }: { id: GoogleServiceId }) => (
 );
 
 const NOT_INCLUDED = "Google sign-in isn't included in this build of Skydocked. Check for an update.";
+
+export const AI_ACCESS = "Your AI provider can use data from the Google apps you connect.";
 
 const permissions: Record<GoogleServiceId, string> = {
   gmail: "Read email, manage drafts and send mail.",
@@ -108,12 +111,27 @@ function Connecting({ login }: { login: GoogleLogin }) {
   );
 }
 
+const emailInText = /[^\s@]+@[\w.-]+/g;
+const connected = <span className="connector-badge" data-account-state="connected">Connected</span>;
+
+function accountLabel(account: GoogleAccount, accounts: readonly GoogleAccount[]) {
+  const masked = maskedEmail(account.email);
+  const matches = accounts.filter(other => maskedEmail(other.email) === masked);
+  if (matches.length === 1) return masked;
+  // Keep the numbers stable when changing the default reorders the list.
+  const ids = matches.map(other => other.id).sort();
+  return `${masked} (${ids.indexOf(account.id) + 1})`;
+}
+
 function AccountRow({ service, account, login, configured, reconnect }: { reconnect: () => void; service: GoogleService; account: GoogleAccount; login: GoogleLogin | null; configured: boolean }) {
-  const { id, email, nickname = email, problem } = account;
+  const { id, nickname, problem } = account;
+  const email = accountLabel(account, service.accounts);
   const isDefault = service.accounts[0]?.id === id;
   const pending = login?.state === "pending";
   const label = isDefault ? `${email} · Default` : email;
-  const note = [nickname !== email ? nickname : null, problem].filter(Boolean).join(" · ");
+  const name = nickname?.toLowerCase();
+  const custom = name === "default" || name === account.email.toLowerCase() ? null : nickname;
+  const note = [custom, problem].filter(Boolean).join(" · ").replace(emailInText, maskedEmail);
   if (pending && login.service === service.id && login.account === id) {
     return <Row label={label} note={note}><Connecting login={login} /></Row>;
   }
@@ -126,7 +144,7 @@ function AccountRow({ service, account, login, configured, reconnect }: { reconn
         </button>
       </>
     )} note={note}>
-      {!problem && <span className="connector-badge" data-account-state="connected">Connected</span>}
+      {!problem && connected}
       {problem && (
         <button className="pill is-quiet google-reconnect" data-google-reconnect={id} aria-label={`Reconnect ${email} to ${service.label}`} disabled={!configured || pending} onClick={reconnect}>
           Reconnect
@@ -144,19 +162,19 @@ function AccountRow({ service, account, login, configured, reconnect }: { reconn
   );
 }
 
-function ServiceCard({ service, login, configured, detail = false, trouble, openDetail, sharing }: { sharing: ReturnType<typeof sharingOnConnect>; openDetail?: OpenAppDetail; detail?: boolean; trouble?: string | null; service: GoogleService; login: GoogleLogin | null; configured: boolean }) {
+function ServiceCard({ service, login, configured, detail = false, trouble, openDetail }: { openDetail?: OpenAppDetail; detail?: boolean; trouble?: string | null; service: GoogleService; login: GoogleLogin | null; configured: boolean }) {
   const { id, label, description, accounts } = service;
   const pending = login?.state === "pending";
   const current = login?.service === id ? login : null;
   const reconnecting = accounts.some((account) => account.id === current?.account);
-  const start = (account?: string) => signIn(id, account, sharing.shareWith);
-  const disabled = !configured || sharing.waiting || pending;
+  const start = (account?: string) => signIn(id, account);
+  const disabled = !configured || pending;
   const reusable = otherAccounts(service);
   const retryAccount = reconnecting || reusable.some(({ id }) => id === current?.account) ? current?.account ?? undefined : undefined;
   const lead = <GoogleTile id={id} />;
   const connect = accounts.length === 0 && current?.state !== "pending" && (
     <button className={detail ? "pill is-solid" : "pill is-quiet"} data-google-connect={id}
-      aria-label={`Connect ${label}`} aria-description={sharing.note} disabled={disabled} onClick={() => chooseAccount(service, reusable, start)}>
+      aria-label={`Connect ${label}`} aria-description={AI_ACCESS} disabled={disabled} onClick={() => chooseAccount(service, reusable, start)}>
       Connect
     </button>
   );
@@ -165,28 +183,20 @@ function ServiceCard({ service, login, configured, detail = false, trouble, open
       Use another account
     </button>
   );
-  const accountRows = (
+  const signInStatus = (
     <>
-      {accounts.map((account) => (
-        <AccountRow key={account.id} service={service} account={account} login={login} configured={configured && !sharing.waiting} reconnect={() => start(account.id)} />
-      ))}
       {current?.state === "failed" && (
         <div className="google-login">
-          <p className="connector-trouble" role="alert">{current.error}</p>
+          <p className="connector-trouble" role="alert">{current.error?.replace(emailInText, address => detail ? maskedEmail(address) : "[hidden]")}</p>
           <button className="pill is-quiet" disabled={disabled} onClick={() => start(retryAccount)}>Try again</button>
           {useAnother}
         </div>
       )}
-      {current?.state === "pending" && !reconnecting && (
+      {current?.state === "pending" && (!detail || !reconnecting) && (
         <Row label="Finish signing in with Google in your browser">
           <Connecting login={current} />
           {useAnother}
         </Row>
-      )}
-      {accounts.length > 0 && (
-        <button className="google-add" data-google-add={id} aria-description={sharing.note} disabled={disabled} aria-label={`Add another account to ${label}`} onClick={() => chooseAccount(service, reusable, start)}>
-          + Add another account
-        </button>
       )}
     </>
   );
@@ -195,31 +205,45 @@ function ServiceCard({ service, login, configured, detail = false, trouble, open
       {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
       <Section title="Permissions">
         <Row label="Google account access" note={permissions[id]}>{null}</Row>
-        <Row label="AI sharing" note={configured && sharing.note || "Manage who can receive Google data in Apps under Google data and AI."}>{null}</Row>
+        <Row label="AI access" note={AI_ACCESS}>{null}</Row>
       </Section>
       {!configured && <p className="connector-note">{NOT_INCLUDED}</p>}
       {(accounts.length > 0 || current) && (
         <section className="google-service">
           <h3>Accounts</h3>
-          <div className="setting-card">{accountRows}</div>
+          <div className="setting-card">
+            {accounts.map((account) => (
+              <AccountRow key={account.id} service={service} account={account} login={login} configured={configured} reconnect={() => start(account.id)} />
+            ))}
+            {signInStatus}
+            {accounts.length > 0 && (
+              <button className="google-add" data-google-add={id} aria-description={AI_ACCESS} disabled={disabled} aria-label={`Add another account to ${label}`} onClick={() => chooseAccount(service, reusable, start)}>
+                + Add another account
+              </button>
+            )}
+          </div>
         </section>
       )}
     </AppDetail>
   );
   return (
     <div className="setting-card google-service" data-google-service={id}>
-      <AppRow label={label} note={description} lead={lead} open={() => openGoogleDetail(id, label, openDetail)}>{connect}</AppRow>
-      {accountRows}
+      <AppRow label={label} note={description} lead={lead} open={() => openGoogleDetail(id, label, openDetail)}>
+        {connect}
+        {accounts.length > 0 && !current && (accounts.some(account => account.problem)
+          ? <span className="connector-badge" data-account-state="needs_sign_in">Needs attention</span>
+          : connected)}
+      </AppRow>
+      {signInStatus}
     </div>
   );
 }
 
 function GoogleDetail({ id }: { id: GoogleServiceId }) {
-  const google = useGoogle(false);
-  const { overview, trouble } = google;
+  const { overview, trouble } = useGoogle(false);
   const service = overview?.services.find(item => item.id === id);
   return service && overview ? (
-    <ServiceCard detail sharing={sharingOnConnect(google)} trouble={trouble} service={service} login={overview.login} configured={service.configured ?? overview.configured} />
+    <ServiceCard detail trouble={trouble} service={service} login={overview.login} configured={service.configured ?? overview.configured} />
   ) : <p className="app-detail" role="status">{trouble ?? "This service is unavailable."}</p>;
 }
 

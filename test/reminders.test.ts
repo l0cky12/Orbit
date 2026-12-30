@@ -1,6 +1,6 @@
 import { defaults, type Permissions } from '../src/permissions.js';
 import { join } from 'node:path';
-import { it } from 'vitest';
+import { it, vi } from 'vitest';
 import { openDatabase } from '../src/db.js';
 import { Secrets } from '../src/secrets.js';
 import { Reminders } from '../src/reminders/reminders.js';
@@ -258,4 +258,87 @@ it('does not suggest an existing repeat schedule twice', async ({ expect }) => {
     const items = await save({ source: { message: n }, at: plan.at + n * 24 * hour });
     expect(items.at(-1)?.suggestedDays).toBeUndefined();
   }
+});
+
+it('delivers local alerts while bounded source checks are pending and dates results at completion', async ({ expect }) => {
+  const { save, act, service, sources } = setup();
+  for (let i = 0; i < 34; i++) await save({ kind: 'task', link: { ...link, id: 'task' + i }, date: '2030-02-02' });
+  const pending: (() => void)[] = [];
+  sources.check = () => new Promise(resolve => pending.push(() => resolve({ ended: false, date: '2030-02-02' })));
+  vi.useFakeTimers({ toFake: ['Date'], now: now + 6 * hour });
+  try {
+    service.tick();
+    await act({ kind: 'save', plan: { ...plan, at: now + 7 * hour } }, Date.now());
+    vi.setSystemTime(now + 7 * hour);
+    service.tick();
+    const local = service.claim();
+    const count = pending.length;
+    // Let any queued checks finish even if a regression runs the whole batch serially.
+    sources.check = async () => ({ ended: false, date: '2030-02-02' });
+    for (const finish of pending) finish();
+    await service.settled();
+    expect(local.bots).toEqual(['pip']);
+    expect(count).toBeGreaterThan(1);
+    expect(count).toBeLessThanOrEqual(4);
+    const items = await act({ kind: 'list' }, Date.now());
+    expect(items.filter(item => item.checked === Date.now())).toHaveLength(count);
+    expect(service.claim().bots).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps the original undo deadline after checking a snoozed task and verifies before restoring', async ({ expect }) => {
+  const { save, step, act, sources } = setup();
+  await save({ kind: 'task', link, date: '2030-02-02' });
+  const due = now + 25 * hour;
+  const [item] = await step(due);
+  const [later] = await act({ ...action(item!, 'later'), until: due + hour }, due);
+  const [checked] = await act(action(later!, 'check'), due + 10_000);
+  expect(checked).toMatchObject({ undoUntil: due + 60_000, snooze: due + hour });
+  const [restored] = await act(action(checked!, 'undo'), due + 20_000);
+  expect(restored).toMatchObject({ notice: 'due', checked: due + 20_000, undoUntil: 0 });
+  expect(restored?.snooze).toBeUndefined();
+  const [again] = await act({ ...action(restored!, 'later'), until: due + hour }, due + 25_000);
+  sources.check = async () => ({ ended: true, date: null });
+  await expect(act(action(again!, 'undo'), due + 30_000)).rejects.toThrow(/changed/);
+  const [done] = await act(action(again!, 'check'), due + 40_000);
+  expect(done).toMatchObject({ closed: 'done', undoUntil: 0 });
+});
+
+it('preserves undo through scheduled verification and drops it when the task moves', async ({ expect }) => {
+  const { save, step, act, sources } = setup();
+  await save({ kind: 'task', link, date: '2030-02-02' });
+  const due = now + 25 * hour;
+  const [item] = await step(due);
+  await act({ ...action(item!, 'later'), until: due + 10_000 }, due);
+  const [checked] = await step(due + 10_000);
+  expect(checked).toMatchObject({ notice: 'due', undoUntil: due + 60_000 });
+  sources.check = async () => ({ ended: false, date: '2030-02-04' });
+  const [changed] = await act(action(checked!, 'check'), due + 20_000);
+  expect(changed).toMatchObject({ notice: 'changed', undoUntil: 0 });
+});
+
+it('uses the first valid task minute in a spring gap and the first occurrence in a repeated hour', ({ expect }) => {
+  const task = (date: string, time: string) => dueTime(Plan.parse({
+    ...plan, kind: 'task', link, date, timezone: 'America/Chicago', at: Date.parse('2026-01-01T' + time + ':00-06:00'),
+  }));
+  for (const time of ['02:01', '02:30', '02:59']) expect(task('2026-03-08', time)).toBe(Date.parse('2026-03-08T08:00Z'));
+  expect(task('2026-11-01', '01:30')).toBe(Date.parse('2026-11-01T06:30Z'));
+  expect(task('2026-03-09', '02:30')).toBe(Date.parse('2026-03-09T07:30Z'));
+});
+
+it('retains 02:30 independently of the day a dated or undated task is saved', async ({ expect }) => {
+  const { act, sources } = setup();
+  const spring = Date.parse('2026-03-08T12:00Z');
+  const task = { ...plan, kind: 'task', timezone: 'America/Chicago', taskMinute: 150, at: spring, link };
+  sources.check = async () => ({ ended: false, date: '2026-03-09' });
+  const [tomorrow] = await act({ kind: 'save', plan: { ...task, date: '2026-03-09' } }, spring);
+  expect(tomorrow?.due).toBe(Date.parse('2026-03-09T07:30Z'));
+  sources.check = async () => ({ ended: false, date: null });
+  const [, undated] = await act({ kind: 'save', plan: { ...task, date: null, link: { ...link, id: 'other' } } }, spring);
+  expect(undated).toMatchObject({ due: null, plan: { taskMinute: 150 } });
+  sources.check = async () => ({ ended: false, date: '2026-03-09' });
+  const [, dated] = await act(action(undated!, 'check'), spring + hour);
+  expect(dated?.due).toBe(tomorrow?.due);
 });

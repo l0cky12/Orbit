@@ -5,7 +5,7 @@ import { ask } from "../dialogs/form";
 import { Row, Section } from "../dialogs/setting-rows";
 import type { ConnectorsClient } from "./client";
 import { changeOrTell } from "./state";
-import { TAILNET, tailnetBadgeOf, tailnetNoteOf, tailnetsOf } from "./words";
+import { maskedEmail, TAILNET, tailnetBadgeOf, tailnetNoteOf, tailnetsOf } from "./words";
 
 const OPENED = "Opened the Tailscale sign-in flow in your browser. Return here once it completes.";
 
@@ -88,8 +88,8 @@ export function TailnetAccounts({ connector }: { connector: Connector | undefine
       {login?.error && <p className="connector-trouble" role="alert">{login.error}</p>}
       <Section title="Accounts">
         {accounts.map((account, index) => (
-          <div key={account.id} data-account={account.login}>
-            <Row label={index === 0 ? `${account.login} · Default` : account.login} note={tailnetNoteOf(account)}>
+          <div key={account.id} data-account={account.id}>
+            <Row label={maskedEmail(account.login) + (index === 0 ? " · Default" : "")} note={tailnetNoteOf(account)}>
               {isPending && signingIn === account.id ? connecting : <AccountActions account={account} isDefault={index === 0} isPending={isPending} onSignIn={() => signIn(account.id)} />}
             </Row>
           </div>

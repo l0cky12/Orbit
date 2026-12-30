@@ -47,6 +47,9 @@ export interface CallTurn {
 }
 export type CallReport = { readonly state: "ready"; readonly text: string } | { readonly state: "writing" } | { readonly state: "failed"; readonly reason: string };
 
+/** What a call is doing, in the words that the user reads. */
+export type CallStatus = "Connecting" | "Listening" | "Hearing you" | "Thinking" | "Still working" | "Speaking" | "Review in chat";
+
 export interface CallVoice {
   say(sentences: readonly string[]): void;
   pause(): void;
@@ -65,12 +68,12 @@ interface CallIO {
   /** Whether the microphone can pick up the Bot, because nothing cancels its echo. */
   hearsItself(): boolean;
   send(turn: CallTurn): Promise<void>;
-  status(label: string): void;
+  status(label: CallStatus): void;
   hangUp(): void;
   fail(error: unknown): void;
 }
 
-const ANSWERS_WITHIN_MS = 90_000;
+const LONG_SILENCE_MS = 90_000;
 
 /** These words alone answer a card or stop an action. They are no question on the side. */
 const ANSWERS_CARD = /^(yes|no|ok|okay|approve|deny|stop|cancel|never ?mind)[.!]?$/i;
@@ -79,6 +82,10 @@ const INTERRUPTS = /^(?:(?:please|ok(?:ay)?|hey|no),? )*(?:stop|wait|hold on|han
 /** Listeners say these while they go on listening. */
 const NODS = /^(?:(?:m+|mm+-?hm+|h?m+|u+h+(?:-?huh)?|huh|um+|a+h+|o+h+|yeah|yes|yep|ok(?:ay)?|right|sure|cool|nice|got it|i see|thanks|thank you)[\s,.!?-]*)+$/i;
 const STOPS_ACTION = /^(please )?(stop|cancel|never ?mind)( (it|that|this))?( please)?[.!]?$/i;
+/** Thanks and goodbyes ask for nothing, so they must not replace work that still runs. */
+const POLITE = /^(?:(?:ok(?:ay)?|all ?right|great|perfect|cool|nice|awesome|sounds good|got it|that['’]?s all(?: for now)?|thanks?(?: a lot| so much)?|thank you(?: so much| very much)?|(?:good)?bye|see you|talk to you)(?: (?:later|soon|then))?[\s,.!-]*)+$/i;
+
+const asksNothing = (said: string) => NODS.test(said) || POLITE.test(said);
 
 const ECHO_SHARE = 0.7;
 const wordsOf = (text: string) => text.toLowerCase().replaceAll("’", "'").match(/[\p{L}\p{N}']+/gu) ?? [];
@@ -123,23 +130,31 @@ export function conversation({ voice, hearsItself, send, status, hangUp, fail: r
   let overAnswer: { text: string; waits: boolean } | null = null;
   /** Sentences that were said over the answer. They are the next turn. */
   let held: string[] = [];
+  /** The last words were only polite, so words that go on from them do not belong to the request before them. */
+  let wasPolite = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** The Bot has said nothing for long. agentd tells when an answer fails or the call is over, so silence alone is work. */
+  let isLong = false;
   const fail = (error: unknown) => {
     if (!closed) report(error);
   };
   function watch() {
     clearTimeout(timer);
+    isLong = false;
     if (turn?.state === "thinking" || (turn?.state === "ended" && owner?.state === "thinking")) {
-      timer = setTimeout(() => fail(new Error("The bot stopped responding. Check the conversation before trying again.")), ANSWERS_WITHIN_MS);
+      timer = setTimeout(() => {
+        isLong = true;
+        show();
+      }, LONG_SILENCE_MS);
     }
   }
-  const label = () => {
+  const label = (): CallStatus => {
     const states = [turn?.state, owner?.state];
     if (hearing && !isOver) return "Hearing you";
     if (turn?.state === "waiting") return "Review in chat";
     if (voice.isBusy) return "Speaking";
     if (states.includes("waiting") && turn?.state === "ended") return "Review in chat";
-    return states.some((state) => state === "thinking" || state === "acting") ? "Thinking" : "Listening";
+    return states.some((state) => state === "thinking" || state === "acting") ? (isLong ? "Still working" : "Thinking") : "Listening";
   };
   const show = () => {
     if (!closed) status(label());
@@ -162,7 +177,10 @@ export function conversation({ voice, hearsItself, send, status, hangUp, fail: r
     // The sentence goes on from a part that waits, so it counts as a whole.
     if (last?.waits) held.pop();
     const text = last?.waits ? said : fresh;
-    if (waits && cutsIn(text)) return hear(text, false, held.join(" "));
+    if (waits && cutsIn(text)) {
+      overAnswer = { text: said, waits: false };
+      return hear(text, false, held.filter((each) => !POLITE.test(each)));
+    }
     overAnswer = { text: said, waits: waits || last?.waits === true };
     if (overAnswer.waits) held.push(text);
   }
@@ -170,15 +188,20 @@ export function conversation({ voice, hearsItself, send, status, hangUp, fail: r
   function takeHeld() {
     if (closed || hearing || isAnswering()) return;
     // A nod answers a question and nothing else. A single word of the Bot is what is left of its echo.
-    if (!/\?\s*$/.test(spoken)) held = held.filter((text) => !NODS.test(text) && !isEcho(text, spoken));
-    const last = held.at(-1);
+    if (!/\?\s*$/.test(spoken)) held = held.filter((text) => !asksNothing(text) && !isEcho(text, spoken));
+    const waited = held;
+    held = [];
+    const last = waited.at(-1);
     if (last === undefined) return;
-    hear(last, false, held.slice(0, -1).join(" "));
+    hear(last, false, waited.slice(0, -1));
     watch();
   }
 
-  function hear(said: string, goesOn: boolean, earlier = "") {
+  function hear(said: string, continues: boolean, earlier: readonly string[] = []) {
     const last = turn;
+    const goesOn = continues && !wasPolite;
+    wasPolite = POLITE.test(said) && earlier.every(asksNothing) && last !== null && last.state !== "ended";
+    if (wasPolite) return;
     // A noise after the sentence, and not another word.
     if (goesOn && said === last?.sentence) return;
     const busy = owner ?? (last?.state === "acting" || last?.state === "waiting" ? { ...last, later: [] } : null);
@@ -191,7 +214,7 @@ export function conversation({ voice, hearsItself, send, status, hangUp, fail: r
     const isUnheard = !isAside && (owner?.later.length ?? 0) > 0;
     const heard = voice.cut() ?? (isUnheard ? "" : null);
     voice.next();
-    const before = joins ? (goesOn ? last.before : textOf(last)) : earlier;
+    const before = joins ? (goesOn ? last.before : textOf(last)) : earlier.join(" ");
     // Once the answer was heard, only the new words count.
     const sentence = goesOn && !joins && last && said.startsWith(last.sentence) ? said.slice(last.sentence.length).trim() : said;
     owner = isAside ? busy : null;

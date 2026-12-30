@@ -1,5 +1,6 @@
 // Node 24. Default is Claude Code replay. --live uses your subscription. --ollama runs an installed model.
-// node scripts/bench-voice-cleanup.mjs BEFORE_DIST AFTER_DIST [--live | --ollama] [--short] [--effort low] [--model ID] [--rounds 3]
+// node scripts/bench-voice-cleanup.mjs BEFORE_DIST AFTER_DIST [--live | --ollama] [--short] [--effort low] [--model ID] [--rounds 3] [--speaking 1000]
+// --speaking is how long the person talks, in ms. A build that can prepare a cleanup does it in that time. Both builds wait.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,13 +9,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { json } from 'node:stream/consumers';
 import { pathToFileURL } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 const { positionals: [before, after], values } = parseArgs({
   allowPositionals: true,
   options: {
     ollama: { type: 'boolean' }, live: { type: 'boolean' }, short: { type: 'boolean' },
-    effort: { type: 'string' }, model: { type: 'string' }, rounds: { type: 'string' },
+    effort: { type: 'string' }, model: { type: 'string' }, rounds: { type: 'string' }, speaking: { type: 'string' },
   },
 });
 const { effort, live, ollama } = values;
@@ -22,6 +24,8 @@ assert(!(live && ollama), 'Choose one of --live or --ollama');
 const model = values.model ?? (ollama ? 'qwen3:1.7b' : 'claude-opus-5-6');
 const provider = ollama ? 'ollama' : 'claude-cli';
 const rounds = Number(values.rounds ?? 1);
+const speaking = Number(values.speaking ?? 1000);
+assert(Number.isSafeInteger(speaking) && speaking >= 0);
 assert(before && after && resolve(before) !== resolve(after) && Number.isSafeInteger(rounds) && rounds > 0);
 const cases = values.short ? [
   ['thank you', 'Thank you.'],
@@ -36,9 +40,11 @@ const cases = values.short ? [
 ];
 
 // Exercise the installed CLI with immediate, scripted replies. This measures overhead only.
+let modelRequests = 0;
 function replay(answer) {
   return createServer(async (req, res) => {
     if (!req.url.startsWith('/v1/messages')) return res.writeHead(404).end();
+    modelRequests++;
     const body = await json(req);
     const tool = body.tools?.find(({ name }) => name === 'StructuredOutput');
     const content = tool ? { type: 'tool_use', id: 'toolu_1', name: tool.name, input: {} } : { type: 'text', text: '' };
@@ -80,13 +86,20 @@ async function setup(dist, name) {
 
 async function measure(client, transcript) {
   const body = JSON.stringify({ transcript, words: transcript.includes('Ada') ? ['Ada'] : [], draft: '', cue: 'scratch that', selection: { provider, model, effort }, ...(ollama && { voiceCall: 'offline' }) });
+  const post = (path, sent, signal) => client.request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: sent, signal });
+  const { selection } = JSON.parse(body);
+  const requests = modelRequests;
+  const preparing = post('/v1/voice/cleanup/prepare', JSON.stringify({ selection }), AbortSignal.timeout(60_000)).then(json, () => {});
+  await sleep(speaking);
+  assert.equal(modelRequests, requests, 'Preparing a cleanup must not reach a model');
   const signal = AbortSignal.timeout(60_000);
   const start = performance.now();
   try {
-    const response = await client.request('/v1/voice/cleanup', { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal });
+    const response = await post('/v1/voice/cleanup', body, signal);
     const reply = await json(response);
     const ms = Math.round(performance.now() - start);
     if (response.statusCode !== 200) return { ms, failure: /rate limit/i.test(JSON.stringify(reply)) ? 'rate limited' : response.statusCode };
+    await preparing;
     return { ms, text: reply.text, exact: reply.text === expected };
   } catch (error) {
     if (!signal.aborted) throw error;

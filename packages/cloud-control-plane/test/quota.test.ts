@@ -112,6 +112,9 @@ describe('a subscription that changes', () => {
     expect(account).toMatchObject({ standing: 'past_due', quota: 3 });
     expect(statuses(account)).toEqual(['running']);
     expect((await ada.create()).body.error).toBe('payment_due');
+    expect((await ada.act('POST', `/v1/boxes/${account.boxes[0]?.id}/restart`)).status).toBe(202);
+    expect(statuses(await ada.settled())).toEqual(['running']);
+    expect(orbit.provider.calls).toEqual(['create', 'stop', 'start']);
     subscription.status = 'unpaid';
     await orbit.deliver('customer.subscription.updated', subscription);
     expect(statuses(await ada.settled())).toEqual(['suspended']);
@@ -344,6 +347,37 @@ describe('the box lifecycle', () => {
     expect(orbit.provider.calls).toEqual(['stop', 'stop']);
   });
 
+  it('keeps a queued restart online if Stripe goes down before the stop', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    await ada.subscribe('pro');
+    await ada.create('one');
+    const [first] = (await ada.settled()).boxes;
+    const creating = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    orbit.provider.before = (call) => {
+      if (call === 'create') {
+        creating.resolve();
+        return gate.promise;
+      }
+    };
+    try {
+      await ada.create('two');
+      await creating.promise;
+      expect((await ada.act('POST', `/v1/boxes/${first?.id}/restart`)).status).toBe(202);
+      orbit.stripe.beforeAnswer = () => { throw new Error('Stripe is down'); };
+    } finally {
+      gate.resolve();
+    }
+    await ada.settled();
+    expect(orbit.provider.calls).toEqual(['create', 'create']);
+    expect(orbit.provider.running).toBe(2);
+    orbit.stripe.beforeAnswer = () => {};
+    orbit.service.boxes.sweep();
+    expect(statuses(await ada.settled())).toEqual(['running', 'running']);
+    expect(orbit.provider.calls).toEqual(['create', 'create', 'stop', 'start']);
+  });
+
   it('keeps boxes running but starts none for a price that no plan has', async () => {
     const orbit = await start();
     const ada = await orbit.customer();
@@ -399,11 +433,36 @@ describe('the box lifecycle', () => {
     orbit.provider.failing.clear();
     subscription.status = 'past_due';
     await orbit.deliver('invoice.payment_failed', { customer: subscription.customer });
-    await ada.settled();
+    const [failed] = (await ada.settled()).boxes;
+    const retry = await ada.act('POST', `/v1/boxes/${failed?.id}/restart`);
+    expect([retry.status, retry.body.error]).toEqual([402, 'payment_due']);
+    expect(failed).toMatchObject({ status: 'failed', paymentDue: true });
+    expect((await ada.settled()).boxes).toEqual([failed]);
     expect([orbit.provider.calls, orbit.provider.running]).toEqual([['create'], 0]);
     subscription.status = 'active';
     await orbit.deliver('customer.subscription.updated', subscription);
     expect(statuses(await ada.settled())).toEqual(['running']);
+    expect(orbit.provider.calls).toEqual(['create', 'create']);
+  });
+
+  it('still retries a failed start of a provisioned box while payment is due', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('starter');
+    await ada.create();
+    const [box] = (await ada.settled()).boxes;
+    subscription.status = 'past_due';
+    await orbit.deliver('invoice.payment_failed', { customer: subscription.customer });
+    orbit.provider.failing.add('start');
+    const restart = () => ada.act('POST', `/v1/boxes/${box?.id}/restart`);
+    expect((await restart()).status).toBe(202);
+    const [failed] = (await ada.settled()).boxes;
+    expect(failed?.status).toBe('failed');
+    expect(failed).not.toHaveProperty('paymentDue');
+    orbit.provider.failing.clear();
+    expect((await restart()).status).toBe(202);
+    expect(statuses(await ada.settled())).toEqual(['running']);
+    expect(orbit.provider.calls).toEqual(['create', 'stop', 'start', 'stop', 'start']);
   });
 
   it('starts a box again when the host stopped it and the answer got lost', async () => {

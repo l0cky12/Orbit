@@ -21,7 +21,7 @@ const REASON_LENGTH = 2_000;
 export function findChromium(configured: string | undefined, preferDesktop = false): string | null {
   if (configured !== undefined) return isProgram(configured) ? configured : null;
   const folders = (process.env.PATH ?? '').split(delimiter).filter((folder) => folder !== '');
-  // Headless shell uses about half the memory. A visible window needs full Chromium.
+  // Headless shell uses about half the memory. A page that needs an ordinary browser needs full Chromium.
   const programs = preferDesktop ? [...DESKTOP, SHELL] : [SHELL, ...DESKTOP];
   return programs.flatMap((name) => folders.map((folder) => join(folder, process.platform === 'win32' ? name + '.exe' : name))).find(isProgram) ?? null;
 }
@@ -48,17 +48,26 @@ export const browserFlags = (profile: string, proxy: string) => [
 export type ChromiumOptions = { program: string; args: string[]; home: string; logger: Logger; isAllowed: (address: string) => boolean; route?: ProxyRoute };
 export type Chromium = Pick<Cdp, 'send' | 'onEvent'> & { exited: Promise<void>; close(): Promise<void> };
 /** Another folder for the profile, which `keep` leaves in place for the next launch. */
-type Session = { profile: string; keep: boolean; window?: boolean; flags?: string[] };
+type Session = { profile: string; keep: boolean; isOrdinary?: boolean; flags?: string[] };
 
 const removeProfile = (profile: string) =>
   rm(profile, { recursive: true, force: true, maxRetries: process.platform === 'win32' ? 8 : 3 });
 export const removeChromiumProfile = (home: string) => removeProfile(chromiumProfile(home));
 
 /** Keep a signed-in Chrome profile on the same desktop keyring across launches. */
-export function desktopEnvironment() {
-  const { DISPLAY, WAYLAND_DISPLAY, XDG_RUNTIME_DIR, XDG_CURRENT_DESKTOP, XAUTHORITY, DBUS_SESSION_BUS_ADDRESS } = process.env;
-  return { DISPLAY, WAYLAND_DISPLAY, XDG_RUNTIME_DIR, XDG_CURRENT_DESKTOP, XAUTHORITY, DBUS_SESSION_BUS_ADDRESS };
+export function keyringEnvironment() {
+  const { XDG_RUNTIME_DIR, XDG_CURRENT_DESKTOP, DBUS_SESSION_BUS_ADDRESS } = process.env;
+  return { XDG_RUNTIME_DIR, XDG_CURRENT_DESKTOP, DBUS_SESSION_BUS_ADDRESS };
 }
+
+/** For a window that the user sees. */
+export function desktopEnvironment() {
+  const { DISPLAY, WAYLAND_DISPLAY, XAUTHORITY } = process.env;
+  return { ...keyringEnvironment(), DISPLAY, WAYLAND_DISPLAY, XAUTHORITY };
+}
+
+/** The ordinary Chrome, but it draws to no screen, so the user sees no window. With `--headless`, Chrome calls itself HeadlessChrome. */
+const SCREENLESS = ['--ozone-platform=headless', '--no-startup-window'];
 
 export async function launchChromium({ program, args, home, logger, isAllowed, route }: ChromiumOptions, session?: Session): Promise<Chromium> {
   const profile = session?.profile ?? chromiumProfile(home);
@@ -72,11 +81,11 @@ export async function launchChromium({ program, args, home, logger, isAllowed, r
     if (!session?.keep) await removeProfile(profile);
     throw error;
   }
-  const flags = [session?.window ? '--no-startup-window' : '--headless', '--remote-debugging-pipe', ...browserFlags(profile, proxy.url), ...session?.flags ?? []];
+  const flags = [...(session?.isOrdinary ? SCREENLESS : ['--headless']), '--remote-debugging-pipe', ...browserFlags(profile, proxy.url), ...session?.flags ?? []];
   const child = spawn(program, [...args, ...flags], {
     cwd: profile,
     env: {
-      ...(session?.window || session?.keep ? desktopEnvironment() : {}),
+      ...(session?.isOrdinary || session?.keep ? keyringEnvironment() : {}),
       PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: profile, LANG: 'C.UTF-8', ...ownerEnv(home, 'browser'),
     },
     // Chromium stops by itself when the pipe closes, so none is left behind if agentd is killed.

@@ -108,11 +108,13 @@ export class DraftCards {
   }
 
   /** Takes only the fields that changed, so two devices do not undo each other's edits. */
-  save(id: string, changes: Record<string, string>): DraftCard {
+  save(id: string, changes: Record<string, string>, revision: number): DraftCard {
     return this.#db
       .transaction(() => {
         const card = this.get(id);
+        if (card.state !== 'pending' && card.state !== 'failed') return card;
         if (card.draft.service === 'slack' && card.unconfirmed) return card;
+        if (card.revision !== revision) throw new DraftCardProblem('outdated', 'This draft changed on another device. Check both versions before saving.');
         const draft = Draft.parse({ ...card.draft, ...changes });
         this.#refuseSecrets(draft);
         this.#change(id, `draft = ?, slack_delivery = NULL`, OPEN, JSON.stringify(draft));
@@ -208,9 +210,13 @@ export class DraftCards {
     return this.get(id);
   }
 
-  discard(id: string): DraftCard {
-    this.#change(id, `state = 'discarded', error = NULL`, OPEN);
-    return this.get(id);
+  discard(id: string, revision: number): DraftCard {
+    const discarded = this.#changeAtRevision(id, revision, `state = 'discarded', error = NULL`);
+    const card = this.get(id);
+    if (!discarded && (card.state === 'pending' || card.state === 'failed')) {
+      throw new DraftCardProblem('outdated', 'This draft changed on another device. Check it before discarding.');
+    }
+    return card;
   }
 
   async close(): Promise<void> {

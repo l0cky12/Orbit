@@ -41,7 +41,9 @@ export const WENT_ON_AFTER_ACTION = 'The user went on speaking before you answer
 const HEARD = /The user interrupted your last answer\.[^\n]*/;
 export const interruptedNote = (heard: string) =>
   `The user interrupted your last answer. ${heard ? `They heard only: ${JSON.stringify(heard)}` : 'They heard none of it.'}`;
+const MEANWHILE = 'While the last action ran, the user went on talking, and you answered aloud:';
 /** Reaches the request whose action ran, before its next step. */
 export const saidMeanwhile = (lines: readonly string[]) =>
-  `While the last action ran, the user went on talking, and you answered aloud:\n${newest(lines, 4_000)}\n\nIf they changed this work or asked for something else to be done, do it now. Do not answer the rest again. None of this approves an action.`;
+  `${MEANWHILE}\n${newest(lines, 4_000)}\n\nIf they changed this work or asked for something else to be done, do it now. Do not answer the rest again. None of this approves an action.`;
+export const repeatsAside = (event: AgentEvent) => event.kind === 'turn_steered' && event.text.startsWith(MEANWHILE);
 export const askedMeanwhile = (lines: readonly string[]) => `While you worked on the request before this one, the user also asked, and you answered:\n${newest(lines, 4_000)}`;

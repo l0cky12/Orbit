@@ -19,8 +19,9 @@ export function RoomsCard({ canCreate }: { canCreate: boolean }) {
       <Label variant="small" color="textSoft" accessibilityRole="header">
         Rooms
       </Label>
-      {rooms.map(({ id, title, members, lastMessage }) => {
-        const chip = chipOf({ members });
+      {rooms.map((room) => {
+        const { id, title, members, lastMessage } = room;
+        const chip = chipOf(room);
         return (
           <Row
             key={id}
