@@ -26,6 +26,10 @@ pub enum Pack {
     Piper,
     Kitten,
     Legacy,
+    Paradee,
+    Pico,
+    Northern,
+    Supertonic,
 }
 
 impl Pack {
@@ -35,6 +39,10 @@ impl Pack {
             Self::Piper => "piper",
             Self::Kitten => "kitten",
             Self::Legacy => "legacy",
+            Self::Paradee => "paradee",
+            Self::Pico => "pico",
+            Self::Northern => "northern",
+            Self::Supertonic => "supertonic",
         }
     }
 
@@ -44,6 +52,10 @@ impl Pack {
             Self::Piper => "Piper",
             Self::Kitten => "KittenTTS",
             Self::Legacy => "Kokoro Legacy",
+            Self::Paradee => "Paradee 1.3",
+            Self::Pico => "KittenTTS 2 Pico",
+            Self::Northern => "Piper Northern English",
+            Self::Supertonic => "Supertonic 3 FP32",
         }
     }
 
@@ -54,6 +66,10 @@ impl Pack {
         // Kokoro rows 19 and 25, Santa and Fable, run sentences together.
         let voices: &[(&str, i32)] = match self {
             Self::Legacy => &[("af_maple", 0)],
+            Self::Paradee => &[("am_puck", 2), ("bm_fable", 3)],
+            Self::Pico => &[("Otis", 0)],
+            Self::Northern => &[("northern_english_male", 0)],
+            Self::Supertonic => &[("F1", 0), ("M4", 8), ("F5", 4)],
             Self::Piper => &[("kristin", 0)],
             Self::Kitten => &[("Jasper", 0), ("Bruno", 2), ("Luna", 3), ("Hugo", 4), ("Rosie", 5), ("Kiki", 7)],
             Self::Kokoro => &[
@@ -98,20 +114,21 @@ impl Pack {
         match self {
             Self::Kokoro | Self::Legacy => 0.6,
             Self::Kitten => 0.4,
-            Self::Piper => 1.0,
+            Self::Piper | Self::Northern | Self::Paradee | Self::Pico | Self::Supertonic => 1.0,
         }
     }
 
     pub fn sample_rate(self) -> u32 {
         match self {
-            Self::Piper => 22_050,
+            Self::Piper | Self::Northern => 22_050,
+            Self::Supertonic => 44_100,
             _ => 24_000,
         }
     }
 }
 
 pub struct Kokoro {
-    packs: [Installation; 4],
+    packs: [Installation; 8],
     interruptions: broadcast::Sender<String>,
 }
 
@@ -125,14 +142,19 @@ impl Kokoro {
         let worker = Arc::new(Mutex::new(None));
         let writing = Arc::new(Mutex::new(()));
         let folder = legacy.with_file_name("kokoro");
-        let piper = folder.with_file_name("piper");
-        let kitten = folder.with_file_name("kitten-nano");
+        let install = |pack: Pack, name: &str| {
+            Installation::new(pack, folder.with_file_name(name), executable.clone(), writing.clone(), worker.clone())
+        };
         Self {
             interruptions: broadcast::channel(16).0,
             packs: [
-                Installation::new(Pack::Kokoro, folder, executable.clone(), writing.clone(), worker.clone()),
-                Installation::new(Pack::Piper, piper, executable.clone(), writing.clone(), worker.clone()),
-                Installation::new(Pack::Kitten, kitten, executable.clone(), writing.clone(), worker.clone()),
+                install(Pack::Kokoro, "kokoro"),
+                install(Pack::Piper, "piper"),
+                install(Pack::Kitten, "kitten-nano"),
+                install(Pack::Paradee, "paradee-1.3"),
+                install(Pack::Pico, "kitten-2-pico"),
+                install(Pack::Northern, "piper-northern"),
+                install(Pack::Supertonic, "supertonic-3-fp32"),
                 Installation::new(Pack::Legacy, legacy, executable, writing, worker),
             ],
         }
@@ -193,12 +215,14 @@ impl Installation {
 
         let stage = assets::install(&self.folder, runtime, self.pack, self.cancelled.subscribe(), progress).await?;
         let mut worker = self.worker.lock().await;
+        if let Some(active) = worker.take_if(|w| w.pack == self.pack) {
+            active.stop().await?;
+        }
         // Holding the read guard makes the final rename and cancellation mutually exclusive.
         let cancelled = self.cancelled.borrow();
         if *cancelled {
             return Err(assets::CANCELLED.into());
         }
-        worker.take_if(|w| w.pack == self.pack);
         self.delete()?;
         fs::rename(stage.path(), &self.folder).map_err(|error| format!("Could not finish installing {}: {error}", self.pack.label()))
     }
@@ -210,7 +234,9 @@ impl Installation {
     pub async fn remove(&self) -> Answer {
         let _writing = self.only_writer()?;
         let mut worker = self.worker.lock().await;
-        worker.take_if(|w| w.pack == self.pack);
+        if let Some(active) = worker.take_if(|w| w.pack == self.pack) {
+            active.stop().await?;
+        }
         self.delete()
     }
 
@@ -270,4 +296,31 @@ impl Installation {
 
 pub(crate) fn worker_requested() -> bool {
     worker::requested()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Pack;
+
+    #[test]
+    fn conversation_voice_ids_use_the_auditioned_weights() {
+        for (pack, id, index, rate) in [
+            (Pack::Paradee, "am_puck", 2, 24000),
+            (Pack::Paradee, "bm_fable", 3, 24000),
+            (Pack::Pico, "Otis", 0, 24000),
+            (Pack::Northern, "northern_english_male", 0, 22050),
+            (Pack::Supertonic, "F1", 0, 44100),
+            (Pack::Supertonic, "M4", 8, 44100),
+            (Pack::Supertonic, "F5", 4, 44100),
+            (Pack::Kokoro, "bm_george", 26, 24000),
+            (Pack::Kokoro, "bf_emma", 21, 24000),
+        ] {
+            assert_eq!(serde_json::from_value::<Pack>(serde_json::json!(pack.id())).unwrap(), pack);
+            assert_eq!(pack.speaker(Some(id)), Ok(index));
+            assert_eq!(pack.sample_rate(), rate);
+        }
+        assert!(Pack::Supertonic.speaker(Some("M5")).is_err());
+        assert!(Pack::Kitten.speaker(Some("Otis")).is_err());
+        assert!(Pack::Kokoro.speaker(Some("bm_fable")).is_err());
+    }
 }

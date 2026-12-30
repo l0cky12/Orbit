@@ -117,6 +117,36 @@ const typed = async (api: ApiClient, chat: Session, text: string) => {
 };
 
 describe('voice calls', () => {
+  it('answers a call and hangs up while the same Bot is still working on a typed request', async () => {
+    const calendar = gate();
+    const cast = new Cast(async (scene) => {
+      if (isReport(scene)) return 'Facts\n- New York is sunny.';
+      if (scene.heard.includes('weather')) return 'New York is sunny.';
+      await calendar.opened;
+      return 'Your next meeting is at noon.';
+    });
+    const { api, daemon } = await startInProcess(makeHome(), cast);
+    onTestFinished(calendar.open);
+    const chat = (await enlist(api, 'Ember')).Ember!;
+    await api.call('POST', `/v1/sessions/${chat.id}/messages?concurrent=1`, { turnId: 'calendar', text: 'Check my calendar' });
+    await until('the calendar request to start', () => cast.scenes.length === 1);
+    const call = await begin(api, chat);
+    const ear = listen(daemon, call.callId);
+    onTestFinished(() => { ear.hangUp(); });
+    await call.say("What's the weather in New York?");
+    await call.done(ear);
+    expect(ear.said()).toBe('New York is sunny.');
+    await call.end();
+    expect((await chat.view()).status).toBe('running');
+
+    calendar.open();
+    await chat.settled();
+    expect(await chat.reply()).toBe('Your next meeting is at noon.');
+    const events = await chat.events();
+    expect(events.filter((event) => event.kind === 'turn_ended')).toMatchObject([{ turnId: 'calendar', status: 'completed' }]);
+    expect(events.filter((event) => event.kind === 'assistant_message')).toHaveLength(1);
+  });
+
   it('speaks each sentence while the model still writes, and shows only a line in the chat', async () => {
     const held = gate();
     const cast = new Cast(async (scene) => {
@@ -351,6 +381,34 @@ describe('voice calls', () => {
     expect(filesWith(home, 'capital of France')).toEqual([]);
     // The chat shows the action, the line and the report, and nothing that was said.
     expect((await Ember!.events()).map(({ kind }) => kind)).toEqual(['session_created', 'tool_call', 'tool_started', 'tool_result', 'call_ended', 'call_report']);
+  });
+
+  it('gives a change that was asked for during an action to the request that runs it', async () => {
+    const { release } = heldRead(false);
+    const cast = new Cast((scene) => {
+      if (isReport(scene)) return 'Facts';
+      if (scene.request.tools.length === 0) return 'Okay, I will.';
+      if (scene.results.length === 0) return { tool: 'read_file', input: { path: 'notes' } };
+      return messagesIn(scene).includes('in capitals') ? 'BLUE HERON.' : 'Blue heron.';
+    });
+    const { api, daemon } = await startInProcess(makeHome(), cast);
+    const { Ember } = await enlist(api, 'Ember');
+    const call = await begin(api, Ember!);
+    const ear = listen(daemon, call.callId);
+    await call.say('Please read notes', undefined, 'first');
+    await until('the action', () => ear.updates.some(({ kind }) => kind === 'acting'));
+    await call.aside('Hey, write the report in capitals', 'second');
+    await call.done(ear);
+    release();
+    await call.done(ear, 2);
+    expect(ear.updates.filter(({ kind }) => kind === 'say')).toMatchObject([{ turnId: 'second', text: 'Okay, I will.' }, { turnId: 'first', text: 'BLUE HERON.' }]);
+    // The next request does not hear of it twice, and neither does the report.
+    await call.say('Thanks');
+    await call.done(ear, 3);
+    expect(messagesIn(cast.scenes.at(-1)!).split('in capitals')).toHaveLength(2);
+    await call.end();
+    await call.written();
+    expect(messagesIn(cast.scenes.find(isReport)!).split('in capitals')).toHaveLength(2);
   });
 
   it('never lets a question on the side settle an approval card or run a tool', async () => {
@@ -639,6 +697,20 @@ describe('a task that outlives its call', () => {
     expect(await api.call('POST', `${push}/collect`, {})).toMatchObject({ waiting: [{ message: { kind: 'reply', sessionId: chat.id, body: '# Lighthouses Bell Rock is the oldest. Fastnet is the tallest.' } }] });
   });
 
+  it('makes a change that was asked for during an action, also when the caller hangs up before the action ends', async () => {
+    const { release, chat, call, cast } = await working((scene) => {
+      if (scene.request.tools.length === 0 && !isReport(scene)) return 'Okay, I will.';
+      return isOver(scene) ? (messagesIn(scene).includes('in capitals') ? FULL.toUpperCase() : FULL) : researcher(scene);
+    });
+    await call.aside('Write it in capitals', 'change');
+    await until('the promise', () => cast.scenes.some(({ request }) => request.tools.length === 0));
+    await call.end();
+    release();
+    await call.written();
+    expect((await resultsOf(chat)).find(({ turnId }) => turnId === 'research')).toMatchObject({ status: 'completed', text: FULL.toUpperCase() });
+    expect(messagesIn(cast.scenes.find(isReport)!).split('in capitals')).toHaveLength(2);
+  });
+
   it('writes the answer again in full when the caller hangs up while it is spoken', async () => {
     const never = gate();
     const cast = new Cast(async (scene) => {
@@ -740,7 +812,7 @@ describe('a task that outlives its call', () => {
   it('answers a question on the side as well', async () => {
     const held = gate();
     const { release, chat, call } = await working(async (scene) => {
-      if (isReport(scene) || !scene.request.messages.some(({ content }) => JSON.stringify(content).includes('capital'))) return researcher(scene);
+      if (isReport(scene) || scene.request.tools.length > 0) return researcher(scene);
       if (!isOver(scene)) await held.opened;
       return 'Paris.';
     });

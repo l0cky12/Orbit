@@ -125,6 +125,8 @@
     "allow-meeting",
     "allow-multi-agent",
     "allow-mute-voice-call",
+    "allow-prepare-voice-call",
+    "allow-release-voice-call",
     "allow-notify",
     "allow-open-main",
     "allow-open-page",

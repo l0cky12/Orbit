@@ -48,7 +48,10 @@ beforeEach(() => {
     resume = async () => {};
     suspend = async () => {};
     close = async () => (state.context = "closed");
-    createBuffer = (_, length, sampleRate) => ({ length, sampleRate, copyToChannel(samples) { this.samples = [...samples]; } });
+    createBuffer = (_, length, sampleRate) => {
+      const data = new Float32Array(length);
+      return { length, sampleRate, duration: length / sampleRate, getChannelData: () => data, get samples() { return [...data]; } };
+    };
   };
   globalThis.AudioBufferSourceNode = class {
     constructor(_, { buffer, playbackRate }) {
@@ -56,7 +59,8 @@ beforeEach(() => {
       this.buffer = buffer;
     }
     connect() {}
-    start() {
+    start(_, skipped) {
+      this.skipped = skipped;
       sources.push(this);
     }
   };
@@ -277,6 +281,40 @@ test("a missing pack opens recovery independently of the wording of its error", 
   assert.deepEqual(failure, ["Voice files were moved.", true]);
 });
 
+test("only fixed previews replay from memory, keyed by model, speaker and speed", async () => {
+  const { SAMPLE_LINE } = await load("/src/core/voice/voices.ts");
+  const calls = [];
+  let installed = true;
+  globalThis.__TAURI_INTERNALS__.invoke = async (command) => {
+    calls.push(command);
+    if (command === "kokoro_installed") return installed;
+    if (command === "speak_kokoro") return localAudio(24_000, 24_000);
+  };
+  const preview = async (pack, voice, speed = 1, line = SAMPLE_LINE) => {
+    state.context = "running";
+    speak("kokoro", [line], speed, events, { pack, voice, sample: true });
+    await settled();
+    sources.at(-1)?.onended();
+    await settled();
+  };
+  await preview("paradee", "am_puck");
+  await preview("paradee", "bm_fable");
+  await preview("kokoro", "am_puck");
+  await preview("paradee", "am_puck", 1.3);
+  assert.equal(calls.filter((c) => c === "speak_kokoro").length, 4);
+  calls.length = 0;
+  await preview("paradee", "am_puck");
+  assert.deepEqual(calls, ["kokoro_installed"]);
+  assert.equal(sources.length, 5);
+  await preview("paradee", "am_puck", 1, "Private.");
+  await preview("paradee", "am_puck", 1, "Private.");
+  assert.deepEqual(calls.slice(1), ["speak_kokoro", "speak_kokoro"]);
+  installed = false;
+  await preview("paradee", "am_puck");
+  assert.equal(sources.length, 7);
+  assert.match(heard.at(-1).trouble, /no longer installed/);
+});
+
 test("preview reports preparation time and duration at the native sample rate", async () => {
   let timing;
   speak("kokoro", ["Sample."], 1, { ...events, onReady: (...args) => { timing = args; } }, { pack: "piper", voice: "kristin" });
@@ -284,6 +322,19 @@ test("preview reports preparation time and duration at the native sample rate", 
   await settled();
   assert.ok(timing[0] >= 0);
   assert.equal(timing[1], 1);
+});
+
+test("only the start of the first local passage skips silence, keeping 30 ms before speech", async () => {
+  const clip = localAudio(44_100, 44_100);
+  new DataView(clip).setInt16(4 + 4410 * 2, -5000, true);
+  speak("kokoro", ["Hello.", "Again."], 1, events);
+  asked[0].resolve(clip);
+  await settled();
+  assert.ok(Math.abs(sources[0].skipped - 0.07) < 0.0001);
+  asked[1].resolve(clip);
+  sources[0].onended();
+  await settled();
+  assert.equal(sources[1].skipped, 0);
 });
 
 test("local playback uses the rate supplied by the worker even for a new voice", async () => {
@@ -319,10 +370,6 @@ function openLive(voice = EVE) {
     get currentTime() {
       return now;
     }
-    createBuffer = (_, length, sampleRate) => {
-      let samples = new Float32Array(length);
-      return { length, sampleRate, duration: length / sampleRate, copyToChannel: (given) => (samples = given), getChannelData: () => samples };
-    };
   };
   const placed = [];
   globalThis.AudioBufferSourceNode = class {

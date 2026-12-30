@@ -11,7 +11,7 @@ const OFFLINE_NO_TOOLS = 'Tools are unavailable in offline calls. If you need on
 // Keep the preflight prefix identical so Ollama can reuse it before the first question.
 export const offlineCallSystem = (system: string) => [SPOKEN_REPLY, OFFLINE_NO_TOOLS, system].join('\n\n');
 
-export const ASIDE_NO_TOOLS = 'The user asks this while an action for their earlier request still runs or waits for their approval. Answer this question only, without tools. Speech cannot approve or change that action.';
+export const ASIDE_NO_TOOLS = 'The user asks this while an action for their earlier request still runs or waits for their approval. Answer this only, without tools. If they want that work changed, or something else done, say briefly that you will. You get their words again when the action ends, and act on them then. Speech cannot approve that action.';
 
 /** Joins an open request when the caller hangs up. The system text stays as it is, so the provider can still reuse what it has read. */
 export const HUNG_UP = 'The user has hung up. Nobody hears you now, so the rules for spoken replies no longer apply. Finish what they asked for, without asking questions. Then write the complete result as a message in the chat, in Markdown and as long as it needs to be, with every finding, source and number. If their last words asked for nothing, such as a goodbye, reply with only: NOTHING';

@@ -22,10 +22,11 @@ function createVoice() {
   };
 }
 
-function fixture(t) {
+function fixture(t, { hearsItself = false } = {}) {
   const sent = [], failed = [], statuses = [], voice = createVoice();
   const call = conversation({
     voice,
+    hearsItself: () => hearsItself,
     send(turn) {
       const request = Promise.withResolvers();
       sent.push({ ...turn, ...request });
@@ -107,12 +108,136 @@ test("an interruption cuts the voice at once and tells what was heard", (t) => {
   end();
   voice.hear(1);
   call.input({ kind: "speech" });
-  assert.ok(voice.isPaused);
+  assert.ok(!voice.isPaused, "the answer goes on until the words are known");
   call.input({ kind: "transcript", text: "Stop." });
-  assert.ok(!voice.isPaused);
   assert.deepEqual([sent.at(-1).text, sent.at(-1).heard, sent.at(-1).joins], ["Stop.", "Once there was a fox.", undefined]);
   update("say", { text: "Late." }, sent[0].turnId);
   assert.equal(voice.said.includes("Late."), false);
+});
+
+test("a request cuts the answer off, and the Bot learns what was heard", (t) => {
+  for (const words of ["Hey, change your report to use bullet points.", "What was its name?", "No, the other one."]) {
+    const { speak, sent, voice, answer } = fixture(t);
+    speak("Tell me a story");
+    answer("Once there was a fox. It lived in a wood. ");
+    voice.hear(1);
+    if (words === "No.") { speak(words); assert.equal(voice.isBusy, true, "a lone word can be a nod"); continue; }
+    speak(words);
+    assert.deepEqual([sent.at(-1).text, sent.at(-1).heard, voice.isBusy], [words, "Once there was a fox.", false]);
+  }
+});
+
+test("a sentence that began with a nod cuts the answer with all of its words", (t) => {
+  const { speak, sent, voice, answer } = fixture(t);
+  speak("Tell me a story");
+  answer("Once there was a fox. It lived in a wood. ");
+  voice.hear(1);
+  speak("Right.");
+  speak("Okay");
+  assert.equal(sent.length, 1);
+  speak("Okay, change the ending.", true);
+  assert.deepEqual([sent.length, sent[1].text], [2, "Right. Okay, change the ending."]);
+});
+
+test("a nod does not cut the answer that the caller hears, and is taken after it", (t) => {
+  const { call, speak, sent, voice, answer, end, statuses } = fixture(t);
+  speak("Tell me a story");
+  answer("Once there was a fox. ");
+  voice.hear(1);
+  answer("It lived in a wood. Shall I go on? ");
+  call.input({ kind: "speech" });
+  assert.ok(!voice.isPaused);
+  assert.equal(statuses.at(-1), "Speaking");
+  call.input({ kind: "transcript", text: "Uh-huh." });
+  speak("Okay, got it.");
+  end();
+  assert.equal(voice.cuts, 1, "only the first turn clears the voice");
+  assert.equal(sent.length, 1);
+  voice.hear();
+  call.spoke();
+  assert.deepEqual([sent.length, sent[1].text, sent[1].heard, sent[1].joins], [2, "Uh-huh. Okay, got it.", undefined, undefined]);
+  assert.equal(statuses.at(-1), "Thinking");
+  speak("Okay, got it. And its age?", true);
+  assert.deepEqual([sent[2].text, sent[2].joins], ["Uh-huh. Okay, got it. And its age?", true]);
+});
+
+test("a question in the words of the bot is answered when echo is cancelled", (t) => {
+  const { speak, sent, voice, answer, end } = fixture(t);
+  speak("What is the plan?");
+  answer("The car is ready. At two, the design review starts. ");
+  end();
+  voice.hear(1);
+  speak("Who is at the design review?");
+  assert.equal(sent.at(-1).text, "Who is at the design review?");
+});
+
+test("a nod to a statement and a stray word of the bot are no message, and another word is", (t) => {
+  const { call, speak, sent, voice, answer, end } = fixture(t);
+  speak("Tell me a story");
+  answer("Once there was a fox. It lived in a wood. ");
+  end();
+  voice.hear(1);
+  for (const word of ["Mm-hmm.", "Yeah.", "Fox."]) speak(word);
+  voice.hear();
+  call.spoke();
+  assert.equal(sent.length, 1);
+  speak("Tell me more about it");
+  answer("It was red. It ran. ");
+  end();
+  voice.hear(1);
+  speak("Louder.");
+  voice.hear();
+  call.spoke();
+  assert.equal(sent.at(-1).text, "Louder.");
+});
+
+test("words that wait are kept while the caller still talks, and grow with their sentence", (t) => {
+  const { call, speak, sent, voice, answer, end } = fixture(t);
+  speak("Tell me a story");
+  answer("Once there was a fox. ");
+  voice.hear(0);
+  answer("It slept. ");
+  voice.hear(1);
+  end();
+  speak("Yeah.");
+  call.input({ kind: "speech" });
+  voice.hear();
+  call.spoke();
+  assert.equal(sent.length, 1);
+  call.input({ kind: "transcript", text: "Yeah. What was its name?", goesOn: true });
+  assert.deepEqual(sent.map(({ text }) => text), ["Tell me a story", "Yeah. What was its name?"]);
+});
+
+test("a microphone without echo cancellation that hears the bot never makes a turn", (t) => {
+  const { call, speak, sent, voice, answer, end } = fixture(t, { hearsItself: true });
+  speak("Can you hear me?");
+  answer("Yes, I can hear you. ");
+  voice.hear(0);
+  answer("What would you like to talk about today? ");
+  end();
+  voice.hear(1);
+  speak("yes I can hear you");
+  speak("What would you like to walk about today?");
+  call.input({ kind: "speech" });
+  voice.hear();
+  call.spoke();
+  call.input({ kind: "transcript", text: "talk about today" });
+  assert.equal(sent.length, 1);
+  speak("Talk about today.");
+  assert.equal(sent.at(-1).text, "Talk about today.", "the same words count once the bot is quiet");
+});
+
+test("a stop word ends an answer at once, with the words after it", (t) => {
+  for (const words of ["Wait, I meant Friday.", "Okay, stop.", "hold on", "Never mind."]) {
+    const { speak, sent, voice, answer } = fixture(t);
+    speak("Book a table");
+    answer("For Thursday then. ");
+    voice.hear(0);
+    answer("At seven. ");
+    voice.hear(1);
+    speak(words);
+    assert.deepEqual([sent.at(-1).text, sent.at(-1).heard, voice.isBusy], [words, "For Thursday then.", false]);
+  }
 });
 
 test("a noise only holds the voice", (t) => {
@@ -193,6 +318,28 @@ test("thanks and goodbye leave work alone, and only new wishes replace it", (t) 
   assert.equal(sent.at(-1).text, "Thanks.");
 });
 
+test("thanks over an answer never become a message, and what was held before them is not lost", (t) => {
+  const { speak, sent, voice, answer, end, call } = fixture(t);
+  speak("Name the lighthouses");
+  answer("Bell Rock. Fastnet. ");
+  voice.hear(1);
+  for (const words of ["Perfect", "Thanks, bye."]) speak(words);
+  assert.deepEqual([sent.length, voice.cuts], [1, 1], "the answer goes on");
+  end();
+  voice.hear();
+  call.spoke();
+  assert.equal(sent.length, 1);
+
+  speak("And the tallest?");
+  answer("Fastnet. Which one next?");
+  voice.hear(1);
+  for (const words of ["Skerryvore", "Thanks."]) speak(words);
+  end();
+  voice.hear();
+  call.spoke();
+  assert.deepEqual([sent.length, sent.at(-1).text], [3, "Skerryvore Thanks."]);
+});
+
 test("a refused turn is never retried, and a replaced one is not a failure", async (t) => {
   const { sent, speak, failed } = fixture(t);
   speak("one"); speak("two");
@@ -231,6 +378,8 @@ test("new installs default to Heart and existing Maple installs retain their spe
 
 test("voice storage includes the runtime for the detected architecture", async () => {
   const { storageOf } = await load("/src/core/voice/local-speech.ts");
+  assert.equal(storageOf("supertonic", false, "x86_64", true), "495 MB download · 423 MB on disk.");
+  assert.equal(storageOf("paradee", true, "x86_64", true), "32 MB on disk.");
   assert.equal(storageOf("kitten", false, "x86_64"), "41 MB download · 78 MB on disk.");
   assert.equal(storageOf("kitten", true, "aarch64"), "85 MB on disk.");
   assert.equal(storageOf("kokoro", false), "360 to 363 MB download · 434 to 441 MB on disk.");

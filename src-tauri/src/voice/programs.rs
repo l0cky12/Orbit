@@ -19,6 +19,9 @@ pub struct Tool {
 }
 
 pub const WHISPER: Tool = Tool { name: "whisper-cli", place: "whisper.cpp/build/bin/whisper-cli" };
+#[cfg(windows)]
+pub const SHERPA: Tool = Tool { name: "sherpa-onnx-c-api.dll", place: "sherpa-onnx/lib/sherpa-onnx-c-api.dll" };
+#[cfg(unix)]
 pub const SHERPA: Tool = Tool { name: "sherpa-onnx-offline", place: "sherpa-onnx/bin/sherpa-onnx-offline" };
 
 /// The families that sherpa-onnx reads, each with files and options of its own.
@@ -101,12 +104,17 @@ fn unread(path: &Path, error: &io::Error) -> String {
 
 #[cfg(windows)]
 pub async fn run_whisper(_: &Path, _: &Path, _: &[u8]) -> Answer<String> {
-    Err(super::no_recorder())
+    Err("Custom whisper-cli programs are unavailable on Windows. Choose a downloaded model.".into())
 }
 
 #[cfg(windows)]
-pub async fn run_sherpa(_: &Path, _: Vec<OsString>, _: &[u8]) -> Answer<String> {
-    Err(super::no_recorder())
+pub async fn run_sherpa(program: &Path, options: Vec<OsString>, sound: &[u8]) -> Answer<String> {
+    let worker = super::Resident::load(program, &options).await?;
+    let mut text = Vec::new();
+    for piece in super::sound::pieces(sound) {
+        text.push(worker.hear(piece).await?);
+    }
+    Ok(text.join(" "))
 }
 
 #[cfg(unix)]

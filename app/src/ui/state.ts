@@ -77,6 +77,8 @@ export interface Prefs {
   /** Whether replies have a Play button. */
   readonly readAloud?: boolean;
   readonly offlineCalls?: boolean;
+  /** Keeps speech recognition, a voice and the microphone ready between calls. The first call turns it on, unless the user turned it off. */
+  readonly readyCalls?: boolean;
   /** The keys of the models that the picker leaves out. */
   readonly disabledModels?: readonly string[];
   readonly selector?: (typeof SELECTORS)[number];
@@ -195,6 +197,7 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     voiceModel: oneOf(VOICE_SOURCES),
     readAloud: flag,
     offlineCalls: flag,
+    readyCalls: flag,
     disabledModels: list(text),
     selector: oneOf(SELECTORS),
     telemetryId: text,

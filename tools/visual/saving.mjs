@@ -4028,7 +4028,8 @@ check("the setup wizard connects a signed-in CLI, and the next message uses it",
   await t.see(`${WIZARD} [data-check="model"]`, "Opus");
   await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Ready");
   await t.see(`${WIZARD} [data-check="agentd"] .provider-chip`, "Connected");
-  await t.see(`${WIZARD} [data-check="sandbox"] .provider-chip`, "Not reported");
+  const windows = await t.evaluate("navigator.userAgent.includes('Windows NT')");
+  await t.see(`${WIZARD} [data-check="sandbox"] .provider-chip`, windows ? "Built in" : "Not reported");
   await t.act("onboarding-done");
   await t.gone(WIZARD);
   equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
@@ -4957,6 +4958,8 @@ check("the browser says that voice needs the desktop app and keeps its simulated
 });
 
 function spokenWords() {
+  // Start with only the voices the test installs, even on hosts with system voices.
+  if (window.speechSynthesis) speechSynthesis.getVoices = () => [];
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   Object.assign(globalThis, { shared: ["agentd"], dictionaryTrouble: null, cleaned: "Hello, from my microphone.", cleanupTrouble: null, cleanupHeld: false, cleanups: [], asked: [], firstSpeech: null, speechHeld: false, speechTrouble: null });
   const trouble = (message) => ({ kind: "refused", message });
@@ -5231,6 +5234,34 @@ check("voice models install, cancel, retry and are removed, and a Bot that loses
   await closeSettings(t);
   await press(t, PLAY);
   await t.until(`voice.spokenLocally?.voice === "bf_emma"`);
+});
+check("Conversation shows only the nine local picks and keeps Paradee Puck distinct from Kokoro Puck", async (t) => {
+  await useSpokenWords(t);
+  await t.evaluate(`for (const pack of ["kokoro", "paradee", "pico", "northern", "supertonic"]) localStorage.setItem("pack:" + pack, "installed");
+    window.dispatchEvent(new Event("focus"))`);
+  await closeSettings(t);
+  await t.act("voice-menu");
+  await t.until('document.querySelectorAll(".voice-card").length === 33');
+  await t.evaluate('[...document.querySelectorAll(".voice-filters button")].find(b => b.textContent === "Conversation").click()');
+  await t.until('document.querySelectorAll(".voice-card").length === 9');
+  const picks = [
+    "kokoro/bf_emma", "kokoro/bm_george", "northern/northern_english_male", "paradee/am_puck", "paradee/bm_fable",
+    "pico/Otis", "supertonic/F1", "supertonic/F5", "supertonic/M4",
+  ];
+  equal(await t.evaluate('Array.from(document.querySelectorAll(".voice-card"), el => el.dataset.voice).sort()'), picks, "conversation voices");
+  for (const key of picks) {
+    const [pack, voice] = key.split("/");
+    await press(t, `[data-voice="${key}"] .voice-play`);
+    await t.until(`voice.spokenLocally?.voice === "${voice}"`);
+    equal(await t.evaluate("voice.spokenLocally"), { text: "Hello, how are you today? How may I help you?", pack, voice, speed: 1 }, key);
+  }
+  await t.evaluate("delete voice.spokenLocally");
+  await pickCard(t, "paradee/am_puck");
+  await chosenCard(t, "paradee/am_puck");
+  await t.key("Escape");
+  await readReply(t, "Nice to meet you.");
+  await t.until("voice.spokenLocally");
+  equal(await t.evaluate("voice.spokenLocally"), { text: "Nice to meet you.", pack: "paradee", voice: "am_puck", speed: 1 }, "Puck model");
 });
 check("a sample plays without a choice, one at a time, and Tab reaches one card with two buttons", async (t) => {
   await useSpokenWords(t);
