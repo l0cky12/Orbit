@@ -43,6 +43,16 @@ test.describe("Skydocked approvals", () => {
     await expect(page.getByRole("region", { name: "Approval request" })).toHaveCount(0);
   });
 
+  test("stopping a pending approval keeps it stopped after a reload", async ({ page }) => {
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    const receipt = page.locator(".card.receipt .receipt-note");
+    await expect(receipt).toHaveText("Stopped · Pull requests in tidepool");
+
+    await page.reload();
+    await expect(receipt).toHaveText("Stopped · Pull requests in tidepool");
+    await expect(page.getByRole("region", { name: "Approval request" })).toHaveCount(0);
+  });
+
   test("approvals apply to one action and work with the keyboard", async ({ page }) => {
     const card = page.getByRole("region", { name: "Approval request" });
     await expect(card.getByRole("button", { name: "More allow options" })).toHaveCount(0);
