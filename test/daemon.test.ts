@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, vi, type TestContext } from 'vitest';
 import { Engine } from '../src/engine.js';
@@ -72,6 +72,7 @@ describe.concurrent('daemon', () => {
     const { daemon } = await startInProcess(makeHome());
     const home = makeHome({ port: Number(new URL(daemon.url).port) });
     await expect(startInProcess(home)).rejects.toThrow('EADDRINUSE');
+    expect(existsSync(join(home.path, 'slack.sqlite-wal'))).toBe(false);
     await daemon.stop();
     const { api } = await startInProcess(home);
     expect((await (await Session.create(api)).send('hello')).lastTurn).toMatchObject({ status: 'completed' });
