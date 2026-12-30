@@ -265,3 +265,115 @@ it('keeps a first approval visible while the desktop is still registering the Bo
   await root.decide(decision.callId, 'deny');
   await client(api, root).done('first');
 });
+
+it('remembers finished chat while other messages run, without lending that context to explicit replies', async () => {
+  const held = gate();
+  const cast = new Cast(async ({ heard }) => {
+    if (heard.includes('flight search')) await held.opened;
+    return heard.includes('quiet keyboard') ? 'Which key squeaks?' : 'Thanks.';
+  });
+  const { api } = await startInProcess(makeHome(), cast);
+  const { June } = await enlist(api, 'June');
+  const { send, done } = client(api, June!);
+  await send('keyboard', 'I bought a quiet keyboard');
+  await done('keyboard');
+  try {
+    await send('flight', 'Begin a flight search');
+    await until('search started', () => cast.scenes.length === 2);
+    await Promise.all([send('key', 'space bar'), send('note', 'Write a thank-you note')]);
+    await Promise.all([done('key'), done('note')]);
+    const events = await June!.events();
+    expect(events.some((e) => e.kind === 'turn_ended' && e.turnId === 'flight')).toBe(false);
+    const messages = cast.scenes.find((s) => s.heard.endsWith('space bar'))!.request.messages;
+    expect(messages.slice(0, 2)).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'I bought a quiet keyboard' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'Which key squeaks?' }] },
+    ]);
+    expect(JSON.stringify(messages)).not.toMatch(/flight search|thank-you/);
+    const seq = events.find((e) => e.kind === 'assistant_message' && e.turnId === 'note')!.seq;
+    await send('reply', 'Shorter please', seq);
+    await done('reply');
+    const reply = JSON.stringify(cast.scenes.at(-1)!.request.messages);
+    expect(reply).toContain('thank-you');
+    expect(reply).not.toMatch(/flight search|keyboard|space bar/);
+  } finally {
+    held.open();
+  }
+  await done('flight');
+});
+
+it('limits new tasks to eight completed exchanges from the same chat and leaves attachments behind', async () => {
+  const cast = new Cast(() => 'OK');
+  const { api } = await startInProcess(makeHome(), cast);
+  const { June, May } = await enlist(api, 'June', 'May');
+  const { send, done } = client(api, June!);
+  const other = client(api, May!);
+  for (let i = 0; i < 9; i++) {
+    await send('id' + i, 'Chapter ' + i);
+    await done('id' + i);
+  }
+  await other.send('another', 'Separate conversation');
+  await other.done('another');
+  expect(JSON.stringify(cast.scenes.at(-1)!.request.messages)).not.toContain('Chapter');
+  await send('file', 'Private photo\nAttached file: attachments/aaaaaaaa/cat.png (image/png, 123 bytes)');
+  await done('file');
+  await send('last', 'next page');
+  await done('last');
+  const messages = cast.scenes.at(-1)!.request.messages;
+  expect(messages).toHaveLength(17);
+  expect(JSON.stringify(messages)).not.toMatch(/Chapter 0|Separate conversation|Private photo|cat.png/);
+  expect(JSON.stringify(messages[0])).toContain('Chapter 1');
+  expect(JSON.stringify(messages.at(-3))).toContain('Chapter 8');
+});
+
+it('keeps completions that arrive while waiting for a model slot out of the waiting message', async () => {
+  const hold = gate();
+  const cast = new Cast(async ({ heard }) => {
+    if (heard.endsWith('first request')) await hold.opened;
+    return 'late response';
+  });
+  const { api } = await startInProcess(makeHome({ chatConcurrency: 1 }), cast);
+  const root = await Session.create(api);
+  const { send, done } = client(api, root);
+  try {
+    await send('first', 'first request');
+    await until('first model slot', () => cast.scenes.length === 1);
+    await send('waiting', 'second request');
+    expect(cast.scenes).toHaveLength(1);
+  } finally {
+    hold.open();
+  }
+  await Promise.all([done('first'), done('waiting')]);
+  expect(JSON.stringify(cast.scenes[1]!.request.messages)).not.toMatch(/first request|late response/);
+  await send('later', 'third request');
+  await done('later');
+  expect(JSON.stringify(cast.scenes[2]!.request.messages)).toContain('late response');
+});
+
+it('lets a conversation continue across an approval without carrying the action or its result', async () => {
+  const cast = new Cast(({ heard, results }) => {
+    if (results.length) return 'Saved the confidential file.';
+    if (heard.endsWith('Save a file')) return { tool: 'write_file', input: { path: 'private.txt', content: 'internal draft' } };
+    return 'The crow is back.';
+  });
+  const home = makeHome();
+  const { api } = await startInProcess(home, cast);
+  const root = await Session.create(api);
+  const { send, done } = client(api, root);
+  await send('save', 'Save a file');
+  const card = await until('file approval', async () => (await root.view()).approvals[0]);
+  await send('bird', 'I heard a familiar caw');
+  await done('bird');
+  expect(home.read('private.txt')).toBeNull();
+  expect((await root.view()).approvals[0]?.callId).toBe(card.callId);
+  expect(JSON.stringify(cast.scenes.at(-1)!.request.messages)).not.toContain('Save a file');
+  await root.decide(card.callId, 'approve');
+  await done('save');
+  expect(home.read('private.txt')).toBe('internal draft');
+  expect(JSON.stringify(cast.scenes.at(-1)!.request.messages)).not.toContain('familiar caw');
+  await send('walk', 'Walked alongside me for half a block');
+  await done('walk');
+  const messages = JSON.stringify(cast.scenes.at(-1)!.request.messages);
+  expect(messages).toContain('The crow is back.');
+  expect(messages).not.toMatch(/Save a file|private.txt|internal draft|confidential|tool_result/);
+});

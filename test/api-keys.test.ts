@@ -342,3 +342,26 @@ describe.concurrent('named provider accounts', () => {
     expect(JSON.stringify(saved(home))).not.toContain(SECOND);
   });
 });
+
+it('keeps completed conversation excerpts within the provider account that answered', async ({ expect }) => {
+  const server = await startServer(says('personal answer'), says('office answer'), says('another answer'));
+  const home = makeHome({ provider: { kind: 'openai', baseURL: server.url, model: 'same-model' } });
+  const { api } = await start(home, { OPENAI_API_KEY: FIRST });
+  const chat = await Session.create(api);
+  const send = async (turnId: string, text: string) => {
+    await api.call('POST', `/v1/sessions/${chat.id}/messages?concurrent=1`, { turnId, text });
+    await chat.settled();
+    return JSON.stringify(server.received.at(-1)?.body);
+  };
+  await send('home', 'personal question');
+  const path = '/v1/providers/openai/accounts';
+  const { id } = await api.call<{ id: string }>('POST', path, { action: 'add', label: 'Office', value: SECOND });
+  await api.call('POST', path, { action: 'default', id });
+  expect(await send('office', 'office question')).not.toMatch(/personal question|personal answer/);
+  expect(keySent(server)).toBe(SECOND);
+  await api.call('POST', path, { action: 'default', id: 'primary' });
+  const body = await send('home-again', 'personal follow-up');
+  expect(body).toContain('personal answer');
+  expect(body).not.toMatch(/office question|office answer/);
+  expect(keySent(server)).toBe(FIRST);
+});
