@@ -7,20 +7,20 @@ permissions:
   contents: read
 jobs:
   tests:
-    name: ${{ matrix.side }} ${{ matrix.shard }} ${{ matrix.try }}
+    name: ${{ matrix.variant }} ${{ matrix.try }}
     strategy:
       fail-fast: false
       matrix:
-        side: [main, branch]
-        shard: [3, 5]
-        try: [1, 2, 3, 4]
+        variant: [main, branch, alone, old-storage, await-check]
+        try: [1, 2]
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ matrix.side == 'main' && 'ce29cb402d6639b4db64057e2338d3c2c0ea237d' || '2240b9bd1fa8b232733a699c747d787ebbf8fab6' }}
+          fetch-depth: 0
+          ref: ${{ matrix.variant == 'main' && 'ce29cb402d6639b4db64057e2338d3c2c0ea237d' || '2240b9bd1fa8b232733a699c747d787ebbf8fab6' }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.24.0
@@ -30,4 +30,24 @@ jobs:
           go-version-file: sidecar/tailnet/go.mod
           cache-dependency-path: sidecar/tailnet/go.sum
       - run: npm ci
-      - run: npm test -- ${{ matrix.shard == 3 && 'test/browser-person.test.ts test/cloud.test.ts test/codex-cli.test.ts test/connector-health.test.ts test/crash-recovery.test.ts test/daemon-start.test.ts test/daemon.test.ts test/diagnostics.test.ts test/google.test.ts test/home-move-retired.test.ts test/inbox.test.ts test/live-call.test.ts test/meet-browser.test.ts test/offline-call.test.ts test/question-cards.test.ts test/rooms.test.ts test/slack-triggers.test.ts test/subagents.test.ts test/trusted-ca.test.ts test/usage.test.ts test/vault.test.ts test/windows-files.test.ts test/windows-storage.test.ts' || 'test/cli-completions.test.ts test/cli-health.test.ts test/confinement.test.ts test/create-bot.test.ts test/gmail-poll-stale.test.ts test/google-sharing.test.ts test/home-profile.test.ts test/link-preview.test.ts test/multi-agent-crash.test.ts test/obsidian.test.ts test/point-and-chat.test.ts test/providers.test.ts test/room-replies.test.ts test/security-findings.test.ts test/skill-packs.test.ts test/slack.test.ts test/speech.test.ts test/step-reader.test.ts test/streaming.test.ts test/token-use.test.ts test/transcript.test.ts test/web-search.test.ts test/windows-sandbox.test.ts' }}
+      - if: matrix.variant == 'old-storage'
+        shell: bash
+        run: |
+          rm sidecar/tailnet/cmd/orbit-storage/serve_windows.go
+          git checkout ce29cb402d6639b4db64057e2338d3c2c0ea237d -- src/windows-storage.ts sidecar/tailnet/cmd/orbit-storage
+      - shell: bash
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          cat > "$RUNNER_TEMP/patch.cjs" <<'PATCH'
+          const { readFileSync, writeFileSync, appendFileSync } = require('node:fs');
+          const edit = (file, from, to) => { const text = readFileSync(file, 'utf8'); if (!text.includes(from)) throw new Error(file + ' has no ' + from); writeFileSync(file, text.replace(from, () => to)); };
+          // Says what the command did, with times.
+          edit('test/confinement.test.ts', "    const finished = session.approveAll();\n    await until('both children to start', async () => (await sleepers(nap)).length === 2);\n    await finished;\n    expect((await session.results())[0]).toMatchObject({ status: 'error'",
+            "    const t0 = Date.now(); const say = (text) => process.stderr.write('PROBE ' + (Date.now() - t0) + ' ' + text + '\\n');\n    const finished = session.approveAll().then((view) => { say('command ended'); return view; });\n    await until('both children to start', async () => { const from = Date.now(); const two = (await sleepers(nap)).length; say('sleepers ' + two + ' lookups took ' + (Date.now() - from)); return two === 2; }).catch(async (error) => { say(JSON.stringify((await session.results())[0])); throw error; });\n    await finished;\n    expect((await session.results())[0]).toMatchObject({ status: 'error'");
+          if (process.env.VARIANT === 'await-check') edit('src/daemon.ts', '  const readyForBots = async () => {', '  await tools.settled;\n  const readyForBots = async () => {');
+          if (process.env.VARIANT === 'old-storage') appendFileSync('src/windows-storage.ts', '\nexport const startWindowsStorage = () => {};\n');
+          PATCH
+          sed -i 's/\r$//' test/confinement.test.ts src/daemon.ts
+          node "$RUNNER_TEMP/patch.cjs"
+      - run: npm test -- ${{ matrix.variant == 'alone' && 'test/confinement.test.ts' || 'test/cli-completions.test.ts test/cli-health.test.ts test/confinement.test.ts test/create-bot.test.ts test/gmail-poll-stale.test.ts test/google-sharing.test.ts test/home-profile.test.ts test/link-preview.test.ts test/multi-agent-crash.test.ts test/obsidian.test.ts test/point-and-chat.test.ts test/providers.test.ts test/room-replies.test.ts test/security-findings.test.ts test/skill-packs.test.ts test/slack.test.ts test/speech.test.ts test/step-reader.test.ts test/streaming.test.ts test/token-use.test.ts test/transcript.test.ts test/web-search.test.ts test/windows-sandbox.test.ts' }}
