@@ -22,7 +22,13 @@ use super::{Answer, Pack};
 
 pub const CANCELLED: &str = "The offline voice download was cancelled.";
 const STAGE: &str = ".kokoro-download-";
+#[cfg(windows)]
+pub const C_API: &str = "sherpa-onnx-c-api.dll";
+#[cfg(windows)]
+pub const ONNX_RUNTIME: &str = "onnxruntime.dll";
+#[cfg(not(windows))]
 pub const C_API: &str = "libsherpa-onnx-c-api.so";
+#[cfg(not(windows))]
 pub const ONNX_RUNTIME: &str = "libonnxruntime.so";
 
 struct Source<'a> {
@@ -60,22 +66,128 @@ const KOKORO: Source<'static> = Source {
     sha256: "554078e536e7f426be00f3bda601307dbc26b3baa3607af962abe61fe167c25c",
 };
 
+const NORTHERN: Source<'static> = Source {
+    folder: "vits-piper-en_GB-northern_english_male-medium",
+    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_GB-northern_english_male-medium.tar.bz2",
+    bytes: 67_210_490,
+    sha256: "2bb2c1e709f58c11f17c693b3b38f500e110e7f54f2651774ec48b8d41f12c55",
+};
+
+// This archive supplies the speaker bank, Unicode index and two already full-precision graphs.
+// The estimator and vocoder are replaced by the original FP32 graphs below.
+const SUPERTONIC: Source<'static> = Source {
+    folder: "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
+    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
+    bytes: 128_774_318,
+    sha256: "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
+};
+
+// Single files go straight into the private staging folder, with the same checks as archives.
+macro_rules! asset {
+    ($repo:literal, $name:literal, $bytes:literal, $hash:literal) => {
+        Source { folder: $name, url: concat!("https://huggingface.co/", $repo, "/", $name), bytes: $bytes, sha256: $hash }
+    };
+}
+
+const PARADEE: &[Source<'static>] = &[
+    asset!(
+        "sahilmahendrakar/Paradee-8M-v1.3/resolve/b569f5efb789af5ba643a44af348427242ceb784",
+        "onnx/paradee_int8.onnx",
+        8_462_503,
+        "f68ed87562d040693dd0dd34e99c11b35ca24294e2149b840503bd1f25a2199f"
+    ),
+    asset!(
+        "sahilmahendrakar/Paradee-8M-v1.3/resolve/b569f5efb789af5ba643a44af348427242ceb784",
+        "config.json",
+        2103,
+        "021428dbdf35d2cc1d25f66e012ca2fef0439326eb3d60bea79955e223fdd713"
+    ),
+    asset!(
+        "sahilmahendrakar/Paradee-8M-v1.3/resolve/b569f5efb789af5ba643a44af348427242ceb784",
+        "LICENSE",
+        11_358,
+        "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    ),
+];
+const PICO: &[Source<'static>] = &[
+    asset!(
+        "KittenML/kitten-tts-2-pico/resolve/a5632deac7d92f6178db814d933eba746a97f2dc",
+        "kitten_tts_2_pico_en.onnx",
+        7_953_526,
+        "1968e082b71154a1e0e64ebea01d659b75683729b23869d021e183364dcd338a"
+    ),
+    asset!(
+        "KittenML/kitten-tts-2-pico/resolve/a5632deac7d92f6178db814d933eba746a97f2dc",
+        "vocab.json",
+        1313,
+        "f96ba7baac25095152c28d9d23bca33685cd7411aad802f9fb1c9a3d2b06d046"
+    ),
+    asset!(
+        "KittenML/kitten-tts-2-pico/resolve/a5632deac7d92f6178db814d933eba746a97f2dc",
+        "voices_en.npz",
+        2_089_952,
+        "48496124eef320b70ccf741d871e401889597d5e14e15e6b2116bdc6100f1a0c"
+    ),
+    asset!(
+        "KittenML/kitten-tts-2-pico/resolve/a5632deac7d92f6178db814d933eba746a97f2dc",
+        "g2p/cmu_misaki_us.json",
+        3_418_388,
+        "ae564e1a76df3501058a5ec99d135d016759c9475042fb6c3811374daee1ef04"
+    ),
+];
+const FP32: &[Source<'static>] = &[
+    asset!(
+        "Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323",
+        "onnx/vector_estimator.onnx",
+        256_534_781,
+        "883ac868ea0275ef0e991524dc64f16b3c0376efd7c320af6b53f5b780d7c61c"
+    ),
+    asset!(
+        "Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323",
+        "onnx/vocoder.onnx",
+        101_424_195,
+        "085de76dd8e8d5836d6ca66826601f615939218f90e519f70ee8a36ed2a4c4ba"
+    ),
+    // The archive has its own LICENSE. Keep the model terms separately.
+    Source {
+        folder: "MODEL-LICENSE",
+        url: "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/LICENSE",
+        bytes: 15_007,
+        sha256: "0d944a9110fed9a9602d60e0423a272903e7bd21ab060490774efc77c2275e9f",
+    },
+];
+
 impl Pack {
-    fn source(self) -> &'static Source<'static> {
+    fn direct_files(self) -> &'static [Source<'static>] {
         match self {
+            Self::Paradee => PARADEE,
+            Self::Pico => PICO,
+            Self::Supertonic => FP32,
+            _ => &[],
+        }
+    }
+
+    fn source(self) -> Option<&'static Source<'static>> {
+        Some(match self {
+            Self::Northern => &NORTHERN,
+            Self::Supertonic => &SUPERTONIC,
+            Self::Paradee | Self::Pico => return None,
             Self::Kokoro => &KOKORO,
             Self::Piper => &PIPER,
             Self::Kitten => &KITTEN,
             Self::Legacy => &LEGACY,
-        }
+        })
     }
 
     pub fn model_folder(self) -> &'static str {
-        self.source().folder
+        self.source().map_or("model", |s| s.folder)
     }
 
     pub fn weights(self) -> (&'static str, u64) {
         match self {
+            Self::Northern => ("en_GB-northern_english_male-medium.onnx", 63_201_430),
+            Self::Supertonic => ("text_encoder.int8.onnx", 36_416_150),
+            Self::Paradee | Self::Pico => (self.direct_files()[0].folder, self.direct_files()[0].bytes),
             Self::Kokoro => ("model.onnx", 325_560_556),
             Self::Legacy => ("model.int8.onnx", 114_261_456),
             Self::Piper => ("en_US-kristin-medium.onnx", 63_531_507),
@@ -85,6 +197,14 @@ impl Pack {
 
     fn files(self) -> &'static [(&'static str, u64)] {
         match self {
+            Self::Northern => &[("tokens.txt", 907), ("espeak-ng-data/lang/gmw/en", 140)],
+            Self::Supertonic => &[
+                ("duration_predictor.int8.onnx", 3_700_147),
+                ("voice.bin", 517_168),
+                ("unicode_indexer.bin", 262_144),
+                ("tts.json", 8_253),
+            ],
+            Self::Paradee | Self::Pico => &[],
             Self::Piper => &[("tokens.txt", 940)],
             Self::Kitten => &[("tokens.txt", 1_064), ("voices.bin", 3_276_800)],
             Self::Legacy => &[("tokens.txt", 1_111), ("voices.bin", 53_790_720)],
@@ -96,7 +216,9 @@ impl Pack {
         match self {
             Self::Kokoro => 415_000_000,
             Self::Legacy => 200_000_000,
-            Self::Piper => 100_000_000,
+            Self::Piper | Self::Northern => 100_000_000,
+            Self::Supertonic => 170_000_000,
+            Self::Paradee | Self::Pico => 0,
             Self::Kitten => 55_000_000,
         }
     }
@@ -118,8 +240,23 @@ pub struct Runtime {
 
 impl Runtime {
     pub fn current() -> Answer<Self> {
+        if cfg!(windows) && ARCH == "x86_64" {
+            return Ok(Self {
+                source: &Source {
+                    folder: "sherpa-onnx-v1.13.8-win-x64-shared-MT-Release-lib",
+                    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MT-Release-lib.tar.bz2",
+                    bytes: 8_032_957,
+                    sha256: "b8eedf41bd6d3779218887b48367bb7a3ece5aaa7667f01f69ee823a12b0a9e7",
+                },
+                libraries: &[
+                    (C_API, 4_605_952, "300e0c88400903fc4cfc88be88a8ae587a24cc658653e0e1fd1c2b8dbbc68557"),
+                    (ONNX_RUNTIME, 17_799_168, "7f66f939a881baf4f46a2216496798edf4a1429878b646d12674aa62f27d8a25"),
+                    ("onnxruntime_providers_shared.dll", 104_960, "551d0e1fe4c227d8542314ba718d52f4379e0c7bfe729a37c59833a884e27b4d"),
+                ],
+            });
+        }
         if !cfg!(target_os = "linux") {
-            return Err("Offline voices are only available on Linux.".into());
+            return Err("Offline voices require Linux x64, Linux ARM64 or Windows x64.".into());
         }
         // The Kokoro frontend in v1.13.8 supports the model pack's bundled eSpeak data.
         match ARCH {
@@ -153,11 +290,14 @@ impl Runtime {
 
     pub fn installed(self, folder: &Path, pack: Pack) -> bool {
         let libraries = Path::new(self.source.folder).join("lib");
-        self.libraries.iter().all(|(name, size, _)| real_file(folder, &libraries.join(name), *size))
+        let model = Path::new(pack.model_folder());
+        let espeak = if matches!(pack, Pack::Supertonic | Pack::Paradee | Pack::Pico) { &[][..] } else { ESPEAK_FILES };
+        pack.direct_files().iter().all(|f| real_file(folder, &model.join(f.folder), f.bytes))
+            && self.libraries.iter().all(|(name, size, _)| real_file(folder, &libraries.join(name), *size))
             && [pack.weights()]
                 .iter()
                 .chain(pack.files())
-                .chain(ESPEAK_FILES)
+                .chain(espeak)
                 .all(|(name, size)| real_file(folder, &Path::new(pack.model_folder()).join(name), *size))
     }
 
@@ -249,7 +389,8 @@ pub async fn install(
 ) -> Answer<TempDir> {
     let parent = folder.parent().ok_or("Offline voices have no data folder.")?;
     let model = pack.source();
-    let total = model.bytes + runtime.source.bytes;
+    let total = model.map_or(0, |m| m.bytes) + runtime.source.bytes + pack.direct_files().iter().map(|f| f.bytes).sum::<u64>();
+    let staging_error = move |error| format!("Could not prepare the {} download: {error}", pack.label());
     let stage = prepare_stage(parent, pack, total, available_space)?;
     let http = reqwest::Client::builder()
         .https_only(true)
@@ -270,7 +411,15 @@ pub async fn install(
     };
     let work = async {
         fetch(&http, runtime.source, &stage.path().join("runtime.tar.bz2"), &mut arrived).await?;
-        fetch(&http, model, &stage.path().join("model.tar.bz2"), &mut arrived).await
+        if let Some(model) = model {
+            fetch(&http, model, &stage.path().join("model.tar.bz2"), &mut arrived).await?;
+        }
+        for file in pack.direct_files() {
+            let target = stage.path().join(pack.model_folder()).join(file.folder);
+            fs::create_dir_all(target.parent().unwrap()).map_err(staging_error)?;
+            fetch(&http, file, &target, &mut arrived).await?;
+        }
+        Ok::<_, String>(())
     };
     tokio::select! {
         biased;
@@ -280,7 +429,8 @@ pub async fn install(
 
     // The task owns the private staging folder even if its caller is dropped during extraction.
     spawn_blocking(move || {
-        for (file, source) in [("runtime.tar.bz2", runtime.source), ("model.tar.bz2", model)] {
+        for (file, source) in [("runtime.tar.bz2", Some(runtime.source)), ("model.tar.bz2", model)] {
+            let Some(source) = source else { continue };
             let path = stage.path().join(file);
             let extract = || {
                 let compressed = BzDecoder::new(fs::File::open(&path)?);
@@ -290,6 +440,11 @@ pub async fn install(
             extract().map_err(|error| {
                 if *cancelled.borrow() { CANCELLED.into() } else { format!("Could not unpack {}: {error}", pack.label()) }
             })?;
+        }
+        if pack == Pack::Supertonic {
+            for unused in ["vector_estimator.int8.onnx", "vocoder.int8.onnx"] {
+                fs::remove_file(stage.path().join(pack.model_folder()).join(unused)).map_err(staging_error)?;
+            }
         }
         if !runtime.installed(stage.path(), pack) {
             return Err(format!("The {} download is missing required files.", pack.label()));
@@ -493,7 +648,7 @@ mod tests {
         let (cancel, cancelled) = watch::channel(false);
         let result = install(&data.path().join("kokoro"), runtime, Pack::Kokoro, cancelled, |progress| {
             assert_eq!(progress.done, 0);
-            assert_eq!(progress.total, Pack::Kokoro.source().bytes + 1);
+            assert_eq!(progress.total, Pack::Kokoro.source().unwrap().bytes + 1);
             cancel.send_replace(true);
         })
         .await;

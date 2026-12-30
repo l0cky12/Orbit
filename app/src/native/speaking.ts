@@ -1,5 +1,6 @@
 import { localSpeech, localSpeed, type LocalSpeech } from "../core/voice/local-speech";
 import type { HostedSpeech, SpeechProvider } from "../core/voice/read-aloud";
+import { SAMPLE_LINE } from "../core/voice/voices";
 import { shell, troubleOf } from "./bridge";
 
 export interface Speaking {
@@ -116,18 +117,27 @@ export function bufferOf(context: AudioContext, pcm: ArrayBuffer, local: boolean
   const rate = local ? new DataView(pcm).getUint32(0, true) : 24_000;
   if (rate < 8_000 || rate > 96_000) throw new Error("Skydocked received an invalid audio sample rate.");
   const view = new DataView(pcm, offset);
-  const samples = Float32Array.from({ length: view.byteLength / 2 }, (_, at) => view.getInt16(at * 2, true) / 32_768);
-  const buffer = context.createBuffer(1, samples.length, rate);
-  buffer.copyToChannel(samples, 0);
+  const buffer = context.createBuffer(1, view.byteLength / 2, rate);
+  const samples = buffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32_768;
   return buffer;
 }
 
-const play = (context: AudioContext, buffer: AudioBuffer, speed: number) =>
+/** Keep a short lead-in so quiet consonants survive while excess initial silence is skipped. */
+const SILENT = 0.004;
+const KEPT_SILENCE_S = 0.03;
+
+export function silenceBefore(buffer: AudioBuffer): number {
+  const first = buffer.getChannelData(0).findIndex((sample) => Math.abs(sample) > SILENT);
+  return first < 0 ? 0 : Math.max(0, first / buffer.sampleRate - KEPT_SILENCE_S);
+}
+
+const play = (context: AudioContext, buffer: AudioBuffer, speed: number, offset: number) =>
   new Promise<void>((resolve) => {
     const source = new AudioBufferSourceNode(context, { buffer, playbackRate: speed });
     source.connect(context.destination);
     source.onended = () => resolve();
-    source.start();
+    source.start(0, offset);
   });
 
 export const START_MS = 3_000;
@@ -138,11 +148,17 @@ export interface HostedVoice {
   readonly sample?: boolean;
 }
 
+// Only the fixed audition line is retained. Replaying it should not evict the active call's model.
+const previews = new Map<string, { pcm: ArrayBuffer; seconds: number }>();
+const MAX_PREVIEWS = 12;
+
 function speakPcm(provider: HostedSpeech | "kokoro", passages: readonly string[], speed: number, { onPassage, onReady, onEnd, onTrouble }: SpeakingEvents, voice: LocalSpeech | HostedVoice): Speaking {
-  const context = new AudioContext();
+  const preview = provider === "kokoro" && "pack" in voice && "sample" in voice && voice.sample
+    && passages.length === 1 && passages[0] === SAMPLE_LINE ? voice : null;
+  const context = new AudioContext({ latencyHint: "interactive" });
   let isOver = false;
   const hold = createHold();
-  const started = Promise.race([context.resume(), new Promise((resolve) => setTimeout(resolve, START_MS))]);
+  const started = Promise.race([context.resume().catch(() => {}), new Promise((resolve) => setTimeout(resolve, START_MS))]);
 
   let pending: string | null = null;
   const ask = (index: number) => {
@@ -151,14 +167,24 @@ function speakPcm(provider: HostedSpeech | "kokoro", passages: readonly string[]
     let audio: Promise<ArrayBuffer>;
     if (provider === "kokoro") {
       pending = crypto.randomUUID();
-      audio = shell.speakKokoro(text, voice as LocalSpeech, localSpeed(speed), pending);
+      const { pack, voice: id } = voice as LocalSpeech;
+      audio = shell.speakKokoro(text, { pack, voice: id }, localSpeed(speed), pending);
     } else audio = "sample" in voice && voice.sample ? shell.voiceSample(provider, voice.voice) : shell.synthesizeSpeech(provider, voice.voice, text);
     return audio.finally(() => { pending = null; }).then((pcm) => ({ pcm }), (error: unknown) => ({ error }));
   };
 
   async function run() {
+    const key = preview && `${preview.pack}/${preview.voice}/${localSpeed(speed)}`;
+    const saved = key ? previews.get(key) : undefined;
+    if (preview) {
+      // Time synthesis separately from startup, as calls already load the voice while connecting.
+      if (saved) {
+        if (!await shell.kokoroInstalled(preview.pack)) throw new Error("This voice is no longer installed.");
+      } else await shell.prepareKokoro(preview.pack);
+      if (isOver) return;
+    }
     const start = performance.now();
-    let next = ask(0);
+    let next = saved ? Promise.resolve({ pcm: saved.pcm }) : ask(0);
     await started;
     if (context.state !== "running" && !hold.isOn && !isOver) throw new Error(NO_SOUND);
     for (let index = 0; next && !isOver; index++) {
@@ -167,10 +193,18 @@ function speakPcm(provider: HostedSpeech | "kokoro", passages: readonly string[]
       if (isOver) return;
       if ("error" in answer) throw answer.error;
       const buffer = bufferOf(context, answer.pcm, provider === "kokoro");
-      if (index === 0) onReady?.((performance.now() - start) / 1000, buffer.length / buffer.sampleRate);
+      const skipped = index === 0 && provider === "kokoro" ? silenceBefore(buffer) : 0;
+      if (index === 0) {
+        const seconds = saved?.seconds ?? (performance.now() - start) / 1000;
+        if (key && !saved && answer.pcm.byteLength <= 512 * 1024) {
+          if (previews.size >= MAX_PREVIEWS) previews.delete(previews.keys().next().value!);
+          previews.set(key, { pcm: answer.pcm, seconds });
+        }
+        onReady?.(seconds, buffer.length / buffer.sampleRate - skipped);
+      }
       next = ask(index + 1);
       onPassage(index);
-      await play(context, buffer, provider === "kokoro" ? 1 : speed);
+      await play(context, buffer, provider === "kokoro" ? 1 : speed, skipped);
     }
   }
 

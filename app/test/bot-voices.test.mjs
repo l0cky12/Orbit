@@ -8,7 +8,7 @@ globalThis.window = globalThis;
 globalThis.document = { getElementById: () => ({}), querySelectorAll: () => [] };
 globalThis.requestAnimationFrame = () => 0;
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
-const { botVoice, CATALOG, defaultVoice, newBotVoice, readyVoices, SAMPLE_LINE, troubleWith, voiceModelOf, VOICE_SOURCES } = await load("/src/core/voice/voices.ts");
+const { botVoice, CATALOG, defaultVoice, isConversationVoice, providerOf, speechOf, newBotVoice, readyVoices, SAMPLE_LINE, troubleWith, voiceModelOf, VOICE_SOURCES } = await load("/src/core/voice/voices.ts");
 const { firstView, parseView } = await load("/src/ui/state.ts");
 const { parseBot } = await load("/src/core/saved.ts");
 const { freshBot } = await load("/src/core/mock.ts");
@@ -78,9 +78,27 @@ test("the catalog has one entry per voice and short notes, and matches what the 
   }
   const rust = source("src-tauri/src/kokoro.rs");
   const accepted = [...rust.slice(rust.indexOf("fn speaker("), rust.indexOf("fn pauses(")).matchAll(/\("(\w+)", (?:\d+)\)/g)].map(([, id]) => id);
-  const local = ["legacy", "piper", "kitten", "kokoro"].flatMap((pack) => CATALOG[pack].map(({ id }) => id));
+  const local = ["legacy", "paradee", "pico", "northern", "supertonic", "piper", "kitten", "kokoro"].flatMap((pack) => CATALOG[pack].map(({ id }) => id));
   assert.deepEqual(accepted, local);
   const hosted = source("src/voice/speech.ts");
   for (const from of ["xai", "gemini", "elevenlabs", "deepgram"]) assert.ok(hosted.includes(`${from}: '${defaultVoice(from).id}'`), `the first voice of ${from}`);
   assert.ok(source("src/voice/voices.ts").includes(`'${SAMPLE_LINE}'`), "agentd and the page say the same line");
+});
+
+test("the conversation filter keeps the nine exact offline speakers and their saved pack IDs", () => {
+  const packs = ["kokoro", "paradee", "supertonic", "pico", "northern", "kitten", "piper"];
+  const picks = readyVoices(found({ packs, keys: { gemini: true, elevenlabs: true } })).filter(isConversationVoice);
+  assert.deepEqual(picks.map(({ source, id }) => source + "/" + id).sort(), [
+    "kokoro/bf_emma", "kokoro/bm_george", "northern/northern_english_male", "paradee/am_puck", "paradee/bm_fable",
+    "pico/Otis", "supertonic/F1", "supertonic/F5", "supertonic/M4",
+  ]);
+  for (const { source, id, name } of picks) {
+    const voice = { source, id, name, speed: 1 };
+    assert.equal(providerOf(source), "kokoro");
+    assert.deepEqual(speechOf(voice), { pack: source, voice: id });
+    const bot = freshBot("a", { name: "A", shape: "gem", color: "pink", voice });
+    assert.deepEqual(parseBot(JSON.parse(JSON.stringify(bot))).voice, voice);
+    assert.equal(newBotVoice(reopened({ voiceModel: source }), true).source, source);
+  }
+  assert.equal(readyVoices(found({ packs: ["supertonic"] })).filter(isConversationVoice).length, 3);
 });

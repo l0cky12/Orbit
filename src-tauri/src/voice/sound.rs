@@ -7,17 +7,19 @@ use std::{
 pub const SAMPLES_PER_SECOND: u32 = 16_000;
 pub const BYTES_PER_SECOND: u32 = SAMPLES_PER_SECOND * 2;
 
-#[cfg(any(unix, test))]
 const SECOND: usize = BYTES_PER_SECOND as usize;
-#[cfg(any(unix, test))]
 const LONGEST_PIECE: usize = 28 * SECOND;
-#[cfg(any(unix, test))]
 const SHORTEST_PIECE: usize = 18 * SECOND;
-#[cfg(any(unix, test))]
 const PAUSE: usize = SECOND / 5;
 
+/// The RMS of 16-bit samples, from 0 to 1.
+pub(super) fn rms(frame: &[u8]) -> f32 {
+    let samples = frame.as_chunks::<2>().0;
+    let squares: f64 = samples.iter().map(|sample| (f64::from(i16::from_le_bytes(*sample)) / 32768.0).powi(2)).sum();
+    (squares / samples.len() as f64).sqrt() as f32
+}
+
 /// Small models lose their way after about 30 seconds, so a long recording is cut at its quietest pauses.
-#[cfg(any(unix, test))]
 pub fn pieces(mut sound: &[u8]) -> Vec<&[u8]> {
     let mut pieces = vec![];
     while sound.len() > LONGEST_PIECE {
@@ -31,7 +33,6 @@ pub fn pieces(mut sound: &[u8]) -> Vec<&[u8]> {
     pieces
 }
 
-#[cfg(any(unix, test))]
 fn loudness(sound: &[u8]) -> u64 {
     sound.as_chunks().0.iter().map(|sample| u64::from(i16::from_le_bytes(*sample).unsigned_abs())).sum()
 }

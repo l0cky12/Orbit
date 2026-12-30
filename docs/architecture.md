@@ -340,15 +340,15 @@ The microphone button uses the speech recognition of the web view. WebKitGTK has
 The composer dictates with the engine that is chosen in Settings, Voice. **Local** is the default. The others are Deepgram, ElevenLabs, OpenAI Whisper, and xAI Grok.
 The shell does the work in `src-tauri/src/voice.rs`, because WebKitGTK has no speech recognition and the page may not connect to a server.
 
-1. `start_dictation` starts a recorder that is already installed: `parec`, then `pw-record`, then `arecord`. It records from the first connected microphone in the list of the user. If that one does not open, it tries the next one. If the microphones cannot be listed, the system chooses. The sound is 16 kHz mono and stays in memory while it records.
+1. `start_dictation` opens a shared WASAPI input stream through CPAL on Windows. On Linux it tries `parec`, then `pw-record`, then `arecord`. It records from the first connected microphone in the list of the user. If that one does not open, it tries the next one. If the microphones cannot be listed, the system chooses. The sound is 16 kHz mono and stays in memory while it records.
 2. For a downloaded model, the shell starts loading the sherpa-onnx worker while the microphone opens. It can reuse the last successful worker for 20 seconds if the program, model arguments and language still match.
-3. `finish_dictation` stops the recorder and gives the sound to the chosen engine. It waits up to four more seconds for a pending worker to load. If the library is missing, loading fails or the worker exits, the shell runs the command-line program on the same recording.
+3. `finish_dictation` stops the recorder and gives the sound to the chosen engine. It waits up to four more seconds for a pending worker to load. If the library is missing, loading fails or the worker exits, the shell runs the command-line program on the same recording on Linux.
 4. The page puts the text in the draft. `cancel_dictation` stops the recorder or the transcription at any point. A change of the engine also cancels, so a recording never goes to a provider that the user just left.
 
 | Engine | Models | How the shell reaches it |
 | --- | --- | --- |
-| Local, from the list | Parakeet, Canary, Moonshine, Whisper, Distil-Whisper | Uses the sherpa-onnx CPU worker or runs `sherpa-onnx-offline` |
-| Local, your own file | Any ggml file | Starts `whisper-cli`, which must be installed |
+| Local, from the list | Parakeet, Canary, Moonshine, Whisper, Distil-Whisper | Uses the sherpa-onnx CPU worker. Linux can also run `sherpa-onnx-offline` |
+| Local, your own file | Any ggml file | Linux starts `whisper-cli`, which must be installed |
 | Local, your own server | Any OpenAI-compatible server on this computer | Posts to a loopback address. The shell refuses any other address |
 | Cloud | One model for each provider | Posts to `agentd`, which holds the key and calls the provider |
 
@@ -398,15 +398,25 @@ On Linux, the voices of the web view come from GStreamer. Without a speech plugi
 
 | Pack | Model | Voices |
 | --- | --- | --- |
+| `paradee` | [Paradee 1.3](https://huggingface.co/sahilmahendrakar/Paradee-8M-v1.3), English INT8 | Puck and Fable, graph indices 2 and 3 |
+| `supertonic` | [Supertonic 3](https://huggingface.co/Supertone/supertonic-3), full precision | F1, M4 and F5, style indices 0, 8 and 4 |
+| `pico` | [KittenTTS 2 Pico](https://huggingface.co/KittenML/kitten-tts-2-pico), English INT8 | Otis |
+| `northern` | [Piper Northern English](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_GB/northern_english_male/medium/MODEL_CARD), medium | Northern English Male |
 | `piper` | Piper medium | Kristin |
 | `kitten` | KittenTTS nano 0.8, 8-bit | Six of its eight. The other two speak too slowly |
 | `kokoro` | Kokoro v1.0, full precision | 26 of its 28 English voices. The other two, Santa and Fable, run sentences together. Skydocked does not offer its voices in other languages |
 | `legacy` | Kokoro v1.1, 8-bit | Maple. Only for installations from before the packs, and not offered as a download |
 
-- **Install.** `assets.rs` pins the address, size and SHA-256 of each archive and of the sherpa-onnx runtime. A download that breaks off resumes once. The shell unpacks into a private folder and moves it into place at the end, so a cancelled or damaged download leaves nothing behind. The next download deletes what a Skydocked that ended early left there.
+The Conversation filter matches both source and speaker ID. It includes the seven voices in the first four rows plus Kokoro George and Emma. Existing Bots keep their saved choices. A model can be removed independently of other packs from the same publisher.
+
+- **Install.** `assets.rs` pins the address, size and SHA-256 of every model download and of the sherpa-onnx runtime. A download that breaks off resumes once. The shell unpacks into a private folder and moves it into place at the end, so a cancelled or damaged download leaves nothing behind. The next download deletes what a Skydocked that ended early left there.
+- **Small models.** Paradee and Pico use the same verified ONNX Runtime library as sherpa. The worker uses Misaki for US and British English, Pico’s CMU dictionary for additional pronunciations and letter names for unknown words. This differs from the Python reference implementations for some names. Each chunk selects the Paradee voice index or the length-specific Otis style vector. Neither requires Python.
+- **Supertonic.** The sherpa archive provides the style bank, Unicode index and configuration. Its duration predictor and text encoder match the upstream FP32 SHA-256 values despite their filenames. The installer downloads the full-precision estimator and vocoder separately and discards the quantized pair. The worker uses English and five steps at 44.1 kHz. See the [model license and use restrictions](https://huggingface.co/Supertone/supertonic-3/blob/3cadd1ee6394adea1bd021217a0e650ede09a323/LICENSE).
 - **Speak.** Skydocked starts itself again with `--kokoro-worker`, and that process loads the model. All packs share one worker, so only one model is in memory. The page asks for one passage at a time and stops a request by its ID, which ends the worker and starts a new one for the next passage.
 - **Sound.** `speak_kokoro` answers with the sample rate as four little-endian bytes, then mono samples of 16 bits. The model speaks at the chosen speed. Playback never changes the speed, because that would shift the pitch.
 - **Recommendation.** `recommendedPack` in `app/src/core/voice/local-speech.ts` uses the physical cores and the memory from `detect_hardware`.
+
+For just the conversation voices, run `cargo test --manifest-path src-tauri/Cargo.toml --test kokoro conversation_voices_install_speak_and_remove -- --ignored --nocapture`. It downloads about 970 MB in a temporary directory. Set `ORBIT_TEST_VOICE_SAMPLES` to an existing output directory to keep the raw PCM files. Each filename includes its sample rate.
 
 No pack uses the graphics card. `cargo test --manifest-path src-tauri/Cargo.toml --test kokoro -- --ignored` downloads each pack and checks every speaker. One of these tests also needs an old Kokoro installation in `ORBIT_TEST_LEGACY_DIR`.
 
@@ -478,14 +488,21 @@ A call on the desktop runs in a session of its own, a child of the Bot's chat. S
 | `src/voice-calls/words.ts` | The words of calls without a report, in `call-words.sqlite` |
 | `src/voice-calls/sentences.ts` | Cuts a reply into sentences while the model still writes it |
 | `src-tauri/src/voice/call/speech.rs` | Finds speech and pauses |
-| `src-tauri/src/voice/resident.rs` | Keeps the recognition model loaded during calls and dictation |
+| `src-tauri/src/voice/resident.rs` | Keeps the recognition model loaded during and between calls, and during dictation |
+| `src-tauri/src/voice/call.rs` | The running call, and the line that waits for the next one |
+| `src-tauri/src/voice/windows.rs` | Capture on Windows, and removes the voice of the Bot from it |
+| `app/src/ui/call-line.ts` | When the line for the next call loads, and when it is given back |
 | `src-tauri/src/voice/dictation.rs` | Loads a worker while recording and expires it between dictations |
 | `app/src/core/voice/call.ts` | What to send, to join and to cut |
 | `app/src/native/live-speaking.ts` | Speaks sentences as they arrive, over one sound output |
 
 **A turn.** Recognition starts after 120 ms of quiet and its text goes out after 240 ms. When the caller goes on within a second, the whole sentence is recognized again and replaces the message, unless part of an answer was already heard. The engine passes text to `onText` while the model writes, and each finished sentence goes to the voice. Reasoning and tool arguments never do. A command-line provider gives its reply only when it is complete.
 
-**A question during an action.** While a tool runs or an approval card waits, a new question must not stop it. So the question gets a session of its own next to the call, with `during` in its origin, no tools, and what was said so far. Its answer comes first, and the result of the action follows. Speech never settles the card, and "stop" ends a running tool but not a card. Words that only thank or say goodbye, in English, replace nothing while the Bot works. The side session joins the report of the call, and its words are deleted with it.
+**What cuts an answer off.** Sound alone never stops an answer that the caller already hears. Its words do, unless they are a lone word or only a nod such as “okay, got it”. These wait until the answer ends, and count only when it ends with a question. Another lone word counts unless the Bot said it. “Stop”, “wait” and similar words cut it on their own. Without echo cancellation, words that repeat the answer count as echo. Nothing tells the caller from other people near the microphone.
+
+**The line.** Loading the recognizer, the voice and the microphone takes seconds. So they load when the call dialog opens, and after the first call they stay loaded. The microphone is open but stopped, and `start_call` only starts it. The call shows **Listening** after the first sound arrives.
+
+**A question during an action.** While a tool runs or an approval card waits, a new question must not stop it. So the question gets a session of its own next to the call, with `during` in its origin, no tools, and what was said so far. Its answer comes first, and the result of the action follows. Before its next step, the request that runs the action also gets these words, as `turn_steered`, even when the caller has hung up by then. So a change such as “use bullet points instead” is made and not only promised. Speech never settles the card, and "stop" ends a running tool but not a card. Words that only thank or say goodbye, in English, replace nothing while the Bot works. The side session joins the report of the call, and its words are deleted with it.
 
 **Hanging up.** The call and the work have separate lives. `end` closes the call for every reason alike: the End button, "end call", a closed window, a failed microphone or voice, a lost connection, a new call in the chat, or a restart of the daemon. It never stops a turn. Each request that is still open gets one `call_task` in the chat, and one `call_result` with its answer when it ends. The result is a message of the chat, so search, exports, backups and notifications have it. What was said in the call stays out of them. `#deliver` compares the log of the call with what the chat already knows, so a crash neither loses a result nor gives it twice.
 

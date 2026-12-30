@@ -2,7 +2,7 @@ import type { CallVoice } from "../core/voice/call";
 import { localSpeed, type LocalSpeech } from "../core/voice/local-speech";
 import { hostedOf, packOf, speechOf, type BotVoice } from "../core/voice/voices";
 import { shell } from "./bridge";
-import { bufferOf, NO_SOUND, speak, START_MS, type Speaking } from "./speaking";
+import { bufferOf, NO_SOUND, silenceBefore, speak, START_MS, type Speaking } from "./speaking";
 
 interface LiveEvents {
   /** The voice started to speak, or has nothing left to say. */
@@ -29,15 +29,6 @@ interface Clip {
 const WORTH_STOPPING_CHARS = 80;
 /** Leaves room to schedule the first sound. */
 const LEAD_S = 0.02;
-/** Voices begin with up to a quarter of a second of silence, which only delays an answer. */
-const SILENT = 0.004;
-const KEPT_SILENCE_S = 0.03;
-
-function silenceBefore(buffer: AudioBuffer): number {
-  const first = buffer.getChannelData(0).findIndex((sample) => Math.abs(sample) > SILENT);
-  return first < 0 ? 0 : Math.max(0, first / buffer.sampleRate - KEPT_SILENCE_S);
-}
-
 const partOf = (text: string, share: number) => {
   const words = text.split(" ");
   return words.slice(0, Math.floor(words.length * share)).join(" ");
@@ -77,9 +68,25 @@ export function liveVoice(voiceNow: () => BotVoice, events: LiveEvents): LiveVoi
   };
 }
 
+const openSound = () => new AudioContext({ latencyHint: "interactive" });
+let spare: AudioContext | null = null;
+
+/** Opening the sound output can block the page for seconds. So one can wait for the next call, silent and suspended. */
+export function warmSound() {
+  if (spare) return;
+  spare = openSound();
+  void spare.suspend();
+}
+
+export function dropSound() {
+  void spare?.close();
+  spare = null;
+}
+
 /** One sound output stays open for the whole call. */
 function pcmVoice(voice: () => BotVoice, { onChange, onTrouble }: LiveEvents): LiveVoice {
-  const context = new AudioContext({ latencyHint: "interactive" });
+  const context = spare ?? openSound();
+  spare = null;
   const started = Promise.race([context.resume(), new Promise((resolve) => setTimeout(resolve, START_MS))]);
   let clips: Clip[] = [];
   let sources = new Set<AudioBufferSourceNode>();

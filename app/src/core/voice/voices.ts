@@ -1,14 +1,15 @@
 import type { Voice } from "../types";
-import { localSpeech, type KittenSpeaker, type LocalSpeech, type Speaker, type VoicePack } from "./local-speech";
+import { localSpeech, packs, type KittenSpeaker, type LocalSpeech, type Speaker, type VoicePack } from "./local-speech";
 import { firstSpeech, type HostedSpeech, type SpeechProvider } from "./read-aloud";
 
 /** src/voice/voices.ts has the same line for hosted voices, so that it can keep their sound. */
 export const SAMPLE_LINE = "Hello, how are you today? How may I help you?";
 
-export const VOICE_SOURCES = ["kokoro", "kitten", "piper", "legacy", "system", "xai", "gemini", "elevenlabs", "deepgram"] as const;
+export const VOICE_SOURCES = ["kokoro", "paradee", "supertonic", "pico", "northern", "kitten", "piper", "legacy", "system", "xai", "gemini", "elevenlabs", "deepgram"] as const;
 export type VoiceSource = (typeof VOICE_SOURCES)[number];
 
 export const sourceNames: Readonly<Record<VoiceSource, string>> = {
+  paradee: packs.paradee.name, pico: packs.pico.name, northern: packs.northern.name, supertonic: packs.supertonic.name,
   kokoro: "Kokoro", kitten: "KittenTTS", piper: "Piper", legacy: "Kokoro Legacy", system: "This computer",
   xai: "xAI", gemini: "Gemini", elevenlabs: "ElevenLabs", deepgram: "Deepgram",
 };
@@ -31,7 +32,7 @@ type Entry = readonly [id: string, name: string, note: string, accent?: string];
 /**
  * The first voice of each source is its default.
  * The names and ids come from the model packs and the official lists of the providers, read on 2026-12-28.
- * The notes are our own words. Nobody has listened to a voice to check its note yet.
+ * The notes are our own words.
  */
 const ENTRIES: Readonly<Record<VoiceSource, readonly Entry[]>> = {
   kokoro: [
@@ -46,6 +47,10 @@ const ENTRIES: Readonly<Record<VoiceSource, readonly Entry[]>> = {
     ["bm_daniel", "Daniel", "Low, measured", "UK"], ["bm_george", "George", "Calm, slow", "UK"],
     ["bm_lewis", "Lewis", "Deep, measured", "UK"],
   ],
+  paradee: [["am_puck", "Puck", "Low, expressive", "US"], ["bm_fable", "Fable", "Measured, clear", "UK"]],
+  pico: [["Otis", "Otis", "Low, brisk"]],
+  northern: [["northern_english_male", "Northern English Male", "Clear, brisk"]],
+  supertonic: [["F1", "F1", "Warm, even"], ["M4", "M4", "Low, conversational"], ["F5", "F5", "Soft, expressive"]],
   kitten: [
     ["Jasper", "Jasper", "Lively, light"], ["Bruno", "Bruno", "Deep, steady"], ["Luna", "Luna", "Bright, slow"],
     ["Hugo", "Hugo", "Quick, strong"], ["Rosie", "Rosie", "Lively, soft"], ["Kiki", "Kiki", "High, lively"],
@@ -94,6 +99,17 @@ const catalogOf = (source: VoiceSource): readonly CatalogVoice[] =>
   ENTRIES[source].map(([id, name, note, accent]) => ({ source, id, name, note, ...(accent && { accent }) }));
 export const CATALOG = Object.fromEntries(VOICE_SOURCES.map((source) => [source, catalogOf(source)])) as Readonly<Record<VoiceSource, readonly CatalogVoice[]>>;
 
+// Match both fields. Other providers also have voices called Puck and George.
+const conversationIds: Partial<Record<VoicePack, readonly string[]>> = {
+  paradee: ["am_puck", "bm_fable"], supertonic: ["F1", "M4", "F5"], pico: ["Otis"],
+  northern: ["northern_english_male"], kokoro: ["bm_george", "bf_emma"],
+};
+
+export function isConversationVoice({ source, id }: VoiceRef): boolean {
+  const pack = packOf(source);
+  return !!pack && !!conversationIds[pack]?.includes(id);
+}
+
 export const defaultVoice = (source: VoiceSource): CatalogVoice => CATALOG[source][0]!;
 export const sameVoice = (one: VoiceRef, other: VoiceRef) => one.source === other.source && one.id === other.id;
 
@@ -102,7 +118,10 @@ export const hostedOf = (source: VoiceSource): HostedSpeech | null => HOSTED[sou
 export const packOf = (source: VoiceSource): VoicePack | null => (source === "system" || hostedOf(source) ? null : (source as VoicePack));
 /** Who gets the text of a reply. All the packs count as one, because nothing leaves this computer. */
 export const providerOf = (source: VoiceSource): Exclude<SpeechProvider, "off"> => hostedOf(source) ?? (source === "system" ? "system" : "kokoro");
-export const speechOf = ({ source, id }: VoiceRef) => (packOf(source) ? { pack: source, voice: id } as LocalSpeech : { voice: id });
+export function speechOf({ source, id }: VoiceRef) {
+  const pack = packOf(source);
+  return pack ? { pack, voice: id } satisfies LocalSpeech : { voice: id };
+}
 
 /** The one voice that every Bot had before each Bot got its own. Skydocked reads it and never changes it again. */
 export interface SharedVoice {

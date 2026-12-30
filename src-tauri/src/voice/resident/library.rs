@@ -2,7 +2,6 @@
 
 use std::{
     ffi::{CStr, CString, OsString, c_char, c_void},
-    os::unix::ffi::OsStrExt,
     path::Path,
     ptr::{self, NonNull},
     thread,
@@ -44,7 +43,41 @@ impl Engine {
         // SAFETY: the version check comes before any call that takes `Config`, whose layout the assertions below pin to the
         // header of that version. The strings in `given` outlive the call. The handle is destroyed before the library unloads.
         unsafe {
+            #[cfg(unix)]
             let library = Library::new(library).map_err(plain)?;
+            #[cfg(windows)]
+            let library = {
+                use libloading::os::windows::{LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, Library as WinLibrary};
+                use sha2::{Digest, Sha256};
+                // LoadLibraryEx resolves sibling DLLs using backslashes. A mixed-separator
+                // catalog path can otherwise pick up Windows' incompatible onnxruntime.dll.
+                let library = std::path::absolute(library).map_err(plain)?;
+                for (name, expected) in [
+                    ("sherpa-onnx-c-api.dll", "ea2b0a61d57160b737360d27431921c5b306beb42215684ffe4494c9aee07e72"),
+                    ("onnxruntime.dll", "422d776ab0e3218260f7f628fcb84606aaa5c21116f720c8619a6da5e0b2e0f9"),
+                ] {
+                    use std::io::BufRead;
+                    let file = std::fs::File::open(library.with_file_name(name)).map_err(plain)?;
+                    let mut reader = std::io::BufReader::with_capacity(65536, file);
+                    let mut hash = Sha256::new();
+                    while let bytes = reader.fill_buf().map_err(plain)?
+                        && !bytes.is_empty()
+                    {
+                        hash.update(bytes);
+                        let count = bytes.len();
+                        reader.consume(count);
+                    }
+                    if crate::voice::downloads::hex(hash) != expected {
+                        return Err("Unexpected speech library".into());
+                    }
+                }
+                if library.file_name().is_none_or(|name| name != "sherpa-onnx-c-api.dll") {
+                    return Err("Unknown speech library".into());
+                }
+                Library::from(
+                    WinLibrary::load_with_flags(library, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32).map_err(plain)?,
+                )
+            };
             let version = *library.get::<unsafe extern "C" fn() -> *const c_char>(b"SherpaOnnxGetVersionStr").map_err(plain)?;
             if CStr::from_ptr(version()) != VERSION {
                 return Err("This speech library has another version".into());
@@ -112,7 +145,7 @@ impl Options {
             "whisper-decoder",
         ];
         let read = |option: &OsString| {
-            let bytes = option.as_bytes();
+            let bytes = option.as_encoded_bytes();
             let at = bytes.iter().position(|byte| *byte == b'=')?;
             let name = std::str::from_utf8(bytes[..at].strip_prefix(b"--")?).ok()?;
             Some((known.contains(&name).then(|| name.to_owned())?, CString::new(&bytes[at + 1..]).ok()?))
@@ -240,7 +273,8 @@ const _: () = {
     assert!(offset_of!(Config, decoding_method) == 544);
 };
 
-#[cfg(test)]
+// The tests run shell scripts.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::voice::{

@@ -13,17 +13,17 @@ fn the_page_can_read_the_processor_and_the_memory() {
     fs::write(root.path().join("proc/meminfo"), "MemTotal:       131072000 kB\nMemFree: 1 kB\n").unwrap();
     let shared: Value = serde_json::from_str(include_str!("../../app/test/voice-shell.json")).unwrap();
     let mut expected = shared["hardware"].clone();
-    expected["offlineVoices"] = cfg!(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))).into();
+    expected["offlineVoices"] = cfg!(any(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")), all(windows, target_arch = "x86_64"))).into();
     expected["arch"] = std::env::consts::ARCH.into();
     assert_eq!(serde_json::to_value(detect(root.path())).unwrap(), expected);
 }
 
 #[cfg(windows)]
 #[test]
-fn windows_measures_the_computer_without_offering_linux_packs() {
+fn windows_measures_the_computer_and_offers_packs_on_x64() {
     let hardware = orbit_desktop::hardware::current();
     assert!(hardware.cores > 0 && hardware.memory > 0);
-    assert!(!hardware.offline_voices);
+    assert_eq!(hardware.offline_voices, cfg!(target_arch = "x86_64"));
 }
 
 #[test]
