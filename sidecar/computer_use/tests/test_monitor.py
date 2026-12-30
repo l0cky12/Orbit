@@ -31,9 +31,13 @@ class MonitorTest(unittest.TestCase):
         goal, scope, target = setup("Find a track", {"provider": "ollama", "model": "vision"})
         self.assertEqual((goal, scope, target), ("Find a track", "desktop", None))
         self.assertEqual(states, [False, True])
-        surface = Mock(spec=["interrupted", "reset"])
+        surface = Mock(spec=["interrupted", "reset", "show_desktop_border"])
         surface.interrupted.return_value = None
+        scoped = Monitor(surface, "window")
+        surface.show_desktop_border.assert_not_called()
+        scoped.window.destroy()
         monitor = Monitor(surface, "desktop")
+        surface.show_desktop_border.assert_called_once_with()
 
         def allow():
             dialog = next(w for w in Gtk.Window.list_toplevels() if w.get_title() == "Review Skydocked input")

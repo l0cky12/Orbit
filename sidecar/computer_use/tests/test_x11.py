@@ -232,6 +232,20 @@ def test_desktop_outline_preserves_focus_and_pointer_input(stage):
         assert all(rgb(after, point) == rgb(before, point) for point in points)
 
 
+def test_outline_passes_edge_clicks_and_follows_resize():
+    with S.Server(wm=False) as server:
+        probe = server.probe(x=0, y=100)
+        with desk(server) as x:
+            x.show_desktop_border()
+            before = x.capture()
+            x.perform({"kind": "click", **norm(1, 150)})
+            assert probe.wait_for(("press",))[0]["x"] == 1
+            server.run("xrandr", "--output", "screen", "--off", "--fb", "1024x768", check=True)
+            after = x.capture()
+            assert before.size == (W, H) and after.size == (1024, 768)
+            assert rgb(after, (1023, 400)) == rgb(after, (500, 767)) == (37, 131, 255)
+
+
 def test_desktop_capture_covers_every_monitor():
     with S.Server("2560x800x24") as srv:
         r = srv.run("xrandr", "--setmonitor", "left", "1280/338x800/211+0+0", "screen")

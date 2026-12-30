@@ -753,14 +753,18 @@ class X11:
         w, h = self._geometry()
         edge = self.root.create_window(0, 0, w, h, 0, X.CopyFromParent,
                                        override_redirect=True, background_pixel=0x2583FF)
-        edge.shape_rectangles(shape.SO.Set, shape.SK.Bounding, X.Unsorted, 0, 0,
-                              [(0, 0, w, 4), (0, h - 4, w, 4), (0, 0, 4, h), (w - 4, 0, 4, h)])
         edge.shape_rectangles(shape.SO.Set, shape.SK.Input, X.Unsorted, 0, 0, [])
-        self._sync()
-        self._border_size = (w, h)
         self._border = edge
+        self._resize_border(w, h)
         edge.map()
         self._sync()
+
+    def _resize_border(self, w: int, h: int) -> None:
+        self._border.configure(width=w, height=h)
+        self._border.shape_rectangles(shape.SO.Set, shape.SK.Bounding, X.Unsorted, 0, 0,
+                                      [(0, 0, w, 4), (0, h - 4, w, 4), (0, 0, 4, h), (w - 4, 0, 4, h)])
+        self._sync()
+        self._border_size = (w, h)
 
     def capture(self) -> Image.Image:
         self._require_open()
@@ -769,7 +773,7 @@ class X11:
             w, h = self._geometry()
             if self._border:
                 if (w, h) != self._border_size:
-                    raise X11Error("Desktop size changed. Restart Computer Use.")
+                    self._resize_border(w, h)
                 self._border.raise_window()
             img = self._grab(self.root, w, h)
         else:

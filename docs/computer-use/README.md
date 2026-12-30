@@ -14,7 +14,7 @@
 
 Open Chrome and sign in yourself. For example, ask “Find Alex Lin (alex.lin@example.com) in the test directory and enable that account.” Choose **Entire desktop** to watch the system pointer move. Check the full address and proposed change before allowing the click, then verify the result in the directory.
 
-On X11 a blue outline marks the outer edge of the shared desktop, including while paused or waiting for approval. It uses X11 SHAPE and covers four pixels at the edges. Stop the session before changing display size. Window, tab and experimental Wayland sessions do not show this outline.
+On X11 a blue outline marks the outer edge of the shared desktop, including while paused or waiting for approval. It uses X11 SHAPE and covers four pixels at the edges. A popup can cover part of the outline until the next screenshot. Window, tab and experimental Wayland sessions do not show this outline.
 
 ## Choose the smallest scope that works
 
@@ -22,7 +22,7 @@ On X11 a blue outline marks the outer edge of the shared desktop, including whil
 | --- | --- | --- |
 | Chrome tab | The extension attaches to the tab chosen with its toolbar button. It sends viewport JPEGs and dispatches browser input in the tab. | The system pointer stays free. Other tabs are outside the share. Leaving the origin or disconnecting revokes it. No browser UI, file pickers or clipboard shortcuts. |
 | X11 window | XComposite reads the window. Targeted X events stay inside its window tree. | Some toolkits ignore synthetic events. GTK and Qt controls that require XInput2 can refuse clicks. Separate dialogs are outside the target. No global input fallback. |
-| X11 desktop | Root-window screenshots cover all monitors. XTEST moves the pointer and types. AT-SPI can add names and positions of visible controls in the active window. | A desktop session can affect any app. Use a 24 or 32 bit display with XInput2 and XTEST. Leave fullscreen if it covers the controls. |
+| X11 desktop | Root-window screenshots cover all monitors. XTEST moves the pointer and types. AT-SPI can add names and positions of visible controls in the active window. | A desktop session can affect any app. Use a 24 or 32 bit display with XInput2, XTEST and SHAPE. Leave fullscreen if it covers the controls. |
 | Hyprland desktop, experimental | Compositor capture, virtual pointer and virtual keyboard. The stop shortcut must pass a self-test. | No isolated window mode. Idle notification cannot distinguish every physical key during a short input burst. Other compositors without the required protocols and stop channel refuse to start. |
 
 A window or tab restricts input and capture. The application can still act on that input, including saving files or opening links. The extension's socket trusts processes running as your Linux user. Only use it on a trusted account.
