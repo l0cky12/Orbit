@@ -15,18 +15,27 @@ function rename(name: string) {
   return saveNow();
 }
 
+/** The title of a session never changes, so agentd gets the name only when the disk has it. */
+export async function nameBot(name: string) {
+  if (!(await rename(name))) throw new Error("Skydocked could not save the name on this computer");
+  if (isNative) await shell.openSession(CHIEF_OF_STAFF.id, name);
+}
+
+/** A name that the user gave the Bot in the meantime stays. */
+export async function takeBack(name: string, before: string) {
+  if (nameNow() === name) await rename(before);
+}
+
 export const interview = createInterview({
   storage: uiStorage,
   written: () => savedToDisk("interview"),
   memory: memoryService,
-  /** The title of a session never changes, so agentd gets the name only when the disk has it. */
   async nameBot(name) {
     const before = nameNow();
     try {
-      if (!(await rename(name))) throw new Error("Skydocked could not save the name on this computer");
-      if (isNative) await shell.openSession(CHIEF_OF_STAFF.id, name);
+      await nameBot(name);
     } catch (error) {
-      await rename(before);
+      await takeBack(name, before);
       throw error;
     }
   },

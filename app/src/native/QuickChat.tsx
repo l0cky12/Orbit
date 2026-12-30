@@ -37,7 +37,7 @@ function Thread({ bot, whole = false }: BotProps & { whole?: boolean }) {
 const Dock = ({ bot }: BotProps) => (
   <div className="dock" id="dock">
     <StatusLine bot={bot} />
-    <Composer bot={bot} mode="idle" />
+    <Composer bot={bot} mode="idle" alwaysShowSend />
   </div>
 );
 
@@ -168,7 +168,7 @@ function Card({ bot }: BotProps) {
       </header>
       <Thread bot={bot} />
       <div className="dock" id="dock">
-        <Composer bot={bot} mode="idle" />
+        <Composer bot={bot} mode="idle" alwaysShowSend />
       </div>
     </>
   );
