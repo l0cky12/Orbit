@@ -1397,6 +1397,7 @@ check("Manage saves the name and description without example switches", async (t
   await t.see(OPEN_DIALOG, "App access unavailable");
   equal(await t.evaluate(`document.querySelectorAll("dialog[open] .app-switches button").length`), 0, "example switches");
   await fill(t, "name", "Marla");
+  await press(t, ".bot-tabs button:last-child");
   await fill(t, "about", "Paints signs.");
   await submit(t);
   for (const again of [false, true]) {
@@ -1412,6 +1413,7 @@ check("Cancel in Manage changes nothing", async (t) => {
   const about = await t.evaluate(`document.querySelector(".about").innerText`);
   await t.act("manage");
   await fill(t, "name", "Marla");
+  await press(t, ".bot-tabs button:last-child");
   await fill(t, "about", "Paints signs.");
   await cancel(t);
   await t.see(".hero-name", "Marlow");

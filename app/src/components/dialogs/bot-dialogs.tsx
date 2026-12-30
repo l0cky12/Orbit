@@ -10,6 +10,11 @@ import { openDialog, toast } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
 import { chatChange, core, home } from "../../ui/session";
 import { AccountSelect } from "../models/AccountSelect";
+import { Avatar } from "../Avatar";
+import { Icon } from "../Icon";
+import { useOpenMeetings } from "../meetings/Meetings";
+import { Devices, Knowledge } from "./bot-sections";
+import { openShare } from "./share";
 import { BotApps, saveBlocks } from "./bot-apps";
 import { RoutineForm } from "../routines/RoutineForm";
 import { AreaField, ask, Field, FormButtons, SubmitForm, textIn } from "./form";
@@ -100,7 +105,8 @@ function useModelChoices(current: ModelId | undefined): readonly { key: string; 
   return [{ key: keyOf(current), label: current.model, selection: current }, ...listed];
 }
 
-function Manage({ bot }: { bot: Bot }) {
+function Manage({ bot, meetings, initial }: { bot: Bot; meetings: () => void; initial: "settings" | "knowledge" }) {
+  const [knowledge, setKnowledge] = useState(initial === "knowledge");
   const [changed, setChanged] = useState<Record<string, boolean>>({});
   const [model, setModel] = useState(bot.selection ? keyOf(bot.selection) : "");
   const choices = useModelChoices(bot.selection);
@@ -124,42 +130,48 @@ function Manage({ bot }: { bot: Bot }) {
   };
   return (
     <SubmitForm lockFields confirm="Save" busyLabel="Saving…" troubleClass="fine" submit={save}>
-      <Field label="Name" name="name" defaultValue={bot.name} maxLength={BOT_NAME_LIMIT} required />
-      <label className="field">
-        <span>{`What ${bot.name} does`}</span>
-        <textarea name="about" rows={4} maxLength={ABOUT_LIMIT} defaultValue={bot.about} />
-      </label>
-      <label className="field">
-        <span>Instructions</span>
-        <textarea
-          name="instructions" rows={5} maxLength={INSTRUCTIONS_LIMIT} defaultValue={bot.instructions ?? ""}
-          placeholder={`Who ${bot.name} is and how it should answer. ${bot.name} follows these in every chat.`}
-        />
-      </label>
-      <label className="field">
-        <span>Model</span>
-        <select
-          name="model" aria-label="Model" aria-describedby="model-note" style={SELECT}
-          value={model} onChange={(event) => {
-            const key = event.target.value;
-            if (choices.find((each) => each.key === key)?.selection.provider !== selection?.provider) setAccount("");
-            setModel(key);
-          }}
-        >
-          <option value="">agentd's configured model</option>
-          {choices.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
-        </select>
-        <span id="model-note">A model you pick in the chat bar comes first.</span>
-      </label>
-      {selection && <AccountSelect provider={selection.provider} account={account} onChange={setAccount} />}
-      <BotApps botId={bot.id} changes={changed} change={setChanged} />
+      <button type="button" className="pill bot-share" onClick={openShare}>Share</button>
+      <div className="bot-profile">
+        <Avatar bot={bot} size="60px" />
+        <input aria-label="Name" name="name" defaultValue={bot.name} maxLength={BOT_NAME_LIMIT} required />
+        <span><Icon name="shield" size={15} />{bot.shared ? "Shared" : "Private to you"}</span>
+      </div>
+      <div className="bot-tabs" role="group" aria-label="Manage Bot">
+        <button type="button" aria-pressed={!knowledge} onClick={() => setKnowledge(false)}>Settings</button>
+        <button type="button" aria-pressed={knowledge} onClick={() => setKnowledge(true)}>Knowledge</button>
+      </div>
+      <div hidden={!knowledge}>
+        {knowledge && <Knowledge bot={bot} />}
+        <AreaField name="about" label="Profile" rows={2} maxLength={ABOUT_LIMIT} defaultValue={bot.about} placeholder="Describe this Bot" />
+        <AreaField name="instructions" label="Rules" rows={4} maxLength={INSTRUCTIONS_LIMIT} defaultValue={bot.instructions ?? ""} placeholder="How should this Bot respond in every chat?" />
+      </div>
+      <div hidden={knowledge}>
+        <BotApps botId={bot.id} changes={changed} change={setChanged} />
+        <Devices bot={bot} meetings={meetings} />
+        <label className="field">
+          <span>Model</span>
+          <select
+            name="model" aria-label="Model" aria-describedby="model-note" style={SELECT}
+            value={model} onChange={(event) => {
+              const key = event.target.value;
+              if (choices.find((each) => each.key === key)?.selection.provider !== selection?.provider) setAccount("");
+              setModel(key);
+            }}
+          >
+            <option value="">agentd's configured model</option>
+            {choices.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+          </select>
+          <span id="model-note">A model you pick in the chat bar comes first.</span>
+        </label>
+        {selection && <AccountSelect provider={selection.provider} account={account} onChange={setAccount} />}
+      </div>
     </SubmitForm>
   );
 }
 
-export function openManage(botId: string) {
-  const bot = findBot(botId);
-  if (bot) openDialog({ className: "dialog-manage", title: `Manage ${bot.name}`, body: <Manage bot={bot} /> });
+export function useManage(bot: Bot, initial: "settings" | "knowledge" = "settings") {
+  const meetings = useOpenMeetings(bot);
+  return () => openDialog({ className: "bot-manager", label: `Manage ${bot.name}`, body: <Manage bot={bot} initial={initial} meetings={meetings} /> });
 }
 
 export function confirmDelete(botId: string) {
