@@ -225,6 +225,20 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
   const seen = new Set();
   const pending = new Map();
   let pendingSize = 0;
+  // Send only a turn number across the fast path. Caption text and names
+  // stay on the normal, ordered notes path. Repeat the number on read so a
+  // missed notification (including the first live screen) is recoverable.
+  let onTurn, lastSpeaker, turnNumber = 0, lastWords = -Infinity;
+  function notifyTurn(speaker) {
+    const now = performance.now();
+    const current = speaker || lastSpeaker || '';
+    if (current !== lastSpeaker || now - lastWords > 2000) {
+      turnNumber++;
+      try { onTurn(turnNumber); } catch { /* the next read carries the turn */ }
+    }
+    lastSpeaker = current;
+    lastWords = now;
+  }
   let overflow = false;
   let region;
   const heldWords = new WeakSet();
@@ -250,6 +264,7 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
       observer.disconnect();
       region = undefined;
       lastCaption = new WeakMap();
+      lastSpeaker = undefined;
       chatField = historyUntil = lastField = unsent = undefined;
     }
     holdWords();
@@ -330,6 +345,7 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
         : body.innerText;
       rows.set(row, (rows.get(row) || '') + ' ' + words);
     }
+    let latest;
     for (const [row, words] of rows) {
       const text = clean(words);
       if (!text) continue;
@@ -353,7 +369,9 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
       queue(turn);
       if (overflow) return;
       lastCaption.set(row, turn);
+      latest = turn;
     }
+    if (onTurn && latest) notifyTurn(latest.speaker);
   }
 
   const captionRegion = () => first('[role=region][aria-label="Captions" i]') ||
@@ -580,6 +598,8 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
   return {
     readChat,
     canChat,
+    onTurn(send) { onTurn = send; },
+    hasMotion() { return !!onTurn; },
     canListen() {
       return admitted && canChat() && !isHeld(lobbyText()) && !captionRegion() &&
         !button(/^turn off captions\b/i);
@@ -633,7 +653,8 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
           }
         }
       }
-      return { state: 'live', enabled, chat, shortcut, messages, people: people(), ...takeCaptions() };
+      return { state: 'live', enabled, chat, shortcut, messages, people: people(),
+        ...(onTurn && pending.size && { avatarTurn: turnNumber }), ...takeCaptions() };
     },
     write(text) {
       if (!replies || !canChat()) return false;

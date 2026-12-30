@@ -673,6 +673,14 @@ test("avatar video stays on across entry modes and refreshes when the avatar cha
   await expect(motion).toBeChecked();
   const dance = card.getByRole("checkbox", { name: "Dance when people speak" });
   await expect(dance).toBeChecked();
+  const speed = card.getByRole("combobox", { name: "Dance speed" });
+  await expect(speed).toHaveValue("1");
+  await speed.selectOption("1.25");
+  await dance.uncheck();
+  await expect(speed).toHaveCount(0);
+  await dance.check();
+  await expect(speed).toHaveValue("1.25");
+  await speed.selectOption("1.5");
   await expect(preview).toHaveAttribute("width", "1280");
   await expect(preview).toHaveAttribute("height", "720");
   const pixels = () => preview.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
@@ -708,6 +716,8 @@ test("avatar video stays on across entry modes and refreshes when the avatar cha
   expect(repeats.length).toBeLessThan(5);
   const steps = choice.avatarFrame.reaction.map((pose: { x: number }) => pose.x);
   expect(steps).toHaveLength(60);
+  expect(steps[5]).toBe(478); // At 1.5× the first peak arrives after five frames.
+  expect(steps[15]).toBe(386);
   expect(Math.max(...steps) - Math.min(...steps)).toBeGreaterThan(85);
   expect(Math.min(...poses.map((p: { y: number }) => p.y))).toBeLessThan(50);
   expect(poses.some((p: { eyeRows: number }) => p.eyeRows < 25)).toBe(true);

@@ -170,6 +170,14 @@ export function installElectronGuest(profile: string, pages: string[], reader: s
       });
       tab.ipc.on('answer', (event, message) => {
         if (!fromGuest(event) || !ready) return;
+        if (message.voice) {
+          if (consent && !speechFailed && !terminal && ${avatarVideo}) process.send({ voice: true });
+          return;
+        }
+        if (message.turn !== undefined) {
+          if (!terminal && ${avatarVideo} && Number.isSafeInteger(message.turn) && message.turn > 0) process.send({ turn: message.turn });
+          return;
+        }
         const result = message.result;
         if (result && (!consent || speechFailed)) {
           delete result.pcm;

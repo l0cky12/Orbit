@@ -7,6 +7,7 @@ export const GUEST_AUDIO = String.raw`
   const buffer = new Int16Array(16_000 * 8);
   let length = 0, voiced = 0, quiet = 0;
 
+  let consecutive = 0, lastPulse = -Infinity;
   function clearAudio() {
     length = voiced = quiet = 0;
     buffer.fill(0);
@@ -14,6 +15,8 @@ export const GUEST_AUDIO = String.raw`
   function stopAudio() {
     if (!context) return;
     clearAudio();
+    consecutive = 0;
+    lastPulse = -Infinity;
     sources.clear();
     if (processor) {
       processor.onaudioprocess = null;
@@ -39,6 +42,13 @@ export const GUEST_AUDIO = String.raw`
     let energy = 0;
     for (const sample of samples) energy += sample * sample;
     const speech = energy > samples.length * 0.000016;
+    // Two consecutive 128 ms blocks filter brief clicks. This uses the
+    // already consented incoming stream and never changes Whisper chunking.
+    consecutive = speech ? consecutive + 1 : 0;
+    if (reader.hasMotion() && consecutive >= 2 && performance.now() - lastPulse >= 500) {
+      lastPulse = performance.now();
+      port.postMessage({ voice: true });
+    }
     if (!speech && !length) return;
     if (speech) voiced += samples.length;
     quiet = speech ? 0 : quiet + samples.length;

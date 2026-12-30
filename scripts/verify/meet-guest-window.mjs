@@ -247,6 +247,8 @@ try {
     eyes: { x: 76, y: 160, pixels: pack(layer(288 * 120, 235, 128, 128)) },
     poses: Array(180).fill(rest), reaction: Array(60).fill({ ...rest, x: 470, y: 30, gazeX: 24 }),
   };
+  const startCues = Promise.withResolvers();
+  steps.set('/start-cues', startCues);
   await open(`
     <main><input placeholder="Your name"><button>Ask to join</button></main>
     <video muted autoplay></video>
@@ -280,6 +282,7 @@ try {
           await new Promise(resolve => video.requestVideoFrameCallback(resolve));
           ctx.drawImage(video,0,0);
           if (stage === 0 && main.querySelector('[role=region]') && red(440,400) && !red(890,90)) {
+            await fetch('/start-cues');
             speak('Jo');
             stage++;
           } else if (stage === 1 && red(890,90) && white(580) && !white(550)) {
@@ -294,11 +297,11 @@ try {
         stream.getTracks().forEach(track => track.stop());
       })().catch(error => fetch('/hd-error-' + error.name));
     </script>`, false, 'automatic', hd);
-  const speakers = [];
-  for (let i = 0; i < 60 && !events.includes('/hd-left'); i++) {
-    speakers.push(...(await wait('live')).captions.map(caption => caption.speaker));
-    await delay(100);
-  }
+  assert.deepEqual((await wait('live')).captions, []);
+  startCues.resolve();
+  // Both gestures must be visible before the next transcript poll.
+  for (let i = 0; i < 60 && !events.includes('/hd-left'); i++) await delay(100);
+  const speakers = (await wait('live')).captions.map(caption => caption.speaker);
   assert.deepEqual(events.filter(url => url.startsWith('/hd-')), ['/hd-1280-720-30-denied-0', '/hd-right', '/hd-left']);
   assert.deepEqual(speakers, ['Jo', 'Ana']);
   await close();
@@ -363,17 +366,31 @@ try {
           const out = context.createMediaStreamDestination();
           document.querySelector('audio').srcObject = out.stream;
           await context.resume();
+          const video = document.createElement('video');
+          video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+          await video.play();
+          const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+          ctx.canvas.width = 1280;
+          ctx.canvas.height = 720;
+          const reacted = () => {
+            ctx.drawImage(video,0,0);
+            return ctx.getImageData(890,90,1,1).data[0] > 200;
+          };
           await fetch('/start-voice');
+          if (reacted()) return fetch('/early-voice');
           const voice = '${voice}';
           const node = voice ? context.createBufferSource() : context.createOscillator();
           if (voice) node.buffer = await context.decodeAudioData(Uint8Array.from(atob(voice), c => c.charCodeAt(0)).buffer);
           node.connect(out);
           node.start();
           if (!voice) node.stop(context.currentTime + 1.25);
+          while (!reacted()) await new Promise(resolve => video.requestVideoFrameCallback(resolve));
+          await fetch('/voice-dance');
+          video.srcObject.getTracks().forEach(track => track.stop());
           await fetch('/hold-voice');
           document.body.insertAdjacentHTML('beforeend', '<h1>You are in the waiting room</h1>');
         };
-      </script>`, false, 'automatic');
+      </script>`, false, 'automatic', hd);
     assert.equal((await wait('live')).localSpeech, undefined);
     const win = focusWindow();
     const consent = () => x('mousemove', '--window', win, '1100', '24', 'click', '1');
@@ -389,7 +406,12 @@ try {
       assert.fail(reason);
     };
     await waitSpeech(view => view.localSpeech === 'active', 'Speech did not start after consent');
+    for (let i = 0; i < 30 && !events.includes('/start-voice'); i++) await delay(50);
+    assert(events.includes('/start-voice'), events.join(', '));
     startVoice.resolve();
+    // No read means no audio chunk can have reached the recognizer yet.
+    for (let i = 0; i < 40 && !events.includes('/voice-dance'); i++) await delay(50);
+    assert(events.includes('/voice-dance') && !events.includes('/early-voice'), events.join(', '));
     const spoken = await waitSpeech(view => view.captions.length, 'No local transcript');
     assert.match(spoken.captions[0].text, /Friday/i);
     assert.equal(spoken.captions[0].speaker, '');

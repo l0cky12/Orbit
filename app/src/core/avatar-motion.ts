@@ -57,9 +57,9 @@ export const idle = Array.from({ length: 6 * hdFps }, (_, i) => {
 
 // One two-second phrase per turn. The camera mirrors the gesture on a
 // speaker change. It never mirrors the label or the Bot's artwork.
-export function reactionPoses(dance: boolean): Pose[] {
+export function reactionPoses(dance: boolean, speed = 1): Pose[] {
   return Array.from({ length: 2 * hdFps }, (_, i) => {
-    const beat = i / hdFps * turn;
+    const beat = i / hdFps * turn * (dance ? speed : 1);
     const sway = Math.sin(beat);
     const hop = Math.sin(beat * 2);
     return {
@@ -72,13 +72,13 @@ export function reactionPoses(dance: boolean): Pose[] {
   });
 }
 
-// Show a sample turn in the pre-join preview, easing in and out over 200 ms.
+// Show a sample turn in the pre-join preview, with the camera’s 100 ms entry and 200 ms exit.
 export function previewPose(index: number, reaction: Pose[]) {
   const a = idle[index]!;
   const tick = index - 2 * hdFps;
   const b = reaction[tick];
   if (!b) return a;
-  const weight = ease(Math.min(tick, reaction.length - tick) / 6);
+  const weight = ease(Math.min(tick / 3, (reaction.length - tick) / 6));
   const mix = (start: number, end: number) => Math.round(start + (end - start) * weight);
   return {
     x: mix(a.x, b.x), y: mix(a.y, b.y), gazeX: mix(a.gazeX, b.gazeX),

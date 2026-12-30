@@ -48,7 +48,7 @@ async function i420(ctx: CanvasRenderingContext2D, hd: boolean, overlay = false)
   return toBase64(new Uint8Array(await new Response(compressed).arrayBuffer()));
 }
 
-async function renderFrame(bot: Bot, animate: boolean, hd: boolean, dance: boolean) {
+async function renderFrame(bot: Bot, animate: boolean, hd: boolean, dance: boolean, speed: number) {
   const factor = hd ? 2 : 1;
   const width = videoWidth * factor;
   const height = videoHeight * factor;
@@ -109,7 +109,7 @@ async function renderFrame(bot: Bot, animate: boolean, hd: boolean, dance: boole
     }
   }
   const sequence = hd ? idle : poses;
-  const reaction = hd && animate ? reactionPoses(dance) : [];
+  const reaction = hd && animate ? reactionPoses(dance, speed) : [];
   function draw(ctx: CanvasRenderingContext2D, frame: number) {
     // Demonstrate one speech response during the preview.
     const tick = frame % sequence.length;
@@ -165,21 +165,22 @@ export function useAvatarVideo(botId: string, enabled: boolean, busy: boolean, m
   const [share, setShare] = useState(true);
   const [move, setMove] = useState(() => !matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [dance, setDance] = useState(true);
+  const [speed, setSpeed] = useState(1);
   const hd = supportsHD && typeof CompressionStream !== "undefined";
   const animate = motion && move;
   const [result, setResult] = useState<{ key: string; frame?: Frame } | null>(null);
-  const key = enabled && share && bot ? JSON.stringify([botId, bot.shape, bot.color, bot.photo, bot.templateId, animate, hd, dance]) : "";
+  const key = enabled && share && bot ? JSON.stringify([botId, bot.shape, bot.color, bot.photo, bot.templateId, animate, hd, dance, speed]) : "";
   // Discard stale renders immediately, including while a replacement JPEG decodes.
   const current = key && result?.key === key ? result : null;
   useEffect(() => {
     if (!bot || !key || current) return;
     let cancelled = false;
-    void renderFrame(bot, animate, hd, dance).then(
+    void renderFrame(bot, animate, hd, dance, speed).then(
       frame => { if (!cancelled) setResult({ key, frame }); },
       () => { if (!cancelled) setResult({ key }); },
     );
     return () => { cancelled = true; };
-  }, [bot, key, current, animate, hd, dance]);
+  }, [bot, key, current, animate, hd, dance, speed]);
   return {
     options: current?.frame ? { avatarFrame: current.frame.avatarFrame } : {},
     blocked: !!key && !current?.frame,
@@ -196,6 +197,12 @@ export function useAvatarVideo(botId: string, enabled: boolean, busy: boolean, m
         {hd && animate && <label className="meet-choice">
           <input type="checkbox" disabled={busy} checked={dance} onChange={() => setDance(!dance)} />
           Dance when people speak
+        </label>}
+        {hd && animate && dance && <label className="meet-choice meet-tempo">
+          Dance speed
+          <select disabled={busy} value={speed} onChange={event => setSpeed(Number(event.target.value))}>
+            {[1, 1.25, 1.5].map(value => <option key={value} value={value}>{value}×</option>)}
+          </select>
         </label>}
         {!current && <p role="status">Preparing avatar…</p>}
         {current && !current.frame && <p role="alert">Couldn’t prepare the avatar. Change it or turn off avatar video.</p>}

@@ -136,36 +136,114 @@ function unpack(value: string, size: number) {
   return bytes;
 }
 
+// Precompute opaque runs and the partially transparent edges once. Use
+// the scalar path for blinks (row resampling) and unusually complex masks
+// so even a checkerboard cannot allocate a separate buffer per pixel.
+function prepareLayer(layer: Buffer, width: number, height: number) {
+  const scalar = (out: Buffer, x: number, y: number, rows = height) =>
+    overlay(out, layer, width, height, x, y, rows, 2);
+  const opacity = layer.length / 2;
+  let source = 0;
+  let target = 0;
+  const planes: { scale: number; stride: number; runs: [number, Buffer][]; edges: [number, number, number][] }[] = [];
+  for (const scale of [1, 2, 2]) {
+    const stride = 1280 / scale;
+    const w = width / scale;
+    const h = height / scale;
+    const runs: [number, Buffer][] = [];
+    const edges: [number, number, number][] = [];
+    for (let row = 0; row < h; row++) {
+      const from = source + row * w;
+      const to = target + row * stride;
+      for (let col = 0; col < w;) {
+        const alpha = layer[opacity + from + col]!;
+        if (alpha === 255) {
+          const start = col++;
+          while (col < w && layer[opacity + from + col] === 255) col++;
+          runs.push([to + start, layer.subarray(from + start, from + col)]);
+        } else {
+          if (alpha) edges.push([to + col, 255 - alpha, layer[from + col]! * alpha]);
+          col++;
+        }
+      }
+      if (runs.length + edges.length > 16_384) return scalar;
+    }
+    planes.push({ scale, stride, runs, edges });
+    source += w * h;
+    target += stride * 720 / scale;
+  }
+  return (out: Buffer, x: number, y: number, rows = height) => {
+    if (rows !== height) return scalar(out, x, y, rows);
+    for (const { scale, stride, runs, edges } of planes) {
+      const offset = Math.round(y / scale) * stride + Math.round(x / scale);
+      for (const [i, bytes] of runs) out.set(bytes, offset + i);
+      for (const [i, weight, value] of edges) {
+        out[offset + i] = Math.round((value + out[offset + i]! * weight) / 255);
+      }
+    }
+  };
+}
+
 type Animation = z.infer<typeof hdAnimation>;
 type Pose = z.infer<typeof pose>;
 
 // React to a new speaking turn, never restart a dance on every interim
 // correction. The side is a gesture, independent of anyone's tile layout.
 export class AvatarMotion {
-  #speaker: string | undefined;
+  #live = false;
+  #listening = false;
+  #turn = 0;
   #previous: Pose | undefined;
   #from: Pose | undefined;
   #side = -1;
   #start = -Infinity;
   #last = -Infinity;
 
+  #reset() {
+    this.#previous = this.#from = undefined;
+    this.#start = this.#last = -Infinity;
+  }
+
+  stopVoice() {
+    if (this.#listening) this.#reset();
+    this.#listening = false;
+  }
+
+  #begin(now: number) {
+    this.#from = this.#previous;
+    this.#side *= -1;
+    this.#start = now;
+    this.#last = now;
+  }
+
+  cue(turn: number, now: number) {
+    if (!this.#live || !Number.isSafeInteger(turn) || turn <= this.#turn) return;
+    this.#turn = turn;
+    this.#listening = false;
+    this.#begin(now);
+  }
+
+  voice(now: number) {
+    if (!this.#listening) return;
+    if (now - this.#last > 2000) this.#begin(now);
+    this.#last = now;
+  }
+
   update(screen: Screen, now: number) {
+    this.#live = screen.state === 'live';
     if (screen.state !== 'live') {
-      this.#speaker = undefined;
-      this.#previous = this.#from = undefined;
-      this.#start = this.#last = -Infinity;
+      this.#listening = false;
+      this.#reset();
       return;
     }
-    const caption = screen.captions.at(-1);
-    if (!caption?.text.trim()) return;
-    const speaker = caption.speaker || this.#speaker || '';
-    if (speaker !== this.#speaker || now - this.#last > 2000) {
-      this.#from = this.#previous;
-      this.#side *= -1;
-      this.#start = now;
-      this.#speaker = speaker;
+    if (screen.localSpeech === 'active') this.#listening = true;
+    else this.stopVoice();
+    // Do not dance twice for a pushed cue and its polled caption, or
+    // animate again when a delayed Whisper transcript is delivered.
+    if (screen.avatarTurn) {
+      this.cue(screen.avatarTurn, now);
+      if (screen.avatarTurn === this.#turn) this.#last = now;
     }
-    this.#last = now;
   }
 
   pose(animation: Pick<Animation, 'poses' | 'reaction'>, now: number): Pose {
@@ -185,7 +263,7 @@ export class AvatarMotion {
     const mix = (a: number, b: number, t: number) => Math.round(a + (b - a) * t);
     const body = ease(2000 - elapsed);
     const gaze = ease(remaining);
-    const enter = ease(elapsed);
+    const enter = ease(elapsed * 2);
     this.#previous = {
       x: mix(start.x, mix(idle.x, 420 + this.#side * (gesture.x - 420), body), enter),
       y: mix(start.y, mix(idle.y, gesture.y, body), enter),
@@ -201,8 +279,8 @@ export class AvatarMotion {
 // daemon can refresh it. Use tmpfs so a long call never streams HD to disk.
 function liveCamera(input: Animation, logger?: Logger) {
   const base = unpack(input.background, hdBytes);
-  const body = unpack(input.body, 440 * 440 * 3);
-  const eyes = input.eyes && unpack(input.eyes.pixels, 288 * 120 * 3);
+  const body = prepareLayer(unpack(input.body, 440 * 440 * 3), 440, 440);
+  const eyes = input.eyes && prepareLayer(unpack(input.eyes.pixels, 288 * 120 * 3), 288, 120);
   const motion = new AvatarMotion();
   const out = Buffer.alloc(hdBytes);
   if (statfsSync('/dev/shm').type !== 0x01021994) throw new Error('Avatar animation requires shared memory');
@@ -233,11 +311,11 @@ function liveCamera(input: Animation, logger?: Logger) {
     const now = performance.now() - start;
     const pose = motion.pose(input, now);
     base.copy(out);
-    overlay(out, body, 440, 440, pose.x, pose.y, 440, 2);
+    body(out, pose.x, pose.y);
     if (eyes && input.eyes) {
       const x = pose.x + input.eyes.x + pose.gazeX;
       const y = pose.y + input.eyes.y + pose.gazeY + Math.round((120 - pose.eyeRows) / 2);
-      overlay(out, eyes, 288, 120, x, y, pose.eyeRows, 2);
+      eyes(out, x, y, pose.eyeRows);
     }
     if (writeSync(fd, out, 0, out.length, hdHeader.length) !== out.length) throw new Error('Incomplete avatar frame');
     const next = (Math.floor(now * 30 / 1000) + 1) * 1000 / 30;
@@ -257,6 +335,9 @@ function liveCamera(input: Animation, logger?: Logger) {
   }
   return {
     file, close,
+    cue(turn: number) { motion.cue(turn, performance.now() - start); },
+    voice() { motion.voice(performance.now() - start); },
+    stopVoice() { motion.stopVoice(); },
     update(screen: Screen) {
       // The first page response proves the browser holds its read-only mount.
       unlink();

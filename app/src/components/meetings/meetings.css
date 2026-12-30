@@ -44,6 +44,8 @@
 .meet-links button:hover, .meet-warning button:hover { text-decoration: underline; }
 .meet-links button:disabled { opacity: 0.5; }
 .meet-choice { display: flex; align-items: flex-start; gap: 9px; color: var(--text); font-size: var(--label-size); }
+.meet-choice.meet-tempo { align-items: center; }
+.meet-tempo select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--panel-border); border-radius: 6px; padding: 3px 6px; }
 .meet-choice input { appearance: auto; margin: 2px 0 0; width: 16px; height: 16px; flex: none; accent-color: var(--accent-fill); }
 .meet-form > .pill, .meet-live > .pill { height: 36px; }
 .meet-body .meet-warning { color: var(--danger); }

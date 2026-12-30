@@ -15,7 +15,7 @@ export type Screen =
   | { state: 'no_guest_entry'; lookupStatus?: number; lookupAtMedia?: 'complete' | 'pending' | 'not_started' }
   | { state: 'waiting'; beforeWaiting?: FinalCaptions }
   | { state: 'requesting' | 'denied' | 'blocked' | 'unsupported' | 'no_response' | 'guests_blocked' | 'login' | 'invalid' | 'redirect' | 'gone' | 'ended' | 'removed' | 'reloaded' }
-  | { state: 'live'; enabled: boolean; localSpeech?: 'active' | 'failed'; chat: boolean; captions: Caption[]; messages: string[]; overflow: boolean; shortcut: boolean; people: number | null };
+  | { state: 'live'; avatarTurn?: number; enabled: boolean; localSpeech?: 'active' | 'failed'; chat: boolean; captions: Caption[]; messages: string[]; overflow: boolean; shortcut: boolean; people: number | null };
 type FinalCaptions = { captions: Caption[]; overflow: boolean };
 export type LeaveResult = FinalCaptions & { clicked: boolean };
 /** Counts of what the page and the frames of its chat have, to find out why the chat does not work. */
@@ -81,8 +81,14 @@ export async function openTab(browser: Chromium & { avatarVideo?: boolean; camer
   const send = <T>(method: string, params?: Record<string, unknown>) => browser.send<T>(method, params, sessionId);
   // Chrome can give a frame of another site a process and a session of its own.
   const sessions = new Set([sessionId]);
+  let avatarContext: number | undefined;
   const follow = (session: string) => browser.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, session);
   browser.onEvent(({ method, params, sessionId: parent }) => {
+    if (method === 'Runtime.bindingCalled' && parent === sessionId && avatarContext !== undefined) {
+      const { executionContextId, name, payload } = params as { executionContextId: number; name: string; payload: string };
+      if (executionContextId === avatarContext && name === 'orbitAvatarTurn') browser.camera?.cue(Number(payload));
+      return;
+    }
     if (method === 'Target.detachedFromTarget') sessions.delete((params as { sessionId: string }).sessionId);
     if (method !== 'Target.attachedToTarget' || !parent || !sessions.has(parent)) return;
     const { sessionId: session, targetInfo } = params as { sessionId: string; targetInfo: { type: string } };
@@ -124,6 +130,12 @@ export async function openTab(browser: Chromium & { avatarVideo?: boolean; camer
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   const readerIn = async (session: string, frame: string, panel: boolean): Promise<Reader> => {
     const { executionContextId } = await browser.send<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId: frame, worldName: 'orbit-meet' }, session);
+    if (avatarVideo && browser.camera && !panel) {
+      // Scope the optional notification to the isolated main-frame reader.
+      // If a browser lacks binding support the ordinary read still works.
+      await send('Runtime.addBinding', { name: 'orbitAvatarTurn', executionContextId })
+        .then(() => { avatarContext = executionContextId; }, () => {});
+    }
     const { result: { objectId } } = await browser.send<Result<unknown>>('Runtime.callFunctionOn', {
       functionDeclaration: MEET_PAGE, executionContextId, arguments: [code, name, signedIn, replies, MAX_TEXT, panel, 'background', avatarVideo && !panel].map((value) => ({ value })),
     }, session);
@@ -137,6 +149,9 @@ export async function openTab(browser: Chromium & { avatarVideo?: boolean; camer
     };
   };
   const action = await readerIn(sessionId, frameId, false);
+  if (avatarVideo && browser.camera) {
+    await action('function () { this.onTurn(n => globalThis.orbitAvatarTurn?.(String(n))) }');
+  }
   /** Where the last working chat is. The page itself has none in a meeting whose chat is a frame of Google Chat. */
   let chatAt = action;
   const chatFrames = new Map<string, Reader>();

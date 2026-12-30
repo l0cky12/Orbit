@@ -23,6 +23,7 @@ const HOST = 'org.skydocked.meet';
 function guestReader({ code, name, replies, avatarFrame, entry = 'manual' }: Join, speech: boolean) {
   return `
     const reader = (${MEET_PAGE})(...${JSON.stringify([code, name, false, replies, MAX_TEXT, false, entry, !!avatarFrame])});
+    ${typeof avatarFrame === 'object' && 'reaction' in avatarFrame ? 'reader.onTurn(turn => port.postMessage({ turn }));' : ''}
     port.onMessage.addListener(async ({id, action, text}) => {
       try {
         let result = false;
@@ -89,6 +90,7 @@ function install(profile: string, socketPath: string, pages: string[], reader: s
           !${JSON.stringify(pages)}.includes(url.origin + url.pathname)) return port.disconnect();
       page = port;
       page.onMessage.addListener(value => {
+        if (Number.isSafeInteger(value.turn) && value.turn > 0) return local.postMessage({ turn: value.turn });
         if (pending.delete(value.id)) local.postMessage(value);
       });
       page.onDisconnect.addListener(disconnect);
@@ -122,7 +124,7 @@ peer.on('close', () => process.exit());
   return extension;
 }
 
-type Answer = { id: number; result: unknown; failed?: boolean };
+type Answer = { id: number; result: unknown; failed?: boolean } | { turn: number } | { voice: true };
 type Command = { id: number; action: 'read' | 'reply' | 'leave'; text?: string | undefined };
 type Channel = {
   closed(): boolean;
@@ -174,10 +176,13 @@ function chromeChannel(socket: Socket): Channel {
   };
 }
 
-function connect(channel: Channel) {
+function connect(channel: Channel, camera?: AvatarCamera) {
   let serial = 0;
   const calls = new Map<number, (value?: unknown) => void>();
-  channel.listen(({ id, result, failed }) => {
+  channel.listen(message => {
+    if ('turn' in message) return camera?.cue(message.turn);
+    if ('voice' in message) return camera?.voice();
+    const { id, result, failed } = message;
     calls.get(id)?.(failed ? undefined : result);
     calls.delete(id);
   }, () => {
@@ -288,7 +293,10 @@ export async function guestWindow(options: GuestOptions, guests: string, request
       }
     });
     if (electron) child.on('message', (event: { network?: string; status?: number; revoked?: boolean }) => {
-      if (event.revoked) speech?.reset();
+      if (event.revoked) {
+        speech?.reset();
+        camera?.stopVoice();
+      }
       if ((event.network === 'document' || event.network === 'lookup') && Number.isInteger(event.status) &&
           event.status && event.status >= 100 && event.status < 600) {
         options.logger.info('Google Meet guest network', { stage: event.network, status: event.status });
@@ -296,7 +304,7 @@ export async function guestWindow(options: GuestOptions, guests: string, request
     });
     const channel = await untilAborted(signal, Promise.race([ready, exited.then(() => null)]));
     if (!channel) throw new Error('The guest window could not start');
-    const call = connect(channel);
+    const call = connect(channel, camera);
     const reader = screenReader(async () => {
       const screen = await call<Screen & AudioChunk>('read');
       if (!speech) return screen;

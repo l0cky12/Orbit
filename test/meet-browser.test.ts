@@ -5,7 +5,7 @@ import { deflateSync } from 'node:zlib';
 import { describe, it, vi } from 'vitest';
 import { findChromium, type Chromium } from '../src/browser/chromium.js';
 import { createLogger } from '../src/logger.js';
-import { avatarBrowser, AvatarFrame, AvatarMotion, bubblewrap } from '../src/meet/avatar-video.js';
+import { avatarBrowser, AvatarFrame, AvatarMotion, bubblewrap, type AvatarSource } from '../src/meet/avatar-video.js';
 import { launchForMeet } from '../src/meet/browser.js';
 import { guestWindow } from '../src/meet/guest-window.js';
 import { MeetingNotes } from '../src/meet/notes.js';
@@ -25,7 +25,7 @@ const call = `<button aria-label="Leave call"></button>
   <textarea hidden aria-label="Send a message" onkeydown="if(event.key==='Enter'){document.body.dataset.reply=this.value;this.value=''}"></textarea>`;
 
 /** Serve the fixture in the tab with DevTools. The network filter denies all connections. */
-async function fixture(html: string, signedIn = false, replies = true, savedHome?: string, { frame = '', args = [] as string[], width = 0, avatarFrame = '' } = {}) {
+async function fixture(html: string, signedIn = false, replies = true, savedHome?: string, { frame = '', args = [] as string[], width = 0, avatarFrame = '' as AvatarSource } = {}) {
   const home = savedHome ?? makeHome().path;
   const browser = await launchForMeet({ program: program!, args, home, logger: createLogger((value) => value), isAllowed: () => false }, join(home, 'test-profile'), !!savedHome, avatarFrame || undefined);
   let page = '';
@@ -70,7 +70,7 @@ async function fixture(html: string, signedIn = false, replies = true, savedHome
   try {
     const tab = await openTab(intercepted, { ...meeting, signedIn, replies }, signal);
     return {
-      evaluate, read: (stop = signal) => tab.read(stop), send: (message: string) => tab.reply(message, signal), outline: tab.outline,
+      camera: browser.camera, evaluate, read: (stop = signal) => tab.read(stop), send: (message: string) => tab.reply(message, signal), outline: tab.outline,
       async frameProcesses() {
         const { targetInfos } = await browser.send<{ targetInfos: { type: string; url: string }[] }>('Target.getTargets');
         return targetInfos.filter(({ type, url }) => type === 'iframe' && url.startsWith('https://chat.google.com/')).length;
@@ -209,25 +209,57 @@ const hdPoses = {
 it('reacts only to live words, eases between speakers and keeps floating during a long turn', ({ expect }) => {
   const motion = new AvatarMotion();
   const at = (time: number) => motion.pose(hdPoses, time);
-  const hear = (time: number, speaker: string, text = 'Hello') => motion.update({
-    state: 'live', enabled: true, captions: [{ id: 1, speaker, text }], chat: false,
+  const hear = (time: number, avatarTurn: number) => motion.update({
+    state: 'live', enabled: true, avatarTurn, captions: [], chat: false,
     messages: [], overflow: false, shortcut: false, people: 3,
   }, time);
-  hear(0, 'Jo', ' ');
+  motion.cue(1, 0); // ignored before admission
   expect(at(300)).toEqual(idlePose);
-  hear(500, 'Jo');
+  hear(500, 1); // first read can recover a missed cue
+  expect(at(600)).toMatchObject({ x: 433, gazeX: 22 });
   expect(at(1000)).toMatchObject({ x: 445, gazeX: 22 });
-  hear(1000, 'Jo', 'Hello again');
+  hear(1000, 1);
   expect(at(1500)).toMatchObject({ x: 460, gazeX: 22 });
-  hear(1500, 'Ana');
+  motion.cue(2, 1500);
+  hear(1700, 2);
   expect(at(1500)).toMatchObject({ x: 460, gazeX: 22 });
   expect(at(2000)).toMatchObject({ x: 395, gazeX: -22 });
-  hear(2600, 'Ana');
+  hear(2600, 2);
   expect(at(3600)).toMatchObject({ x: 420, gazeX: -22 });
   expect(at(4200)).toEqual(idlePose);
-  hear(4900, 'Ana');
+  hear(4900, 3);
   expect(at(5400)).toMatchObject({ x: 445, gazeX: 22 });
   motion.update({ state: 'waiting' }, 5500);
+  motion.cue(4, 5500);
+  expect(at(5700)).toEqual(idlePose);
+});
+
+it('uses only active incoming speech and ignores delayed recognition, revocation and hold', ({ expect }) => {
+  const motion = new AvatarMotion();
+  const at = (time: number) => motion.pose(hdPoses, time);
+  const live = {
+    state: 'live' as const, enabled: true, chat: false, captions: [], messages: [],
+    overflow: false, shortcut: false, people: 3,
+  };
+  motion.update(live, 0);
+  motion.voice(50);
+  expect(at(200)).toEqual(idlePose);
+  const listening = { ...live, localSpeech: 'active' as const };
+  motion.update(listening, 300);
+  motion.voice(400);
+  expect(at(500)).toMatchObject({ gazeX: 22 });
+  motion.voice(1000);
+  expect(at(1100)).toMatchObject({ gazeX: 22 });
+  motion.update({ ...listening, captions: [{ id: -1, text: 'Late', speaker: '' }] }, 4000);
+  expect(at(4200)).toEqual(idlePose);
+  motion.voice(4500);
+  expect(at(4700)).toMatchObject({ gazeX: -22 });
+  motion.stopVoice();
+  motion.voice(4800);
+  expect(at(5000)).toEqual(idlePose);
+  motion.update(listening, 5100);
+  motion.update({ state: 'waiting' }, 5200);
+  motion.voice(5300);
   expect(at(5500)).toEqual(idlePose);
 });
 
@@ -264,6 +296,27 @@ it.runIf(process.platform === 'linux')('bounds compressed HD layers and exposes 
   const still = await avatarBrowser(folder, 'chrome', [], { hd: true, still: source.background });
   expect(still.camera).toBeUndefined();
   expect(statSync(join(folder, 'avatar.y4m')).size).toBe(header.length + size);
+});
+
+it.runIf(process.platform === 'linux')('blends HD edges on every plane and handles complex opacity masks', async ({ expect }) => {
+  const pack = (value: Buffer) => deflateSync(value).toString('base64');
+  const background = pack(Buffer.alloc(1280 * 720 * 3 / 2, 16));
+  for (const alpha of [0, 127]) {
+    const body = Buffer.alloc(440 * 440 * 3, 216);
+    const opacity = body.subarray(body.length / 2).fill(alpha);
+    for (const offset of [0, 440 * 440, 440 * 440 * 5 / 4]) opacity.set([0, 128, 255, 255, 0], offset);
+    const { camera } = await avatarBrowser(makeHome().path, 'chrome', [], {
+      ...hdPoses, hd: true, background, body: pack(body),
+    });
+    try {
+      const pixels = readFileSync(camera!.file).subarray(-1280 * 720 * 3 / 2);
+      for (const offset of [76 * 1280 + 420, 1280 * 720 + 38 * 640 + 210, 1280 * 720 * 5 / 4 + 38 * 640 + 210]) {
+        expect([...pixels.subarray(offset, offset + 5)]).toEqual([16, 116, 216, 216, 16]);
+      }
+    } finally {
+      camera!.close();
+    }
+  }
 });
 
 it.runIf(process.platform === 'linux')('cleans up the frame when the avatar browser cannot start', async ({ expect }) => {
@@ -313,6 +366,31 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
         const [r, g, b] = ctx.getImageData(10, 10, 1, 1).data;
         return r > 220 && g < 20 && b < 20;
       })()`)).toBe(true);
+    } finally {
+      await room.close();
+    }
+  });
+
+  it.runIf(process.platform === 'linux' && existsSync(bubblewrap))('pushes background turns only from the isolated reader without draining captions', async ({ expect }) => {
+    const pack = (size: number) => deflateSync(Buffer.alloc(size, 16)).toString('base64');
+    const avatarFrame = { ...hdPoses, hd: true as const, background: pack(1280 * 720 * 3 / 2), body: pack(440 * 440 * 3) };
+    const room = await fixture(lobby, false, false, undefined, { avatarFrame });
+    try {
+      const cue = vi.spyOn(room.camera!, 'cue');
+      await until('request', async () => (await room.read()).state === 'requesting');
+      await room.evaluate(`document.body.innerHTML = ${JSON.stringify(call)}`);
+      expect((await room.read()).state).toBe('live');
+      expect(await room.evaluate('typeof globalThis.orbitAvatarTurn')).toBe('undefined');
+      await room.evaluate(`document.querySelector('[role=region]').innerHTML =
+        '<div data-caption-id><b data-speaker>Jo</b><span data-caption-text>Friday</span></div>'`);
+      await until('first caption cue', async () => cue.mock.calls.length > 0);
+      await room.evaluate(`document.querySelector('[data-caption-text]').textContent = 'Friday.'`);
+      expect(await room.read()).toMatchObject({ avatarTurn: 1, captions: [{ speaker: 'Jo', text: 'Friday.' }] });
+      expect(cue.mock.calls).toEqual([[1]]);
+      await room.evaluate(`document.body.insertAdjacentHTML('beforeend','<h1>You are in the waiting room</h1>');
+        document.querySelector('[data-speaker]').textContent = 'Ana'`);
+      expect((await room.read()).state).toBe('waiting');
+      expect(cue.mock.calls).toEqual([[1]]);
     } finally {
       await room.close();
     }
