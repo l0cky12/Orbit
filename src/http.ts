@@ -36,6 +36,7 @@ import { homeRouteFor } from './home-route.js';
 import type { LinkPreviews } from './link-preview.js';
 import { calledSession } from './live-call/path.js';
 import { errorMessage, type Logger } from './logger.js';
+import { describeError } from './log-fields.js';
 import { CliProgram } from './mcp/cli-accounts.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
 import { ALL_SCOPES, MemoryRefused, type MemoryStore } from './memory.js';
@@ -121,8 +122,8 @@ export const Persona = z.strictObject({ id: z.string().min(1).max(200), instruct
 
 export class HttpError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
-    super(message);
+  constructor(status: number, message: string, cause?: unknown) {
+    super(message, cause === undefined ? undefined : { cause });
     this.status = status;
   }
 }
@@ -210,7 +211,7 @@ async function orBadGateway<Result>(work: () => Result | Promise<Result>): Promi
   try {
     return await work();
   } catch (error) {
-    throw new HttpError(502, errorMessage(error));
+    throw new HttpError(502, errorMessage(error), error);
   }
 }
 
@@ -1175,10 +1176,13 @@ function toHttpError(error: unknown): HttpError | null {
 
 type SignInAnswer = { status: number; text: string; location?: string };
 
-async function finishSignIn(finished: Promise<string | null>, response: ServerResponse): Promise<void> {
+async function finishSignIn(finished: Promise<string | null>, response: ServerResponse, logger: Logger, service: 'google' | 'connector'): Promise<void> {
   const { status, text, location } = await finished.then(
     (next): SignInAnswer => (next === null ? { status: 200, text: 'You are signed in. You can close this page and go back to Skydocked.' } : { status: 302, text: 'Continue in your browser.', location: next }),
-    (): SignInAnswer => ({ status: 400, text: 'The sign-in did not work. Go back to Skydocked to see why, then try again.' }),
+    (error: unknown): SignInAnswer => {
+      logger.error('a browser sign-in failed', { service, ...describeError(error) });
+      return { status: 400, text: 'The sign-in did not work. Go back to Skydocked to see why, then try again.' };
+    },
   );
   response.writeHead(status, {
     ...(location !== undefined && { location }),
@@ -1227,8 +1231,8 @@ export function createApi(deps: ApiDeps): Server {
       const reply = await receiveHook(hook.id ?? '', incoming);
       return send(response, reply);
     }
-    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors.finishBrowserLogin(url.searchParams), response);
-    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === CALLBACK_PATH) return finishSignIn(deps.google.finishLogin(url.searchParams), response);
+    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors.finishBrowserLogin(url.searchParams), response, deps.logger, 'connector');
+    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === CALLBACK_PATH) return finishSignIn(deps.google.finishLogin(url.searchParams), response, deps.logger, 'google');
     const hooked = await slackHook(deps, incoming, response, url.pathname);
     if (hooked) return send(response, hooked);
     for (const answer of isLocal(incoming) ? (openHandlers.get(server) ?? []) : []) if (await answer(incoming, response)) return;
@@ -1264,9 +1268,13 @@ export function createApi(deps: ApiDeps): Server {
   }
 
   const server = createServer({ shouldUpgradeCallback: (incoming) => calledSession(incoming) !== null }, (incoming, response) => {
+    const startedAt = performance.now();
+    response.once('close', () => deps.logger.debug?.('request ended', { method: incoming.method, route: (incoming.url ?? '').split('?')[0], status: response.statusCode, ms: Math.round(performance.now() - startedAt) }));
     deps.writing(incoming.method ?? '', incoming.url ?? '', () => handle(incoming, response)).catch((error: unknown) => {
       const known = toHttpError(error);
-      if (!known) deps.logger.error('request failed', { method: incoming.method, path: incoming.url, error: errorMessage(error) });
+      const about = { method: incoming.method, route: (incoming.url ?? '').split('?')[0], ...describeError(error) };
+      if (!known || known.status >= 500) deps.logger.error('request failed', about);
+      else if (known.status !== 404) deps.logger.info('request refused', { ...about, status: known.status });
       if (response.headersSent) response.destroy();
       else send(response, { status: known?.status ?? 500, body: { error: deps.secrets.redact(known?.message ?? 'internal error') } });
     });

@@ -503,6 +503,8 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 | Check the setup, with a fix for each problem | `agentctl doctor` | `npx vitest run test/cli-health.test.ts -t "passes against a running daemon and exits 0"`, `npx vitest run test/cli-health.test.ts -t "fails with a fix and exits 1 when the daemon is stopped"` |
 | Daemon state, address and counts | `agentctl status` | `npx vitest run test/cli-health.test.ts -t "reports the address and the counts of a running daemon"` |
 | Read and follow the daemon log without secrets | `agentctl logs` | `npx vitest run test/cli-logs.test.ts` |
+| Learn from the log why something failed, without private text in it | `agentctl logs`, `agentd report` | `npx vitest run test/log-diagnosis.test.ts` |
+| Keep the log within its size and 30 days | `~/.agentd/logs` | `npx vitest run test/journal.test.ts` |
 | Shell completion for bash, zsh and fish | `agentctl completion` | `npx vitest run test/cli-completions.test.ts` |
 | Back up the database and the skills, without secrets | `agentctl backup` | `npx vitest run test/cli-backup.test.ts -t "saves a snapshot of the running database"` |
 | Check a backup, and restore it while the daemon is stopped | `agentctl restore` | `npx vitest run test/cli-backup.test.ts -t "prints what a restore would put back, and changes nothing"`, `npx vitest run test/cli-backup.test.ts -t "puts back the same memories, routines and skills"`, `npx vitest run test/cli-backup.test.ts -t "refuses while agentd runs, and explains the rule"` |
@@ -659,6 +661,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See what used this week's tokens by source, Bot, routine, provider or model, inspect one day, and filter to one provider | Settings, Usage | `npm run verify:live -- usage` |
 | Read what each recorded model call used, and whether you, a routine or a Bot caused it | `GET /v1/usage` | `npx vitest run test/usage.test.ts` |
 | Copy a redacted report for a bug report | Settings, `agentd diagnostics` | `node tools/visual/saving.mjs "Copy Redacted Diagnostics copies the report" "a report that cannot be collected or copied"`, `npx vitest run test/diagnostics.test.ts` |
+| Save a problem report with a description and the log in one file | About Skydocked, Settings, Report a bug | `node tools/visual/saving.mjs "bug report saves the description and the log"` |
+| Keep a more detailed log | Settings, General, Debug mode | `node tools/visual/saving.mjs "Debug mode turns on without a restart"` |
 | Save every conversation in one file, and import a file as read-only copies | Settings, Backup and import | `node tools/visual/saving.mjs "a backup of this Skydocked is all duplicates" "an imported copy cannot run" "a file that is not a good export" "an import that cannot be saved" "only when it is on the disk" "wait for conversations" "imported copies cannot fill" "copy that another tab saves" "the disk may hold a copy" "the import preview follows"` |
 | See your Skydocked Cloud plan and how many boxes it has left, upgrade, and create, open or delete a box | Settings, Skydocked Cloud | `npm run verify:live -- cloud` for the page, and app/test/cloud.test.mjs for its states |
 | Save a conversation as a web page | Settings, Backup and import | `node tools/visual/saving.mjs "a conversation is saved as a web page"` |

@@ -1,0 +1,36 @@
+{
+  "text": [
+    ["connect ECONNREFUSED 127.0.0.1:43210","connect ECONNREFUSED …"],
+    ["Chromium stopped. It said: No usable sandbox!","Chromium stopped It … No usable sandbox"],
+    ["Zebulon wrote “meet me at the pier at nine”","… wrote meet …"],
+    ["mail zebulon@quill.example about it","…"],
+    ["HTTP 503: call 555 123 4567","HTTP 503 …"],
+    ["exit code 133","exit code 133"],
+    ["exit code 12345","exit code …"],
+    ["Check the internet connection","Check the internet connection"],
+    ["the and of it","…"],
+    ["SQLITE_BUSY: database is locked","SQLITE_BUSY database is locked"],
+    ["open /home/liam/Taxes 2025/divorce.pdf","…"],
+    ["Zoë ließ die Schlüssel 東京 fallen","…"],
+    ["request failed … again","request failed …"],
+    ["",""],
+    ["getaddrinfo ENOTFOUND quill.example","getaddrinfo ENOTFOUND …"],
+    ["Cannot find module 'left-pad'","Cannot find module left …"],
+    ["status 404 for user Bill Grant","status 404 for user …"]
+  ],
+  "code": [
+    ["run_command","run_command"],
+    ["mcp__notion__search","mcp__notion__search"],
+    ["mcp__zebulons-notes__read_file","mcp__…-notes__read_file"],
+    ["claude-opus-5-6","claude-opus-5-6"],
+    ["zebulon-llama:70b","…-llama:70b"],
+    ["/v1/sessions/0f8fad5b-d9cb-469f-a165-70867728950e/messages","/v1/sessions/…/messages"],
+    ["-32000","-32000"],
+    ["1234567","…"],
+    ["ENOENT","ENOENT"],
+    ["ERR_STREAM_DESTROYED","ERR_STREAM_DESTROYED"],
+    ["connection lost","connection lost"],
+    ["chat_follow_ups","chat_follow_ups"],
+    ["Zoë","…"]
+  ]
+}

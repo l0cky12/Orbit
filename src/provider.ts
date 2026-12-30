@@ -111,7 +111,7 @@ const lostIn =
   ({ url, signal }: ApiRequest, problem: string) =>
   (error: unknown): never => {
     signal.throwIfAborted();
-    throw new Error(`${problem} ${new URL(url).host} (${NetworkError.safeParse(error).data?.cause.code ?? 'network error'})`);
+    throw new Error(`${problem} ${new URL(url).host} (${NetworkError.safeParse(error).data?.cause.code ?? 'network error'})`, { cause: error });
   };
 
 async function send(request: ApiRequest, init: { method: string; body?: string }, requestFetch: typeof fetch = fetch): Promise<Response> {

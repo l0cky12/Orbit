@@ -231,7 +231,7 @@ pub async fn run(mut desktop: watch::Receiver<Desktop>, mut link: watch::Receive
                         tray.update(OrbitTray::started).await;
                         handle = Some(tray);
                     }
-                    Err(error) => eprintln!("orbit: no tray icon: {error}"),
+                    Err(error) => crate::journal::error("there is no tray icon", &error),
                 }
             }
             None => {}

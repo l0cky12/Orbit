@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { untilAborted } from '../abort.js';
 import type { Provider } from '../provider.js';
-import type { Logger } from '../logger.js';
+import { startAttempt, type Attempt, type Logger } from '../logger.js';
+import { describeError, type LogFields } from '../log-fields.js';
 import type { Secrets } from '../secrets.js';
 import type { MeetBrowser } from './browser.js';
 import { asksToLeave, forChat, MeetingNotes, questionFor, spokenQuestions } from './notes.js';
@@ -14,6 +15,7 @@ const CAPTIONS_MS = 30_000;
 const CALL_MS = 8 * 60 * 60_000;
 const CHECKPOINT_MS = 10_000;
 const READ_MS = 10_000;
+const OUTLINE_MS = 2_000;
 const RECONNECT_MS = 20_000;
 const REPLY_MS = 25_000;
 const SUMMARY_MS = 3 * 60_000;
@@ -82,16 +84,20 @@ export class Meeting {
   /** Captions that may still change, with the time of their last change. */
   readonly #speech = new Map<number, { text: string; at: number }>();
   readonly #heard = new Map<number, number>();
+  readonly #log: Attempt;
   isForgotten = false;
   #isMuted = false;
   #hadCompany = false;
   #aloneSince = 0;
   #lastHeard = 0;
   #isSentAway = false;
+  #outcome = 'left';
 
   constructor(options: Options) {
     this.#options = options;
     this.#notes = new MeetingNotes(options.secrets);
+    const { signedIn, replies } = options.join;
+    this.#log = startAttempt(options.logger, 'meeting', { signedIn, replies, useModel: !!options.model });
   }
 
   view() {
@@ -137,17 +143,30 @@ export class Meeting {
     const { bot, browser, join, model, checkpoint } = this.#options;
     let tab: MeetTab | undefined;
     let notice = '';
+    let problem: unknown;
     try {
       const opening = AbortSignal.any([this.#capture.signal, AbortSignal.timeout(OPEN_MS)]);
+      this.#log.step('opening the browser');
       tab = await browser.open(bot, join, opening);
+      this.#log.step('page opened');
       notice = await this.#follow(tab);
-    } catch {
+    } catch (error) {
+      if (!this.#capture.signal.aborted) problem = error;
       if (!this.#capture.signal.aborted) notice = tab
         ? 'Skydocked lost contact with Meet. Check the connection and rejoin if the call is still running.'
         : 'Could not open Google Meet. Check that Chrome can start and that you are online.';
     } finally {
       this.#capture.abort();
       this.#status = 'leaving';
+      if (problem) this.#log.failed(problem, { useModel: undefined });
+      else if (this.#cancelled) this.#log.stopped({ outcome: 'cancelled' });
+      else if (this.#liveSince) this.#log.finished({ outcome: this.#outcome, count: this.#notes.count });
+      else {
+        const page = tab ? await this.#lobby(tab) : {};
+        // Then Google most likely changed the page, or shows one that Skydocked never saw.
+        const isUnknown = this.#outcome === 'join timeout' && !page.hasNameField && !page.hasJoinButton;
+        this.#log.failed(new Error(isUnknown ? 'the page has no name field and no join button that Skydocked recognized' : 'the meeting was not entered'), { outcome: this.#outcome, ...page });
+      }
       const final = await tab?.close();
       if (final) {
         this.#notes.add(final.captions);
@@ -155,7 +174,7 @@ export class Meeting {
       }
     }
     if (this.#liveSince && join.replies) {
-      this.#options.logger.info('the Google Meet chat ended', { worked: this.#hadChat, asked: this.#asked, answered: this.#answered });
+      this.#options.logger.info('the Google Meet chat ended', { attempt: this.#log.id, worked: this.#hadChat, asked: this.#asked, answered: this.#answered });
     }
     const withChat = (text: string) => [text, this.#isChatLogged && !this.#hadChat && NO_CHAT].filter(Boolean).join(' ');
     this.#status = 'finishing';
@@ -171,13 +190,20 @@ export class Meeting {
       try {
         const summary = await untilAborted(signal, this.#notes.ask(model(), { name: join.name, question: null }, signal));
         return { notes: summary, summary: true, notice: withChat(notice) };
-      } catch {
+      } catch (error) {
         if (!this.#summary.signal.aborted) {
+          this.#options.logger.error('the model could not summarize a meeting', { attempt: this.#log.id, ...describeError(error) });
           notice = [notice, 'The model could not finish a summary. Skydocked saved caption excerpts.'].filter(Boolean).join(' ');
         }
       }
     }
     return { notes, summary: false, notice: withChat(notice) };
+  }
+
+  /** What the page has, for a join that failed. It has no text of the page and no name. */
+  async #lobby(tab: MeetTab): Promise<LogFields> {
+    const [page] = await untilAborted(AbortSignal.timeout(OUTLINE_MS), tab.outline()).catch(() => []);
+    return page ?? {};
   }
 
   async #follow(tab: MeetTab): Promise<string> {
@@ -193,31 +219,34 @@ export class Meeting {
       let screen: Screen;
       try {
         screen = await tab.read(read);
+        if (this.#readFailures) this.#log.debug('the page answers again', { tries: this.#readFailures });
         this.#readFailures = 0;
       } catch (error) {
         if (signal.aborted || ++this.#readFailures >= 3) throw error;
+        this.#log.debug('the page did not answer', { tries: this.#readFailures, ...describeError(error) });
         await delay(750, undefined, { signal });
         continue;
       }
       signal.throwIfAborted();
       const now = Date.now();
+      this.#log.step(screen.state);
       if (now - start >= CALL_MS) return 'The Bot left after eight hours. Notes cover that time only.';
       switch (screen.state) {
         case 'opening':
           this.#status = 'opening';
-          if (now - start >= OPEN_MS) return 'Meet could not start the join request. Check the link and the Bot’s Google account.';
+          if (now - start >= OPEN_MS) return this.#ended('join timeout'), 'Meet could not start the join request. Check the link and the Bot’s Google account.';
           break;
         case 'waiting':
           this.#status = 'waiting';
           if (!waiting) this.#options.news?.waiting();
           waiting ||= now;
-          if (now - waiting >= WAIT_MS) return 'The host did not admit the Bot within five minutes.';
+          if (now - waiting >= WAIT_MS) return this.#ended('host timeout'), 'The host did not admit the Bot within five minutes.';
           break;
         case 'gone':
           this.#status = 'reconnecting';
           this.#chat = false;
           missing ||= now;
-          if (now - missing >= RECONNECT_MS) return 'Meet stopped showing the call controls. Join again if the meeting is still running.';
+          if (now - missing >= RECONNECT_MS) return this.#ended('controls lost'), 'Meet stopped showing the call controls. Join again if the meeting is still running.';
           break;
         case 'live':
           missing = 0;
@@ -225,7 +254,7 @@ export class Meeting {
           this.#status = !screen.enabled ? 'captions' : this.#notes.count || screen.captions.length ? 'taking_notes' : 'listening';
           this.#notes.add(screen.captions);
           if (this.#notes.full || screen.overflow) return TEXT_LIMIT;
-          if (withoutCaptions && now - withoutCaptions >= CAPTIONS_MS) return 'The Bot left because it could not turn on captions in Meet.';
+          if (withoutCaptions && now - withoutCaptions >= CAPTIONS_MS) return this.#ended('captions unavailable'), 'The Bot left because it could not turn on captions in Meet.';
           unsaved ||= screen.captions.length > 0;
           if (unsaved && now - this.#lastSave >= CHECKPOINT_MS) {
             this.#options.checkpoint(this.#notes.excerpts(), this.#notes.transcript());
@@ -234,14 +263,18 @@ export class Meeting {
           }
           await this.#respond(tab, screen, now);
           leaving = this.#isSentAway ? SENT_AWAY : this.#idleReason(screen, now);
-          if (leaving) return leaving;
+          if (leaving) return this.#ended(this.#isSentAway ? 'sent away' : 'idle'), leaving;
           break;
         default:
-          return STOP_REASON[screen.state];
+          return this.#ended(screen.state), STOP_REASON[screen.state];
       }
       await delay(750, undefined, { signal });
     }
     return '';
+  }
+
+  #ended(outcome: string): void {
+    this.#outcome = outcome;
   }
 
   /** Why nobody needs the Bot here any more. An unknown number of people is no reason. */
@@ -271,7 +304,10 @@ export class Meeting {
   }
 
   #say(tab: MeetTab, text: string): Promise<boolean> {
-    return tab.reply(text, AbortSignal.any([this.#capture.signal, AbortSignal.timeout(5000)])).catch(() => false);
+    return tab.reply(text, AbortSignal.any([this.#capture.signal, AbortSignal.timeout(5000)])).catch((error: unknown) => {
+      if (!this.#capture.signal.aborted) this.#log.debug('a reply was not sent', describeError(error));
+      return false;
+    });
   }
 
   async #respond(tab: MeetTab, screen: Live, now: number) {
@@ -292,7 +328,8 @@ export class Meeting {
     this.#hadChat ||= screen.chat;
     if (!this.#isChatLogged && (screen.chat || now - this.#liveSince >= CHAT_MS)) {
       this.#isChatLogged = true;
-      this.#options.logger.info('the Google Meet chat', { works: screen.chat, found: await tab.outline() });
+      for (const found of await tab.outline()) this.#options.logger.info('the Google Meet chat', { attempt: this.#log.id, works: screen.chat, ...found });
+      if (!screen.chat) this.#log.debug('chat unavailable');
     }
     if (!screen.chat) return;
     if (!this.#isIntroduced) {
@@ -327,7 +364,8 @@ export class Meeting {
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(REPLY_MS)]);
     void untilAborted(timeout, Promise.resolve().then(() => this.#notes.ask(model(), { name: join.name, question }, timeout)))
       .then((text) => { if (!this.#isMuted) this.#answer = text; })
-      .catch(() => {
+      .catch((error: unknown) => {
+        if (!signal.aborted) this.#options.logger.error('the model did not answer a question in a meeting', { attempt: this.#log.id, ...describeError(error) });
         if (!signal.aborted && !this.#isMuted) {
           this.#warning = 'The model did not answer. The Bot will quote matching captions.';
           this.#answer = this.#notes.answer(question);

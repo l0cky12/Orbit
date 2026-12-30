@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Cron } from 'croner';
 import type { Db } from './db.js';
-import { errorMessage, type Logger } from './logger.js';
+import type { Logger } from './logger.js';
+import { describeError } from './log-fields.js';
 import type { Secrets } from './secrets.js';
 
 export type CronPattern = { expression: string; timezone: string };
@@ -76,7 +77,7 @@ export class CronScheduler {
       try {
         this.#db.transaction(() => this.#fire(job, now)).immediate();
       } catch (error) {
-        this.#logger.error('cron job could not start; it is tried again on the next tick', { jobId: job.id, error: errorMessage(error) });
+        this.#logger.error('cron job could not start; it is tried again on the next tick', { jobId: job.id, ...describeError(error) });
       }
     }
   }

@@ -109,6 +109,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         create_routine,
         create_suggested_routine,
         create_skill,
+        debug_logging,
         decide,
         decide_run,
         delete_cloud_token,
@@ -177,12 +178,14 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         load_documents,
         load_pulled_skill,
         load_skill,
+        log_event,
         login_status,
         looking_at,
         meeting,
         multi_agent,
         mute_voice_call,
         prepare_voice_call,
+        problem_report,
         release_voice_call,
         notify,
         open_main,
@@ -231,6 +234,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         claim_reminders,
         set_routine_suggestion_settings,
         rename_google_account,
+        set_debug_logging,
         set_google_default,
         set_obsidian_skills,
         set_open_at_login,
@@ -755,6 +759,35 @@ async fn collect_diagnostics(shell: State<'_, Shell>, connection: State<'_, Arc<
     launch.diagnostics(local, &connection.data.join("agentd.log")).await
 }
 
+/// The text that the user can read and save. The log also comes along when agentd cannot run.
+#[tauri::command]
+async fn problem_report(shell: State<'_, Shell>, connection: State<'_, Arc<Connection>>) -> Answer<String> {
+    let logs = connection.logs();
+    if let (Some(local), Some(launch)) = (&connection.local_daemon, &shell.launch) {
+        match launch.problem_report(local, &logs).await {
+            Ok(report) => return Ok(report),
+            Err(error) => crate::journal::error("agentd could not write a problem report", &format!("{error:?}")),
+        }
+    }
+    let system = format!("System\nSkydocked: {}\nSystem: {}, {}\n\nLog", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+    Ok(format!("{system}\n{}\n", crate::journal::recent(&logs, 2 * 1024 * 1024)))
+}
+
+#[tauri::command]
+fn log_event(event: crate::journal::WindowEvent) {
+    crate::journal::write_window(&event);
+}
+
+#[tauri::command]
+fn debug_logging() -> bool {
+    crate::journal::get().is_some_and(crate::journal::Journal::is_debug)
+}
+
+#[tauri::command]
+fn set_debug_logging(on: bool) -> Result<(), String> {
+    crate::journal::get().map_or(Ok(()), |journal| journal.set_debug(on)).map_err(|error| error.to_string())
+}
+
 client_commands! {
     stop_turn(bot_id: String, turn_id: String) -> Answer => stop(&bot_id, &turn_id);
     decide(bot_id: String, call_id: String, allow: bool) -> Answer => decide(&bot_id, &call_id, decision(allow));
@@ -919,7 +952,7 @@ async fn desktop_status(shell: State<'_, Shell>) -> Answer<Status> {
     };
     let shortcut = shell.shortcut.borrow().clone();
     let tray_shown = *shell.tray.borrow();
-    let open_at_login = shell.autostart.is_on().inspect_err(|error| eprintln!("orbit: {error}")).ok();
+    let open_at_login = shell.autostart.is_on().inspect_err(|error| crate::journal::error("open at login could not be read", error)).ok();
     Ok(Status { agentd, shortcut, tray_shown, notifications, hyprland, open_at_login })
 }
 

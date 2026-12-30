@@ -24,7 +24,7 @@ const leaks = (text: string, secret = SECRET) => forms(secret).filter((form) => 
 
 const loggedStderr = (log: string[]) =>
   until('all the error output to be logged', () => {
-    const text = log.filter((line) => line.includes('wrote to stderr')).map((line) => String(JSON.parse(line).text)).join('');
+    const text = log.filter((line) => line.includes('wrote to stderr')).map((line) => String(JSON.parse(line).reason)).join(' ');
     return text.includes('END') && text;
   });
 
@@ -223,23 +223,24 @@ describe.concurrent('secret redaction', () => {
 
   it('hides a secret that an MCP server wraps over lines of its error output', async ({ expect }) => {
     const wrapped = Buffer.from(SECRET).toString('base64').replace(/.{8}/g, '$&\n');
-    const script = `for (const line of ${JSON.stringify(wrapped)}.split('\\n')) console.error(line); console.error('x'.repeat(200000) + 'END'); setTimeout(() => {}, 60000)`;
+    const script = `for (const line of ${JSON.stringify(wrapped)}.split('\\n')) console.error(line); console.error('x'.repeat(200000)); setTimeout(() => console.error('END'), 1000); setTimeout(() => {}, 60000)`;
     const home = makeHome({ outputLimitBytes: 1_000, mcpServers: { noisy: { command: process.execPath, args: ['-e', script], timeoutMs: 1_000 } } }, { DEMO: SECRET, BASE64_STARTS_WITH_ND: '44-test-key' });
     const { api, log } = await spawnDaemon(home);
     await (await Session.create(api)).send('hello');
     const written = await loggedStderr(log);
-    expect(written).toContain('[redacted:DEMO]');
+    expect(written).toContain('redacted');
     for (const part of wrapped.split('\n').filter((line) => line.length > 3)) expect(log.join('\n')).not.toContain(part);
   });
 
   it('hides a secret in a long error output wherever the log splits it', async ({ expect }) => {
-    const parts = ['x'.repeat(2_000) + SECRET.slice(0, 10), `${SECRET.slice(10)}END`];
+    const parts = ['x'.repeat(2_000) + SECRET.slice(0, 10), `${SECRET.slice(10)} END`];
     const script = `const [first, second] = ${JSON.stringify(parts)}; process.stderr.write(first); setTimeout(() => process.stderr.write(second), 50); setTimeout(() => {}, 60000)`;
     const home = makeHome({ outputLimitBytes: 1_000, mcpServers: { noisy: { command: process.execPath, args: ['-e', script], timeoutMs: 1_000 } } }, { DEMO: SECRET });
     const { api, log } = await spawnDaemon(home);
     await (await Session.create(api)).send('hello');
     const written = await loggedStderr(log);
-    expect(written).toBe(`${'x'.repeat(2_000)}[redacted:DEMO]END`);
+    expect(written).toBe('… redacted … END');
+    for (const part of [SECRET.slice(0, 10), SECRET.slice(10)]) expect(log.join('\n')).not.toContain(part);
   });
 
   it('keeps the daemon credentials out of the environment of a command', async ({ expect }) => {

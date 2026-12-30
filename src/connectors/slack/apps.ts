@@ -5,7 +5,8 @@ import { z } from 'zod';
 import type { Db } from '../../db.js';
 import type { EventLog } from '../../events.js';
 import type { Keychain } from '../../keychain.js';
-import { errorMessage, type Logger } from '../../logger.js';
+import { errorMessage, type Fixed, type Logger } from '../../logger.js';
+import { describeError } from '../../log-fields.js';
 import { ConnectorProblem } from '../../mcp/connectors.js';
 import type { McpServers } from '../../mcp.js';
 import { parseJson } from '../../provider.js';
@@ -239,11 +240,11 @@ export class SlackApps {
   }
 
   /** Runs in the background, and lets the daemon wait for it before the database closes. */
-  #work(failure: string, work: () => Promise<void>): void {
+  #work<Failure extends string>(failure: Fixed<Failure>, work: () => Promise<void>): void {
     const done = Promise.resolve()
       .then(work)
       .catch((error: unknown) => {
-        if (!this.#closing.signal.aborted) this.#log.error(failure, { error: errorMessage(error) });
+        if (!this.#closing.signal.aborted) this.#log.error(failure, describeError(error));
       })
       .finally(() => this.#working.delete(done));
     this.#working.add(done);
@@ -368,7 +369,7 @@ export class SlackApps {
     const expired = this.#triggers.expire(team);
     if (expired > 0) {
       this.#expired.set(team, (this.#expired.get(team) ?? 0) + expired);
-      this.#log.error('Slack events waited for more than an hour, so they were dropped', { team, count: expired });
+      this.#log.error('Slack events waited for more than an hour, so they were dropped', { count: expired });
     }
     try {
       const taken = await this.#triggers.settle(team, (signal, receivedAt) => this.#describe(signal, receivedAt));

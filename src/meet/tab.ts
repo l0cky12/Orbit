@@ -3,6 +3,7 @@ import { untilAborted } from '../abort.js';
 import type { Chromium } from '../browser/chromium.js';
 import { MAX_TEXT, type Caption } from './notes.js';
 import { MEET_PAGE } from './page.js';
+import type { LogFields } from '../log-fields.js';
 
 export type Join = { code: string; name: string; signedIn: boolean; replies: boolean };
 export type Screen =
@@ -10,7 +11,7 @@ export type Screen =
   | { state: 'live'; enabled: boolean; chat: boolean; captions: Caption[]; messages: string[]; overflow: boolean; shortcut: boolean; people: number | null };
 type FinalCaptions = { captions: Caption[]; overflow: boolean };
 /** Counts of what the page and the frames of its chat have, to find out why the chat does not work. */
-export type ChatOutline = Record<string, string | number | boolean>[];
+export type ChatOutline = Pick<LogFields, 'host' | 'fields' | 'isNamed' | 'messages' | 'frames' | 'hasChatButton' | 'width' | 'controls' | 'people' | 'hasNameField' | 'hasJoinButton'>[];
 export type MeetTab = {
   read(signal: AbortSignal): Promise<Screen>;
   reply(text: string, signal: AbortSignal): Promise<boolean>;
@@ -54,7 +55,7 @@ export async function openTab(browser: Chromium, join: Join, signal: AbortSignal
   // Meet leaves out the chat button in a narrow window, and some desktops and builds of Chrome make one.
   await send('Emulation.setDeviceMetricsOverride', { ...PAGE_SIZE, deviceScaleFactor: 0, mobile: false });
   const { frameId, errorText } = await send<{ frameId: string; errorText?: string }>('Page.navigate', { url: location + '?hl=en' });
-  if (errorText) throw new Error('Meet did not load');
+  if (errorText) throw new Error(`Meet did not load: ${errorText.replace('net::', '')}`);
 
   const documentInfo = async () => {
     const { frameTree: { frame } } = await send<{ frameTree: { frame: { url: string; loaderId: string } } }>('Page.getFrameTree');
@@ -87,7 +88,7 @@ export async function openTab(browser: Chromium, join: Join, signal: AbortSignal
       const response = await browser.send<Result<T>>('Runtime.callFunctionOn', {
         objectId, functionDeclaration, arguments: values.map((value) => ({ value })), returnByValue: true,
       }, session);
-      if (response.exceptionDetails) throw new Error('Meet controls changed');
+      if (response.exceptionDetails) throw new Error('Meet controls changed', { cause: new Error(JSON.stringify(response.exceptionDetails).slice(0, 2_000)) });
       return response.result.value;
     };
   };
