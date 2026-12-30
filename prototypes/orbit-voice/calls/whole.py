@@ -42,7 +42,7 @@ say("pack")
 tell("voice stopped after the caller began, seconds", round(speaker.interrupt(stop), 3))
 time.sleep(4)
 shot("talking")
-click(CALL)
+click(END)
 time.sleep(2.5)
 shot("ended")
 kinds = [event["kind"] for event in events()]

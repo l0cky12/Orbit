@@ -24,7 +24,7 @@ beforeEach(() => {
   queue = [];
   asked = [];
   sources = [];
-  state = { paused: false, voices: [{ lang: "en-US", localService: true }], context: "running" };
+  state = { paused: false, voices: [{ lang: "en-US", localService: true }], context: "running", loud: 0.25 };
   globalThis.SpeechSynthesisUtterance = class {
     constructor(text) {
       this.text = text;
@@ -58,6 +58,12 @@ beforeEach(() => {
     connect() {}
     start() {
       sources.push(this);
+    }
+  };
+  globalThis.AnalyserNode = class {
+    connect() {}
+    getFloatTimeDomainData(samples) {
+      samples.forEach((_, at) => (samples[at] = at % 2 ? state.loud : -state.loud));
     }
   };
   globalThis.__TAURI_INTERNALS__ = {
@@ -404,6 +410,26 @@ test("a call speaks with the voice and speed of the Bot, and a new voice waits f
   await settled();
   const [command, { pack, voice: id, speed }] = asked.at(-1);
   assert.deepEqual([command, pack, id, speed], ["speak_kokoro", "kokoro", "bm_george", 0.9]);
+  voice.close();
+});
+
+test("a call tells how loud its voice is while it plays, and the voice of this computer does not", async () => {
+  const { bot, voice, deliver } = openLive();
+  assert.equal(voice.level(), 0);
+  voice.say(["One two three four."]);
+  await settled();
+  assert.equal(voice.level(), 0);
+  deliver();
+  assert.ok(Math.abs(voice.level() - 0.25) < 1e-6);
+  voice.pause();
+  assert.equal(voice.level(), 0);
+  voice.resume();
+  voice.cut();
+  assert.equal(voice.level(), 0);
+  bot.voice = { source: "system", id: "system", name: "System voice", speed: 1 };
+  voice.next();
+  voice.say(["From this computer."]);
+  assert.equal(voice.level(), null);
   voice.close();
 });
 

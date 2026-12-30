@@ -64,6 +64,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Clean up transcripts** in the settings, which lets a model fix the punctuation, numbers, lists, and spoken corrections of a dictation. It is off until you turn it on, and it never sends the sound
 - **Play** beside **Copy** on a reply, which reads it aloud with an offline voice, a system voice, xAI, Gemini, ElevenLabs or Deepgram
 - Calls answer with the first sentence while the Bot writes the rest, and stay out of the chat. A finished call leaves one line with its length and a report, which the Bot also uses for later messages and calls
+- A call is a small island at the top of the chat, which opens into a full view of the Bot. The waveform and the face move with the real sound of both voices, and a question that needs your approval shows in the open call. The computer's own voice does not tell how loud it is, so the face then moves on its own
 - A voice for each Bot, chosen in its side panel or during a call, with samples and the icons of the Bots that use it. Bots you already had keep their voice
 - Voices on your own computer from Piper, KittenTTS and Kokoro, which now has 26 US and UK voices, with a recommendation for your computer in the **Voice** settings
 - Hands-free calls in a Bot’s chat, with interruptions, mute and a local-only option for installed Ollama models. Calls and Play use the voice of the Bot

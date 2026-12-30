@@ -10,6 +10,7 @@ import { Avatar, cssVars } from "../Avatar";
 import { FollowUpNotice } from "../cards/draft-send/DraftSendCard";
 import { Icon } from "../Icon";
 import { Loading } from "../Loading";
+import { useCallPlace } from "../overlays/call-stage";
 import { RoomPane } from "../multi-agent/RoomPane";
 import { useTeam } from "../multi-agent/state";
 import { Workers } from "../multi-agent/Workers";
@@ -53,10 +54,10 @@ const actionMasks = cssVars({
   "--action-more": actionMask("more"),
 });
 
-export function Transcript({ bot, items, offer }: { bot: Bot; items: readonly Item[]; offer?: ShownOffer | null }) {
+export function Transcript({ bot, items, offer, inert }: { bot: Bot; items: readonly Item[]; offer?: ShownOffer | null; inert?: boolean }) {
   const ready = useWorld((world) => world.conversations[bot.id]?.phase === "ready");
   return (
-    <div className="chat-scroll" id={SCROLLER_ID} tabIndex={-1}>
+    <div className="chat-scroll" id={SCROLLER_ID} tabIndex={-1} inert={inert}>
       <div className="chat-column" id="messages" style={actionMasks} role="log" aria-live="off" aria-label="Conversation" onClick={copyCode}>
         {ready ? <Messages botId={bot.id} items={items} key={bot.id}
           after={offer ? { itemId: offer.replyId, content: <RoutineSuggestion shown={offer} /> } : undefined}
@@ -76,6 +77,7 @@ function BotChat({ bot }: { bot: Bot }) {
   const replyId = useView((v) => v.replyTo);
   const target = items.find(({ id }) => id === replyId);
   const setup = useSetup(bot);
+  const { isStage } = useCallPlace();
   const { id: pageId } = useViewer();
   const lastReply = pageId && items.findLast((item) => item.kind === "text" && item.from === "bot");
   const excerpt = lastReply ? firstLine(lastReply) : "";
@@ -86,9 +88,9 @@ function BotChat({ bot }: { bot: Bot }) {
 
   return (
     <main className="chat" id="chat" style={fill}>
-      <Head bot={bot} />
+      <Head bot={bot} inert={isStage} />
       <Find matches={matches} />
-      <Transcript bot={bot} items={items} offer={offer} />
+      <Transcript bot={bot} items={items} offer={offer} inert={isStage} />
       <div className="dock" id="dock">
         {pageId && (
           <button className="page-return" onClick={closePage} aria-label="Return to chat">

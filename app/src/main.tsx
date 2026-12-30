@@ -13,6 +13,7 @@ import "./styles/brand.css";
 import "./styles/avatar.css";
 import "./styles/sidebar.css";
 import "./styles/chat.css";
+import "./styles/call.css";
 import "./styles/details.css";
 import "./styles/overlays.css";
 import "./styles/dialogs.css";

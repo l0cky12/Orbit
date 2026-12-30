@@ -1075,8 +1075,13 @@ async fn start_voice_call(
     engine: Engine,
     microphones: Vec<String>,
     events: Channel<CallEvent>,
+    levels: Channel<f32>,
 ) -> Answer<bool> {
-    shell.voice.start_call(id, engine, &microphones, move |event| events.send(event).is_ok()).await.map_err(ApiError::Refused)
+    let send = move |event| events.send(event).is_ok();
+    let show = move |level| {
+        let _ = levels.send(level);
+    };
+    shell.voice.start_call(id, engine, &microphones, send, show).await.map_err(ApiError::Refused)
 }
 
 client_commands! {
