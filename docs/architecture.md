@@ -67,7 +67,8 @@ The simulation in `scripts/simulate.js` produces the same items that a real agen
 
 The app in `app/` is the approved prototype as React components in TypeScript.
 It keeps the prototype's style sheets, class names, and `data-` attributes, so the same checks run against both.
-Vite builds it into one file, `app/dist/index.html`, which opens from disk like the prototype. The Windows app gets separate files instead (`ORBIT_PAGE_FILES=1`), because its window then shows the page sooner.
+Vite builds it into one file, `app/dist/index.html`, which opens from disk like the prototype. The desktop app gets separate files instead (`ORBIT_PAGE_FILES=1`), because its window then shows the page sooner.
+The startup animation is plain HTML and CSS in `app/index.html` and `app/src/styles/splash.css`, so it shows before any script has run. `app/src/ui/splash.ts` opens it once Skydocked can be used. It must never delay that.
 In a browser the Bots are simulated, and the app makes no network requests unless the address has the `agentd` option.
 
 | Folder in `app/src/` | Contents |

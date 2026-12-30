@@ -1275,6 +1275,25 @@ check("opening shows a loading state, then the conversation, then its messages",
   await t.see(".msg", "A3 it is");
   await t.gone(".loading");
 }, SLOW);
+check("the startup animation covers the loading state and opens as soon as Skydocked is ready", async (t) => {
+  equal(await t.evaluate(`document.querySelector(".splash-sky").checkVisibility()`), true, "animation while opening");
+  const opened = await t.evaluate(`new Promise((resolve) => new MutationObserver((_, observer) => {
+    if (!document.querySelector("#sidebar")) return;
+    observer.disconnect();
+    resolve(Boolean(document.querySelector("#splash.is-open")));
+  }).observe(document.body, { childList: true, subtree: true }))`);
+  equal(opened, true, "opens in the frame that first shows Skydocked");
+  await t.click("#composer-input");
+  await t.type("Hi");
+  equal(await composer(t), "Hi", "message typed during the animation");
+  await t.gone("#splash");
+}, SLOW);
+check("Quick Chat and the capture mode have no startup animation", async (t) => {
+  for (const query of ["demo&quick=center&slow=800", "demo&point=screen&slow=800", "freeze"]) {
+    await t.open(`${page}?${query}`);
+    equal(await has(t, "#splash"), false, query);
+  }
+});
 check("shortcuts do nothing until Skydocked has opened", async (t) => {
   await t.see('[role="status"]', "Opening Skydocked");
   for (const key of ["n", "k", ","]) await t.key(key, { ctrl: true });

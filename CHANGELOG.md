@@ -18,6 +18,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Default bot** in **Settings > Bot**. Skydocked opens on this Bot each time, also after you close the window to the tray. It starts as the Chief of Staff
 - Quick Chat window in four layouts, opened with a global shortcut, the tray, or `orbit --quick-chat` ([#13])
 - Tray icon and desktop notifications ([#13])
+- Startup animation, an eclipse that turns into the Skydocked moon and opens onto your chats. It opens as soon as Skydocked is ready, and you can click and type while it opens
 - **Open at login** in the settings, which starts Skydocked in the tray
 - Hyprland section in the settings, with an example configuration that Skydocked never applies by itself ([#13])
 - Model picker in the message field, and a **Providers** page in the settings ([#16])
