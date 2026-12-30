@@ -166,7 +166,7 @@ try {
   // denial body is still streaming. Neither may interact with a stale form.
   for (const outcome of process.env.ORBIT_MEET_ELECTRON ? ['stalled', 'forbidden'] : ['forbidden']) {
     await open(`<script>
-      fetch('${lookup}?private=${outcome}').then(() => {
+      fetch('${lookup}?private=${outcome}').then(response => ${outcome === 'stalled' ? 'undefined' : 'response.text()'}).then(() => {
         document.body.innerHTML = '<input placeholder="Your name" oninput="fetch(&quot;/filled&quot;)"><button onclick="fetch(&quot;/knock&quot;)">Ask to join</button>';
         fetch('/stale-form');
       });
