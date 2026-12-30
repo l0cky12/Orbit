@@ -67,7 +67,7 @@ it('makes the Bot that is asked the primary Bot, without a card, and says the ol
 it('tells a Bot which model each Bot uses, and nothing about accounts', async ({ expect }) => {
   const { api, pip, quill } = await open();
   await api.call('PUT', '/v1/agents', { agents: [
-    { id: 'bot-pip', name: 'Pip', instructions: '', sessionId: pip.id, selection: { provider: 'openai', model: 'some-model', account: 'canary-account' } },
+    { id: 'bot-pip', name: 'Pip', instructions: '', sessionId: pip.id, selection: { provider: 'openai', model: 'some-model', account: '5f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f' } },
     { id: 'bot-quill', name: 'Quill', instructions: '', sessionId: quill.id },
   ] });
   await pip.send(call('read_settings', {}));

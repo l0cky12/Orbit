@@ -302,4 +302,6 @@ it('ends the work of a Bot that is deleted, and forgets its box', async ({ expec
   await pip.send('Hello');
   await api.call('PUT', '/v1/agents', { agents: [{ id: 'bot-quill', name: 'Quill', instructions: 'You are Quill.', sessionId: quill.id }] });
   await until('the box to sleep again', () => services(clouds)[0]?.[0] === 'stop');
+  const { computers } = await api.call<{ computers: object }>('DELETE', '/v1/desktop/bots/bot-pip/computer');
+  expect(computers).toEqual({});
 });
