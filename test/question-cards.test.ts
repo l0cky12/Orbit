@@ -253,6 +253,8 @@ it('lists and settles the same stored cards as full replay across a lost respons
     { kind: 'turn_started', turnId: 'dismissed', text: 'Dismissed', context: '', card: { callId: 'first-card', state: 'dismissed' } },
     { kind: 'turn_ended', turnId: 'dismissed', status: 'completed', reason: '' },
     { kind: 'call_ended', callId: 'spoken', startedAt: '', endedAt: '' },
+    { kind: 'call_task', callId: 'spoken', turnId: 'asked' },
+    { kind: 'call_result', callId: 'spoken', turnId: 'asked', status: 'completed', reason: '', text: '' },
     { kind: 'call_report', callId: 'spoken', text: '' },
     { kind: 'call_closed', usage: { contextTokens: 0, outputTokens: 0 }, model: 'fake' },
   ] satisfies EventBody[];

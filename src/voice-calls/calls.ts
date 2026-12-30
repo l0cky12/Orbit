@@ -1,11 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import type { Db } from '../db.js';
 import type { Engine } from '../engine.js';
-import type { AgentEvent, EventLog, Persona } from '../events.js';
+import type { AgentEvent, EventBody, EventLog, Persona } from '../events.js';
 import { HttpError } from '../http.js';
 import { errorMessage, type Logger } from '../logger.js';
+import { cut } from '../output.js';
 import type { Secrets } from '../secrets.js';
 import type { Selection } from '../selection.js';
-import type { VoiceCall } from '../voice/call-mode.js';
+import { HUNG_UP, saysNothing, type VoiceCall } from '../voice/call-mode.js';
 import { textOf } from '../multi-agent/turns.js';
 import { Sentences } from './sentences.js';
 import { askedMeanwhile, interruptedNote, linesOf, newest, WENT_ON, WENT_ON_AFTER_ACTION } from './transcript.js';
@@ -39,11 +41,15 @@ type Live = {
   aside: (Line & { owner: string | null }) | null;
   /** The end of the last request to take a turn. */
   taken: Promise<void>;
+  /** The caller hung up. Turns that came before that still count, and no other one gets in. */
+  isEnding: boolean;
   /** Retry ids belong to the whole call, including all side questions. */
   accepted: Set<string>;
   updates: Numbered[];
   followers: number;
   left: NodeJS.Timeout | undefined;
+  /** The last event before the caller's app went away. An answer after it was heard by nobody, unless the app comes back. */
+  heardThrough: number | null;
   wake: Set<() => void>;
 };
 export type NewCall = { voiceCall: VoiceCall; selection?: Selection | undefined; persona?: Persona | undefined };
@@ -54,12 +60,21 @@ export type NewCall = { voiceCall: VoiceCall; selection?: Selection | undefined;
 export type NewTurn = { turnId: string; text: string; heard?: string | undefined; joins?: boolean | undefined; aside?: boolean | undefined };
 export type ReportView = { state: 'ready'; text: string } | { state: 'writing' } | { state: 'failed'; reason: string };
 
-type Deps = { db: Db; log: EventLog; words: CallWords; engine: Engine; secrets: Secrets; logger: Pick<Logger, 'error'>; leaseMs?: number; retryMs?: readonly number[] };
+type Deps = {
+  db: Db; log: EventLog; words: CallWords; engine: Engine; secrets: Secrets; logger: Pick<Logger, 'error'>; leaseMs?: number; retryMs?: readonly number[];
+  /** Whether a background worker of a session still runs, or has an answer that the session did not get yet. */
+  hasWorker: (sessionId: string) => boolean;
+};
+type Over = { chat: string; seq: number };
 
 /** An app that lost its connection has this long to come back before its call ends. */
 const LEASE_MS = 20_000;
 const RETRY_MS = [2_000, 10_000, 60_000, 10 * 60_000, 60 * 60_000];
+const KEEP_ACTIONS = 'Do not repeat an action that you already took.';
 const KEPT_UPDATES = 500;
+
+const isNote = (event: AgentEvent): event is Extract<AgentEvent, { kind: 'turn_steered' | 'turn_started' }> =>
+  (event.kind === 'turn_steered' || event.kind === 'turn_started') && event.text === HUNG_UP;
 const PAST_CALLS_BYTES = 24_000;
 const CHAT_BYTES = { standard: 16_000, offline: 6_000 };
 const RECENT_EVENTS = 200;
@@ -69,7 +84,8 @@ export const minutesOf = ({ startedAt, endedAt }: { startedAt: string; endedAt: 
 
 /**
  * Voice calls in Bot chats. A call is a session of its own, so the tools, approvals, rules and Google limits of a chat
- * apply to it. When it ends, the chat gets a line and a report, and the words of the call are deleted.
+ * apply to it. Hanging up ends the call and not its work: a request that is still open goes on, and the chat gets its
+ * answer in writing. Then the chat gets a report, and the words of the call are deleted.
  */
 export class VoiceCalls {
   readonly #deps: Deps;
@@ -86,20 +102,17 @@ export class VoiceCalls {
   }
 
   /**
-   * Runs before the engine takes up open turns, because nobody listens to a call that was cut off. It never yields:
-   * the daemon already takes requests, and the engine still has to close the approvals that a rule now denies.
+   * Runs before the engine takes up open turns, so that the ones of a call that was cut off know that nobody listens.
+   * It never yields: the daemon already takes requests, and the engine still has to close the approvals that a rule now denies.
    */
   recover(): void {
     const { db, engine, words } = this.#deps;
-    // Nothing runs yet, so this ends the turn before it returns.
-    const stop = (callId: string) => void engine.stopTurn(callId);
-    const spoken = words.sessions().map((callId) => ({ callId, endedAt: this.#whole(callId).at(-1)?.at ?? new Date().toISOString() }));
-    for (const { callId } of spoken) if (engine.view(callId)?.status === 'running') stop(callId);
-    // Questions on the side of a call, and a restored backup, which has the steps of a call that ran when it was made and never its words.
+    // A restored backup has the steps of a call that ran when it was made and never its words, so nobody can go on with it.
     const open = db.prepare<[], string>(`SELECT session_id FROM chat_tasks AS chat WHERE call = 1 AND
       (SELECT kind FROM events WHERE session_id = chat.session_id AND kind IN ('turn_started', 'turn_ended') ORDER BY seq DESC LIMIT 1) = 'turn_started'`).pluck().all();
-    for (const callId of open) if (!spoken.some((call) => call.callId === callId)) stop(callId);
-    for (const { callId, endedAt } of spoken) this.#finish(callId, endedAt);
+    // Nothing runs yet, so this ends the turn before it returns.
+    for (const sessionId of open) if (words.of(sessionId).size === 0) void engine.stopTurn(sessionId);
+    for (const callId of words.sessions()) this.#finish(callId, this.#whole(callId).at(-1)?.at ?? new Date().toISOString());
   }
 
   async open(parent: string, { voiceCall, selection, persona }: NewCall): Promise<{ callId: string }> {
@@ -111,7 +124,7 @@ export class VoiceCalls {
     const chosen = selection ?? chat.selection ?? undefined;
     const callId = engine.createSession(chat.title, { kind: 'call', parentSessionId: parent, ...(persona && { botId: persona.id }) }, chosen);
     this.#live.set(callId, {
-      parent, mode: voiceCall, selection: chosen, persona, main: this.#line(callId), aside: null, taken: Promise.resolve(), accepted: new Set(), updates: [], followers: 0, left: undefined, wake: new Set(),
+      parent, mode: voiceCall, selection: chosen, persona, main: this.#line(callId), aside: null, taken: Promise.resolve(), isEnding: false, accepted: new Set(), updates: [], followers: 0, left: undefined, heardThrough: null, wake: new Set(),
     });
     this.#lease(callId);
     return { callId };
@@ -120,6 +133,7 @@ export class VoiceCalls {
   /** Words that arrive while the Bot still answers replace that answer. Turns are taken in the order in which they came. */
   turn(callId: string, turn: NewTurn): Promise<void> {
     const live = this.#running(callId);
+    if (live.isEnding) throw new HttpError(404, 'This call has ended.');
     const taken = live.taken.then(() => this.#take(callId, turn));
     live.taken = taken.catch(() => {});
     return taken;
@@ -186,6 +200,7 @@ export class VoiceCalls {
     live.wake.add(ring);
     closed.addEventListener('abort', ring);
     live.followers++;
+    live.heardThrough = null;
     clearTimeout(live.left);
     try {
       while (!closed.aborted && this.#live.get(callId) === live) {
@@ -203,23 +218,41 @@ export class VoiceCalls {
     }
   }
 
+  /** Ends the call, however that came about. Its open requests go on. */
   async end(callId: string): Promise<void> {
     const live = this.#live.get(callId);
     if (!live) return;
-    // Removing the call closes admission, including for turns resuming after a stop.
-    this.#live.delete(callId);
+    live.isEnding = true;
+    await live.taken;
+    if (!this.#live.delete(callId)) return;
     clearTimeout(live.left);
     for (const ring of live.wake) ring();
-    await live.taken;
-    await this.#quiet(live);
-    if (this.#deps.engine.view(callId)?.status === 'running') await this.#deps.engine.stopTurn(callId);
+    this.#writeUnheard(callId, live);
     this.#finish(callId, new Date().toISOString());
+    for (const sessionId of this.#sessionsOf(callId)) this.#deps.engine.askAgain(sessionId);
+  }
+
+  /** An answer that came while the connection was lost was made to be spoken, and nobody heard it. The Bot writes it for the chat. */
+  #writeUnheard(callId: string, { heardThrough, selection, persona, mode }: Live): void {
+    const { engine, log } = this.#deps;
+    if (heardThrough === null || engine.view(callId)?.status !== 'idle') return;
+    const last = log.read(callId, heardThrough).findLast((event) => event.kind === 'turn_ended');
+    if (last?.kind !== 'turn_ended' || last.status !== 'completed') return;
+    engine.post(callId, HUNG_UP, randomUUID(), selection, persona, undefined, mode === 'offline' ? mode : undefined, undefined, undefined, undefined, [KEEP_ACTIONS]);
+  }
+
+  isLive = (sessionId: string): boolean => this.#live.has(sessionId);
+
+  hungUp(sessionId: string, turnId: string): string | null {
+    if (!this.#over(this.#mainOf(sessionId))) return null;
+    const events = this.#deps.log.read(sessionId);
+    return events.some((event) => isNote(event) && event.turnId === turnId) ? null : HUNG_UP;
   }
 
   report(callId: string): ReportView {
     const saved = this.#reportOf(callId);
     if (saved !== undefined) return { state: 'ready', text: this.#deps.secrets.redact(saved) };
-    if (!this.#endedIn(callId)) throw new HttpError(404, 'there is no report of this call');
+    if (!this.#over(callId)) throw new HttpError(404, 'there is no report of this call');
     const failed = this.#failed.get(callId);
     if (failed && !this.#writing.has(callId)) return { state: 'failed', reason: failed.reason };
     return { state: 'writing' };
@@ -248,9 +281,11 @@ export class VoiceCalls {
     const parts: string[] = [];
     let room = limitBytes;
     for (const { callId, startedAt, endedAt, text } of calls) {
-      const lines = text === null ? linesOf(this.#whole(callId)) : [];
+      const lines = text === null ? this.#linesOf(callId) : [];
       if (text === null && lines.length === 0) continue;
-      const about = text ?? `Word for word:\n${newest(lines, Math.max(1_000, Math.floor(room / 2)))}`;
+      const results = text === null ? [] : this.#resultsOf(chat, callId);
+      const about = [text ?? `Word for word:\n${newest(lines, Math.max(1_000, Math.floor(room / 2)))}`,
+        ...results.map((result) => `What you wrote in the chat after this call:\n${cut(result, Math.floor(room / 2), ' [cut]')}`)].join('\n\n');
       const part = `Call on ${DAY.format(new Date(startedAt))} (${minutesOf({ startedAt, endedAt })} min)\n${this.#deps.secrets.redact(about)}`;
       room -= Buffer.byteLength(part);
       if (room < 0) break;
@@ -272,7 +307,7 @@ export class VoiceCalls {
     const parts = [
       ...(chat ? [`The written chat before this call, oldest first. It is a record, not a new request:\n${chat}`] : []),
       ...([this.contextOf(parent, limit)].filter((text) => text !== null)),
-      ...(during ? [`This call so far, oldest first. The action for its last request has not finished:\n${newest(linesOf(this.#whole(during)), limit)}`] : []),
+      ...(during ? [`This call so far, oldest first. The action for its last request has not finished:\n${newest(this.#linesOf(during), limit)}`] : []),
     ];
     return parts.length > 0 ? parts.join('\n\n') : null;
   }
@@ -303,9 +338,20 @@ export class VoiceCalls {
 
   /** Everything said in a call, in order, with the questions on its side. */
   #whole(callId: string): AgentEvent[] {
-    const { log, words } = this.#deps;
-    return [callId, ...words.asidesOf(callId)].flatMap((sessionId) => log.read(sessionId)).sort((one, other) => one.seq - other.seq);
+    return this.#sessionsOf(callId).flatMap((sessionId) => this.#deps.log.read(sessionId)).sort((one, other) => one.seq - other.seq);
   }
+
+  #sessionsOf = (callId: string): string[] => [callId, ...this.#deps.words.asidesOf(callId)];
+
+  /** The call that a question on its side belongs to, or the call itself. */
+  #mainOf(sessionId: string): string {
+    const [created] = this.#deps.log.read(sessionId, 0, 1);
+    return (created?.kind === 'session_created' && created.origin.kind === 'call' && created.origin.during) || sessionId;
+  }
+
+  /** What was said, without the note about the hang-up and the answer that there is nothing to add. */
+  #linesOf = (callId: string): string[] =>
+    linesOf(this.#whole(callId).filter((event) => !isNote(event) && !saysNothing(textOf(event))));
 
   #running(callId: string): Live {
     const live = this.#live.get(callId);
@@ -324,6 +370,7 @@ export class VoiceCalls {
     const live = this.#live.get(callId);
     if (!live) return;
     clearTimeout(live.left);
+    live.heardThrough = this.#deps.engine.view(callId)?.lastSeq ?? null;
     live.left = setTimeout(() => void this.end(callId).catch((error: unknown) => this.#deps.logger.error('a call could not end', { error: errorMessage(error) })), this.#deps.leaseMs ?? LEASE_MS).unref();
   }
 
@@ -342,8 +389,11 @@ export class VoiceCalls {
   #changed(sessionId: string): void {
     const { callId, line } = this.#lineOf(sessionId) ?? {};
     if (!callId || !line) {
-      // An approval can outlast its call. The report waits for the action, so that it can tell how it went.
-      if (this.#deps.words.isCall(sessionId) && this.#endedIn(sessionId)) this.#write(sessionId);
+      if (!this.#deps.words.isCall(sessionId)) return;
+      const main = this.#mainOf(sessionId);
+      if (!this.#over(main)) return;
+      this.#deliver(main);
+      this.#write(main);
       return;
     }
     for (const event of this.#deps.log.read(sessionId, line.seen)) {
@@ -383,13 +433,63 @@ export class VoiceCalls {
     if ('turnId' in event && state() !== before) this.#tell(callId, { kind: state(), turnId: event.turnId });
   }
 
-  #endedIn(callId: string): string | undefined {
+  /** Where the chat says that a call is over. */
+  #over(callId: string): Over | undefined {
     return this.#deps.db
-      .prepare<[string, string], string>(`SELECT session_id FROM events WHERE session_id = (SELECT parent FROM chat_tasks WHERE session_id = ? AND call = 1)
+      .prepare<[string, string], Over>(`SELECT session_id AS chat, seq FROM events WHERE session_id = (SELECT parent FROM chat_tasks WHERE session_id = ? AND call = 1)
         AND kind = 'call_ended' AND json_extract(body, '$.callId') = ? LIMIT 1`)
-      .pluck()
       .get(callId, callId);
   }
+
+  #toldOf(chat: string, callId: string): AgentEvent[] {
+    const rows = this.#deps.db
+      .prepare<[string, string], number>(`SELECT seq FROM events WHERE session_id = ? AND kind IN ('call_task', 'call_result') AND json_extract(body, '$.callId') = ? ORDER BY seq`)
+      .pluck()
+      .all(chat, callId);
+    return rows.flatMap((seq) => this.#deps.log.read(chat, seq - 1, 1));
+  }
+
+  #resultsOf = (chat: string, callId: string): string[] => this.#toldOf(chat, callId).flatMap((event) => (event.kind === 'call_result' && event.text ? [event.text] : []));
+
+  /**
+   * Tells the chat which requests of a call are still open now that it is over, and how each one ends. It compares the log
+   * of the call with what the chat already knows, so a crash at any point neither loses a result nor gives it twice.
+   */
+  #deliver(callId: string): void {
+    const { log } = this.#deps;
+    const over = this.#over(callId);
+    if (!over) return;
+    log.transaction(() => {
+      const told = new Set(this.#toldOf(over.chat, callId).flatMap((event) => ('turnId' in event ? [`${event.kind} ${event.turnId}`] : [])));
+      const news = this.#sessionsOf(callId).flatMap((sessionId) => {
+        const events = log.read(sessionId);
+        const [created] = events;
+        const botId = created?.kind === 'session_created' && created.origin.kind === 'call' ? created.origin.botId : undefined;
+        return events.flatMap((started): EventBody[] => {
+          if (started.kind !== 'turn_started') return [];
+          const { turnId } = started;
+          const ended = events.find((event) => event.kind === 'turn_ended' && event.turnId === turnId);
+          if (ended?.kind !== 'turn_ended') return told.has(`call_task ${turnId}`) ? [] : [{ kind: 'call_task', callId, turnId }];
+          // The caller was there when it ended.
+          if (ended.seq < over.seq || told.has(`call_result ${turnId}`)) return [];
+          const said = ended.status === 'completed' ? events.findLast((event) => event.kind === 'assistant_message' && event.turnId === turnId && textOf(event) !== '') : undefined;
+          const text = said ? textOf(said) : '';
+          return [
+            ...(told.has(`call_task ${turnId}`) ? [] : [{ kind: 'call_task' as const, callId, turnId }]),
+            {
+              kind: 'call_result', callId, turnId, status: ended.status, reason: ended.reason, text: saysNothing(text) ? '' : text,
+              ...(botId && { botId }), ...(started.voiceCall === 'offline' && { offline: true as const }),
+            },
+          ];
+        });
+      });
+      if (news.length > 0) log.append(over.chat, news);
+    });
+  }
+
+  /** Whether a request, an approval or a background worker of a call is still open. Its report waits, so that it can tell how that went. */
+  #isBusy = (callId: string): boolean =>
+    this.#sessionsOf(callId).some((sessionId) => this.#deps.engine.view(sessionId)?.status !== 'idle' || this.#deps.hasWorker(sessionId));
 
   #reportOf(callId: string): string | undefined {
     return this.#deps.db
@@ -404,12 +504,13 @@ export class VoiceCalls {
     const [created, ...rest] = log.read(callId);
     if (created?.kind !== 'session_created' || created.origin.kind !== 'call') return words.forget(callId);
     if (!rest.some(({ kind }) => kind === 'turn_started')) return words.forget(callId);
-    if (!this.#endedIn(callId)) log.append(created.origin.parentSessionId, [{ kind: 'call_ended', callId, startedAt: created.at, endedAt }]);
+    if (!this.#over(callId)) log.append(created.origin.parentSessionId, [{ kind: 'call_ended', callId, startedAt: created.at, endedAt }]);
+    this.#deliver(callId);
     this.#write(callId);
   }
 
   #write(callId: string): void {
-    if (this.#abort.signal.aborted || this.#writing.has(callId) || this.#deps.engine.view(callId)?.status !== 'idle') return;
+    if (this.#abort.signal.aborted || this.#writing.has(callId) || this.#isBusy(callId)) return;
     clearTimeout(this.#failed.get(callId)?.timer);
     const work = this.#writeOnce(callId).then(
       () => void this.#failed.delete(callId),
@@ -428,9 +529,9 @@ export class VoiceCalls {
   async #writeOnce(callId: string): Promise<void> {
     const { engine, log, words } = this.#deps;
     if (this.#reportOf(callId) !== undefined) return words.forget(callId);
-    const chat = this.#endedIn(callId);
+    const chat = this.#over(callId)?.chat;
     if (!chat) return;
-    const { text, ...used } = await engine.report(callId, linesOf(this.#whole(callId)), this.#abort.signal);
+    const { text, ...used } = await engine.report(callId, this.#linesOf(callId), this.#abort.signal);
     log.transaction(() => {
       log.append(chat, [{ kind: 'call_report', callId, text }]);
       log.append(callId, [{ kind: 'call_closed', ...used }]);

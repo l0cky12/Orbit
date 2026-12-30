@@ -29,6 +29,19 @@ export function indexMessages(db: Db): void {
   `);
 }
 
+/** What the Bot writes after a call is a message of the chat. What was said in the call is not, and never reaches `events`. */
+export function indexCallResults(db: Db): void {
+  db.exec(`
+    DROP VIEW messages;
+    CREATE VIEW messages AS
+      SELECT seq, session_id, iif(kind = 'turn_started', 'user', 'assistant') AS role, created_at,
+        iif(kind IN ('turn_started', 'call_result'), json_extract(body, '$.text'), (
+          SELECT group_concat(json_extract(value, '$.text'), char(10, 10)) FROM json_each(body, '$.content') WHERE json_extract(value, '$.type') = 'text'
+        )) AS text
+      FROM events WHERE kind IN ('turn_started', 'assistant_message', 'call_result');
+  `);
+}
+
 /* A quoted string is plain text to FTS5, so no word can act as an operator. */
 const matchOf = (query: string) => (query.match(/[^\s"\0]+/g) ?? []).map((word) => `"${word}"*`).join(' ');
 

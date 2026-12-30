@@ -140,11 +140,16 @@ export function fold(events: AgentEvent[]): SessionState {
           state.turn.readOutside = state.readOutside = true;
         }
         break;
+      case 'call_result':
+        // The Bot wrote it, but from pages and files that it read during the call.
+        if (event.text !== '') state.readOutside = true;
+        break;
       case 'chat_pending':
       case 'chat_cancel':
       case 'review_started':
       case 'model_deferred':
       case 'call_ended':
+      case 'call_task':
       case 'call_report':
       case 'call_closed':
         break;

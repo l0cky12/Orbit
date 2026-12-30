@@ -284,7 +284,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     browser: override.meetBrowser ?? meetBrowser({ program: () => chrome.find(true), args: override.browserArgs ?? [], home: config.home, logger, isAllowed: override.isBrowsable ?? isBrowsable }),
   });
   let moved: MovedBots | null = null;
-  const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); meetings?.forget(bot); moved?.forget(bot); } });
+  const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); meetings?.forget(bot); moved?.forget(bot); }, isOnCall: (sessionId) => voiceCalls.isLive(sessionId) });
   // Skydocked Home has no single desktop that owns these settings.
   const appSettings = accountId ? null : new AppSettings({ db, bots: team.roster, secrets });
   if (appSettings) tools.add(appSettingsTools(appSettings));
@@ -340,7 +340,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const index = decisionIndex(db, secrets);
   const cards = pendingCards({ index, drafts: draftCards, log, secrets });
-  const voiceCalls = new VoiceCalls({ db, log, words, engine, secrets, logger, ...override.calls });
+  const voiceCalls = new VoiceCalls({ db, log, words, engine, secrets, logger, hasWorker: (sessionId) => team.hasWorker(sessionId), ...override.calls });
   const server = createApi({ tasks, placeOf: (id) => moved?.placeOf(id) ?? null, home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage: new UsageHistory(db, secrets), skills, availableSkills, pulledSkills, skillAccess, library: new Library(workspace), attachments, browser, chrome, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, config.home, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms, moved ?? undefined), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
   const dispatch = followUps.connect({ engine, log, ready, logger, active: () => !moves.frozen });

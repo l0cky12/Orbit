@@ -26,7 +26,7 @@ export const shortcuts: readonly { readonly title: string; readonly rows: readon
     { label: "Send draft", binds: [["Ctrl Enter", "send"]] },
     { label: "Find in chat", binds: [["Ctrl F", "find"]] },
     { label: "Mark as unread / read", binds: [["Ctrl Alt U", "unread"], ["Ctrl Shift U", "unread"]], joiner: "or" },
-    { label: "Dictate", binds: [["Ctrl D", "dictate"]] },
+    { label: "Dictate, or mute in a call", binds: [["Ctrl D", "dictate"]] },
   ] },
   { title: "Navigation", rows: [
     { label: "Previous / next Bot", binds: [["Alt ↑", "previous"], ["Alt ↓", "next"]], joiner: "/" },

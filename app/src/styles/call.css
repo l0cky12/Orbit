@@ -70,12 +70,17 @@ body:has(.call-island) .dialog:not(.dialog-palette) { top: 60px; }
 .call-island .composer-button { background: transparent; }
 .call-island .composer-button:hover { background: var(--control-hover); }
 .call-island :is(.composer-button, .call-key).is-end { background: var(--record); color: #fff; }
-.call-island :is(.composer-button, .call-key)[aria-pressed="true"] { background: var(--text); color: #000; }
-.call-island .composer-button:disabled, .call-key:disabled { opacity: 0.45; }
+.call-island :is(.call-mute, .call-key)[aria-pressed="true"] { background: var(--text); color: #000; }
+.call-mute { display: flex; align-items: center; justify-content: center; gap: 4px; flex: none; width: 76px; height: 28px; border-radius: 14px; background: rgba(255, 255, 255, 0.1); color: var(--text); font-size: var(--small-size); font-weight: var(--weight-medium); }
+.call-mute:hover { background: rgba(255, 255, 255, 0.16); }
+@container call (max-width: 367px) {
+  .call-mute { width: 28px; }
+  .call-mute span { display: none; }
+}
 .call-review { height: 26px; padding: 0 11px; font-size: var(--small-size); }
 .call-island [data-action="voice-mute"] { position: relative; }
 [data-state="hearing"] [data-action="voice-mute"] { color: var(--text); }
-[data-state="hearing"] [data-action="voice-mute"]::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--text); border-radius: 50%; transform: scale(calc(1 + var(--level) * 0.18)); pointer-events: none; }
+[data-state="hearing"] [data-action="voice-mute"]::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--text); border-radius: inherit; transform: scale(calc(1 + var(--level) * 0.18)); pointer-events: none; }
 
 .call-stage { position: absolute; inset: 0; display: flex; flex-direction: column; animation: call-part-in 240ms 200ms ease-out backwards; }
 .call-stage > header { display: flex; align-items: center; min-height: 56px; padding: 0 10px 0 20px; }

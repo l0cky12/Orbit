@@ -48,7 +48,7 @@ export interface CallTurn {
 export type CallReport = { readonly state: "ready"; readonly text: string } | { readonly state: "writing" } | { readonly state: "failed"; readonly reason: string };
 
 /** What a call is doing, in the words that the user reads. */
-export type CallStatus = "Connecting" | "Listening" | "Hearing you" | "Thinking" | "Speaking" | "Review in chat";
+export type CallStatus = "Connecting" | "Listening" | "Hearing you" | "Thinking" | "Still working" | "Speaking" | "Review in chat";
 
 export interface CallVoice {
   say(sentences: readonly string[]): void;
@@ -71,11 +71,13 @@ interface CallIO {
   fail(error: unknown): void;
 }
 
-const ANSWERS_WITHIN_MS = 90_000;
+const LONG_SILENCE_MS = 90_000;
 
 /** These words alone answer a card or stop an action. They are no question on the side. */
 const ANSWERS_CARD = /^(yes|no|ok|okay|approve|deny|stop|cancel|never ?mind)[.!]?$/i;
 const STOPS_ACTION = /^(please )?(stop|cancel|never ?mind)( (it|that|this))?( please)?[.!]?$/i;
+/** Thanks and goodbyes ask for nothing, so they must not replace work that still runs. */
+const POLITE = /^(?:(?:ok(?:ay)?|all ?right|great|perfect|cool|nice|awesome|sounds good|got it|that['’]?s all(?: for now)?|thanks?(?: a lot| so much)?|thank you(?: so much| very much)?|(?:good)?bye|see you|talk to you)(?: (?:later|soon|then))?[\s,.!-]*)+$/i;
 
 interface Turn {
   readonly id: string;
@@ -94,14 +96,22 @@ export function conversation({ voice, send, status, hangUp, fail: report }: Call
   let closed = false;
   let muted = false;
   let hearing = 0;
+  /** The last words were only polite, so words that go on from them do not belong to the request before them. */
+  let wasPolite = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** The Bot has said nothing for long. agentd tells when an answer fails or the call is over, so silence alone is work. */
+  let isLong = false;
   const fail = (error: unknown) => {
     if (!closed) report(error);
   };
   function watch() {
     clearTimeout(timer);
+    isLong = false;
     if (turn?.state === "thinking" || (turn?.state === "ended" && owner?.state === "thinking")) {
-      timer = setTimeout(() => fail(new Error("The bot stopped responding. Check the conversation before trying again.")), ANSWERS_WITHIN_MS);
+      timer = setTimeout(() => {
+        isLong = true;
+        show();
+      }, LONG_SILENCE_MS);
     }
   }
   const label = (): CallStatus => {
@@ -110,14 +120,17 @@ export function conversation({ voice, send, status, hangUp, fail: report }: Call
     if (turn?.state === "waiting") return "Review in chat";
     if (voice.isBusy) return "Speaking";
     if (states.includes("waiting") && turn?.state === "ended") return "Review in chat";
-    return states.some((state) => state === "thinking" || state === "acting") ? "Thinking" : "Listening";
+    return states.some((state) => state === "thinking" || state === "acting") ? (isLong ? "Still working" : "Thinking") : "Listening";
   };
   const show = () => {
     if (!closed) status(label());
   };
 
-  function hear(said: string, goesOn: boolean) {
+  function hear(said: string, continues: boolean) {
     const last = turn;
+    const goesOn = continues && !wasPolite;
+    wasPolite = POLITE.test(said) && last !== null && last.state !== "ended";
+    if (wasPolite) return;
     // A noise after the sentence, and not another word.
     if (goesOn && said === last?.sentence) return;
     const busy = owner ?? (last?.state === "acting" || last?.state === "waiting" ? { ...last, later: [] } : null);

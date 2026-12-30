@@ -79,7 +79,7 @@ export class Reminders {
   #valid(bot: string, session: string, { source }: Plan): boolean {
     if (!this.options.owns(bot, session)) return false;
     if ('message' in source) {
-      return !!this.#db.prepare(`SELECT 1 FROM events WHERE seq=? AND kind IN ('chat_pending','turn_started','assistant_message')
+      return !!this.#db.prepare(`SELECT 1 FROM events WHERE seq=? AND kind IN ('chat_pending','turn_started','assistant_message','call_result')
         AND (session_id=? OR session_id IN (SELECT session_id FROM chat_tasks WHERE parent=?))`).get(source.message, session, session);
     }
     return !!this.#quote(bot, source);

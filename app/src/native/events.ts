@@ -189,6 +189,8 @@ function callLookup(items: readonly Item[], events: readonly AgentEvent[]) {
   };
 }
 
+const endLabel = ({ status, reason }: { status: string; reason: string }) => (status === "cancelled" ? "Stopped" : `This turn failed. ${reason}`);
+
 export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
   const drafts = new Map<string, TextItem>();
   const items = chat.items.filter(item => {
@@ -285,7 +287,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
           if (owner) approvalOwners.set(event.callId, owner);
           items.push({
             id: event.callId, kind: "approval", at, app: "This computer", icon: about.app, state: "open", title: about.title,
-            detail: visible(JSON.stringify(event.input, null, 2)), rule: about.title, expanded: true, ...(about.pageCall && { pageCall: about.pageCall }),
+            detail: visible(JSON.stringify(event.input, null, 2)), rule: about.title, expanded: true, ...(event.task?.call && event.turnId && { callTurn: event.turnId }), ...(about.pageCall && { pageCall: about.pageCall }),
             ...(about.teammateMessage && { teammateMessage: about.teammateMessage }),
             ...(calendar && { calendar: { account: field("account"), target: field("calendarId") || "primary", start, end, edit } }),
             ...vaultFormFields(event.tool, event.input),
@@ -356,10 +358,30 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         items.push({ id: `call${event.seq}`, kind: "event", icon: "voice", lead: "Call", detail: `${minutes} min`, callId: event.callId });
         break;
       }
+      case "call_task": {
+        const at = items.findLastIndex((item) => item.kind === "event" && item.callId === event.callId);
+        const row = items[at];
+        if (row?.kind !== "event") break;
+        items[at] = { ...row, working: true };
+        active.set(event.turnId, { turnId: event.turnId, messageId: row.id, label: "Working on your call", queued: false });
+        for (const item of items) if (item.kind === "approval" && item.state === "open" && item.callTurn === event.turnId) approvalOwners.set(item.id, event.turnId);
+        turnId = event.turnId;
+        break;
+      }
+      case "call_result": {
+        const request = active.get(event.turnId);
+        active.delete(event.turnId);
+        const at = items.findIndex(({ id }) => id === request?.messageId);
+        const row = items[at];
+        if (row?.kind === "event" && ![...active.values()].some(({ messageId }) => messageId === row.id)) items[at] = { ...row, working: false };
+        if (event.status !== "completed") items.push({ id: `end${event.seq}`, kind: "note", label: endLabel(event) });
+        else if (event.text) items.push({ id: `t${event.seq}`, kind: "text", from: "bot", md: event.text });
+        if (!active.size) status = null;
+        break;
+      }
       case "turn_ended":
         if (event.status !== "completed") {
-          const label = event.status === "cancelled" ? "Stopped" : `This turn failed. ${event.reason}`;
-          items.push({ id: `end${event.seq}`, kind: "note", label });
+          items.push({ id: `end${event.seq}`, kind: "note", label: endLabel(event) });
         }
         active.delete(event.turnId ?? turnId ?? "");
         turnId = null;

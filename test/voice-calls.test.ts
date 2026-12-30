@@ -231,7 +231,7 @@ describe('voice calls', () => {
     expect(filesWith(home, 'gate code is 4719')).toEqual([]);
   });
 
-  it('reports a call that a crash cut off, and never answers it again', async () => {
+  it('reports a call that a crash cut off, and never takes it up as a call again', async () => {
     const home = makeHome();
     const never = gate();
     const before = new Cast(async ({ heard }) => {
@@ -248,13 +248,16 @@ describe('voice calls', () => {
     await until('the second request', () => before.scenes.length === 2);
     await daemon.stop();
 
-    const after = new Cast(() => 'Facts\n- The code is 4719.');
+    const after = new Cast((scene) => (isReport(scene) ? 'Facts\n- The code is 4719.' : 'Noted, in writing.'));
     const next = await startInProcess(home, after);
     const report = () => next.api.call<ReportView>('GET', `/v1/voice-calls/${call.callId}/report`);
     await until('the report', async () => (await report()).state === 'ready');
-    expect(after.scenes.map(isReport)).toEqual([true]);
-    expect(messagesIn(after.scenes[0]!)).toContain('And a second thing.');
-    expect((await new Session(next.api, Ember!.id).events()).filter(({ kind }) => kind === 'call_ended')).toHaveLength(1);
+    // The request that was open is answered in the chat, and then the report is written.
+    expect(after.scenes.map(isReport)).toEqual([false, true]);
+    expect(messagesIn(after.scenes[1]!)).toContain('And a second thing.');
+    const events = await new Session(next.api, Ember!.id).events();
+    expect(events.filter(({ kind }) => kind === 'call_ended')).toHaveLength(1);
+    expect(events.filter(({ kind }) => kind === 'call_result')).toMatchObject([{ status: 'completed', text: 'Noted, in writing.' }]);
     await expect(next.api.call('POST', `/v1/voice-calls/${call.callId}/turns`, { turnId: 'late', text: 'Hello?' })).rejects.toThrow('This call has ended.');
   });
 
@@ -405,11 +408,11 @@ describe('voice calls', () => {
     await until('the words', () => filesWith(home, 'capital of France').length > 0);
     release();
     await daemon.stop();
-    const after = new Cast(() => 'Facts\n- Notes.');
+    const after = new Cast((scene) => (isReport(scene) ? 'Facts\n- Notes.' : 'Noted.'));
     const next = await startInProcess(home, after);
     await until('the report', async () => (await next.api.call<ReportView>('GET', `/v1/voice-calls/${call.callId}/report`)).state === 'ready');
-    expect(after.scenes.map(isReport)).toEqual([true]);
-    expect(messagesIn(after.scenes[0]!)).toContain('The capital of France?');
+    expect(after.scenes.map(isReport)).toEqual([false, false, true]);
+    expect(messagesIn(after.scenes[2]!)).toContain('The capital of France?');
     expect((await new Session(next.api, Ember!.id).events()).filter(({ kind }) => kind === 'call_ended')).toHaveLength(1);
     expect(filesWith(home, 'capital of France')).toEqual([]);
   });
@@ -570,6 +573,236 @@ describe('voice calls', () => {
     expect(ear.said()).toBe('Which color would you like?');
     expect(cast.scenes.at(-1)?.results.join()).toContain('Ask the question aloud');
     await call.end();
+  });
+});
+
+describe('a task that outlives its call', () => {
+  const FULL = '# Lighthouses\n\nBell Rock is the oldest. Fastnet is the tallest.';
+  const isOver = ({ request }: Scene) => request.messages.some(({ role, content }) => role === 'user' && JSON.stringify(content).includes('The user has hung up'));
+  const kindsOf = async (chat: Session) => (await chat.events()).map((event) => ('status' in event ? `${event.kind}:${event.status}` : event.kind));
+  const resultsOf = async (chat: Session) => (await chat.events()).flatMap((event) => (event.kind === 'call_result' ? [event] : []));
+  const resultIn = (chat: Session, count = 1) => until(`${count} results in the chat`, async () => {
+    const results = await resultsOf(chat);
+    return results.length >= count && results;
+  });
+  /** Reads `notes`, and then answers in full only when it knows that nobody listens any more. */
+  type Said = string | { tool: string; input: unknown };
+  const researcher = (scene: Scene): Said => {
+    if (isReport(scene)) return 'Actions taken\n- Read the notes.';
+    if (scene.results.length === 0 && !scene.request.messages.some(({ role }) => role === 'assistant')) return { tool: 'read_file', input: { path: 'notes' } };
+    return isOver(scene) ? FULL : 'Bell Rock. Want more?';
+  };
+
+  async function working(play: (scene: Scene) => Said | Promise<Said> = researcher, options: Parameters<typeof startInProcess>[2] = {}) {
+    const { release, reads } = heldRead(false);
+    const cast = new Cast(play);
+    const home = makeHome();
+    const { api, daemon } = await startInProcess(home, cast, options);
+    const { Ember } = await enlist(api, 'Ember');
+    const chat = Ember!;
+    const call = await begin(api, chat);
+    const ear = listen(daemon, call.callId);
+    await call.say(`Compare the lighthouses, ${PHRASE}`, undefined, 'research');
+    await until('the action', () => ear.updates.some(({ kind }) => kind === 'acting'));
+    return { release, reads, cast, home, api, daemon, chat, call, ear };
+  }
+
+  it('lets a result with text from outside change no setting without a card', async () => {
+    const asked = 'Use the dark theme.';
+    const isChat = ({ request }: Scene) => JSON.stringify(request.messages.at(-1)).includes(asked);
+    const { release, api, chat, call } = await working((scene) => (isChat(scene) ? { tool: 'change_setting', input: { change: { setting: 'theme', value: 'dark' } } } : researcher(scene)));
+    await api.call('POST', '/v1/desktop/settings', { shown: { primaryBot: null, pinnedBots: [], theme: 'light', accent: 'Blue', density: 'cozy', sendKey: 'enter', sound: true, notifications: true }, done: [] });
+    await call.end();
+    release();
+    await call.written();
+    expect((await chat.send(asked)).approvals).toMatchObject([{ tool: 'change_setting' }]);
+  });
+
+  it('finishes after the caller hangs up, and gives the chat the full result once', async () => {
+    const { release, reads, home, api, chat, call } = await working();
+    const push = `/v1/notifications/devices/${randomUUID()}`;
+    await api.call('PUT', push, { showPreview: true });
+    await call.end();
+    expect((await chat.events()).slice(-2)).toMatchObject([{ kind: 'call_ended', callId: call.callId }, { kind: 'call_task', callId: call.callId, turnId: 'research' }]);
+    expect((await chat.view()).status).toBe('running');
+    release();
+    await call.written();
+    expect(await kindsOf(chat)).toEqual(['session_created', 'tool_call', 'tool_started', 'call_ended', 'call_task', 'tool_result:ok', 'call_result:completed', 'call_report']);
+    expect(await resultsOf(chat)).toMatchObject([{ turnId: 'research', text: FULL }]);
+    expect(reads()).toBe(1);
+    expect((await chat.view()).status).toBe('idle');
+    const [result] = await resultsOf(chat);
+    expect(await api.call('GET', '/v1/search?query=Fastnet')).toMatchObject({ hits: [{ sessionId: chat.id, seq: result!.seq, role: 'assistant' }], total: 1 });
+    // What the caller said stays out of everything that reads the log.
+    expect(filesWith(home, PHRASE)).toEqual([]);
+    expect(await api.call('GET', '/v1/search?query=walrus')).toEqual({ hits: [], total: 0 });
+    expect(await api.call('POST', `${push}/collect`, {})).toMatchObject({ waiting: [{ message: { kind: 'reply', sessionId: chat.id, body: '# Lighthouses Bell Rock is the oldest. Fastnet is the tallest.' } }] });
+  });
+
+  it('writes the answer again in full when the caller hangs up while it is spoken', async () => {
+    const never = gate();
+    const cast = new Cast(async (scene) => {
+      if (isReport(scene)) return 'Facts';
+      if (isOver(scene)) return FULL;
+      scene.write('Bell Rock. Want');
+      await never.opened;
+      return 'never';
+    });
+    const { api, daemon } = await startInProcess(makeHome(), cast);
+    const { Ember } = await enlist(api, 'Ember');
+    const call = await begin(api, Ember!);
+    const ear = listen(daemon, call.callId);
+    await call.say('Compare the lighthouses');
+    await until('the first sentence', () => ear.said() !== '');
+    await call.end();
+    expect(await resultIn(Ember!)).toMatchObject([{ status: 'completed', text: FULL }]);
+  });
+
+  it('adds nothing to the chat when the last words were only a goodbye', async () => {
+    const { release, chat, call, cast } = await working((scene) => (isOver(scene) && !isReport(scene) ? 'NOTHING' : researcher(scene)));
+    await call.end();
+    release();
+    expect(await resultIn(chat)).toMatchObject([{ status: 'completed', text: '' }]);
+    await call.written();
+    const transcript = messagesIn(cast.scenes.find(isReport)!);
+    expect(transcript).toContain('Compare the lighthouses');
+    expect(transcript).not.toMatch(/NOTHING|has hung up/);
+  });
+
+  it('goes on after a lost connection', async () => {
+    const { release, chat, ear } = await working(researcher, { calls: { leaseMs: 100 } });
+    ear.hangUp();
+    await until('the end of the call', async () => (await kindsOf(chat)).includes('call_task'));
+    release();
+    expect(await resultIn(chat)).toMatchObject([{ status: 'completed', text: FULL }]);
+  });
+
+  it('writes an answer in full that came while the connection was lost, unless the caller came back for it', async () => {
+    const lost = await working((scene) => (isReport(scene) ? 'Facts' : messagesIn(scene).includes('The user has hung up') ? FULL : researcher(scene)), { calls: { leaseMs: 1_500 } });
+    lost.ear.hangUp();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    lost.release();
+    expect(await resultIn(lost.chat)).toMatchObject([{ status: 'completed', text: FULL }]);
+    await lost.call.written();
+    expect(lost.reads()).toBe(1);
+    expect(messagesIn(lost.cast.scenes.find(isReport)!)).not.toContain('has hung up');
+  });
+
+  it('gives no result for an answer that the caller came back to hear', async () => {
+    const { release, daemon, chat, call, ear, cast } = await working(researcher, { calls: { leaseMs: 5_000 } });
+    const last = ear.updates.at(-1)!.n;
+    ear.hangUp();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    release();
+    await until('the spoken answer', () => cast.scenes.length === 2);
+    const again = listen(daemon, call.callId, last);
+    await call.done(again);
+    await call.end();
+    await call.written();
+    expect(await resultsOf(chat)).toEqual([]);
+  });
+
+  it('goes on after a new call in the same chat', async () => {
+    const { release, api, chat, call } = await working();
+    const next = await begin(api, chat);
+    release();
+    expect(await resultIn(chat)).toMatchObject([{ callId: call.callId, status: 'completed', text: FULL }]);
+    await next.end();
+  });
+
+  it.each(['live', 'over'])('goes on after the daemon restarts during a call that is %s', async (call) => {
+    const first = await working();
+    if (call === 'over') await first.call.end();
+    first.release();
+    await first.daemon.stop();
+    const cast = new Cast(researcher);
+    const { api } = await startInProcess(first.home, cast);
+    const chat = new Session(api, first.chat.id);
+    expect(await resultIn(chat)).toMatchObject([{ turnId: 'research', status: 'completed', text: FULL }]);
+    await until('the report', async () => (await kindsOf(chat)).includes('call_report'));
+    const kinds = await kindsOf(chat);
+    expect(kinds.filter((kind) => /^call_(ended|task|result)/.test(kind))).toEqual(['call_ended', 'call_task', 'call_result:completed']);
+    expect(kinds.filter((kind) => kind === 'tool_call')).toHaveLength(1);
+  });
+
+  it('stops from the chat, and says so there', async () => {
+    const { release, api, chat, call, cast } = await working();
+    await call.end();
+    const stopped = api.call('POST', `/v1/sessions/${chat.id}/stop`, { turnId: 'research' });
+    await resultIn(chat);
+    release();
+    expect(await stopped).toEqual({ result: 'stopped' });
+    expect(await resultIn(chat)).toMatchObject([{ turnId: 'research', status: 'cancelled', text: '' }]);
+    expect((await chat.view()).status).toBe('idle');
+    expect(cast.scenes.filter((scene) => !isReport(scene))).toHaveLength(1);
+  });
+
+  it('answers a question on the side as well', async () => {
+    const held = gate();
+    const { release, chat, call } = await working(async (scene) => {
+      if (isReport(scene) || !scene.request.messages.some(({ content }) => JSON.stringify(content).includes('capital'))) return researcher(scene);
+      if (!isOver(scene)) await held.opened;
+      return 'Paris.';
+    });
+    await call.aside('The capital of France?', 'aside');
+    await call.end();
+    release();
+    const results = await resultIn(chat, 2);
+    expect(Object.fromEntries(results.map(({ turnId, text }) => [turnId, text]))).toEqual({ research: FULL, aside: 'Paris.' });
+  });
+
+  it('keeps words that arrive just before the caller hangs up', async () => {
+    const cast = new Cast((scene) => (isReport(scene) ? 'Facts' : isOver(scene) ? FULL : 'Bell Rock.'));
+    const { api } = await startInProcess(makeHome(), cast);
+    const { Ember } = await enlist(api, 'Ember');
+    const call = await begin(api, Ember!);
+    await Promise.all([call.say('Hello'), call.say('Compare the lighthouses', undefined, 'last'), call.end()]);
+    expect((await resultIn(Ember!)).at(-1)).toMatchObject({ turnId: 'last', status: 'completed' });
+  });
+
+  it('gives later messages the full result', async () => {
+    const { release, api, chat, call, cast } = await working();
+    await call.end();
+    release();
+    await call.written();
+    await typed(api, chat, 'Make it shorter');
+    expect(messagesIn(cast.scenes.at(-1)!)).toContain('Fastnet is the tallest.');
+    const [result] = await resultsOf(chat);
+    const scenes = cast.scenes.length;
+    await api.call('POST', `/v1/sessions/${chat.id}/messages?concurrent=1&replyTo=t${result!.seq}`, { turnId: 'reply', text: '> Bell Rock\n\nWhen was it built?' });
+    await until('the reply', () => cast.scenes.length > scenes);
+    expect(messagesIn(cast.scenes.at(-1)!)).toContain('Fastnet is the tallest.');
+  });
+
+  it.each(['live', 'over'])('brings back what a background worker found when it ends during a call that is %s', async (state) => {
+    const held = gate();
+    const cast = new Cast(async (scene) => {
+      if (isReport(scene)) return 'Facts';
+      if (scene.heard.includes('Anything else?')) return 'No.';
+      if (scene.heard.includes('dig deep')) {
+        await held.opened;
+        return 'Bell Rock wins.';
+      }
+      if (scene.heard.includes('Bell Rock wins.')) return messagesIn(scene).includes('Compare the lighthouses') ? FULL : 'What was this about?';
+      return scene.results.length > 0 ? 'I started on it.' : { tool: 'spawn_subagent', input: { title: 'Dig', task: 'dig deep' } };
+    });
+    const { api, daemon } = await startInProcess(makeHome(), cast);
+    const { Ember } = await enlist(api, 'Ember');
+    const call = await begin(api, Ember!);
+    const ear = listen(daemon, call.callId);
+    await call.say('Compare the lighthouses');
+    await call.done(ear);
+    if (state === 'live') {
+      held.open();
+      await until('the end of the worker', async () => (await api.call<{ subagents: { status: string }[] }>('GET', `/v1/subagents?session=${Ember!.id}`)).subagents[0]?.status === 'completed');
+      await call.say('Anything else?');
+      await call.done(ear, 2);
+    }
+    await call.end();
+    held.open();
+    expect(await resultIn(Ember!)).toMatchObject([{ callId: call.callId, status: 'completed', text: FULL }]);
+    await call.written();
+    expect((await kindsOf(Ember!)).at(-1)).toBe('call_report');
   });
 });
 

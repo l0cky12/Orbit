@@ -37,6 +37,15 @@ test('follows one call from the question to the result', () => {
   ]);
 });
 
+test('shows the work from a desktop call, and then its result', () => {
+  const task = { kind: 'call_task', callId: 'call', turnId: 'spoken' };
+  const working = addEvents(emptyTranscript, events(task));
+  expect([statusOf(working), working.turnId, working.entries]).toEqual(['Working on your call', 'spoken', []]);
+  const result = { kind: 'call_result', callId: 'call', turnId: 'spoken', status: 'completed', reason: '', text: 'Bell Rock.' };
+  const done = addEvents(emptyTranscript, events(task, result));
+  expect([statusOf(done), done.entries]).toMatchObject([null, [{ kind: 'assistant', text: 'Bell Rock.' }]]);
+});
+
 test('keeps what the chat and the activity log show', () => {
   const transcript = addEvents(emptyTranscript, approved);
   expect(transcript).toMatchObject({ title: 'Notes', turnId: null, lastSeq: 10, selection: { provider: 'claude-cli', model: 'opus' } });
