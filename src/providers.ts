@@ -88,6 +88,10 @@ export class Providers {
     this.#override = override;
   }
 
+  defaultAccount(provider: string): string | undefined {
+    return this.#accounts.list(provider).find((account) => account.isDefault)?.id;
+  }
+
   resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider {
     if (voiceCall === 'offline') {
       const config = selection ? this.#selected(selection) : this.#config;

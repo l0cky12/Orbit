@@ -40,7 +40,7 @@ export type EventBody =
   | { kind: 'segment_started'; packRevision?: string; skillRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; summaryCall?: ModelCall; memory?: string; offline?: true }
   | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall; userStarted?: true; assisted?: true; /** A cloud computer runs it, never this daemon. */ isRemote?: true }
   | { kind: 'turn_steered'; turnId: string; text: string }
-  | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason } & ModelCall
+  | { kind: 'assistant_message'; turnId: string; providerAccount?: string; content: AssistantBlock[]; stopReason: StopReason } & ModelCall
   | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; computer?: import('./boxes/types.js').Target; revision?: string; policyReason?: string; review?: import('./permissions.js').Review; access: 'safe' | 'needs_approval' | 'rejected' }
   | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string; form?: AppForm }
   | { kind: 'approval_decided'; turnId: string; callId: string; decision: Decision; note: string }
@@ -329,7 +329,18 @@ export class EventLog {
     return rows.map((row) => ({ ...row, body: words.get(row.seq) ?? row.body }));
   }
 
-  /** The only merged read. Engine replay always uses read(), scoped to a single session. */
+  /** A bounded look back from submission time, even if this task waited for a model slot. */
+  recentChat(origin: Extract<SessionOrigin, { kind: 'task' }>, before: number): AgentEvent[] {
+    const rows = this.#db.prepare<[number, number, string, string | null], Row>(`
+      SELECT e.seq, e.session_id, e.body, e.created_at
+      FROM events e CROSS JOIN chat_tasks t ON t.session_id=e.session_id
+      WHERE e.seq>=? AND e.seq<? AND t.parent=? AND t.bot IS ? AND t.call=0
+        AND e.kind IN ('session_created','turn_started','turn_steered','assistant_message','tool_call','turn_ended')
+      ORDER BY e.seq`).all(before - 256, before, origin.parentSessionId, origin.botId ?? null);
+    return this.#load(rows);
+  }
+
+  /** Engine replay always uses read(), scoped to a single session. */
   readChat(root: string, after = 0, limit = -1): AgentEvent[] {
     const rows = this.#db.prepare<[string,string,number,number], Row>(`
       SELECT seq,session_id,body,created_at FROM events

@@ -236,6 +236,48 @@ export function directRequest(events: AgentEvent[]): string {
 
 const FORMAT_ANSWER = /^(?:please )?(?:rewrite|reformat|format|turn|put|convert|make) (?:that|this|the|your) (?:(?:previous|last) )?(?:answer|reply|response) (?:as|into|in) (?:(?:a|one|two|three|four|five|\d+) )?(?:bullets?|bullet points?|numbered list|table|paragraphs?|sentences?)[.!]?$/i;
 
+// A new task can see finished dialogue, never the state that produced it. Require
+// the session start in the window so we know its account and full tool history.
+export function recentDialogue(events: AgentEvent[], provider: string, account: string): Message[] {
+  type Exchange = { id: string; text: string; account?: string | undefined; answer?: string };
+  const sessions = new Map<string, { selection: Selection | undefined; turn?: Exchange }>();
+  const excerpt = (text: string) => cut(text.trim(), 600, '…');
+  const messages: Message[] = [];
+  for (const event of events) {
+    const id = event.sessionId;
+    if (event.kind === 'session_created') {
+      sessions.set(id, { selection: event.selection });
+      continue;
+    }
+    const session = sessions.get(id);
+    if (!session) continue;
+    if (event.kind === 'turn_started') {
+      const selection = event.selection ?? session.selection;
+      if (!event.userStarted || event.from || event.card || event.voiceCall || event.assisted || event.isRemote ||
+          ATTACHED_FILE.test(event.text) || (selection && selection.provider !== provider)) {
+        sessions.delete(id);
+      } else {
+        session.turn = { id: event.turnId, text: excerpt(event.text), account: selection?.account };
+      }
+      continue;
+    }
+    const turn = session.turn;
+    if (!turn || !('turnId' in event) || event.turnId !== turn.id) continue;
+    if (event.kind === 'assistant_message' && event.provider === provider && (event.providerAccount ?? turn.account) === account &&
+        event.stopReason === 'end_turn' &&
+        !event.content.some(isToolUse) && turn.answer === undefined) {
+      turn.answer = excerpt(event.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join(''));
+    } else if (event.kind === 'turn_ended' && event.status === 'completed' && turn.text && turn.answer) {
+      messages.push({ role: 'user', content: [{ type: 'text', text: turn.text }] },
+        { role: 'assistant', content: [{ type: 'text', text: turn.answer }] });
+      delete session.turn;
+    } else {
+      sessions.delete(id);
+    }
+  }
+  return messages.slice(-16);
+}
+
 export function buildConversation(events: AgentEvent[], through = Infinity, { instructions: withInstructions = true } = {}): { system: string; tools: ToolSpec[]; messages: Message[] } {
   const segment = events.findLast((event) => event.kind === 'segment_started');
   if (!segment) throw new Error('session has no segment');
