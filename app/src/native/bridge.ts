@@ -631,8 +631,9 @@ export const shell = {
 
   capturedRegion: () => invoke<Region | null>("captured_region"),
   capturedPicture: () => invoke<ArrayBuffer>("captured_picture"),
-  startComputerUse: (draft: string, selection: Selection, directDesktop: boolean) =>
-    invoke<string>("start_computer_use", { draft, selection, directDesktop }),
+  startComputerUse: (draft: string, selection: Selection, directDesktop: boolean,
+    chat?: { botId: string; sessionId: string; requestId: string; target?: string }) =>
+    invoke<string>("start_computer_use", { draft, selection, directDesktop, ...(chat && { chat }) }),
   showPointAndChat: () => invoke<void>("show_point_and_chat"),
   askAboutScreen: (question: { question: string; image: { mediaType: string; data: string }; selection?: Selection }) =>
     invoke<unknown>("ask_about_screen", { question }),

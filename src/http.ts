@@ -802,6 +802,20 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       },
     ],
     ['GET', '/v1/routines/:id/runs', (request) => ok({ runs: routines.runs(known(routines.get(param(request, 'id'))).id) })],
+    ['POST', '/v1/computer-use/check', async (request) => {
+      const { selection, sessionId } = await request.body(z.strictObject({ selection: providers.selection, sessionId: z.string().min(1).max(200) }));
+      const chat = engine.view(sessionId);
+      if (home || !chat || chat.origin.kind !== 'chat' || placeOf(sessionId) || chat.status !== 'idle') {
+        throw new HttpError(409, 'Computer Use needs an idle local Bot chat.');
+      }
+      // Resolve locally before any capture. This does not call the model or confer input rights.
+      try {
+        providers.resolve(selection);
+      } catch (error) {
+        throw new HttpError(400, errorMessage(error));
+      }
+      return ok({ ready: true });
+    }],
     [
       'POST',
       '/v1/computer-use/plan',

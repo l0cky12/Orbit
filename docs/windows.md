@@ -10,6 +10,10 @@ Closing the window normally puts Skydocked in the notification area. Right-click
 
 Experimental desktop control requires a registered 64-bit Python 3.11 through 3.14 installation from python.org. Install Pillow with `python -m pip install Pillow` in that interpreter. Skydocked checks your user installations before system installations and prefers the newest supported version in each group.
 
+In a local Bot's main chat, type a task such as “Open Firefox and search for the train timetable” and press **Send**. Check the proposed target and model. **Start once** shares screenshots of all monitors and up to 20 eligible window titles with that model, and allows hands-free input for this draft. **Cancel** keeps the draft without sharing. A plain information request uses normal chat tools. No desktop permission is saved. The optional leading `$cua-driver` shows that this build has no driver adapter and offers the native controller separately.
+
+The experimental Windows route recognizes common English requests. It can bring an existing supported window forward or request a single launch from a known installation location. For a GUI-only request, open the app first. Browser searches use a separate tab. If Skydocked cannot identify the selected tab or distinguish matching windows, it stops. See [the verification limits](computer-use/README.md#send-a-task-in-windows-chat).
+
 Choose a local Bot and vision model, close sensitive content on every monitor and type a task. **+ → Start Computer Use** immediately shares desktop screenshots and eligible window titles and allows hands-free input. For per-input review use **Settings → Computer Use → Open Computer Use** with the draft in place. The Windows option shares the whole desktop. Use **Stop** or Ctrl+Alt+Escape to end it.
 
 [Watch the Win32 test under Wine](computer-use/desktop/windows.mp4). The test used Windows Python, Notepad and WordPad on Linux. Native Windows 11, the installer and modern Windows app frameworks still need validation. See [controls and limitations](computer-use/README.md#work-across-apps).

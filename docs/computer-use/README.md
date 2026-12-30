@@ -10,6 +10,14 @@
 4. For a narrower scope or input review, go to **Settings → Computer Use → Open Computer Use** instead. Windows asks to share the desktop for the current draft and review each input. On Linux choose a shared Chrome tab or a compatible X11 window and press **Start session**, or select **Entire desktop** and press **Start with review**. Check the point, text or shortcut before pressing **Allow once**. Do not approve requests for credentials or security prompts.
 5. Use **Pause**, **Resume** or **Stop** on the control strip. Desktop input pauses on detected human activity. Use Ctrl+Alt+Escape on X11 and Windows or the configured emergency shortcut on Hyprland. For a shared tab, use the page indicator to resume or Chrome's debugger bar to cancel. Start again to change scope.
 
+## Send a task in Windows chat
+
+After onboarding, use the main window with a local Bot and an available vision model. Type the action and the name of the app, then press **Send**. For instance, “In Paint, draw a tree” offers **Start once**. Check the draft, model, and full-desktop warning before starting. You can still choose review in Settings. Keep attachments and quoted replies separate. A pending start expires when you change the draft, Bot or model. Starting a new task requires a fresh choice.
+
+Skydocked saves the task and final report in the local chat view. It does not put the screenshots or input history into the chat or send the report back to the ordinary agent. Check the application itself before relying on a model report. The chat classifier uses English phrases and can miss unusual wording. A leading `$cua-driver` asks for a driver that this build cannot invoke. Review the separately labeled native alternative only if you want to switch methods.
+
+The Windows chat controller recognizes Helium, Chrome, Edge, Firefox, Notepad, Calculator and Paint at known paths. It checks process identity, the window handle and focus, plus a selected tab ID from Windows UI Automation in supported browsers. Browser searches require a fresh tab. A GUI-only request needs an open window. Some Windows app packages, custom installation paths, inaccessible tabs and duplicate windows can prevent control. A named target restricts input to that window. **Capture is still full desktop**. Do not use this for private material, transactions, credentials or system prompts. A working model, focus, input delivery and final state in each modern Windows application still require live verification.
+
 ## Work across apps
 
 Open the applications you need and leave their windows unminimized. X11 and Windows desktop sessions send screenshots of all monitors and up to 20 eligible window titles to the selected model, including titles of covered windows. Keep private apps closed. The model can request a window by its position in this list. Skydocked checks the title and local window identity again, verifies foreground activation and takes another screenshot before the next step. The window IDs stay local. Chrome tab and single-window shares never provide this list or accept app switches.
@@ -79,7 +87,7 @@ The local Tauri main window launches one Python controller. On X11 a helper crea
 
 The model receives the goal, screenshot, eligible window titles on X11 and Windows desktop shares, accessible control labels when available, and up to 12 recent action descriptions including typed text. Hosted providers receive that data and may retain it. Skydocked does not add it to a conversation or a persistent action log. CLI providers can stage an image in a temporary file. The provider's own logging rules still apply.
 
-Skydocked takes an observation before each decision and compares another local frame before acting. A resize or changed pointer target discards the proposal. Keyboard actions use a whole-screen comparison. Animation can cause retries, especially with keyboard actions. The next observation lets the model check the result. A model report is not independent proof of success. The controller stops at 32 decisions or before a third consecutive identical input.
+Skydocked takes an observation before each decision and compares another local frame before acting. A resize or changed pointer target discards the proposal. Keyboard actions use a whole-screen comparison. Animation can cause retries, especially with keyboard actions. The next observation lets the model check the result. A model report is not independent proof of success. The controller stops at 32 decisions, before a consecutive duplicate click, drag, shortcut or text entry, or before a third identical movement or scroll.
 
 ## Reproduce the checks
 

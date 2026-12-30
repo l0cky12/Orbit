@@ -6,6 +6,7 @@ import json
 import math
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -14,6 +15,8 @@ import unicodedata
 from PIL import Image, ImageDraw, ImageGrab
 
 from .controller import Stopped, run
+from . import windows_apps
+from .window_identity import selected_tab
 
 user = c.WinDLL("user32", use_last_error=True)
 gdi = c.WinDLL("gdi32", use_last_error=True)
@@ -136,6 +139,14 @@ class Paused(RuntimeError):
 
 class Desktop:
     def __init__(self, hands_free):
+        self.bound = None
+        self.chat = False
+        self.tab = None
+        self.observed = None
+        self.expected_text = None
+        self.editor = None
+        self.typed = False
+        self.fresh_tab = False
         self.hands_free = hands_free
         self.paused = False
         self.reviewing = False
@@ -255,20 +266,24 @@ class Desktop:
 
     def capture(self):
         self.check()
+        if self.bound:
+            self.verify_window()
         self.captured_focus = keyboard_target()
+        self.captured_identity = self.identity() if self.chat else None
         frame = ImageGrab.grab(all_screens=True)
         if frame.size != self.bounds[2:]:
             raise RuntimeError("Display size changed.")
         return frame
 
-    def apps(self):
+    def apps(self, *, include_minimized=False):
         found = []
 
         @c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
         def collect(hwnd, _):
             try:
                 name = title(hwnd)
-                if name and user.IsWindowVisible(hwnd) and not user.IsIconic(hwnd) and not protected(hwnd):
+                if (name and user.IsWindowVisible(hwnd) and (include_minimized or not user.IsIconic(hwnd))
+                        and not protected(hwnd) and (not self.bound or (hwnd, pid(hwnd)) == self.bound)):
                     cloaked = w.DWORD()
                     c.windll.dwmapi.DwmGetWindowAttribute(hwnd, 14, c.byref(cloaked), 4)
                     if not cloaked.value:
@@ -280,8 +295,101 @@ class Desktop:
         require(user.EnumWindows(collect, 0))
         return found
 
+    def verify_window(self):
+        hwnd, process = self.bound
+        if self.foreground() != hwnd or pid(hwnd) != process:
+            raise RuntimeError("The approved window lost focus. Check the app before continuing.")
+        if self.tab is not None and selected_tab(hwnd) != self.tab:
+            raise RuntimeError("The selected tab changed. No further input sent.")
+        self.check()
+
+    def prepare(self, name, goal):
+        self.chat = True
+        if not name:
+            return
+        self.bound = windows_apps.resolve(name, lambda: self.apps(include_minimized=True), self.check, self.wait, goal)
+        hwnd, process = self.bound
+        self.check()
+        if pid(hwnd) != process or protected(hwnd):
+            raise RuntimeError("The selected app changed.")
+        if user.IsIconic(hwnd):
+            user.ShowWindow(hwnd, 9)  # SW_RESTORE
+        self.focus_app(self.bound)
+        if name in windows_apps.BROWSERS:
+            self.tab = selected_tab(hwnd)
+            if re.search(r"\b(search|look up|find|go to|visit|navigate|browse|new tab)\b", goal, re.I):
+                # Keep the original tab untouched. Do not continue until a different one is selected.
+                before = self.tab
+                self.observed_focus = keyboard_target()
+                self.keyboard({"kind": "key", "keys": ["Control", "t"]})
+                self.wait(.6)
+                self.tab = selected_tab(hwnd)
+                if self.tab == before:
+                    raise RuntimeError("Could not confirm a new tab. Check the browser before continuing.")
+                self.fresh_tab = True
+        elif name == "Notepad" and re.search(r"\bblank\b", goal, re.I):
+            self.tab = selected_tab(hwnd)
+            self.editor = keyboard_target()
+            if self.document_text() != "":
+                raise RuntimeError("The selected Notepad document is not blank.")
+            exact = re.search(r"\btype exactly\s+[“\x22]?(.+?)[”\x22]?\s+once\b", goal, re.I)
+            if exact:
+                self.expected_text = exact[1]
+        self.verify_window()
+
+    def document_text(self):
+        top, child = keyboard_target()
+        kind = c.create_unicode_buffer(80)
+        user.GetClassNameW(child, kind, len(kind))
+        if ((top, child) != self.editor or top != self.bound[0] or user.GetAncestor(child, 2) != top
+                or not kind.value.lower().startswith(("richedit", "edit"))):
+            raise RuntimeError("Cannot confirm the focused Notepad editor.")
+        text = c.create_unicode_buffer(258)
+        count = c.c_size_t()
+        require(user.SendMessageTimeoutW(w.HWND(child), 0xD, len(text), text, 2, 500, c.byref(count)))
+        return text.value
+
+    def confirm_input(self, action):
+        if not (self.typed and self.expected_text and action["kind"] == "type"):
+            return None
+        # WM_CHAR is asynchronous. Read back only the exact previously blank editor.
+        # An uncertain result is terminal. Never try typing the phrase again.
+        self.verify_window()
+        if self.document_text() != self.expected_text:
+            raise RuntimeError("I could not verify the exact text. Check Notepad before retrying.")
+        self.verify_window()
+        return "Verified the exact requested text once in the previously blank Notepad editor. I did not save it."
+
+    def verify_action(self, action):
+        if not self.chat:
+            return
+        if self.bound:
+            self.verify_window()
+        if self.observed != self.identity():
+            raise RuntimeError("The active window, title or focused control changed. No further input sent.")
+        if not windows_apps.allowed(action):
+            raise RuntimeError("That action is outside the supported GUI controls.")
+        if self.expected_text is not None:
+            if self.typed:
+                if self.document_text() != self.expected_text:
+                    raise RuntimeError("Could not verify the exact text. Check Notepad before retrying.")
+                if action["kind"] != "done":
+                    raise RuntimeError("Text entered once. Stopped before any further input.")
+            elif action["kind"] == "type":
+                if action["text"] != self.expected_text or self.document_text():
+                    raise RuntimeError("The text or blank document did not match the request.")
+                self.typed = True
+            elif action["kind"] not in ("focus", "move"):
+                raise RuntimeError("The requested text has not been verified in Notepad.")
+
+    def identity(self):
+        top, focus = keyboard_target()
+        return top, pid(top) if top else None, focus, title(top) if top else ""
+
     def focus_app(self, identity):
         self.check()
+        if self.bound and self.bound != identity:
+            raise RuntimeError("That window is outside the approved task.")
         hwnd, process = identity
         if pid(hwnd) != process or protected(hwnd) or not user.IsWindowVisible(hwnd) or user.IsIconic(hwnd):
             raise RuntimeError("The selected window is unavailable.")
@@ -335,6 +443,8 @@ class Desktop:
         require(user.PostMessageW(child, message, flags, (p.x & 65535) | ((p.y & 65535) << 16)))
 
     def keyboard(self, action):
+        if self.bound:
+            self.verify_window()
         top = self.foreground()
         active, focus = self.observed_focus
         if top != active or keyboard_target() != self.observed_focus or user.GetAncestor(focus, 2) != top:
@@ -380,7 +490,11 @@ class Desktop:
         dest = point("x", "y")
         child, window = self.target(dest)
         identity = window, pid(window)
+        if self.bound and identity != self.bound:
+            raise RuntimeError("Choose a control inside the approved window.")
         self.move(dest)
+        if self.chat:
+            self.verify_action(action)
         if self.target(dest) != (child, window):
             raise RuntimeError("The pointer target changed.")
         if kind != "move":
@@ -438,6 +552,12 @@ class Desktop:
 
     def plan(self, observation):
         self.observed_focus = self.captured_focus
+        self.observed = self.captured_identity
+        if self.chat and self.observed != self.identity():
+            raise RuntimeError("Focus changed during capture.")
+        if self.tab is not None:
+            state = "A new tab was already opened for this task. " if self.fresh_tab else ""
+            observation["controls"] = [state + "Use only this selected tab. Do not switch or create tabs."]
         emit("plan", observation=observation)
         while self.replies.empty():
             self.wait(.02)
@@ -463,6 +583,12 @@ def main():
                             f"Review each input for this task:\n{goal}", "Skydocked Computer Use", 0x134) != 6:
             raise Stopped()
     desktop = Desktop(direct)
+    if setup.get("chat"):
+        try:
+            desktop.prepare(setup.get("target"), goal)
+        except BaseException:
+            desktop.close()
+            raise
     return run(desktop, desktop, goal, "desktop", desktop.plan, lambda _: [])
 
 

@@ -1,4 +1,4 @@
-use std::process::Stdio;
+use std::{collections::HashSet, process::Stdio, sync::LazyLock};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -13,7 +13,25 @@ use crate::{
     providers::Selection,
 };
 
-static ACTIVE: Mutex<()> = Mutex::const_new(());
+static ACTIVE: LazyLock<Mutex<HashSet<uuid::Uuid>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ChatTask {
+    bot_id: String,
+    session_id: String,
+    request_id: uuid::Uuid,
+    target: Option<String>,
+}
+
+impl ChatTask {
+    fn claim(&self, used: &mut HashSet<uuid::Uuid>, session: &str) -> Result<(), ApiError> {
+        if session != self.session_id || session.is_empty() || !used.insert(self.request_id) {
+            return Err(ApiError::Refused("This chat changed or the request was already handled.".into()));
+        }
+        Ok(())
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "event", rename_all = "camelCase")]
@@ -29,15 +47,20 @@ pub async fn start(
     draft: String,
     selection: Selection,
     direct_desktop: bool,
+    chat: Option<ChatTask>,
 ) -> Result<String, ApiError> {
-    let _active = ACTIVE.try_lock().map_err(|_| ApiError::Busy("Computer Use is already open.".into()))?;
-    if client.sessions.is_home() {
-        return Err(ApiError::Refused("Computer Use needs a local Bot.".into()));
+    let mut used = ACTIVE.try_lock().map_err(|_| ApiError::Busy("Computer Use is already open.".into()))?;
+    client.require_local_controller()?;
+    if window.label() != "main" || (chat.is_some() && (!cfg!(windows) || !direct_desktop)) {
+        return Err(ApiError::Refused("Start Computer Use from the local main window.".into()));
+    }
+    if let Some(task) = &chat {
+        task.claim(&mut used, &client.session_of(&task.bot_id)?)?;
     }
     if direct_desktop || cfg!(windows) {
         window.hide().map_err(|error| ApiError::Refused(error.to_string()))?;
     }
-    let result = run(client, draft, selection, direct_desktop).await;
+    let result = run(client, draft, selection, direct_desktop, chat).await;
     if direct_desktop || cfg!(windows) {
         window.show().map_err(|error| ApiError::Refused(error.to_string()))?;
     }
@@ -66,7 +89,24 @@ fn windows_python() -> Result<std::path::PathBuf, ApiError> {
     Err(ApiError::Refused("Computer Use needs 64-bit Python 3.11–3.14 from python.org and Pillow.".into()))
 }
 
-async fn run(client: &Client, draft: String, selection: Selection, direct_desktop: bool) -> Result<String, ApiError> {
+async fn run(
+    client: &Client,
+    draft: String,
+    selection: Selection,
+    direct_desktop: bool,
+    chat: Option<ChatTask>,
+) -> Result<String, ApiError> {
+    if let Some(task) = &chat {
+        if !client.box_placement().await?.runs_locally(&task.bot_id) {
+            return Err(ApiError::Refused("Computer Use needs a Bot running on this PC.".into()));
+        }
+        client
+            .call(reqwest::Method::POST, "/v1/computer-use/check", Some(json!({ "selection": selection, "sessionId": task.session_id })))
+            .await?;
+        if client.session_of(&task.bot_id)? != task.session_id {
+            return Err(ApiError::Refused("The original chat changed.".into()));
+        }
+    }
     let folder = tempfile::tempdir()?;
     let package = folder.path().join("computer_use");
     std::fs::create_dir(&package)?;
@@ -89,12 +129,18 @@ async fn run(client: &Client, draft: String, selection: Selection, direct_deskto
         .spawn()?;
     let mut input = child.stdin.take().expect("piped stdin");
     let mut events = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
-    let setup = json!({ "draft": draft, "selection": selection, "direct_desktop": direct_desktop });
+    let setup = json!({ "draft": draft, "selection": selection, "direct_desktop": direct_desktop,
+        "chat": chat.is_some(), "target": chat.as_ref().and_then(|task| task.target.as_deref()) });
     input.write_all(format!("{setup}\n").as_bytes()).await?;
     while let Some(line) = events.next_line().await? {
         let event = serde_json::from_str(&line).map_err(|_| ApiError::Refused("Invalid Computer Use event.".into()))?;
         match event {
             Event::Plan { mut observation } => {
+                if let Some(task) = &chat {
+                    if client.session_of(&task.bot_id)? != task.session_id {
+                        return Err(ApiError::Refused("The original chat changed.".into()));
+                    }
+                }
                 observation["selection"] = json!(selection);
                 let response = tokio::select! {
                     // Read the final failed/finished event even if the helper has exited.
@@ -107,17 +153,41 @@ async fn run(client: &Client, draft: String, selection: Selection, direct_deskto
                     }
                 }
             }
-            Event::Finished { message } => return Ok(message),
-            Event::Failed { message } => return Err(ApiError::Refused(message)),
+            Event::Finished { message } => {
+                child.wait().await?;
+                return Ok(message);
+            }
+            Event::Failed { message } => {
+                child.wait().await?;
+                return Err(ApiError::Refused(message));
+            }
         }
     }
     Err(ApiError::Refused("Computer Use closed unexpectedly. Check Python and Pillow, plus GTK on Linux.".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn binds_request_to_one_chat_once() {
+        let mut used = HashSet::new();
+        let task = ChatTask { bot_id: "bot".into(), session_id: "original".into(), request_id: uuid::Uuid::new_v4(), target: None };
+        assert!(task.claim(&mut used, "different").is_err());
+        assert!(task.claim(&mut used, "original").is_ok());
+        assert!(task.claim(&mut used, "original").is_err());
+    }
 }
 
 const SOURCES: &[(&str, &str)] = &[
     ("controller.py", include_str!("../../sidecar/computer_use/controller.py")),
     #[cfg(windows)]
     ("windows.py", include_str!("../../sidecar/computer_use/windows.py")),
+    #[cfg(windows)]
+    ("windows_apps.py", include_str!("../../sidecar/computer_use/windows_apps.py")),
+    #[cfg(windows)]
+    ("window_identity.py", include_str!("../../sidecar/computer_use/window_identity.py")),
     ("session.py", include_str!("../../sidecar/computer_use/session.py")),
     ("tab.py", include_str!("../../sidecar/computer_use/tab.py")),
     ("wayland.py", include_str!("../../sidecar/computer_use/wayland.py")),

@@ -69,6 +69,8 @@ def run(backend, ui, goal, scope, plan, controls):
                         raise RuntimeError("Select an application from the current desktop.")
                     target = apps[index - 1]
                     action = dict(kind="focus", app=index, title=target[1][:160])
+                if action == previous and kind in ("type", "key", "click", "doubleClick", "rightClick", "drag"):
+                    return "Stopped before repeating input. Check the application."
                 if action == previous and repeats >= 1:
                     return "Stopped after two identical actions. Check the application."
                 if kind != "done":
@@ -76,6 +78,8 @@ def run(backend, ui, goal, scope, plan, controls):
                 if ui.checkpoint() or changed(frame, backend.capture(), action):
                     history.append("The screen changed. Nothing was sent. Find the target again.")
                     continue
+                if hasattr(backend, "verify_action"):
+                    backend.verify_action(action)
                 if kind == "done":
                     return "Model report: " + action["message"]
                 repeats = repeats + 1 if action == previous else 0
@@ -89,6 +93,10 @@ def run(backend, ui, goal, scope, plan, controls):
                     backend.perform(action)
                 history.append(json.dumps(action, ensure_ascii=False)[:500])
                 ui.wait(0.35)
+                if hasattr(backend, "confirm_input"):
+                    confirmation = backend.confirm_input(action)
+                    if confirmation:
+                        return confirmation
             except RuntimeError as error:
                 reason = getattr(error, "reason", None)
                 if reason == "stop":
@@ -96,7 +104,6 @@ def run(backend, ui, goal, scope, plan, controls):
                 if reason not in ("pause", "stale"):
                     raise
                 history.append("Interrupted. Check what actually happened before continuing.")
-                previous = None
                 ui.wait(0.25)
         return "Stopped at the 32 step limit. Check the application."
     finally:

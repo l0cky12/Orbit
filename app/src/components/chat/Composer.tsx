@@ -1,4 +1,6 @@
-import { useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
+import { desktopTarget } from "../../core/desktop-intent";
+import { decision, desktopChat, offerDesktop } from "../../ui/desktop-chat";
 import type { Bot } from "../../core/types";
 import { cloudNameOf } from "../../core/voice/config";
 import { cx } from "../../lib/cx";
@@ -55,6 +57,7 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
     else if (setup && !setup.request) submitRoutine(bot, setup, draft);
     else {
       if (setup?.saved && draft.trim()) cancelSetup(bot.id);
+      if (!setup?.request && offerDesktop(bot, draft)) return;
       sendWithFiles(bot.id, draft);
     }
   };
@@ -66,6 +69,7 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
         <button type="button" onClick={() => cancelSetup(bot.id)}>Cancel</button>
       </div>}
       <PendingFiles botId={bot.id} files={files} />
+      <DesktopDecision botId={bot.id} />
       {mode === "idle" && <ChatFollowUpList {...followUps} />}
       {mode === "idle" && followUps.problem && <small className="chat-follow-up-problem" role="alert">{followUps.problem}</small>}
       <form
@@ -82,6 +86,28 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
       </form>
     </>
   );
+}
+
+function DesktopDecision({ botId }: { botId: string }) {
+  const request = useStore(desktopChat, state => state.request);
+  useEffect(() => () => {
+    if (desktopChat.get().request?.botId === botId) decision?.cancel();
+  }, [botId]);
+  if (!request || request.botId !== botId) return null;
+  const { phase, selection } = request;
+  const target = desktopTarget(request.text);
+  return <div className="chat-follow-ups" role="status">
+    {phase === "driver" ? <>
+      <p>This build cannot invoke $cua-driver. No action was taken.</p>
+      <button type="button" className="pill is-quiet" onClick={() => void decision?.prepare()}>Review native Computer Use instead</button>
+    </> : phase === "ready" && selection ? <>
+      <p>Native Computer Use · {target ?? "Desktop"} · One hands-free session for this draft.
+        {target && !/\b(gui|switch to|existing|graphical interface)\b/i.test(request.text) && " Skydocked may open the app if closed."} It can switch windows, click, type and use shortcuts.
+        {" "}{selection.provider} / {selection.model} receives screenshots of all monitors and up to 20 eligible window titles, including covered windows. Close private content first.</p>
+      <button type="button" className="pill is-quiet" onClick={() => void decision?.approve()}>Start once</button>
+    </> : <p>{phase === "running" ? "Computer Use is running. Stop with Ctrl+Alt+Escape." : "Checking this chat and its vision model…"}</p>}
+    {phase !== "running" && <button type="button" className="pill is-bare" onClick={() => decision?.cancel()}>Cancel</button>}
+  </div>;
 }
 
 function Writing({ bot, draft, spelling, wordWrap, dictating, canSend }: {

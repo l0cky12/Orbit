@@ -156,8 +156,8 @@ class ControllerTest(unittest.TestCase):
         self.assertFalse(self.surface.actions)
 
     def test_repeated_action(self):
-        self.assertIn("identical", self.play(self.click, self.click, self.click))
-        self.assertEqual(len(self.surface.actions), 2)
+        self.assertIn("before repeating", self.play(self.click, self.click))
+        self.assertEqual(len(self.surface.actions), 1)
 
     def test_tab_pause_requires_new_frame(self):
         tab = Tab.__new__(Tab)
@@ -167,6 +167,7 @@ class ControllerTest(unittest.TestCase):
                 tab.capture()
         self.assertFalse(tab.has_frame)
 
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "Linux Chrome bridge requires Unix domain sockets")
     def test_chrome_bridge(self):
         with tempfile.TemporaryDirectory() as runtime, patch.dict(os.environ, XDG_RUNTIME_DIR=runtime):
             with self.assertRaisesRegex(RuntimeError, "Skydrop Chrome Extension"):
