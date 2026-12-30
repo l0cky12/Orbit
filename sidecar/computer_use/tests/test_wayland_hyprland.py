@@ -19,7 +19,6 @@ import unittest
 
 from test_wayland_harness import SwayCase
 
-from computer_use import wl_guard
 from computer_use.wayland import Wayland, WaylandError, WaylandInterrupted, WaylandOptions, WaylandUnsupported
 from computer_use.wl_guard import SHORTCUT_ARG, HyprIPC, HyprlandStop, StopChannel
 
@@ -172,17 +171,20 @@ class StopBindTests(unittest.TestCase):
         stop.keep()
         self.assertEqual(len(self.hypr.binds), 1)
 
-    def test_keeps_what_the_person_bound_to_the_same_keys(self):
-        mine = {"modmask": 12, "key": "Escape", "dispatcher": "exec", "arg": "lock", "description": ""}
-        self.hypr.binds = [mine]
-        HyprlandStop(self.conn, self.ipc).close()
-        self.assertIn(mine, self.hypr.binds)
+    def test_adds_its_own_bind_beside_one_of_the_person_and_keeps_theirs(self):
+        # A plain bind to the same shortcut is not enough. It is off in a submap.
+        for dispatcher, arg in (("exec", "lock"), ("global", SHORTCUT_ARG)):
+            mine = {"modmask": 12, "key": "Escape", "dispatcher": dispatcher, "arg": arg, "description": ""}
+            self.hypr.binds = [mine]
+            stop = HyprlandStop(self.conn, self.ipc)
+            self.assertEqual(len(self.hypr.binds), 2)
+            stop.close()
+            self.assertIn(mine, self.hypr.binds)
 
-    def test_refuses_when_the_bind_is_not_accepted_and_says_what_to_add(self):
+    def test_refuses_when_the_bind_is_not_accepted(self):
         self.hypr.accepts_binds = False
-        with self.assertRaises(WaylandUnsupported) as cm:
+        with self.assertRaises(WaylandUnsupported):
             HyprlandStop(self.conn, self.ipc)
-        self.assertIn(wl_guard.SUGGESTED_BIND, str(cm.exception))
 
     def test_refuses_when_the_bind_exists_but_nothing_is_delivered(self):
         self.hypr.on_global = lambda arg: None
@@ -198,17 +200,6 @@ class StopBindTests(unittest.TestCase):
 
 class LuaStopBindTests(StopBindTests):
     lua = True
-
-
-class StaticBindTests(unittest.TestCase):
-    def test_a_line_in_hyprland_conf_still_works_and_stays(self):
-        hypr = FakeHypr()
-        self.addCleanup(hypr.close)
-        hypr.binds = [{"dispatcher": "global", "arg": SHORTCUT_ARG, "modmask": 12, "key": "Escape"}]
-        conn = FakeConn()
-        hypr.on_global = lambda arg: conn.mgr.shortcut.handlers["pressed"](0, 0, 0)
-        HyprlandStop(conn, HyprIPC(hypr.path)).close()
-        self.assertEqual(len(hypr.binds), 1)
 
 
 class IpcSafetyTests(unittest.TestCase):

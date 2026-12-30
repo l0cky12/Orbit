@@ -24,6 +24,8 @@ from computer_use.wayland import (
     WaylandUnsupported,
 )
 from computer_use.wl_guard import StopChannel, SwayIPC
+from computer_use.wl_input import Keyboard
+from computer_use.wl_keys import resolve_key
 
 TOTAL_W, TOTAL_H = 2080, 720
 LEFT_BTN, RIGHT_BTN = 0x110, 0x111
@@ -109,6 +111,55 @@ class SessionTests(unittest.TestCase):
         result = subprocess.run(["dbus-run-session", sys.executable, str(script)], env=env, timeout=90,
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+class SwayShortcutTests(SwayCase):
+    """The stop has to win over whatever the person bound to the same keys, in every binding mode."""
+
+    KEYS = "Ctrl+Mod1+Escape"
+
+    def setUp(self):
+        self.ran = Path(self.sway.dir, "ran")
+        self.addCleanup(self.sway.msg, "reload")
+        self.addCleanup(self.sway.msg, 'mode "default"')
+
+    def start(self) -> Wayland:
+        ipc = SwayIPC(str(next(Path(self.sway.dir).glob("sway-ipc.*.sock"))))
+        w = Wayland(None, options=WaylandOptions(ipc=ipc, socket_path=self.sway.socket))
+        self.addCleanup(w.close)
+        return w
+
+    def press(self):
+        conn = self.sway.connect()
+        keyboard = Keyboard(conn, conn.bind("wl_seat", 5), lambda s: (conn.roundtrip(), time.sleep(s)), lambda: None)
+        keyboard.chord([resolve_key(k) for k in ("Control", "Alt", "Escape")])
+        conn.roundtrip()
+        time.sleep(0.2)
+        conn.close()
+
+    def bound(self, mode: str) -> bool:
+        """Whether anything is still bound to the keys. Removing a binding that is not there fails."""
+        return any('"success": true' in self.sway.msg(f'mode "{mode}" unbindsym {flags} {self.KEYS}')
+                   for flags in ("", "--locked", "--inhibited", "--locked --inhibited"))
+
+    def test_wins_over_a_binding_of_the_person(self):
+        self.sway.msg(f"bindsym {self.KEYS} exec touch {self.ran}")
+        w = self.start()
+        self.press()
+        self.assertEqual(w.interrupted(), "stop")
+        self.assertFalse(self.ran.exists(), "The proof or the stop ran the person's command")
+
+    def test_works_in_another_mode_and_cleans_up_in_both(self):
+        self.sway.msg(f'mode "resize" bindsym {self.KEYS} exec touch {self.ran}')
+        w = self.start()
+        self.sway.msg('mode "resize"')
+        time.sleep(1.1)
+        self.assertNotEqual(w.interrupted(), "stop")
+        self.press()
+        self.assertEqual(w.interrupted(), "stop")
+        self.assertFalse(self.ran.exists())
+        w.close()
+        self.assertEqual([self.bound("default"), self.bound("resize")], [False, False])
 
 
 class PointerTests(WaylandCase):

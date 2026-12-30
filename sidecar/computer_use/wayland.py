@@ -57,6 +57,8 @@ REQUIRED_GLOBALS = (
     "zwp_virtual_keyboard_manager_v1",
     "ext_idle_notifier_v1",
 )
+ONLY_THESE = ("On Wayland, Computer Use supports Hyprland and Sway. "
+              "On other desktops, such as GNOME and KDE Plasma, log in to an X11 session.")
 ACTION_KINDS = ("move", "click", "doubleClick", "rightClick", "drag", "scroll", "type", "key")
 CURSOR_TOLERANCE = 2.0  # px between where we put the cursor and where the compositor says it is
 DRIFT_TOLERANCE = 4.0  # px of movement we did not make that counts as a human
@@ -127,9 +129,7 @@ class Wayland:
         missing = [g for g in REQUIRED_GLOBALS if not conn.has_global(g)]
         if missing:
             raise WaylandUnsupported(
-                "this compositor lacks required protocols: " + ", ".join(missing)
-                + ". Computer Use supports Hyprland and Sway on Wayland. On other desktops, "
-                "such as GNOME and KDE Plasma, log in to an X11 session."
+                f"{ONLY_THESE} (This one lacks {', '.join(missing)}.)"
             )
         self._ipc = opts.ipc or (wl_guard.detect() if opts.detect_ipc else None)
         # Emergency stop first: nothing else is set up if it cannot be armed.
@@ -138,10 +138,7 @@ class Wayland:
         elif self._ipc:
             stopper = self._ipc.arm(conn)
         else:
-            raise WaylandUnsupported(
-                "no emergency stop available: Computer Use supports Hyprland and Sway on Wayland, "
-                "and neither HYPRLAND_INSTANCE_SIGNATURE nor SWAYSOCK points to a running one"
-            )
+            raise WaylandUnsupported(f"{ONLY_THESE} (There is no way to bind an emergency stop here.)")
         self._parts.append(stopper)
         seat = conn.bind("wl_seat", max_version=7)
         self._idle = IdleWatcher(conn, seat, opts.idle_timeout_ms, self._on_resumed)
@@ -512,12 +509,6 @@ def diagnose() -> list[tuple[str, bool, str]]:
         rows.append((f"protocol {g}", conn.has_global(g), ""))
     ipc = wl_guard.detect()
     rows.append(("Hyprland or Sway IPC", ipc is not None, ipc.path if ipc else "HYPRLAND_INSTANCE_SIGNATURE or SWAYSOCK not set, or socket missing"))
-    if ipc:
-        try:
-            ipc.arm(conn).close()
-            rows.append(("emergency stop", True, "Ctrl+Alt+Escape"))
-        except WaylandError as e:
-            rows.append(("emergency stop", False, str(e)))
     conn.close()
     report = wl_portal.probe()
     rows.append(("portal ScreenCast", report.offers("screencast"), "probe only; not used by this backend"))
@@ -532,6 +523,7 @@ def main() -> int:
     rows = diagnose()
     for name, ok, detail in rows:
         print(f"[{'ok' if ok else '--'}] {name}{': ' + detail if detail else ''}")
+    print("\nThe emergency stop, Ctrl+Alt+Escape, is only checked when a session starts.")
     required_ok = all(ok for name, ok, _ in rows if not name.startswith("portal"))
     return 0 if required_ok else 1
 

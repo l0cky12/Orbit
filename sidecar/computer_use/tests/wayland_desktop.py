@@ -154,9 +154,9 @@ def exercise(person, picture=None):
         note = until(lambda: "z" in (t := (folder / "Second.txt").read_text()) and t, "the note is saved")
         assert note.strip().endswith("x") and 0 < note.count("z") < 250, note
         print(f"ok   {note.count('z')} of 250 letters, then the person's own keys work", flush=True)
-        binds = control("binds") if HYPRLAND else ""
-        assert "emergency-stop" not in binds, binds
-        print("ok   removes its shortcut", flush=True)
+        if HYPRLAND:
+            assert "emergency-stop" not in control("binds")
+            print("ok   removes its shortcut", flush=True)
     finally:
         if picture:
             subprocess.run(["grim", picture])

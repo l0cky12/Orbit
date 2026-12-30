@@ -25,7 +25,6 @@ from .wl_wire import Connection, Proxy, WaylandError, WaylandUnsupported
 APP_ID = "computer-use"
 SHORTCUT_ID = "emergency-stop"
 SHORTCUT_ARG = f"{APP_ID}:{SHORTCUT_ID}"
-SUGGESTED_BIND = f"bind = CTRL ALT, Escape, global, {SHORTCUT_ARG}"
 # The only changes we ever ask Hyprland for: {name: (argument, hyprlang, Lua)}. Its socket can run
 # arbitrary commands (exec, exit, ...), so nothing outside this table is sent.
 _FLAGS = "locked = true, submap_universal = true, dont_inhibit = true"
@@ -190,9 +189,9 @@ class HyprlandStop(StopChannel):
 
     @staticmethod
     def _stops(bind: dict) -> bool:
-        # A Lua bind reports an internal number as its argument, so ours carries a description.
-        return bind.get("description") == SHORTCUT_ARG or (
-            bind.get("dispatcher") == "global" and bind.get("arg") == SHORTCUT_ARG)
+        # Only our own bind counts, by its description. One from the user's configuration may be off
+        # in a submap, and a Lua bind reports an internal number as its argument.
+        return bind.get("description") == SHORTCUT_ARG
 
     def keep(self) -> None:
         if any(map(self._stops, self._on_shortcut_keys())):
@@ -201,8 +200,7 @@ class HyprlandStop(StopChannel):
         self.ours = True
         if not any(map(self._stops, self._on_shortcut_keys())):
             raise WaylandUnsupported(
-                f"Hyprland did not accept the emergency stop shortcut ({reply}). "
-                f"Add this line to hyprland.conf and reload: {SUGGESTED_BIND}"
+                f"Hyprland did not accept the emergency stop shortcut ({reply}). Update Hyprland and try again."
             )
 
     def _self_test(self) -> None:
@@ -327,7 +325,9 @@ class SwayIPC:
 
 
 class SwayStop(StopChannel):
-    FLAGS = "--locked --inhibited --no-repeat"
+    # Sway prefers a binding whose flags match the current state, so a plain one of the user would
+    # win over a single binding of ours. This takes the keys in every state.
+    FLAGS = ("", "--locked", "--inhibited", "--locked --inhibited")
 
     def __init__(self, ipc: SwayIPC):
         self.ipc = ipc
@@ -371,12 +371,13 @@ class SwayStop(StopChannel):
         # Binding the same keys again replaces the binding, so this also repairs a reload.
         # A binding belongs to one mode. "resize" and the like need their own.
         mode = self.ipc.ask(self.ipc.STATE).get("name", "default")
-        if not self._bind(mode, f"bindsym {self.FLAGS} --no-warn {self.ipc.KEYS} nop {SHORTCUT_ARG}"):
-            raise WaylandUnsupported("Sway did not accept the emergency stop shortcut Ctrl+Alt+Escape")
         self.modes.add(mode)
+        if not self._each(mode, "bindsym --no-repeat --no-warn", f" nop {SHORTCUT_ARG}"):
+            raise WaylandUnsupported("Sway did not accept the emergency stop shortcut Ctrl+Alt+Escape")
 
-    def _bind(self, mode: str, command: str) -> bool:
-        return self.ipc._run(command if mode == "default" else f"mode {json.dumps(mode)} {command}")
+    def _each(self, mode: str, command: str, action: str = "") -> bool:
+        return self.ipc._run("; ".join(f"mode {json.dumps(mode)} {command} {flags} {self.ipc.KEYS}{action}"
+                                       for flags in self.FLAGS))
 
     def prove(self, press: Callable[[], None]) -> None:
         press()
@@ -390,7 +391,7 @@ class SwayStop(StopChannel):
     def close(self) -> None:
         try:
             for mode in self.modes:
-                self._bind(mode, f"unbindsym {self.FLAGS} {self.ipc.KEYS}")
+                self._each(mode, "unbindsym")
         finally:
             self.events.close()
             self.ipc.close()
