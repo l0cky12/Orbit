@@ -7,7 +7,7 @@ interface State {
   readonly trouble: string | null;
 }
 
-const localCopies = ({ downloads }: Market): Market => ({ downloads, catalogs: [], problems: [] });
+const localCopies = ({ downloads, builtIn = [] }: Market): Market => ({ downloads, builtIn, catalogs: [], problems: [] });
 
 export function createMarket(service: MarketService, troubleOf: (error: unknown) => string, onChange: () => Promise<void>) {
   const store = createStore<State>({ market: { catalogs: [], downloads: [], problems: [] }, loading: false, trouble: null });

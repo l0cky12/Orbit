@@ -6,11 +6,14 @@ import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { connect, createServer as createTcpServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
 import { isBrowsable, startPublicProxy } from '../src/browser/proxy.js';
 import { loadConfig } from '../src/config.js';
 import { call, makeHome, onFileFinished, Session, spawnDaemon, startInProcess, until } from './helpers.js';
 import { chromiumsOf, control, isTestSite, mainChromiumsOf, MARLOW, PAGES, PIP, program, run, SLOW_PAGE_MS, startBrowsing, startSite } from './browsing.js';
+
+// Each case starts its own Chromium. Eight simultaneous launches can exhaust the session deadline on CI.
+vi.setConfig({ maxConcurrency: 2 });
 
 describe.skipIf(program === null)('the browser of a Bot', { concurrent: true }, () => {
   it('opens a page after approval, and shows its text and controls', async ({ expect }) => {

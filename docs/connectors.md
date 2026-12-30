@@ -1,7 +1,7 @@
 # Connect an app
 
 Open **Apps** in the sidebar or press Ctrl+Shift+M. Choose an app to see which tools it offers your Bots.
-Skydocked shows **Connected** only after the service, or its program on this computer, has accepted the sign-in and listed its tools.
+Select **Your apps** to see everything you’ve added, including apps that are turned off or need you to sign in again. Select **Manage** beside an app to check its status or change its settings.
 [Reference](reference.md#connectors) lists the routes and the limits, and [Design](design.md#connectors) explains which tools ask first and where the keys are kept.
 
 | Service | Ways to sign in | What the bots can do |
@@ -10,7 +10,7 @@ Skydocked shows **Connected** only after the service, or its program on this com
 | Gmail | The browser in builds with Google sign-in | Search and read mail, create drafts, and send mail |
 | Google Calendar, Sheets, Docs, Slides, and Tasks | The browser in builds with Google sign-in | Manage events, edit spreadsheets, add text to documents and presentations, and create and complete tasks |
 | Google Drive, Sites, and Contacts | The browser in builds with Google sign-in | Find files and sites, inspect their details, and look up contacts |
-| Existing Google Workspace connections | Manage an existing sign-in under **Apps > Connected** | Access depends on the original grant |
+| Existing Google Workspace connections | Manage an existing sign-in under **Apps > Your apps** | Access depends on the original grant |
 | Slack | The tokens of your own Slack app | Read, search, and post messages. Events in Slack can start a routine. |
 | Vercel | Browser sign-in | Work with the teams, projects, and deployments you authorize. Some tools can make changes. |
 | Tailscale | The browser | List the devices in your tailnets, look up names, and check whether Skydocked can reach a device |
@@ -83,7 +83,7 @@ Skydocked requests `repo` and `read:org`. These allow access to private reposito
 
 1. Open **Apps**.
 2. Select **Connect** next to a Google app. Choose an account in your browser and approve the requested permissions.
-3. Return to Skydocked. Check that **Connected** appears next to the right email address.
+3. Return to Skydocked and select **Manage** beside the app. Check that **Connected** appears next to the right email address.
 
 If you only need one app, start there. You can add more later. When you connect another Google app, choose a saved account or sign in with another one. Sheets, Docs, Slides, and Sites use Drive metadata to find files. This permission alone does not connect the Drive tools.
 If you decline part of a request, Skydocked leaves your existing apps connected. Try again with just the apps you want.
@@ -140,7 +140,7 @@ The new Google Sites has no public API, and the old Sites API works only with cl
 
 ## Existing Google Workspace connectors
 
-To manage an existing Google Workspace connection, find its Gmail, Drive, or Calendar entry under **Apps > Connected** and select **Manage**. For new connections, choose the individual Google app in Apps.
+To manage an existing Google Workspace connection, find its Gmail, Drive, or Calendar entry under **Apps > Your apps** and select **Manage**. For new connections, choose the individual Google app in Apps.
 
 ## Slack
 

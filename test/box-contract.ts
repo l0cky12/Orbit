@@ -32,8 +32,8 @@ export function boxProviderContract(connect: () => Promise<BoxProvider>): void {
   });
 
   it('creates a box that starts to run, and lists it', async () => {
-    const box = await runningBox();
-    expect(await provider.listBoxes()).toContainEqual({ ...box, state: 'running' });
+    const { name } = await runningBox();
+    expect(await provider.listBoxes()).toContainEqual({ name, state: 'running' });
   });
 
   it('refuses a second box with the same name', async () => {

@@ -7,6 +7,7 @@ import { createWebSocketStream, WebSocketServer } from 'ws';
 import { createRelay } from '../../apps/mobile/relay/orbit-relay.mjs';
 import { isValidTicket } from '../../dist/boxes/ticket.js';
 import { managedHome } from './home.mjs';
+import { botScreens } from './screens.mjs';
 
 const home = process.env.AGENTD_HOME;
 const port = Number(process.env.ORBIT_BOX_PORT);
@@ -32,6 +33,7 @@ const managed = process.env.ORBIT_HOME_ACCOUNT_ID === undefined ? null : managed
   boxId: process.env.ORBIT_BOX_ID,
   issuer: process.env.ORBIT_CLOUD_ISSUER,
 });
+const screens = managed ? null : botScreens(process.env.ORBIT_RUN);
 const relay = managed ? null : createRelay({ home });
 const sockets = new WebSocketServer({ noServer: true });
 
@@ -86,17 +88,39 @@ const server = createServer((request, response) => {
   relay.emit('request', request, response);
 });
 
-server.on('upgrade', (request, socket, head) => {
+server.on('upgrade', async (request, socket, head) => {
   socket.on('error', () => socket.destroy());
   const url = urlOf(request);
-  if (managed || url?.pathname !== '/desktop/socket' || !isValidTicket(readFileSync(join(home, 'token'), 'utf8').trim(), url.searchParams.get('ticket') ?? '')) {
+  const bot = url?.searchParams.get('bot') ?? undefined;
+  if (!screens || url?.pathname !== '/desktop/socket' || url.searchParams.getAll('bot').length > 1 ||
+      !isValidTicket(readFileSync(join(home, 'token'), 'utf8').trim(), url.searchParams.get('ticket') ?? '', bot)) {
     return socket.end('HTTP/1.1 401 Unauthorized\r\nconnection: close\r\n\r\n');
   }
+  let target = screen;
+  if (bot !== undefined) {
+    try {
+      target = (await screens.ensure(bot)).socket;
+    } catch {
+      return socket.end('HTTP/1.1 503 Service Unavailable\r\nconnection: close\r\n\r\n');
+    }
+  }
+  if (socket.destroyed) return;
   sockets.handleUpgrade(request, socket, head, (client) => {
     const stream = createWebSocketStream(client);
-    pipeline(stream, connect(screen), stream, () => stream.destroy());
+    pipeline(stream, connect(target), stream, () => stream.destroy());
   });
 });
 
 const loopback = managed && new URL(process.env.ORBIT_CLOUD_ISSUER).hostname === '127.0.0.1';
 server.listen(port, loopback ? '127.0.0.1' : '0.0.0.0', () => console.log(`The bridge of this box listens on port ${port}.`));
+
+if (screens) {
+  const stop = () => {
+    server.close();
+    server.closeAllConnections();
+    for (const client of sockets.clients) client.terminate();
+    screens.stop();
+  };
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
+}

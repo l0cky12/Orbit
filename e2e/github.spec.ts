@@ -162,3 +162,34 @@ test("GitHub App opens the broker once and shows personal and organization repos
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(dialog.getByText("Signed in as octocat")).toBeVisible();
 });
+
+test("GitHub keeps its catalog description and moves controls behind Manage", async ({ page }) => {
+  await openApp(page);
+  await page.keyboard.press("Control+Shift+M");
+  const apps = page.getByRole("dialog", { name: "Apps" });
+  const row = apps.locator(".setting-row").filter({ has: page.getByRole("button", { name: "View GitHub details" }) });
+  const description = await row.locator("small").innerText();
+  await row.getByRole("button", { name: "Connect GitHub" }).click();
+  const dialog = page.getByRole("dialog", { name: "GitHub", exact: true });
+  await expect(dialog.getByText("Connected, 3 tools")).toBeVisible();
+  await dialog.getByRole("button", { name: "Check now" }).click();
+  await expect(dialog.getByText(/Answered in 42 ms/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await apps.getByRole("combobox").fill("pull requests");
+  await apps.getByRole("combobox").press("Tab");
+  await expect(row.locator("small")).toHaveText(description);
+  await expect(row.locator("button")).toHaveCount(2);
+  await expect(row).not.toContainText(/Connected|checked at|\d+ tools|\d+ ms/);
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const manage = row.getByRole("button", { name: "Manage GitHub" });
+  await manage.click();
+  await dialog.getByRole("switch", { name: "Use github" }).click();
+  await expect(dialog.getByText("Turned off")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(row.locator("small")).toHaveText(description);
+  await expect(manage).toBeVisible();
+  await expect(row.getByRole("switch")).toHaveCount(0);
+});

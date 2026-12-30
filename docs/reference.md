@@ -41,7 +41,8 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `memoryTokenBudget` | `8000` | The most memory the daemon stores and adds to a prompt, estimated as four characters for each token. |
 | `commandTimeoutMs` | `60000` | The default and the longest time for one command, up to 2,147,483,647 milliseconds. |
 | `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
-| `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. You need to set it only to use an image of your own. |
+| `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes. A Docker host builds it from `boxSource` when it cannot download it. |
+| `boxSource` | `https://github.com/l0cky12/grok-bot-clone.git#main` | The Git repository and the branch or tag that hosts build the box image from. |
 | `publicUrl` | none | The address at which the internet reaches this daemon, such as `https://box.example.ts.net`. Skydocked shows it in webhook addresses. See [Receive webhooks](#receive-webhooks). |
 | `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
 | `browser.path` | The Chrome that Skydocked downloaded, or else the first Chromium or Google Chrome on `PATH` | The absolute path of the Chromium that Bots browse with. With a path here, Skydocked downloads no browser. |
@@ -169,22 +170,31 @@ It refuses an answer of more than 16 MB, a tool list of more than 4 MB, and a ke
 
 ## Boxes
 
-[Run Bots on a computer that stays on](boxes.md) has the steps.
+[Give Bots their own computers](boxes.md) has the steps.
 
-The daemon keeps the attached hosts in `box-hosts.json`. The file holds names and addresses, and no key. A host has one of two addresses:
+The daemon keeps the attached hosts in `box-hosts.json`. The file holds names, addresses and settings, and no key. Tokens are in the keychain. `box-placement.json` holds which Bot uses which box, and `box-machines.json` holds the VMs that Skydocked made.
 
-| Address | Connection |
-|---|---|
-| `unix:///var/run/docker.sock` | A Docker socket on this computer |
-| `ssh://user@host:port` | `docker system dial-stdio` on that computer, with your SSH key. The user and the port are optional. |
+| `platform` | `address` | Connection |
+|---|---|---|
+| `docker`, the default | `unix:///var/run/docker.sock` | A Docker socket on this computer |
+| `docker` | `ssh://user@host:port` | `docker system dial-stdio` on that computer, with your SSH key. The user and the port are optional. |
+| `vb` for VirtualBox, `hv` for Hyper-V | `local` or `ssh://user@host:port` | The command line of the hypervisor |
+| `pve` for Proxmox VE, `nas` for TrueNAS, `vs` for vSphere | `https://host:port` | The API of the hypervisor, with `token` |
 
 There is no `tcp://` address, because an open Docker port gives control of the host to everyone who can reach it.
 
 | Route | Effect |
 |---|---|
 | `GET /v1/boxes` | Lists each host with its status and its boxes |
-| `POST /v1/boxes/hosts` | Attaches a host from `{name, address}`, after it has answered |
-| `DELETE /v1/boxes/hosts/:host` | Forgets a host. Its boxes keep running. |
+| `GET /v1/boxes/discovery` | Lists Docker, VirtualBox and Hyper-V on this computer |
+| `POST /v1/boxes/hosts/check` | Tries a host, saves nothing, and returns `{certificate}`: the SHA-256 fingerprint of a certificate that no authority signed, or `null`. With a fingerprint, the token was not sent yet. |
+| `POST /v1/boxes/hosts` | Attaches a host from `{name, address, platform?, settings?, token?}`, after it has answered. `settings.certificate` is the fingerprint to trust. The same name, platform and address again replaces the token, the settings and the certificate. |
+| `DELETE /v1/boxes/hosts/:host` | Forgets a host. Its containers keep running. Refused while a Bot uses it, or while Skydocked has VMs on it. |
+| `POST /v1/boxes/hosts/:host/provision` | Begins to set up a box from `{name, bot, isPrivate}`, with its image or VM, and answers at once. `bot` can be `null`. |
+| `GET /v1/boxes/placement` | Returns the default box, the box of each Bot, and the private boxes |
+| `PUT /v1/boxes/placement/default` | Sets the default from `{target}`, which is `{host, box}` or `null` for this computer |
+| `PUT /v1/boxes/placement/bots/:bot` | Gives a Bot a box from `{target}`. `null` makes it follow the default. |
+| `POST /v1/boxes/placement/bots/:bot/screen` | Returns `desktopUrl` for the screen of one Bot |
 | `POST /v1/boxes/hosts/:host/boxes` | Creates and starts a box from `{name}` |
 | `GET /v1/boxes/hosts/:host/boxes/:box` | Reads one box |
 | `POST /v1/boxes/hosts/:host/boxes/:box/start` | Starts a box |
@@ -192,8 +202,16 @@ There is no `tcp://` address, because an open Docker port gives control of the h
 | `POST /v1/boxes/hosts/:host/boxes/:box/connect` | Returns `desktopUrl`, and the address and token for a phone |
 | `DELETE /v1/boxes/hosts/:host/boxes/:box` | Deletes a box and its files |
 
-The state of a box is `starting`, `running`, `unhealthy`, or `stopped`. Names have up to 32 lowercase letters, digits, and hyphens.
-A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 processes.
+The state of a box is `starting`, `running`, `unhealthy`, or `stopped`. `detail` says what a setup is doing, or why it failed. `lost` is `true` for a box that never worked or whose VM is gone, and only such a box can be deleted while a Bot uses it. Names have up to 32 lowercase letters, digits, and hyphens.
+A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 processes. Up to 16 Bots can have a screen in one box.
+
+The `agentd` in a box also has these routes. The `agentd` that holds the conversation calls them, after the rules and the approval:
+
+| Route | Effect |
+|---|---|
+| `POST /v1/box/calls` | Runs one file, command or browser tool for a Bot |
+| `POST /v1/box/file-version` | Returns the version of a file, so that an edit does not overwrite a newer one |
+| `PUT /v1/box/files` | Saves a copy of a file that the user sent in the chat |
 
 ## Tools
 
@@ -324,6 +342,16 @@ Updates and saved packs appear first. In a long list, choose Manage skills to ju
 When Review update appears, your Bots keep the approved copy until you approve a replacement. Choose Decline update to return to the installed copy, or Approve update to connect the new version for all Bots. A failed download leaves the previous copy intact. Removing access changes future skill lists and reads. It cannot undo actions a Bot took or erase text someone already quoted in a conversation.
 
 For a new Bot, choose Bot templates and open a template. Edit the name, avatar and instructions before choosing Create. Cancel leaves your roster alone. Changes to the catalog never rewrite existing Bots.
+
+#### Docker
+
+Open **Apps → Developer tools → Docker**. Select a skill to read its instructions, or choose **Add** to download all 11 skills for your Bots. You can also find Docker by searching for a skill name such as `docker-compose-patterns`. As you scroll to [Information](images/docker-information.png), **Add** stays in the top bar.
+
+![Docker in Apps](images/docker-install.png)
+
+Skydocked downloads [Docker’s official v0.3.1 collection](https://github.com/docker/skills/tree/8afc2c6ef4e0ec2ea8e4ba024d0b884ea930b926/skills) from GitHub without a sign-in. It verifies the instructions and helper files against the bundled checksums before saving them. The pack works offline after installation. Adding it does not install Docker, start containers or grant command permissions.
+
+In chat, type `/docker-` to choose a skill or ask a question such as “How should my Compose web service wait for PostgreSQL to be ready?” To remove the download, open **Manage Docker** and choose **Uninstall**. Your own skills and Docker projects stay in place.
 
 #### Add another catalog
 
@@ -550,7 +578,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/skills/:slug` | | The skill, with its `instructions` and the names of its `files`. Use `?botId=<id>` for packs limited to a Bot. |
 | `PUT /v1/skills/:slug` | `{name, description, instructions}` | The skill, which is created if it is missing |
 | `DELETE /v1/skills/:slug` | | `{removed}` |
-| `GET /v1/skill-packs` | | `{catalogs, downloads, problems}` using local data only |
+| `GET /v1/skill-packs` | | `{builtIn, catalogs, downloads, problems}` using local data only. `builtIn` lists the pinned catalogs supplied by the daemon. |
 | `POST /v1/skill-packs/refresh` | `{}` | The same overview after reading the configured catalog indexes |
 | `POST /v1/skill-packs/preview` | `{repository, packId, version, skillId}` | `{source}` for one reviewed file |
 | `POST /v1/skill-packs/decision` | `{kind, repository, packId, previous}` plus the fields for the action | Updated overview. Send the previous download’s `revision`, or `null` for a first download. Both `download` and `access` take `skills` and `bots` as lists of IDs. Use `bots: null` for all Bots. Only `download` takes the reviewed `version`. Use `remove` to delete the copy. |

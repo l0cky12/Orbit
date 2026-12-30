@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { connect } from 'node:net';
@@ -75,6 +75,21 @@ class SshStream extends Duplex {
   }
 }
 
+const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
+
+function finished(program: string, args: string[], withinMs: number, problemOf: (code: unknown, stderr: string) => BoxError | null = () => null): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(program, args, { timeout: withinMs, windowsHide: true, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
+      if (!error) return resolve(stdout);
+      if (error.code === 'ENOENT') return reject(new BoxError('engine_failed', `${program} is not installed on this computer`));
+      const known = problemOf(error.code, stderr);
+      if (known) return reject(known);
+      const why = stderr.trim().split('\n').filter(Boolean).slice(-3).join(' ').slice(-MAX_ERROR_CHARS);
+      reject(new BoxError('engine_failed', error.killed ? `the command did not finish within ${withinMs / 60_000} minutes` : why || errorMessage(error)));
+    });
+  });
+}
+
 /** Speaks to the Docker Engine API over its Unix socket, on this computer or through ssh, so the host opens no port for it. */
 export class DockerHost {
   readonly #address: HostAddress;
@@ -127,6 +142,22 @@ export class DockerHost {
     }
   }
 
+  /** Runs a docker command, on the host itself when it is a remote one. */
+  docker(args: string[], withinMs: number): Promise<void> {
+    if (this.#address.kind === 'ssh') return this.run(['docker', ...args.map(quoted)], withinMs).then(() => {});
+    const { path } = this.#address;
+    return finished('docker', ['--host', path.startsWith('\\\\') ? `npipe://${path.replaceAll('\\', '/')}` : `unix://${path}`, ...args], withinMs).then(() => {});
+  }
+
+  /** Runs a command on a remote host. The shell of the host reads `command`. */
+  run(command: string[], withinMs: number): Promise<string> {
+    const address = this.#address;
+    if (address.kind !== 'ssh') throw new Error('only a remote host runs commands');
+    const [program, ...prefix] = this.#sshCommand;
+    /* ssh itself ends with 255. Every other code comes from the command. */
+    return finished(program, [...prefix, ...this.#argumentsFor(address, ['-T'], command)], withinMs, (code, stderr) => (code === 255 ? sshProblem(address, code, stderr) : null));
+  }
+
   /** Reaches a port that only the host itself can open. */
   dialLoopback(port: number): Duplex {
     return this.#address.kind === 'ssh' ? this.#ssh(this.#address, ['-W', `127.0.0.1:${port}`], []) : connect(port, '127.0.0.1');
@@ -137,8 +168,11 @@ export class DockerHost {
   }
 
   #ssh(address: SshAddress, flags: string[], command: string[]): Duplex {
-    const { target, port } = address;
-    return new SshStream(address, this.#sshCommand, [...this.#sshOptions, ...(port === null ? [] : ['-p', port]), ...flags, '--', target, ...command]);
+    return new SshStream(address, this.#sshCommand, this.#argumentsFor(address, flags, command));
+  }
+
+  #argumentsFor({ target, port }: SshAddress, flags: string[], command: string[]): string[] {
+    return [...this.#sshOptions, ...(port === null ? [] : ['-p', port]), ...flags, '--', target, ...command];
   }
 
   #problem(error: unknown): BoxError {

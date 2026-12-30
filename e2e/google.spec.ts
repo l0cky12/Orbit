@@ -13,9 +13,9 @@ for (const service of services.slice(1)) {
     await expect(card.locator(".app-tile svg")).toBeVisible();
     await card.getByRole("button", { name: `Connect ${service}` }).click();
     await expect(card.getByText("Connecting...")).toBeVisible();
-    await expect(card.getByText("Connected", { exact: true })).toBeVisible();
-    await expect(card).not.toContainText(/@|Default|Remove|Add another account/);
-    await apps.getByRole("button", { name: "1 connected" }).click();
+    await expect(card.getByRole("button", { name: `Manage ${service}` })).toBeVisible();
+    await expect(card).not.toContainText(/@|Default|Remove|Add another account|Connected/);
+    await apps.getByRole("button", { name: "Your apps" }).click();
     await expect(apps.locator("[data-google-service]")).toHaveCount(1);
     await expect(card).toBeVisible();
   });
@@ -27,7 +27,7 @@ test("every Google app has its own Connect button, there is no connect-all contr
   await page.keyboard.press("Control+Shift+M");
   const apps = page.getByRole("dialog", { name: "Apps" });
   const search = apps.getByRole("combobox");
-  const connected = apps.locator('[data-google-service] [data-account-state="connected"]');
+  const connected = apps.locator('[data-google-service] [aria-label^="Manage "]');
   await expect(apps.getByRole("button", { name: "Connect all Google apps" })).toHaveCount(0);
   await search.fill("Connect all Google apps");
   await expect(apps.locator("[data-google-service]")).toHaveCount(0);

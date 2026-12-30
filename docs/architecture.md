@@ -577,20 +577,41 @@ To publish the image of another branch under its commit tag only, start the work
 
 ## Boxes
 
-`agentd` manages boxes on the Docker hosts that the user attached, and the Boxes page in Settings only shows and changes them.
-[Run Bots on a computer that stays on](boxes.md) has the steps, and [Reference](reference.md#boxes) lists the routes.
+`agentd` manages boxes on the hosts that the user attached, and the Boxes page in Settings only shows and changes them.
+[Give Bots their own computers](boxes.md) has the steps, and [Reference](reference.md#boxes) lists the routes.
 
 | File | Contents |
 | --- | --- |
 | `src/boxes/provider.ts` | `BoxProvider`, the contract that each kind of host implements |
 | `src/boxes/docker-provider.ts` | `DockerHostProvider`, which runs each box as a container |
 | `src/boxes/docker-host.ts` | The Docker Engine API over a Unix socket or through `ssh` |
-| `src/boxes/hosts.ts` | The attached hosts, in `box-hosts.json` |
+| `src/boxes/vm-provider.ts` | `VmHostProvider`, which makes a VM for each box, runs one container in it, and reaches it through `ssh` |
+| `src/boxes/vm-guest.ts` | The keys of a VM, and what the VM does at its first start |
+| `src/boxes/desktop-vm*.ts`, `src/boxes/server-vm*.ts` | One `VmDriver` for each hypervisor |
+| `src/boxes/server-vm-tls.ts` | Trusts one certificate that the user confirmed, and no other |
+| `src/boxes/hosts.ts` | The attached hosts, in `box-hosts.json`, and who may use which box |
+| `src/boxes/placement.ts` | Which Bot uses which box, in `box-placement.json` |
+| `src/boxes/bot-computers.ts` | Sends the calls of a Bot to its box |
+| `src/boxes/box-tools.ts` | The other end: runs these calls in the box |
 | `src/boxes/seccomp.ts` | The system calls that a box may make |
 | `docker/orbit-box-debian13/` | The image: the desktop, `agentd`, and the bridge |
 | `scripts/proxmox-box-host.sh` | Turns a Debian 13 VM into a host |
 
-`test/box-contract.ts` holds the tests for the contract. They run against a stand-in for the Docker Engine, and against real Docker when `ORBIT_BOX_TEST_HOST` names one.
+`test/box-contract.ts` holds the tests for the contract. They run against a stand-in for the Docker Engine, and against real Docker when `ORBIT_BOX_TEST_HOST` names one. `test/bot-computers-live.test.ts` gives four Bots computers on that host.
+
+### How a Bot works in a box
+
+The conversation, the model, the rules and the approvals stay in the `agentd` of the user. Only the file, command and browser tools run in the box.
+
+1. The engine looks up the box of the Bot when the model asks for a tool, and writes it into the `tool_call` event. The approval names the box.
+2. Right before the call is sent, the engine checks that the Bot still has this box. If it does not, the call fails.
+3. `BotComputers` sends the call through the loopback port or the `ssh` tunnel, with the token of the box. If the box does not answer, the call fails. It never runs on the computer of the user instead.
+4. The `agentd` in the box checks the input of the tool again, and runs it in its own sandbox and workspace.
+
+A box has no vault. The value of a secret or a saved login travels only with the call that needs it.
+In a box, `screens.mjs` starts one X server for each Bot, and Chromium runs there with a profile of its own. The commands of a Bot cannot reach these screens. The ticket for the screen of a Bot opens only that screen.
+
+A VM gets a new SSH key pair and its host key from Skydocked through cloud-init, so the first connection is checked too. It then builds the image from `boxSource` with `scripts/proxmox-box-host.sh`, which also sets the firewall.
 
 ### How clients reach a box
 
