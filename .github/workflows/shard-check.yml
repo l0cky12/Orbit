@@ -1,0 +1,78 @@
+# Temporary. Runs the same test files on main and on this branch, to tell a broken test from a slow neighbour.
+name: Shard check
+on:
+  push:
+    paths: [.github/workflows/shard-check.yml]
+permissions:
+  contents: read
+jobs:
+  tests:
+    name: ${{ matrix.variant }} ${{ matrix.try }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [main, branch]
+        try: [1, 2, 3, 4, 5]
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ matrix.variant == 'main' && 'ce29cb402d6639b4db64057e2338d3c2c0ea237d' || '735e9709815fbc063d0eac2dbf526b52f2381b52' }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: sidecar/tailnet/go.mod
+          cache-dependency-path: sidecar/tailnet/go.sum
+      - run: npm ci
+      - shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/probe.cjs" <<'PROBE'
+          // Writes down when this process stands still, and which waiting call it was in.
+          const fs = require('node:fs'), cp = require('node:child_process');
+          const { syncBuiltinESMExports } = require('node:module');
+          const out = process.env.PROBE_FILE;
+          if (out) {
+            const append = fs.appendFileSync;
+            const say = (text) => { try { append(out, `${new Date().toISOString().slice(11, 23)} pid ${process.pid} ${text}\n`); } catch {} };
+            for (const [owner, names] of [[fs, ['readSync', 'openSync', 'writeSync']], [cp, ['spawnSync', 'execFileSync']]]) for (const name of names) {
+              const real = owner[name];
+              owner[name] = function (...args) { const from = Date.now(); try { return real.apply(this, args); } finally { const took = Date.now() - from; if (took > 1500) say(`${name} took ${took} ${typeof args[0] === 'string' ? args[0].slice(0, 60) : ''} ${args[1]?.input ? String(args[1].input).slice(-60) : ''}`); } };
+            }
+            syncBuiltinESMExports();
+            let last = Date.now();
+            setInterval(() => { const now = Date.now(); if (now - last > 3000) say(`stood still ${now - last}`); last = now; }, 500).unref();
+          }
+          PROBE
+      - shell: pwsh
+        run: |
+          {
+            $last = @{}
+            while ($true) {
+              $now = @{}; $use = @{}; $count = @{}
+              foreach ($p in Get-Process) {
+                $c = $p.TotalProcessorTime.TotalMilliseconds; $k = "$($p.Id)"; $now[$k] = $c
+                $use[$p.Name] += $c - $(if ($last.ContainsKey($k)) { $last[$k] } else { 0 }); $count[$p.Name]++
+              }
+              $last = $now
+              $top = ($use.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 9 | ForEach-Object { "$($_.Key)=$([int]$_.Value)" }) -join ' '
+              "$((Get-Date).ToUniversalTime().ToString('HH:mm:ss.fff')) node=$($count['node']) helper=$($count['orbit-storage']) powershell=$($count['powershell']) all=$($now.Count) | $top" | Add-Content "$env:RUNNER_TEMP/samples.txt"
+              Start-Sleep 2
+            }
+          }.ToString() | Set-Content "$env:RUNNER_TEMP/sampler.ps1"
+          $sampler = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "$env:RUNNER_TEMP/sampler.ps1"
+          $env:PROBE_FILE = "$env:RUNNER_TEMP/probe.txt"
+          $env:NODE_OPTIONS = "--require $($env:RUNNER_TEMP -replace '\\', '/')/probe.cjs"
+          npm test -- test/browser-person.test.ts test/cloud.test.ts test/codex-cli.test.ts test/connector-health.test.ts test/crash-recovery.test.ts test/daemon-start.test.ts test/daemon.test.ts test/diagnostics.test.ts test/google.test.ts test/home-move-retired.test.ts test/inbox.test.ts test/live-call.test.ts test/meet-browser.test.ts test/offline-call.test.ts test/question-cards.test.ts test/rooms.test.ts test/slack-triggers.test.ts test/subagents.test.ts test/trusted-ca.test.ts test/usage.test.ts test/vault.test.ts test/windows-files.test.ts test/windows-storage.test.ts
+          $code = $LASTEXITCODE
+          Stop-Process $sampler
+          $env:NODE_OPTIONS = ''
+          Get-Content "$env:RUNNER_TEMP/probe.txt" -ErrorAction Ignore | ForEach-Object { "STILL $_" }
+          Get-Process orbit-storage, node -ErrorAction Ignore | ForEach-Object { "LEFT $($_.Name) $($_.Id) $($_.StartTime.ToUniversalTime().ToString('HH:mm:ss'))" }
+          Get-Content "$env:RUNNER_TEMP/samples.txt" | ForEach-Object { "SAMPLE $_" }
+          exit $code
