@@ -5,11 +5,15 @@ A 'human' is simulated by a second virtual pointer on its own connection.
 
 from __future__ import annotations
 
+from pathlib import Path
+import shutil
+import subprocess
+import sys
 import threading
 import time
 import unittest
 
-from test_wayland_harness import OUT0, OUT1, SwayCase  # noqa: F401  (also sets sys.path)
+from test_wayland_harness import OUT0, OUT1, Sway, SwayCase, find_sway  # noqa: F401  (also sets sys.path)
 
 from computer_use.wayland import (
     InvalidAction,
@@ -19,7 +23,7 @@ from computer_use.wayland import (
     WaylandOptions,
     WaylandUnsupported,
 )
-from computer_use.wl_guard import StopChannel
+from computer_use.wl_guard import StopChannel, SwayIPC
 
 TOTAL_W, TOTAL_H = 2080, 720
 LEFT_BTN, RIGHT_BTN = 0x110, 0x111
@@ -80,6 +84,31 @@ class CaptureTests(WaylandCase):
         with self.assertRaises(WaylandUnsupported) as cm:
             Wayland(None, options=self.options())
         self.assertIn("emergency stop", str(cm.exception))
+
+    def test_refuses_to_start_when_the_stop_keys_do_not_arrive(self):
+        class OtherKeys(SwayIPC):
+            KEYS = "Ctrl+Mod1+F12"
+
+        ipc = OtherKeys(str(next(Path(self.sway.dir).glob("sway-ipc.*.sock"))))
+        with self.assertRaisesRegex(WaylandUnsupported, "did not deliver"):
+            Wayland(None, options=WaylandOptions(ipc=ipc, socket_path=self.sway.socket))
+
+
+class SessionTests(unittest.TestCase):
+    """The whole supervisor, driven as the desktop app drives it."""
+
+    @unittest.skipUnless(find_sway() and shutil.which("mousepad") and shutil.which("dbus-run-session"),
+                         "needs sway, Mousepad and D-Bus")
+    def test_writes_two_notes_and_obeys_the_person(self):
+        sway = Sway(*find_sway())
+        self.addCleanup(sway.stop)
+        env = dict(sway.env, WAYLAND_DISPLAY="wayland-1", GDK_BACKEND="wayland", GSETTINGS_BACKEND="memory",
+                   SWAYSOCK=str(next(Path(sway.dir).glob("sway-ipc.*.sock"))),
+                   PYTHONPATH=str(Path(__file__).resolve().parents[2]))
+        script = Path(__file__).with_name("wayland_desktop.py")
+        result = subprocess.run(["dbus-run-session", sys.executable, str(script)], env=env, timeout=90,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 class PointerTests(WaylandCase):

@@ -1,5 +1,6 @@
 """The real supervisor in a disposable desktop with a scripted model and reviewer."""
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -11,12 +12,32 @@ from test_x11_support import Server, tools_available
 
 @unittest.skipUnless(tools_available(), "needs Xvfb, Openbox and xdotool")
 class SessionTest(unittest.TestCase):
-    def test_wayland_direct_start_never_takes_over_the_shared_mouse(self):
-        from unittest.mock import patch
-        from computer_use.session import setup
-        with patch.dict(os.environ, WAYLAND_DISPLAY="wayland-test"):
-            with self.assertRaisesRegex(RuntimeError, "separate pointer"):
-                setup("Play and pause", {}, direct_desktop=True)
+    @unittest.skipUnless(shutil.which("awesome"), "needs awesome")
+    def test_a_tiling_window_manager_leaves_the_strip_and_the_focus_alone(self):
+        script = """
+import subprocess, time
+from unittest.mock import Mock
+from computer_use.session import Monitor
+def focus():
+    return subprocess.run(["xdotool", "getwindowfocus", "getwindowname"], capture_output=True, text=True).stdout.strip()
+app = subprocess.Popen(["xmessage", "-geometry", "880x700", "app"])
+while focus() != "xmessage":
+    time.sleep(0.1)
+ui = Monitor(Mock(spec=["interrupted", "reset"], **{"interrupted.return_value": None}), "desktop", hands_free=True)
+ui.wait(0.6)
+_, left, top = ui.window.get_window().get_origin()
+width, height = ui.window.get_size()
+focused = focus()
+app.kill()
+assert abs(left + width / 2 - 450) <= 2 and 600 < top < 740 - height, (left, top)
+assert focused == "xmessage", "The strip took the keyboard focus"
+"""
+        with Server("900x740x24", wm=False) as server:
+            server.spawn("awesome")
+            server._wait(lambda: "window id" in server.run("xprop", "-root", "_NET_SUPPORTING_WM_CHECK").stdout, 20)
+            env = dict(server.env, PYTHONPATH=os.pathsep.join(sys.path))
+            result = subprocess.run([sys.executable, "-c", script], env=env, timeout=20, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_review_perform_verify_and_stop(self):
         self.exercise("900x740x24")

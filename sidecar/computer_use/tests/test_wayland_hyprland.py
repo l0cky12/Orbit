@@ -1,6 +1,7 @@
 """Hyprland-specific logic, against a fake Hyprland IPC socket.
 
-No Hyprland exists in this environment, so the IPC conversation is scripted. What is real
+No Hyprland runs here, so the IPC conversation is scripted from the replies of Hyprland
+0.53.3 (hyprlang) and 0.57.2 (Lua). wayland_desktop.py checks the real ones. What is real
 here is the compositor underneath (sway): the fake reports the pointer position sway
 actually has, so the cursor checks are compared against ground truth.
 """
@@ -9,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import tempfile
 import threading
@@ -25,14 +27,16 @@ from computer_use.wl_guard import SHORTCUT_ARG, HyprIPC, HyprlandStop, StopChann
 class FakeHypr:
     """Answers the handful of Hyprland IPC requests the backend makes."""
 
-    def __init__(self, pointer=lambda: (0.0, 0.0)):
+    def __init__(self, pointer=lambda: (0.0, 0.0), lua=False):
         self.tmp = tempfile.TemporaryDirectory(prefix="fakehypr-")
         self.dir = self.tmp.name
         self.path = os.path.join(self.dir, ".socket.sock")
         self.calls: list[str] = []
         self.pointer = pointer
         self.offset = (0.0, 0.0)
-        self.binds = [{"dispatcher": "global", "arg": SHORTCUT_ARG, "modmask": 12, "key": "Escape"}]
+        self.lua = lua
+        self.binds: list[dict] = []
+        self.accepts_binds = True
         self.on_global = lambda arg: None
         self.on_move = lambda x, y: None
         self.on_cursor_call = lambda n: None
@@ -67,14 +71,30 @@ class FakeHypr:
             return json.dumps(getattr(self, "active", {}))
         if cmd == "j/binds":
             return json.dumps(self.binds)
-        if cmd.startswith("dispatch global "):
-            self.on_global(cmd.split(" ", 2)[2])
-            return "ok"
-        if cmd.startswith("dispatch movecursor "):
-            x, y = (int(v) for v in cmd.split()[2:4])
-            self.on_move(x, y)
-            return "ok"
-        return "unknown request"
+        if cmd == "j/status" and self.lua:
+            return '{"configProvider": "lua", "backend": "drm"}'
+        return self._change(cmd)
+
+    def _change(self, cmd: str) -> str:
+        bind = 'eval computer_use_stop = hl.bind("CTRL + ALT + Escape", ' if self.lua else "keyword bind"
+        unbind = "eval if computer_use_stop" if self.lua else "keyword unbind CTRL ALT, Escape"
+        fire = 'dispatch hl.dsp.global("' if self.lua else "dispatch global "
+        move = "dispatch hl.dsp.cursor.move(" if self.lua else "dispatch movecursor "
+        if cmd.startswith(bind):
+            if self.accepts_binds:
+                self.binds.append({"modmask": 12, "key": "Escape", "description": SHORTCUT_ARG,
+                                   **({"dispatcher": "HL.Dispatcher(global)", "arg": "6"} if self.lua
+                                      else {"dispatcher": "global", "arg": SHORTCUT_ARG})})
+            return "ok" if self.accepts_binds else "invalid flag"
+        if cmd.startswith(unbind):
+            self.binds = [b for b in self.binds if self.lua and b.get("description") != SHORTCUT_ARG]
+        elif cmd.startswith(fire):
+            self.on_global(SHORTCUT_ARG)
+        elif cmd.startswith(move):
+            self.on_move(*(int(v) for v in re.findall(r"-?\d+", cmd)))
+        else:
+            return "error: ')' expected near 'computer'"
+        return "ok"
 
     def close(self) -> None:
         self.alive = False
@@ -123,46 +143,72 @@ class FakeConn:
 
 
 class StopBindTests(unittest.TestCase):
+    lua = False
+
     def setUp(self):
-        self.hypr = FakeHypr()
+        self.hypr = FakeHypr(lua=self.lua)
         self.addCleanup(self.hypr.close)
         self.ipc = HyprIPC(self.hypr.path)
+        self.conn = FakeConn()
+        self.hypr.on_global = lambda arg: self.press()
 
-    def test_armed_when_bound_and_the_shortcut_really_fires(self):
-        conn = FakeConn()
-        self.hypr.on_global = lambda arg: conn.mgr.shortcut.handlers["pressed"](0, 0, 0)
-        stop = HyprlandStop(conn, self.ipc)
-        self.assertIn("CTRL+ALT+Escape", stop.description)
+    def press(self):
+        self.conn.mgr.shortcut.handlers["pressed"](0, 0, 0)
+
+    def test_binds_the_keys_itself_and_removes_them_at_the_end(self):
+        stop = HyprlandStop(self.conn, self.ipc)
+        self.assertEqual(len(self.hypr.binds), 1)
         self.assertFalse(stop.triggered, "the self-test must not leave the stop latched")
-        self.assertEqual(conn.mgr.registered[0][:2], ("emergency-stop", "computer-use"))
-        self.assertEqual(self.hypr.calls.count(f"dispatch global {SHORTCUT_ARG}"), 1)
-        conn.mgr.shortcut.handlers["pressed"](0, 0, 0)
+        self.press()
         self.assertTrue(stop.triggered)
+        stop.close()
+        self.assertEqual(self.hypr.binds, [])
 
-    def test_refuses_when_the_bind_is_missing_and_says_what_to_add(self):
+    def test_a_configuration_reload_does_not_lose_the_stop(self):
+        stop = HyprlandStop(self.conn, self.ipc)
+        stop.keep()
+        self.assertEqual(len(self.hypr.binds), 1, "one bind is enough")
         self.hypr.binds = []
+        stop.keep()
+        self.assertEqual(len(self.hypr.binds), 1)
+
+    def test_keeps_what_the_person_bound_to_the_same_keys(self):
+        mine = {"modmask": 12, "key": "Escape", "dispatcher": "exec", "arg": "lock", "description": ""}
+        self.hypr.binds = [mine]
+        HyprlandStop(self.conn, self.ipc).close()
+        self.assertIn(mine, self.hypr.binds)
+
+    def test_refuses_when_the_bind_is_not_accepted_and_says_what_to_add(self):
+        self.hypr.accepts_binds = False
         with self.assertRaises(WaylandUnsupported) as cm:
-            HyprlandStop(FakeConn(), self.ipc)
+            HyprlandStop(self.conn, self.ipc)
         self.assertIn(wl_guard.SUGGESTED_BIND, str(cm.exception))
 
-    def test_ignores_binds_for_other_shortcuts(self):
-        self.hypr.binds = [{"dispatcher": "global", "arg": "other:thing", "modmask": 0, "key": "F1"}]
-        with self.assertRaises(WaylandUnsupported):
-            HyprlandStop(FakeConn(), self.ipc)
-
     def test_refuses_when_the_bind_exists_but_nothing_is_delivered(self):
+        self.hypr.on_global = lambda arg: None
         with self.assertRaises(WaylandUnsupported) as cm:
-            HyprlandStop(FakeConn(), self.ipc)  # on_global never calls the handler
+            HyprlandStop(self.conn, self.ipc)
         self.assertIn("did not deliver", str(cm.exception))
+        self.assertEqual(self.hypr.binds, [])
 
     def test_refuses_without_the_shortcuts_protocol(self):
-        with self.assertRaises(WaylandUnsupported) as cm:
-            HyprlandStop(FakeConn(offers=False), self.ipc)
-        self.assertIn("hyprland_global_shortcuts_manager_v1", str(cm.exception))
-
-    def test_refuses_without_ipc(self):
         with self.assertRaises(WaylandUnsupported):
-            HyprlandStop(FakeConn(), None)
+            HyprlandStop(FakeConn(offers=False), self.ipc)
+
+
+class LuaStopBindTests(StopBindTests):
+    lua = True
+
+
+class StaticBindTests(unittest.TestCase):
+    def test_a_line_in_hyprland_conf_still_works_and_stays(self):
+        hypr = FakeHypr()
+        self.addCleanup(hypr.close)
+        hypr.binds = [{"dispatcher": "global", "arg": SHORTCUT_ARG, "modmask": 12, "key": "Escape"}]
+        conn = FakeConn()
+        hypr.on_global = lambda arg: conn.mgr.shortcut.handlers["pressed"](0, 0, 0)
+        HyprlandStop(conn, HyprIPC(hypr.path)).close()
+        self.assertEqual(len(hypr.binds), 1)
 
 
 class IpcSafetyTests(unittest.TestCase):
@@ -174,17 +220,13 @@ class IpcSafetyTests(unittest.TestCase):
     def test_cursor_pos_parses(self):
         self.assertEqual(self.ipc.cursor_pos(), (10.5, 20.0))
 
-    def test_only_allowlisted_dispatchers_are_sent(self):
-        for bad in ("exec", "exit", "killactive", "movewindow"):
+    def test_only_known_commands_with_plain_arguments_are_sent(self):
+        self.hypr.calls.clear()
+        for name, arg in (("exec", "x"), ("exit", ""), ("killactive", ""),
+                          ("movecursor", "1 2 ; dispatch exec touch /tmp/x"), ("global", "a\nb"),
+                          ("focuswindow", '0x1" }) os.execute("touch /tmp/x")')):
             with self.assertRaises(WaylandError):
-                self.ipc.dispatch(bad, "x")
-        self.assertEqual(self.hypr.calls, [])
-
-    def test_argument_cannot_smuggle_a_second_command(self):
-        with self.assertRaises(WaylandError):
-            self.ipc.dispatch("movecursor", "1 2 ; dispatch exec touch /tmp/x")
-        with self.assertRaises(WaylandError):
-            self.ipc.dispatch("global", "a\nb")
+                self.ipc.command(name, arg)
         self.assertEqual(self.hypr.calls, [])
 
     def test_missing_socket_is_a_clear_error(self):

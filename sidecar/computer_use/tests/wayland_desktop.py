@@ -31,16 +31,26 @@ def until(check, what, seconds=20):
     return value
 
 
-def left_edge(name):
-    """Where the window is. Hyprland opens a new window on the side of the pointer."""
+def inside(name):
+    """A point in the window, as a share of the whole desktop."""
     if HYPRLAND:
-        return next(w["at"][0] for w in json.loads(control("clients", "-j")) if name in w["title"])
-    pending = [json.loads(control("-t", "get_tree"))]
-    while True:
-        node = pending.pop()
-        if node.get("pid") and name in (node["name"] or ""):
-            return node["rect"]["x"]
-        pending += node["nodes"] + node["floating_nodes"]
+        screens = [(m["x"], m["y"], m["width"] / m["scale"], m["height"] / m["scale"])
+                   for m in json.loads(control("monitors", "-j"))]
+        window = next(w["at"] + w["size"] for w in json.loads(control("clients", "-j")) if name in w["title"])
+    else:
+        def box(node):
+            return [node["rect"][k] for k in ("x", "y", "width", "height")]
+
+        screens = [box(output) for output in json.loads(control("-t", "get_outputs"))]
+        pending = [json.loads(control("-t", "get_tree"))]
+        while not (pending[0].get("pid") and name in (pending[0]["name"] or "")):
+            node = pending.pop(0)
+            pending += node["nodes"] + node["floating_nodes"]
+        window = box(pending[0])
+    left, top = (min(screen[i] for screen in screens) for i in (0, 1))
+    right, bottom = (max(screen[i] + screen[i + 2] for screen in screens) for i in (0, 1))
+    return {"x": (window[0] + window[2] / 2 - left) / (right - left),
+            "y": (window[1] + window[3] / 2 - top) / (bottom - top)}
 
 
 def virtual_person():
@@ -114,9 +124,8 @@ def exercise(person, picture=None):
             seen = act(kind="key", keys=["Control", "s"])
             saved(name, text)
         print("ok   switches apps, types and saves", flush=True)
-        first_is_left = left_edge("First.txt") < left_edge("Second.txt")
         for name, text in (("First.txt", "Friday, 9:30 é"), ("Second.txt", "Thursday")):
-            act(kind="click", x=.25 if (name == "First.txt") == first_is_left else .75, y=.6)
+            act(kind="click", **inside(name))
             act(kind="key", keys=["End"])
             act(kind="type", text="!")
             act(kind="key", keys=["Control", "s"])
@@ -125,7 +134,8 @@ def exercise(person, picture=None):
 
         person("move")
         send(action=dict(kind="type", text="Discard this"))
-        assert "User took over" in receive()["history"][-1]
+        last = receive()["history"][-1]
+        assert "User took over" in last, last
         print("ok   waits after the person moves the mouse", flush=True)
 
         control("reload")

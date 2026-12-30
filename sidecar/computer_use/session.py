@@ -6,6 +6,10 @@ import select
 import sys
 import time
 
+WAYLAND = bool(os.getenv("WAYLAND_DISPLAY"))
+if WAYLAND:
+    os.environ["GDK_BACKEND"] = "wayland"  # An AppImage asks for X11, where the controls cannot stay on top.
+
 import gi
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
@@ -17,8 +21,6 @@ from PIL import ImageDraw
 from . import overlay
 from .controller import Stopped, run, visible_controls
 from .tab import Tab, TabInterrupted
-
-WAYLAND = bool(os.getenv("WAYLAND_DISPLAY"))
 
 
 def emit(event, **fields):
@@ -285,6 +287,8 @@ class Monitor:
         self.window = Gtk.Window(title="Skydocked Computer Use")
         self.window.set_keep_above(True)
         self.window.set_accept_focus(False)
+        # Some window managers, such as awesome, give other kinds of window the keyboard focus.
+        self.window.set_type_hint(Gdk.WindowTypeHint.SPLASHSCREEN)
         self.window.set_resizable(False)
         self.window.set_decorated(False)
         self.window.set_name("strip")
@@ -339,6 +343,8 @@ class Monitor:
             float_above(self.window, "BOTTOM", margin=20)
         else:
             place(screen)
+            # Some window managers move a new window. Put it back once.
+            GLib.timeout_add(100, lambda: place(screen))
         handler = screen.connect("monitors-changed", place)
         self.window.connect("destroy", lambda *_: screen.disconnect(handler))
         self.window.show()

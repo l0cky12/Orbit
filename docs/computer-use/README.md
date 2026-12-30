@@ -6,13 +6,13 @@
 
 1. Use a local Bot in the Linux app or the [experimental Windows setup](../windows.md#computer-use). Pick a model that accepts images and can locate controls. The tested model is Ollama `qwen2.5vl:3b`. Other configured providers use Skydocked's existing image adapters. An adapter accepting an image does not guarantee that the model understands it. Text-only models are unsuitable.
 2. Close private content on every monitor. Type a task of up to 2,000 characters in chat without attachments. Leave the application you want to control open behind Skydocked.
-3. On X11 or Windows, in the **+** menu, check the selected model and choose **Start Computer Use**. Skydocked hides its main window and starts controlling the entire desktop immediately. There is no setup dialog or per-input prompt. The draft stays unsent. The main window returns when the session ends.
+3. In the **+** menu, check the selected model and choose **Start Computer Use**. Skydocked hides its main window and starts controlling the entire desktop immediately. There is no setup dialog or per-input prompt. The draft stays unsent. The main window returns when the session ends.
 4. For a narrower scope or input review, go to **Settings → Computer Use → Open Computer Use** instead. Windows asks to share the desktop for the current draft and review each input. On Linux choose a shared Chrome tab or a compatible X11 window and press **Start session**, or select **Entire desktop** and press **Start with review**. Check the point, text or shortcut before pressing **Allow once**. Do not approve requests for credentials or security prompts.
-5. A hands-free session needs nothing from you and ends when the bot is done. Press **Stop** on the pill at the bottom of the screen to end it early. A reviewed session also has **Pause** and **Resume**, and pauses on detected human activity. Use Ctrl+Alt+Escape on X11 and Windows or the configured emergency shortcut on Hyprland. For a shared tab, use the page indicator to resume or Chrome's debugger bar to cancel. Start again to change scope.
+5. A hands-free session needs nothing from you and ends when the bot is done. Press **Stop** on the pill at the bottom of the screen to end it early. A reviewed session also has **Pause** and **Resume**, and pauses on detected human activity. Ctrl+Alt+Escape stops any desktop session. For a shared tab, use the page indicator to resume or Chrome's debugger bar to cancel. Start again to change scope.
 
 ## Work across apps
 
-Open the applications you need and leave their windows unminimized. X11 and Windows desktop sessions send screenshots of all monitors and up to 20 eligible window titles to the selected model, including titles of covered windows. Keep private apps closed. The model can request a window by its position in this list. Skydocked checks the title and local window identity again, verifies foreground activation and takes another screenshot before the next step. The window IDs stay local. Chrome tab and single-window shares never provide this list or accept app switches.
+Open the applications you need and leave their windows unminimized. Desktop sessions send screenshots of all monitors and up to 20 eligible window titles to the selected model, including titles of covered windows. On Hyprland and Sway this includes windows on other workspaces, but not in the scratchpad. Keep private apps closed. The model can request a window by its position in this list. Skydocked checks the title and local window identity again, verifies foreground activation and takes another screenshot before the next step. The window IDs stay local. Chrome tab and single-window shares never provide this list or accept app switches.
 
 - [Linux recording](desktop/linux.mp4) and [screenshot](desktop/linux.png). In a disposable X11 session the purple pointer entered an expression in Mousepad, clicked 7, +, 5 and = in XCalc, then returned to Mousepad. The test read 12 from XCalc’s selection and verified the saved file contained `7 + 5 = 12`.
 - [Windows API recording under Wine](desktop/windows.mp4) and [screenshot](desktop/windows.png). The Win32 supervisor under Windows Python switched between Wine’s Notepad and WordPad, typed separate notes and pressed Ctrl+S in each. The test checked both files, then moved the regular pointer to pause control, resumed and pressed Ctrl+Alt+Escape. A pending edit was discarded. The recording shows the older control strip.
@@ -35,11 +35,27 @@ You can move your mouse while the bot works. If you click, drag, scroll or press
 
 The recording uses the built React composer and the real Python supervisor in Chrome for Testing on Xvfb. A test bridge forwards the draft, model selection and desktop flag, hides the test window and restores it at the end. A script proposes the two clicks. The recorder reads both cursor images and their positions from XFixes. The purple pointer clicks at (1010, 544) and (1006, 662) while the regular pointer stays at (410, 587). The test clicks Pause, Resume and Stop on the strip. After a reload, Alex Lin is enabled and Alex Lee remains disabled. The recording uses no packaged Tauri app, live model or directory service.
 
+## Hyprland and Sway
+
+Start a session the same way. You do not need to edit your configuration. For the length of the session, Skydocked asks the compositor to report **Ctrl+Alt+Escape** and checks that this works before it sends any input. It binds the keys again after you reload your configuration, and removes them at the end. If the shortcut fails, the session does not start.
+
+Wayland has one pointer, so the bot moves yours. If you move the mouse, click or type, the bot waits until you have been quiet for one second, takes a new screenshot and continues from there. Hyprland and Sway do not report a mouse button that you hold still, so let go of it before you pause to think.
+
+If you already use Ctrl+Alt+Escape on Hyprland, both actions run. On Sway, Skydocked replaces your binding. Reload Sway after the session to get it back.
+
+![Computer Use on Hyprland with two editors, a purple border and the pill at the bottom](desktop/hyprland.png)
+
+This is Hyprland 0.57.2 in a virtual machine with scripted actions. See [Wayland setup and limitations](../../sidecar/computer_use/WAYLAND.md). Skydocked uses the compositor’s own protocols. It does not request root privileges or fall back to XWayland.
+
+## Window managers on X11
+
+The same scripted task ran in a virtual display on eight setups. Openbox, i3, bspwm, awesome, Xfwm, Metacity, Muffin and the full Cinnamon desktop, which Linux Mint uses, all switched to an editor, typed, saved the file and kept the pill at the bottom center. Without a window manager, clicks work but switching between apps does not.
+
 ## Watch the pointer in Chrome
 
 Open Chrome and sign in yourself. For example, ask “Find Alex Lin (alex.lin@example.com) in the test directory and enable that account.” Use X11 desktop control to watch the bot’s pointer move. To inspect each proposed click first, choose **Start with review** in Settings. Verify the full address and final state in the directory.
 
-On X11 and Windows a colored outline marks the outer edge of the shared desktop, including while paused or waiting for approval. It fades to transparent over 16% of the shorter side of the screen, up to 220 pixels. Without transparency, X11 uses a six-pixel strip. Clicks pass through the outline. A popup can cover part of the outline until the next screenshot. Window, tab and experimental Wayland sessions do not show this outline.
+A colored outline marks the outer edge of the shared desktop, including while paused or waiting for approval. It fades to transparent over 16% of the shorter side of the screen, up to 220 pixels. Without transparency, X11 uses a six-pixel strip. Clicks pass through the outline. A popup can cover part of the outline until the next screenshot. Window and tab sessions do not show this outline.
 
 The outline, the pointer and the mark in the pill share one color. It is purple at first. Change it in **Settings → Computer Use → Color**, or pick your own shade under **Any color**. The next session uses it. See [a session](overlay/session.png) and [the setting](overlay/settings.png).
 
@@ -57,29 +73,21 @@ To repeat the task, open [the disposable directory](directory/directory.html) fr
 | X11 window | XComposite reads the window. Targeted X events stay inside its window tree. | Some toolkits ignore synthetic events. GTK and Qt controls that require XInput2 can refuse clicks. Separate dialogs are outside the target. No global input fallback. |
 | X11 desktop | Root-window screenshots cover all monitors. XTEST moves the separate pointer and types on the shared keyboard. AT-SPI can add names and positions of visible controls in the active window. | A desktop session can affect any app. Use a 24 or 32 bit display with XInput2 master device creation, XTEST and SHAPE. Leave fullscreen if it covers the controls. |
 | Windows desktop, experimental | Full virtual desktop, window titles, foreground controls and shortcuts. A colored edge and pointer show the session. | Desktop only. Requires [Windows Python and Pillow](../windows.md#computer-use). Tested under Wine. |
-| Hyprland desktop, experimental | Reviewed input only. The compositor’s virtual pointer moves your regular cursor. Hands-free start is unavailable on Wayland. The stop shortcut must pass a self-test. | No isolated window mode. Idle notification cannot distinguish every physical key during a short input burst. Other compositors without the required protocols and stop channel refuse to start. |
+| Hyprland or Sway desktop, experimental | Full desktop, window titles, app switching, outline and stop shortcut. The bot moves your regular pointer. | Desktop only. No separate pointer. A key you press during a short input burst can go unnoticed. GNOME, KDE Plasma and other Wayland desktops refuse to start. Log in to an X11 session there. |
 
 A window or tab restricts input and capture. The application can still act on that input, including saving files or opening links. The extension's socket trusts processes running as your Linux user. Only use it on a trusted account.
 
 ## Install
 
-Debian and Ubuntu need `python3-gi gir1.2-gtk-3.0 python3-pil python3-xlib gir1.2-atspi-2.0` for the system Python. On Arch use `python-gobject gtk3 python-pillow python-xlib at-spi2-core`. AppImage users need these on the host too.
+Debian and Ubuntu need `python3-gi gir1.2-gtk-3.0 python3-pil python3-xlib gir1.2-atspi-2.0` for the system Python. On Arch use `python-gobject gtk3 python-pillow python-xlib at-spi2-core`. Hyprland and Sway also need `python3-gi-cairo gir1.2-gtklayershell-0.1` on Debian and Ubuntu, or `python-cairo gtk-layer-shell` on Arch. AppImage users need these on the host too.
 
 For Chrome, follow [Skydrop Chrome Extension](https://github.com/l0cky12/Orbital-Chrome-Extension/tree/0131ce5d40612cc57b99f5efe86f01a18dc5f5b0). Load the unpacked extension and install its Linux native messaging host. Pin it and click its icon in the intended HTTP or HTTPS tab before starting. If Skydocked cannot connect, confirm that both processes use the same desktop login and click the icon again. A share lasts one connection.
-
-For Hyprland, add the following binding to your configuration and reload it. Skydocked does not edit the configuration.
-
-```
-bind = CTRL ALT, Escape, global, computer-use:emergency-stop
-```
-
-See [Wayland setup and limitations](../../sidecar/computer_use/WAYLAND.md). ScreenCast alone cannot send input. The portal probe found no RemoteDesktop service in the test environment. This implementation uses compositor protocols directly. It does not set up a PipeWire stream, request root privileges or fall back to XWayland.
 
 ## What leaves the computer
 
 The local Tauri main window launches one Python controller. On X11 a helper creates the temporary pointer and removes it when the controller disconnects. Only the controller can operate the input backend. A remote Bot, a routine or a call to the planning endpoint cannot start it. The controller exchanges messages with the desktop process over pipes. The local agent service asks the selected model for one action with tools disabled. It validates the response before passing the proposal back.
 
-The model receives the goal, screenshot, eligible window titles on X11 and Windows desktop shares, accessible control labels when available, and up to 12 recent action descriptions including typed text. Hosted providers receive that data and may retain it. Skydocked does not add it to a conversation or a persistent action log. CLI providers can stage an image in a temporary file. The provider's own logging rules still apply.
+The model receives the goal, screenshot, eligible window titles on desktop shares, accessible control labels when available, and up to 12 recent action descriptions including typed text. Hosted providers receive that data and may retain it. Skydocked does not add it to a conversation or a persistent action log. CLI providers can stage an image in a temporary file. The provider's own logging rules still apply.
 
 Skydocked takes an observation before each decision and compares another local frame before acting. A resize or changed pointer target discards the proposal. Keyboard actions use a whole-screen comparison. Animation can cause retries, especially with keyboard actions. The next observation lets the model check the result. A model report is not independent proof of success. The controller stops at 32 decisions or before a third consecutive identical input.
 
@@ -108,4 +116,4 @@ In a separate live model run the goal was to click Start once and report success
 
 In a ten-second idle Xvfb run at 1280 by 800, sampling every two seconds produced five JPEGs totaling 83,135 bytes. Taking one initial observation produced 16,627 bytes. Capture and encoding took 513 ms and 245 ms respectively in that sample. Skydocked sends images for decisions, with no fixed upload timer.
 
-Headless Sway exercised real compositor input and two outputs with a simulated stop channel. Tests used a fake Hyprland IPC server. Physical hardware, real Hyprland, mixed DPI and branded Chrome remain unverified. The browser tests used headed Chromium. No Spotify account or real desktop was used.
+Hyprland 0.57.2 and 0.53.3 ran in virtual machines and Sway ran headless. See [what was checked](../../sidecar/computer_use/WAYLAND.md#verified-and-not). Physical hardware and branded Chrome remain unverified. The browser tests used headed Chromium. No Spotify account or real desktop was used.

@@ -104,7 +104,7 @@ export function DesktopSections() {
       <Section title="Computer Use">
         <Row label="Control this computer" note={isWindows()
           ? "Type a task in chat first. Review each desktop action. Your model receives screenshots and open app titles."
-          : "Choose a Chrome tab, an application window or the desktop. Your model receives screenshots and, for X11 desktop control, open app titles."}>
+          : "Choose a Chrome tab, an application window or the desktop. Your model receives screenshots and, for desktop control, open app titles."}>
           <button className="pill is-quiet" onClick={() => void openComputerUse("setup")}>Open Computer Use</button>
         </Row>
         <ComputerUseColor />
