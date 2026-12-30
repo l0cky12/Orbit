@@ -48,7 +48,9 @@ const JOBS = [
   [/windows \(\d+\)/, 'A test of the Bot engine failed'],
   [/plan/i, 'main was not ready to build'],
   [/offer/i, 'The installer could not be stored'],
-  [/publish/i, 'The website upload failed'],
+  [/linux/i, 'The Linux AppImage failed to build or start'],
+  [/publish/i, 'Signing or publishing the packages failed'],
+  [/website/i, 'The website upload failed'],
 ];
 export const explain = (job) => JOBS.find(([name]) => name.test(job))?.[1] ?? `The step "${plain(job)}" failed`;
 
@@ -56,7 +58,7 @@ const day = (stamp) => `${stamp.slice(0, 4)}-${stamp.slice(4, 6)}-${stamp.slice(
 const listed = (changes) => changes.map(({ number, title }) => `- ${plain(title)}${number ? ` (#${number})` : ''}`).join('\n') || '- Nothing new.';
 const linked = ({ name, url }) => `[${day(INSTALLER.exec(name)[1])}](${url})`;
 
-export function page({ outcome, good, changes, compared, failures, runUrl, website }) {
+export function page({ outcome, good, changes, compared, failures, runUrl, website, version }) {
   const [newest, ...older] = good;
   const since = compared ? 'Since the last good nightly:' : 'These are the latest changes in this build.';
   const parts = [];
@@ -66,11 +68,11 @@ export function page({ outcome, good, changes, compared, failures, runUrl, websi
     parts.push(`**What could have caused it**\n\n${listed(changes)}`);
     parts.push(`[See the whole run](${runUrl})`);
   } else if (newest) {
-    parts.push(`## [Download the nightly of ${day(INSTALLER.exec(newest.name)[1])}](${newest.url})\n\nVersion \`${INSTALLER.exec(newest.name)[0].slice(18, -4)}\`. Sign in to GitHub first. It installs beside Skydocked, with its own chats.`);
+    parts.push(`## [Download the nightly of ${day(INSTALLER.exec(newest.name)[1])}](${newest.url})\n\nVersion \`${version || INSTALLER.exec(newest.name)[0].slice(18, -4)}\`. Sign in to GitHub first. It installs beside Skydocked, with its own chats.`);
     if (website) {
       parts.push(website === 'success'
         ? 'GitHub has the installer. The [website](https://www.skydocked.com/download) upload succeeded.'
-        : `GitHub has the installer. The [website upload](${runUrl}) did not finish. Use the GitHub download above. The next scheduled run will retry if main is unchanged.`);
+        : `GitHub has the installer. The [website upload](${runUrl}) did not finish. Use the GitHub download above. Retry the failed website job from this run.`);
     }
     parts.push(`**What changed**\n\n${since}\n\n${listed(changes)}`);
     parts.push(`**What to try**\n\n${stepsFor(changes).map((step, i) => `${i + 1}. ${step}`).join('\n')}`);
@@ -89,7 +91,7 @@ const output = (values) => appendFileSync(process.env.GITHUB_OUTPUT, Object.entr
 
 // A website receipt can be in a later run than its checked installer.
 function goodNightlies() {
-  const { workflow_runs: runs } = api(`actions/workflows/nightly.yml/runs?branch=${encodeURIComponent(branch)}&per_page=100`);
+  const { workflow_runs: runs } = api(`actions/workflows/${isMain ? 'release' : 'nightly'}.yml/runs?branch=${encodeURIComponent(branch)}&per_page=100`);
   const good = [];
   const uploaded = new Set();
   for (const run of runs) {
@@ -162,7 +164,7 @@ function report() {
   const withSteps = changes.map((change) => ({ ...change, steps: change.number ? stepsIn(api(`pulls/${change.number}`).body) : [] }));
   const failures = outcome === 'failed' ? failuresOf() : [];
   const runUrl = `${server}/${repo}/actions/runs/${runId}`;
-  const body = page({ outcome, good, changes: withSteps, compared, failures, runUrl, website: isMain ? process.env.WEBSITE : undefined });
+  const body = page({ outcome, good, version: process.env.RELEASE_VERSION, changes: withSteps, compared, failures, runUrl, website: isMain ? process.env.WEBSITE : undefined });
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, body);
   // A pull request only shows what the page would say.
   if (isMain) savePage(body, body);

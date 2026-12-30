@@ -89,7 +89,7 @@ test('a failed website upload retries the same retained installer only until pub
     const [, , cmd, arg, , file] = process.argv;
     const json = value => console.log(JSON.stringify(value));
     if (cmd === 'api') {
-      if (arg.includes('nightly.yml/runs')) json({workflow_runs: [44, 43, 42].map(id => ({ id, head_sha: 'same' }))});
+      if (arg.includes('release.yml/runs')) json({workflow_runs: [44, 43, 42].map(id => ({ id, head_sha: 'same' }))});
       else if (arg.includes('/42/artifacts')) json({artifacts: [{ name: '${installer}', id: 123 }]});
       else if (arg.includes('/43/artifacts') && process.env.RECEIPT) json({artifacts: [{ name: 'website-${version}' }]});
       else if (arg.includes('/artifacts')) json({artifacts: []});

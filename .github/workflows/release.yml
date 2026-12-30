@@ -3,6 +3,10 @@ name: Package
 on:
   push:
     tags: ['v*']
+  workflow_run:
+    workflows: [CI, Desktop]
+    types: [completed]
+    branches: [main]
   schedule:
     - cron: '17 3 * * *'
       timezone: America/Chicago
@@ -10,15 +14,15 @@ on:
     inputs:
       stable:
         type: boolean
-        description: Prepare a tested Stable draft for Linux and Windows
+        description: Promote the latest shared Nightly to a Stable draft
         default: false
       nightly:
         type: boolean
-        description: Publish the newest tested Linux Nightly from main
+        description: Publish the newest tested Nightly for both platforms from main
         default: false
 
 concurrency:
-  group: ${{ (github.event_name == 'schedule' || inputs.nightly || inputs.stable) && 'skydocked-preview' || github.run_id }}
+  group: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_run' || inputs.nightly || inputs.stable) && 'skydocked-preview' || github.run_id }}
   cancel-in-progress: false
 
 permissions:
@@ -30,7 +34,7 @@ env:
 
 jobs:
   plan:
-    if: (github.event_name == 'schedule' || inputs.nightly || inputs.stable) && github.ref == 'refs/heads/main' && github.repository == 'l0cky12/Skydocked' && vars.SKYDOCKED_PREVIEW_ENABLED == 'true'
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_run' || inputs.nightly || inputs.stable) && github.ref == 'refs/heads/main' && github.repository == 'l0cky12/Skydocked' && vars.SKYDOCKED_PREVIEW_ENABLED == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -38,6 +42,7 @@ jobs:
     outputs:
       sha: ${{ steps.plan.outputs.sha }}
       version: ${{ steps.plan.outputs.version }}
+      stamp: ${{ steps.plan.outputs.stamp }}
       previous: ${{ steps.plan.outputs.previous }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,17 +56,19 @@ jobs:
           STABLE: ${{ inputs.stable }}
           NIGHTLY: ${{ inputs.nightly }}
 
-  stable-windows:
+  windows:
     needs: plan
-    if: inputs.stable && needs.plan.outputs.sha == github.sha
+    if: needs.plan.outputs.sha != ''
     uses: ./.github/workflows/windows.yml
     with:
-      nightly: ''
+      nightly: ${{ needs.plan.outputs.stamp }}
+      revision: ${{ needs.plan.outputs.sha }}
+      version: ${{ needs.plan.outputs.version }}
     secrets:
       ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
 
   arch:
-    if: github.event_name != 'schedule' && !inputs.nightly && !inputs.stable
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_run' && !inputs.nightly && !inputs.stable
     runs-on: ubuntu-26.04
     container: archlinux:base-devel
     timeout-minutes: 40
@@ -119,7 +126,7 @@ jobs:
 
   linux:
     needs: plan
-    if: ${{ !cancelled() && ((github.event_name != 'schedule' && !inputs.nightly && !inputs.stable) || (needs.plan.result == 'success' && needs.plan.outputs.sha != '')) }}
+    if: ${{ !cancelled() && ((github.event_name != 'schedule' && github.event_name != 'workflow_run' && !inputs.nightly && !inputs.stable) || (needs.plan.result == 'success' && needs.plan.outputs.sha != '')) }}
     permissions:
       contents: read
       pull-requests: read
@@ -163,7 +170,7 @@ jobs:
       - name: Check the selected revision and build its in-app guide
         if: needs.plan.outputs.sha
         env:
-          PREVIOUS: ${{ needs.plan.outputs.previous }}
+          PREVIOUS: ${{ inputs.stable && 'stable' || needs.plan.outputs.previous }}
           GH_TOKEN: ${{ github.token }}
           CARGO_PROFILE_TEST_DEBUG: 0
         run: |
@@ -276,7 +283,7 @@ jobs:
           if-no-files-found: ignore
 
   updater:
-    if: ${{ !cancelled() && needs.linux.result == 'success' && github.event_name != 'schedule' && !inputs.nightly && !inputs.stable }}
+    if: ${{ !cancelled() && needs.linux.result == 'success' && github.event_name != 'schedule' && github.event_name != 'workflow_run' && !inputs.nightly && !inputs.stable }}
     needs: linux
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -342,10 +349,10 @@ jobs:
 
   publish:
     concurrency: skydocked-release-assets
-    needs: [plan, linux, stable-windows]
+    needs: [plan, linux, windows]
     if: >-
       !cancelled() && needs.plan.result == 'success' && needs.linux.result == 'success' &&
-      (!inputs.stable || needs.stable-windows.result == 'success') &&
+      needs.windows.result == 'success' &&
       github.ref == 'refs/heads/main' && needs.plan.outputs.sha && vars.SKYDOCKED_PREVIEW_ENABLED == 'true'
     environment: preview
     runs-on: ubuntu-24.04
@@ -368,26 +375,88 @@ jobs:
         with:
           name: orbit-linux
           path: updater
-      - if: inputs.stable
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: orbit-windows
+          name: ${{ inputs.stable && 'orbit-windows' || 'unchecked-nightly' }}
           path: windows
       - name: Sign and verify the tested packages
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.SKYDOCKED_PREVIEW_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
           PUBLIC_KEY: ${{ vars.SKYDOCKED_PREVIEW_PUBLIC_KEY }}
-          STABLE: ${{ inputs.stable }}
         run: |
-          if [[ "$STABLE" == true ]]; then
-            mapfile -t installers < <(find windows -name "*_${VERSION}_x64-setup.exe")
-            test "${#installers[@]}" = 1
-            mv "${installers[0]}" "updater/Skydocked-$VERSION-x64-setup.exe"
-          fi
+          mapfile -t installers < <(find windows -name "*_${VERSION}_x64-setup.exe")
+          test "${#installers[@]}" = 1
+          mv "${installers[0]}" "updater/Skydocked-$VERSION-x64-setup.exe"
           bash scripts/sign-updates.sh
       - name: Publish the packages before their manifest
         env:
           GH_TOKEN: ${{ github.token }}
           STABLE: ${{ inputs.stable }}
         run: node scripts/preview.mjs publish
+      - if: "!inputs.stable"
+        run: cp "updater/Skydocked-$VERSION-x64-setup.exe" "Skydocked-Nightly-${{ needs.plan.outputs.stamp }}.exe"
+      - if: "!inputs.stable"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: Skydocked-Nightly-${{ needs.plan.outputs.stamp }}.exe
+          archive: false
+          if-no-files-found: error
+          retention-days: 90
+
+  website:
+    needs: [plan, publish]
+    if: "!inputs.stable && needs.publish.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Skydocked-Nightly-${{ needs.plan.outputs.stamp }}.exe
+          path: built
+      - run: |
+          mv built/*.exe "built/Skydocked Nightly_${VERSION}_x64-setup.exe"
+          node scripts/publish-nightly.mjs built
+          echo "$STAMP" > published.txt
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          STAMP: ${{ needs.plan.outputs.stamp }}
+          GH_TOKEN: ${{ secrets.SITE_RELEASE_TOKEN }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: website-${{ needs.plan.outputs.stamp }}
+          path: published.txt
+          retention-days: 90
+
+  report:
+    name: Report
+    needs: [plan, windows, linux, publish, website]
+    if: ${{ !cancelled() && !inputs.stable && needs.plan.outputs.sha != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - run: node scripts/nightly.mjs report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          OUTCOME: ${{ needs.publish.result == 'success' && 'good' || 'failed' }}
+          WEBSITE: ${{ needs.website.result }}
+          RELEASE_VERSION: ${{ needs.plan.outputs.version }}
+          SINCE: ${{ needs.plan.outputs.previous }}
