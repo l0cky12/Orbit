@@ -1,3 +1,4 @@
+mod compact;
 mod sherpa;
 
 use std::{
@@ -25,6 +26,16 @@ const MAX_TEXT_BYTES: usize = 12_000;
 const MAX_PCM_BYTES: usize = 32 * 1024 * 1024;
 const WAIT: Duration = Duration::from_secs(60);
 
+// Share the CPU with recognition and local chat. More threads can slow the smaller graphs down.
+fn synthesis_threads(pack: Pack) -> usize {
+    let limit = match pack {
+        Pack::Northern | Pack::Pico | Pack::Kokoro => 6,
+        Pack::Paradee | Pack::Supertonic => 4,
+        _ => return 2,
+    };
+    std::thread::available_parallelism().map_or(2, |cpus| (cpus.get() / 2).clamp(1, limit))
+}
+
 pub struct Worker {
     pub(super) pack: Pack,
     child: Child,
@@ -36,6 +47,8 @@ impl Worker {
     pub async fn start(executable: &Path, folder: &Path, pack: Pack) -> Answer<Self> {
         let mut command = Command::new(executable);
         command.arg(MODE).arg(folder).arg(pack.id()).stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true);
+        #[cfg(windows)]
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
         #[cfg(unix)]
         end_with_this_thread(command.as_std_mut());
         let mut child = command.spawn().map_err(|error| format!("Could not start the offline voice: {error}"))?;
@@ -46,6 +59,11 @@ impl Worker {
             Ok(_) => Err("The offline voice could not load its local files. Try removing it and installing it again.".into()),
             Err(_) => Err("The offline voice took too long to start.".into()),
         }
+    }
+
+    // Windows keeps the model and DLL files locked until the process has exited.
+    pub async fn stop(mut self) -> Answer {
+        self.child.kill().await.map_err(|error| format!("Could not stop the offline voice: {error}"))
     }
 
     pub fn reuse(mut self) -> Option<Self> {
@@ -110,14 +128,25 @@ pub fn requested() -> bool {
     true
 }
 
+type Synthesize = dyn FnMut(&str, i32, f32) -> Option<Vec<u8>>;
+
 fn run(folder: &Path, pack: Pack) -> Answer {
-    let engine = sherpa::Engine::load(folder, pack)?;
+    let mut engine: Box<Synthesize> = match pack {
+        Pack::Paradee | Pack::Pico => {
+            let mut model = compact::Engine::load(folder, pack).map_err(|e| e.to_string())?;
+            Box::new(move |text, speaker, speed| model.speak(text, speaker, speed))
+        }
+        _ => {
+            let model = sherpa::Engine::load(folder, pack)?;
+            Box::new(move |text, speaker, speed| model.speak(text, speaker, speed))
+        }
+    };
     let mut input = BufReader::new(io::stdin().lock());
     let mut output = BufWriter::new(io::stdout().lock());
-    serve(&engine, &mut input, &mut output).map_err(|error| format!("The offline voice's audio pipe closed: {error}"))
+    serve(&mut engine, &mut input, &mut output).map_err(|error| format!("The offline voice's audio pipe closed: {error}"))
 }
 
-fn serve(engine: &sherpa::Engine, input: &mut impl Read, output: &mut impl Write) -> io::Result<()> {
+fn serve(engine: &mut impl FnMut(&str, i32, f32) -> Option<Vec<u8>>, input: &mut impl Read, output: &mut impl Write) -> io::Result<()> {
     output.write_all(&[READY])?;
     output.flush()?;
     loop {
@@ -141,7 +170,7 @@ fn serve(engine: &sherpa::Engine, input: &mut impl Read, output: &mut impl Write
         let mut bytes = vec![0; size];
         input.read_exact(&mut bytes)?;
         let text = std::str::from_utf8(&bytes).map_err(io::Error::other)?;
-        let pcm = engine.speak(text, i32::from_le_bytes(speaker), speed).unwrap_or_default();
+        let pcm = engine(text, i32::from_le_bytes(speaker), speed).unwrap_or_default();
         output.write_all(&(pcm.len() as u32).to_le_bytes())?;
         output.write_all(&pcm)?;
         output.flush()?;

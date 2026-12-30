@@ -19,7 +19,6 @@ use tokio::{
 
 use super::{Answer, child, plain};
 
-#[cfg(unix)]
 mod library;
 
 const MODE: &str = "--recognizer-worker";
@@ -87,10 +86,7 @@ impl Resident {
     }
 
     pub async fn hear(&self, sound: &[u8]) -> Answer<String> {
-        #[cfg(unix)]
         let pieces = super::sound::pieces(sound);
-        #[cfg(windows)]
-        let pieces = [sound];
         let mut words = Vec::with_capacity(pieces.len());
         for piece in pieces {
             let (answer, text) = oneshot::channel();
@@ -105,11 +101,18 @@ fn ended() -> String {
     "The speech recognizer stopped".into()
 }
 
+#[cfg(windows)]
+fn library_of(program: &Path) -> Option<PathBuf> {
+    (program.file_name()? == super::SHERPA.name && program.is_file()).then(|| program.to_owned())
+}
+
+#[cfg(unix)]
 fn library_of(program: &Path) -> Option<PathBuf> {
     let library = fs_path(program)?.parent()?.parent()?.join("lib/libsherpa-onnx-c-api.so");
     library.is_file().then_some(library)
 }
 
+#[cfg(unix)]
 fn fs_path(program: &Path) -> Option<PathBuf> {
     std::fs::canonicalize(program).ok()
 }
@@ -159,18 +162,11 @@ pub(crate) fn requested() -> bool {
     true
 }
 
-#[cfg(windows)]
-fn run(_: &Path, _: &[OsString]) -> Answer {
-    Err(super::no_recorder())
-}
-
-#[cfg(unix)]
 fn run(library: &Path, options: &[OsString]) -> Answer {
     let engine = library::Engine::load(library, options)?;
     serve(&|sound| engine.hear(sound), &mut BufReader::new(io::stdin().lock()), &mut BufWriter::new(io::stdout().lock())).map_err(plain)
 }
 
-#[cfg_attr(windows, allow(dead_code))]
 fn serve(hear: &dyn Fn(&[u8]) -> Answer<String>, input: &mut impl Read, output: &mut impl Write) -> io::Result<()> {
     output.write_all(&[READY])?;
     output.flush()?;

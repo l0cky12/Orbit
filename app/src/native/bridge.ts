@@ -468,6 +468,8 @@ export const shell = {
   cancelKokoroSpeech: (request: string) => invoke<void>("cancel_kokoro_speech", { request }),
   speakKokoro: (text: string, local: LocalSpeech, speed: number, request: string) => invoke<ArrayBuffer | number[]>("speak_kokoro", { text, ...local, speed, request }).then(bytesOf),
   voicePreflight: (voiceCall: CallMode, selection?: Selection) => invoke<void>("voice_preflight", { voiceCall, selection }),
+  prepareVoiceCall: (engine: SpeechEngine, microphones: readonly string[]) => invoke<void>("prepare_voice_call", { engine, microphones }),
+  releaseVoiceCall: () => invoke<void>("release_voice_call"),
   startVoiceCall: (id: number, engine: SpeechEngine, microphones: readonly string[], input: (event: CallInput) => void, onLevel: (rms: number) => void) =>
     invoke<boolean>("start_voice_call", { id, engine, microphones, events: channelTo(input), levels: channelTo(onLevel) }),
   stopVoiceCall: (id: number) => invoke<void>("stop_voice_call", { id }),

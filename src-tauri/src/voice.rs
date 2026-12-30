@@ -2,7 +2,6 @@ use std::{
     ffi::OsString,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     path::{Path, PathBuf},
-    process::Output,
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
@@ -22,17 +21,18 @@ use crate::agentd::{ApiError, Client};
 use call::CallControl;
 use dictation::{Dictation, Idle};
 use downloads::{Catalog, Downloads, Progress};
-use microphones::{Microphone, Recording, open_microphone, recorders};
+use microphones::{Microphone, Recording, open_microphone};
 use programs::{SHERPA, Tool, WHISPER, check_whisper_model, run_sherpa, run_whisper};
 use resident::Resident;
 use sound::{BYTES_PER_SECOND, wav_header};
 #[cfg(unix)]
-use std::{fs, os::unix::fs::PermissionsExt};
+use std::{fs, os::unix::fs::PermissionsExt, process::Output};
 
 mod call;
 mod dictation;
 pub use call::CallEvent;
 pub mod downloads;
+#[cfg_attr(windows, path = "voice/windows.rs")]
 pub mod microphones;
 pub mod programs;
 mod resident;
@@ -48,7 +48,7 @@ const LOOPBACK: [IpAddr; 2] = [IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6A
 
 type Answer<T = ()> = Result<T, String>;
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "runtime", rename_all = "lowercase")]
 pub enum Engine {
     /// One of the models that Skydocked downloads. Only Canary needs a language.
@@ -121,6 +121,7 @@ pub struct Voice {
     http: reqwest::Client,
     client: Arc<Client>,
     session: Arc<Mutex<Option<Session>>>,
+    standby: call::Standby,
     idle: Mutex<Option<Idle>>,
 }
 
@@ -136,6 +137,7 @@ impl Voice {
             http,
             client,
             session: Arc::default(),
+            standby: Arc::default(),
             idle: Mutex::default(),
         }
     }
@@ -147,15 +149,13 @@ impl Voice {
 
     /// Downloads what the model still needs. That can be only the program, when the model came from another app.
     pub async fn install(&self, id: &str, progress: impl FnMut(Progress)) -> Answer {
-        if cfg!(windows) {
-            return Err(no_recorder());
-        }
+        // Windows cannot replace the files of a loaded model.
+        self.standby.lock().await.take();
         self.downloads.install(id, self.found(&SHERPA).is_none(), progress).await
     }
 
     pub async fn microphones(&self) -> Answer<Vec<Microphone>> {
-        let recorder = recorders(&self.search).next().ok_or_else(no_recorder)?.0;
-        recorder.microphones(&self.search).await
+        microphones::list(&self.search).await
     }
 
     /// Records with the first of the microphones that is connected, or with another one.
@@ -234,6 +234,9 @@ impl Voice {
     }
 
     pub fn stop(&self) {
+        if let Ok(mut standby) = self.standby.try_lock() {
+            standby.take();
+        }
         let mut session = self.lock();
         self.idle().take();
         match session.as_ref().map(|current| &current.stage) {
@@ -274,6 +277,11 @@ impl Voice {
     }
 
     fn found(&self, tool: &Tool) -> Option<PathBuf> {
+        #[cfg(windows)]
+        if tool.place == SHERPA.place {
+            let dll = self.place.join(tool.place);
+            return (dll.is_file() && dll.with_file_name("onnxruntime.dll").is_file()).then_some(dll);
+        }
         let set_up = Some(self.place.join(tool.place)).filter(|file| is_program(file));
         set_up.or_else(|| on_path(&self.search, tool.name))
     }
@@ -336,9 +344,31 @@ enum Recognizer {
 
 impl Recognizer {
     /// Keeps the model in memory for as long as this recognizer lives. Without that, each recording loads it again.
-    async fn stay_loaded(&mut self) {
+    async fn stay_loaded(&mut self) -> Answer {
         if let Self::Model { program, arguments, loaded } = self {
-            *loaded = Resident::load(program, arguments).await.ok().map(Arc::new);
+            let resident = Resident::load(program, arguments).await;
+            #[cfg(windows)]
+            {
+                *loaded = Some(Arc::new(resident?));
+            }
+            #[cfg(unix)]
+            {
+                *loaded = resident.ok().map(Arc::new);
+            }
+        }
+        Ok(())
+    }
+
+    async fn load(mut self) -> Answer<Self> {
+        self.ready().await?;
+        self.stay_loaded().await?;
+        Ok(self)
+    }
+
+    fn is_loaded(&self) -> bool {
+        match self {
+            Self::Model { loaded, .. } => loaded.as_ref().is_some_and(|loaded| !loaded.is_closed()),
+            _ => true,
         }
     }
 
@@ -420,14 +450,18 @@ async fn ask_server(http: &reqwest::Client, url: &Url, model: &str, sound: &[u8]
 pub(crate) fn child(program: &Path) -> Command {
     let mut command = Command::new(program);
     command.kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000);
     #[cfg(unix)]
     end_with_this_thread(command.as_std_mut());
     command
 }
 
 /// sherpa-onnx gives the reason first, and then this line.
+#[cfg(unix)]
 const SHERPA_REFUSAL: &str = "Errors in config!";
 
+#[cfg(unix)]
 fn complaint(output: &Output) -> String {
     let errors = String::from_utf8_lossy(&output.stderr);
     let last = errors.lines().rev().map(str::trim).find(|line| !line.is_empty() && *line != SHERPA_REFUSAL);
@@ -530,11 +564,6 @@ fn shown(path: PathBuf) -> String {
 
 fn plain(error: impl ToString) -> String {
     error.to_string()
-}
-
-#[cfg(windows)]
-fn no_recorder() -> String {
-    "Dictation is unavailable on Windows.".into()
 }
 
 #[cfg(unix)]

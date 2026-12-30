@@ -223,9 +223,12 @@ export function sendMessage(text: string, attached?: {
   }));
 }
 
+function chatReady(botId: string) {
+  return !changingChat(botId) && isReady(botId) && !view.get().recording && !isWaiting(itemsOf(botId));
+}
+
 export function canSendAgain(botId: string) {
-  const { recording } = view.get();
-  return !changingChat(botId) && isReady(botId) && !core.snapshot().status[botId] && !isWaiting(itemsOf(botId)) && !recording;
+  return !core.snapshot().status[botId] && chatReady(botId);
 }
 
 export function sendAgain(botId: string, text: string) {
@@ -305,16 +308,21 @@ export function finishDictation() {
   else if (bot) void writeSpoken(bot.id, SPOKEN);
 }
 
+// A call has its own session and can take turns while the Bot works on a typed request.
+function canStartCall(botId: string) {
+  return chatReady(botId) && !isInterviewing(botId);
+}
+
 export function startVoiceChat() {
   if (view.get().voiceChat) return;
   if (params.quick || params.point) return toast("Call in the main Skydocked window");
   const bot = currentBot();
   if (build.simulated && bot) return view.set({ ...NO_CALL, voiceChat: { botId: bot.id, mode: "standard", speech: "off" }, callSince: Date.now() });
-  if (!bot || !canSendAgain(bot.id) || isInterviewing(bot.id)) return toast("Finish the current conversation step first");
+  if (!bot || !canStartCall(bot.id)) return toast("Finish the current conversation step first");
   if (view.get().prefs.offlineCalls) return offerCall(bot);
   onceModelIsKnown(bot.id, () => {
     const current = currentBot();
-    if (!document.hidden && !view.get().voiceChat && current?.id === bot.id && canSendAgain(bot.id)) offerCall(current);
+    if (!document.hidden && !view.get().voiceChat && current?.id === bot.id && canStartCall(bot.id)) offerCall(current);
   });
 }
 export function toggleMute() {

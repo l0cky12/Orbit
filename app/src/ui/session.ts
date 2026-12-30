@@ -8,7 +8,8 @@ import { newAnnouncements } from "../core/text";
 import { number, object } from "../lib/parse";
 import { openDocument, type StorageTrouble } from "../lib/storage";
 import { createStore, useStore } from "../lib/store";
-import { isNative, shell, troubleOf } from "../native/bridge";
+import { firstVoice } from "../core/voice/config";
+import { isNative, isWindows, shell, troubleOf } from "../native/bridge";
 import { createNative, type News, withoutMessage } from "../native/core";
 import { isMainWindow, openShellStorage } from "../native/documents";
 import { createHomeSync, type HomeStatus } from "../native/home";
@@ -235,6 +236,19 @@ function save() {
 }
 view.subscribe(save);
 if (keepMaple) view.set({ prefs: { ...view.get().prefs, voicePack: "legacy" } });
+// An installed Windows voice pack can be used immediately. Preserve explicit provider and model choices.
+if (isNative && isMainWindow && isWindows()) {
+  const voice = view.get().prefs.voice ?? firstVoice;
+  if (voice.engine === "local" && !voice.model) {
+    const model = "moonshine-tiny";
+    const status = await shell.voiceStatus({ runtime: "model", id: model, language: "" }).catch(() => null);
+    if (status?.engine.state === "ready") view.set({ prefs: { ...view.get().prefs, voice: { ...voice, model } } });
+  }
+  const { prefs } = view.get();
+  if (!prefs.voicePack && !prefs.voiceModel && !prefs.speech && await shell.kokoroInstalled("paradee").catch(() => false)) {
+    view.set({ prefs: { ...prefs, voicePack: "paradee" } });
+  }
+}
 
 /** Writes the Bots list even when it did not change, because the disk can have refused the same list before. */
 export async function saveNow() {

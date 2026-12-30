@@ -38,6 +38,17 @@ Windows checks each file that a program opens for viruses, one after another. Th
 
 To measure whole launches, unpack two Skydocked Nightly builds into folders of their own. Then run `node scripts/bench-launch.mjs --app before=<folder> --app after=<folder> --profile large --runs 20 --out launches.jsonl`. It uses synthetic chats in its own folder, and does not touch your Bots. The comments in the script explain the other options.
 
+## Voice conversations
+
+1. Open **Settings > Voice > Models** and choose **Moonshine Tiny** for local English recognition. The app uses it automatically when it is already installed and no recognition model was chosen.
+2. Under **Microphone**, move your preferred device to the top and choose **Test**. The recording plays locally and is discarded. If audio is missing, check **Windows Settings > Privacy & security > Microphone > Let desktop apps access your microphone**.
+3. In **Read aloud**, download a voice pack. In the Bot’s side panel, choose **Voice** and preview a speaker.
+4. Choose **Start voice chat** beside the composer. A chat provider must be configured. For a fully local call, choose an installed Ollama chat model and enable **Offline calls only**.
+
+During a call, Skydocked removes what your speakers play from the microphone. It uses the default output device. If you play the reply on another device, use headphones.
+
+Windows x64 uses WASAPI capture and the downloaded sherpa-onnx runtime. Custom whisper-cli executables remain Linux-only.
+
 ## Windows limits
 
 - **Add bot** links from the template site open Skydocked only after you run the installer. The release folder does not register them.

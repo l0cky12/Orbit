@@ -2,6 +2,8 @@
 
 Send or press Enter while the Bot works. Replies appear in completion order. Use Reply on a request or result to continue that work, including after a restart. The composer shows one short phrase for the newest running request, such as “Grabbing PDFs…” or “Checking the forecast…”. When it finishes, the line returns to the remaining work. Queued requests and requests waiting for approval do not take over that line. Only an intentional Reply adds a quote to a message. To cancel just one request, open the original message’s menu (long press on the phone) and choose **Stop request**. Approval cards stay in the chat.
 
+On desktop, you can start a voice call with the same Bot while it works on a typed request. For example, send “Check my calendar” and use the voice button to ask about the weather. The calendar reply goes to chat even if you hang up first. If an approval card is open, review it before starting the call.
+
 ## Delivery and ownership
 
 Desktop and phone chat sends use the existing message endpoint with `?concurrent=1`, a client-generated `turnId`, and optionally `&replyTo=t123` or `&replyTo=e123` for a visible event. The server validates the event against the chat family. A retry must reuse the same turn ID. A 202 response means the daemon committed the request or already has that ID. Older callers and voice calls keep their original session protocol.

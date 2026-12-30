@@ -16,7 +16,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-use super::{Answer, child, complaint, no_recorder, on_path, plain, sound::BYTES_PER_SECOND};
+use super::{Answer, child, complaint, no_recorder, on_path, plain, sound::{BYTES_PER_SECOND, rms}};
 
 #[cfg(unix)]
 use super::programs::Group;
@@ -152,6 +152,11 @@ pub fn recorders(search: &[PathBuf]) -> impl Iterator<Item = (Recorder, PathBuf)
     RECORDERS.into_iter().filter_map(|recorder| Some((recorder, on_path(search, recorder.name)?)))
 }
 
+pub(super) async fn list(search: &[PathBuf]) -> Answer<Vec<Microphone>> {
+    let recorder = recorders(search).next().ok_or_else(no_recorder)?.0;
+    recorder.microphones(search).await
+}
+
 pub type Levels = Box<dyn FnMut(f32) + Send>;
 
 /// Tries the connected ones of the wanted microphones in their order, and then the other ones.
@@ -172,6 +177,11 @@ pub async fn open_microphone(search: &[PathBuf], wanted: &[String], levels: Opti
         group,
         sound,
     })
+}
+
+/// A recorder listens from its start, so none can wait for a call.
+pub(super) async fn prepare_input(_: &[PathBuf], _: &[String]) -> Option<Input> {
+    None
 }
 
 pub(super) async fn open_input(search: &[PathBuf], wanted: &[String], echo_cancel: bool) -> Answer<Input> {
@@ -281,6 +291,23 @@ impl Input {
         })
     }
 
+    pub(super) fn wake(&mut self) -> Answer {
+        Ok(())
+    }
+
+    /// Ends the recorder.
+    pub(super) fn rest(self) -> Option<Self> {
+        None
+    }
+
+    pub(super) async fn is_current(&mut self, _: &[String]) -> bool {
+        true
+    }
+
+    pub(super) async fn hears_within(&mut self, _: Duration) -> bool {
+        true
+    }
+
     pub(super) fn echo_cancelled(&self) -> bool {
         self.echo.is_some()
     }
@@ -387,19 +414,12 @@ impl Recording {
     }
 }
 
-/// The RMS of 16-bit samples, from 0 to 1.
-pub(super) fn loudness(frame: &[u8]) -> f32 {
-    let samples = frame.as_chunks::<2>().0;
-    let squares: f64 = samples.iter().map(|sample| (f64::from(i16::from_le_bytes(*sample)) / 32768.0).powi(2)).sum();
-    (squares / samples.len() as f64).sqrt() as f32
-}
-
 async fn collect_sound(mut stdout: impl AsyncRead + Unpin, mut sound: Vec<u8>, levels: Option<Levels>) -> io::Result<Vec<u8>> {
     if let Some(mut levels) = levels {
         let mut measured = 0;
         loop {
             for frame in sound[measured..].chunks_exact(LEVEL_BYTES) {
-                levels(loudness(frame));
+                levels(rms(frame));
                 measured += LEVEL_BYTES;
             }
             if stdout.read_buf(&mut sound).await? == 0 {

@@ -23,7 +23,7 @@
 .voice-reason { padding: 0 6px 10px; }
 .voice-none { display: grid; gap: 12px; justify-items: center; padding: 22px 20px; color: var(--text-soft); font-size: var(--label-size); line-height: 18px; text-align: center; }
 
-.voice-filters { display: flex; flex: none; flex-wrap: wrap; gap: 5px; padding: 10px 10px 0; font-size: var(--label-size); }
+.voice-filters { display: flex; flex: none; flex-wrap: wrap; max-height: 25vh; overflow-y: auto; gap: 5px; padding: 10px 10px 0; font-size: var(--label-size); }
 
 
 .voice-select { min-width: 0; max-width: 75%; }

@@ -10,7 +10,7 @@ import type { Selection } from '../selection.js';
 import { HUNG_UP, saysNothing, type VoiceCall } from '../voice/call-mode.js';
 import { textOf } from '../multi-agent/turns.js';
 import { Sentences } from './sentences.js';
-import { askedMeanwhile, interruptedNote, linesOf, newest, WENT_ON, WENT_ON_AFTER_ACTION } from './transcript.js';
+import { askedMeanwhile, interruptedNote, linesOf, newest, repeatsAside, saidMeanwhile, WENT_ON, WENT_ON_AFTER_ACTION } from './transcript.js';
 import type { CallWords } from './words.js';
 
 /** What the app hears while a call runs. It is never saved. */
@@ -141,7 +141,7 @@ export class VoiceCalls {
   }
 
   async #take(callId: string, turn: NewTurn): Promise<void> {
-    const { engine, log } = this.#deps;
+    const { engine } = this.#deps;
     const live = this.#running(callId);
     if (live.accepted.has(turn.turnId)) return;
     const { status, lastTurn } = engine.view(callId) ?? {};
@@ -157,7 +157,8 @@ export class VoiceCalls {
     const context: string[] = [];
     if (!isFirst && turn.joins) context.push(this.#acted(callId) ? WENT_ON_AFTER_ACTION : WENT_ON);
     else if (!isFirst && turn.heard !== undefined) context.push(interruptedNote(turn.heard));
-    if (live.aside) context.push(askedMeanwhile(linesOf(log.read(live.aside.sessionId))));
+    const untold = linesOf(this.#untold(callId));
+    if (untold.length > 0) context.push(askedMeanwhile(untold));
     live.aside = null;
     this.#post(live, live.main, turn, context);
   }
@@ -270,6 +271,19 @@ export class VoiceCalls {
     if (callId && line?.turnId === turnId) this.#say(callId, turnId, line.sentences.add(text, this.#live.get(callId)?.mode));
   }
 
+  /** What the caller said on the side of the request that now goes on. Without it, the Bot would agree to a change and never make it. */
+  meanwhile(callId: string): string | null {
+    const events = this.#untold(callId);
+    return events.some(({ kind }) => kind === 'turn_started') ? saidMeanwhile(linesOf(events)) : null;
+  }
+
+  /** What was said on the side since the call itself last got words. The log tells, so it also holds after a hang-up or a restart. */
+  #untold(callId: string): AgentEvent[] {
+    const { log, words } = this.#deps;
+    const since = log.read(callId).findLast(({ kind }) => kind === 'turn_started' || kind === 'turn_steered')?.seq ?? 0;
+    return words.asidesOf(callId).flatMap((sessionId) => log.read(sessionId, since)).filter((event) => !isNote(event));
+  }
+
   /** What the Bot knows of the calls of a chat: each report, or the words themselves while the report is not there. */
   contextOf(chat: string, limitBytes = PAST_CALLS_BYTES): string | null {
     const calls = this.#deps.db
@@ -350,9 +364,9 @@ export class VoiceCalls {
     return (created?.kind === 'session_created' && created.origin.kind === 'call' && created.origin.during) || sessionId;
   }
 
-  /** What was said, without the note about the hang-up and the answer that there is nothing to add. */
+  /** What was said once, without the note about the hang-up and the answer that there is nothing to add. */
   #linesOf = (callId: string): string[] =>
-    linesOf(this.#whole(callId).filter((event) => !isNote(event) && !saysNothing(textOf(event))));
+    linesOf(this.#whole(callId).filter((event) => !isNote(event) && !repeatsAside(event) && !saysNothing(textOf(event))));
 
   #running(callId: string): Live {
     const live = this.#live.get(callId);

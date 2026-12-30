@@ -4,7 +4,7 @@ use std::{
     ffi::{CString, c_char, c_void},
     path::Path,
     ptr::{self, NonNull},
-    slice, thread,
+    slice,
 };
 
 use libloading::Library;
@@ -25,7 +25,7 @@ pub struct Engine {
     handle: NonNull<c_void>,
     sample_rate: i32,
     pauses: f32,
-    has_british: bool,
+    pack: Pack,
     destroy: Destroy,
     generate: Generate,
     free_audio: FreeAudio,
@@ -42,12 +42,26 @@ impl Engine {
         let phonemizer = path("espeak-ng-data")?;
         let voices = path("voices.bin")?;
         let mut config = Config::default();
-        // Only full-precision Kokoro gains enough from more than two threads to be worth the extra CPU time.
-        let threads = thread::available_parallelism().map_or(2, |threads| (threads.get() / 2).clamp(2, 4));
-        config.model.num_threads = if pack == Pack::Kokoro { threads as i32 } else { 2 };
+        let duration = path("duration_predictor.int8.onnx")?;
+        let estimator = path("onnx/vector_estimator.onnx")?;
+        let vocoder = path("onnx/vocoder.onnx")?;
+        let tts = path("tts.json")?;
+        let index = path("unicode_indexer.bin")?;
+        let styles = path("voice.bin")?;
+        config.model.num_threads = super::synthesis_threads(pack) as i32;
         config.model.provider = c"cpu".as_ptr();
         let expected_rate = pack.sample_rate() as i32;
-        if pack == Pack::Piper {
+        if pack == Pack::Supertonic {
+            config.model.supertonic = SupertonicConfig {
+                duration_predictor: duration.as_ptr(),
+                text_encoder: weights.as_ptr(),
+                vector_estimator: estimator.as_ptr(),
+                vocoder: vocoder.as_ptr(),
+                tts_json: tts.as_ptr(),
+                unicode_indexer: index.as_ptr(),
+                voice_style: styles.as_ptr(),
+            };
+        } else if matches!(pack, Pack::Piper | Pack::Northern) {
             config.model.vits =
                 VitsConfig { model: weights.as_ptr(), tokens: tokens.as_ptr(), data_dir: phonemizer.as_ptr(), ..VitsConfig::default() };
         } else if pack == Pack::Kitten {
@@ -73,7 +87,15 @@ impl Engine {
         // SAFETY: checked_library verifies the pinned C API and its ONNX dependency. These
         // signatures match that release's header. The handle is destroyed before unloading.
         unsafe {
+            #[cfg(not(windows))]
             let library = Library::new(library).map_err(load_error)?;
+            #[cfg(windows)]
+            let library = {
+                // Resolve ONNX only from the verified sibling directory and system DLLs.
+                use libloading::os::windows::{LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, Library as WinLibrary};
+                let flags = LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32;
+                Library::from(WinLibrary::load_with_flags(library, flags).map_err(load_error)?)
+            };
             let create = *library.get::<Create>(b"SherpaOnnxCreateOfflineTts").map_err(load_error)?;
             let destroy = *library.get::<Destroy>(b"SherpaOnnxDestroyOfflineTts").map_err(load_error)?;
             let sample_rate = *library.get::<SampleRate>(b"SherpaOnnxOfflineTtsSampleRate").map_err(load_error)?;
@@ -84,7 +106,7 @@ impl Engine {
                 handle,
                 sample_rate: sample_rate(handle.as_ptr()),
                 pauses: pack.pauses(),
-                has_british: pack == Pack::Kokoro,
+                pack,
                 destroy,
                 generate,
                 free_audio,
@@ -99,8 +121,10 @@ impl Engine {
 
     pub fn speak(&self, text: &str, speaker: i32, speed: f32) -> Option<Vec<u8>> {
         let text = CString::new(text).ok()?;
-        let extra = if self.has_british && BRITISH.contains(&speaker) { c"{\"lang\":\"en\"}".as_ptr() } else { ptr::null() };
-        let config = GenerationConfig { silence_scale: self.pauses, sid: speaker, speed, extra, ..GenerationConfig::default() };
+        let english = self.pack == Pack::Supertonic || (self.pack == Pack::Kokoro && BRITISH.contains(&speaker));
+        let extra = if english { c"{\"lang\":\"en\"}".as_ptr() } else { ptr::null() };
+        let num_steps = if self.pack == Pack::Supertonic { 5 } else { 0 };
+        let config = GenerationConfig { num_steps, silence_scale: self.pauses, sid: speaker, speed, extra, ..GenerationConfig::default() };
         // SAFETY: the engine owns a live handle and the library. The API owns and describes
         // the returned buffer, which stays live until free_audio below.
         unsafe {

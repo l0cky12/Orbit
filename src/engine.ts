@@ -69,6 +69,8 @@ export type CallHooks = {
   onText(callId: string, turnId: string, text: string): void;
   contextOf(chat: string): string | null;
   startOf(callId: string): string | null;
+  /** What the caller said while an action of this request ran. */
+  meanwhile(callId: string): string | null;
   /** What an open request must know before its next model call, because its caller hung up. */
   hungUp(callId: string, turnId: string): string | null;
 };
@@ -502,8 +504,8 @@ export class Engine {
 
   #interject(sessionId: string, { turnId, voiceCall }: Turn): boolean {
     return this.#log.transaction(() => {
-      const hungUp = voiceCall ? this.#calls?.hungUp(sessionId, turnId) : null;
-      const text = hungUp ?? (voiceCall === 'offline' ? null : this.#hooks?.interject(sessionId, turnId)) ?? null;
+      const fromCall = voiceCall ? (this.#calls?.meanwhile(sessionId) ?? this.#calls?.hungUp(sessionId, turnId)) : null;
+      const text = fromCall ?? (voiceCall === 'offline' ? null : this.#hooks?.interject(sessionId, turnId)) ?? null;
       if (text !== null) this.#log.append(sessionId, [{ kind: 'turn_steered', turnId, text }]);
       return text !== null;
     });
