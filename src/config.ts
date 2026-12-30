@@ -106,6 +106,8 @@ export const tailnetFolder = (home: string) => join(home, 'tailscale');
 export const mcpFolder = (home: string) => join(home, 'mcp');
 
 export const chromiumProfile = (home: string) => join(home, 'chromium-profile');
+/** The Chrome that Skydocked downloads for Bots. */
+export const browserFolder = (home: string) => join(home, 'browser');
 export const meetFolder = (home: string) => join(home, 'google-meet');
 
 export const providerAccountFolder = (home: string) => join(home, 'provider-accounts');
@@ -142,7 +144,7 @@ export function readConfigFile(home: string): Config {
   if (repeated) throw new Error(`${path} has more than one entry for the provider ${repeated}`);
   const config = { ...file, home: realPath(home), workspace: realPath(workspaceDirectory(home, workspace)) };
   if (isInside(config.workspace, config.home)) throw new Error(`the workspace ${config.workspace} must not contain the daemon home ${config.home}`);
-  const emptied = [join(config.home, 'cli'), chromiumProfile(config.home)].find((folder) => isInside(folder, config.workspace));
+  const emptied = [join(config.home, 'cli'), chromiumProfile(config.home), browserFolder(config.home)].find((folder) => isInside(folder, config.workspace));
   if (emptied) throw new Error(`the workspace ${config.workspace} must not be in ${emptied}, which agentd empties when it starts`);
   if (isInside(mcpFolder(config.home), config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${mcpFolder(config.home)}, where MCP servers start`);
   const keys = realPath(tailnetFolder(config.home));

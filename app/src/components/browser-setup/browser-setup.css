@@ -1,0 +1,5 @@
+.browser-setup { --fill: var(--accent-fill); display: grid; justify-items: start; gap: 12px; line-height: var(--ui-line); }
+.browser-setup [role="alert"] { color: var(--danger); overflow-wrap: anywhere; }
+.browser-setup a { color: var(--accent); }
+.browser-setup .meter { justify-self: stretch; margin: 0; }
+.empty .browser-setup { justify-items: center; width: 100%; }

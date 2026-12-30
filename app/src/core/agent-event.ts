@@ -14,7 +14,8 @@ interface CallEvent extends EventBase {
 /** Who wrote the text of a turn, when it was not the user. */
 type TurnSource =
   | { readonly kind: "teammate"; readonly id: string; readonly name: string }
-  | { readonly kind: "subagent"; readonly id: string; readonly title: string; readonly status: "completed" | "failed" | "stopped" };
+  | { readonly kind: "subagent"; readonly id: string; readonly title: string; readonly status: "completed" | "failed" | "stopped" }
+  | { readonly kind: "meeting" };
 
 type ShownEvent =
   | (EventBase & { readonly kind: "assistant_draft"; readonly turnId: string; readonly text: string })

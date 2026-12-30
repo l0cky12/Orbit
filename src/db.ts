@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS events (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS events_by_session ON events (session_id, seq);
 CREATE UNIQUE INDEX IF NOT EXISTS one_turn_per_id ON events (session_id, json_extract(body, '$.turnId')) WHERE kind = 'turn_started';
+CREATE INDEX IF NOT EXISTS turns_by_id ON events (json_extract(body, '$.turnId')) WHERE kind = 'turn_started';
 CREATE UNIQUE INDEX IF NOT EXISTS one_step_per_call ON events (session_id, kind, json_extract(body, '$.callId'))
   WHERE kind IN ('tool_call', 'waiting_approval', 'approval_decided', 'tool_started', 'tool_result');
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;

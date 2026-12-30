@@ -6,14 +6,16 @@ import type { Meetings } from './meetings.js';
 
 const empty = z.strictObject({});
 // Rebuild the address from the code alone. Never open query strings, nicknames or redirect URLs.
+export const MeetLink = z.string().trim().max(2048).regex(/^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}\/?(?:[?#]\S*)?$/i, 'Paste a Google Meet link such as https://meet.google.com/abc-defg-hij.');
+export const codeOf = (link: string) => new URL(link).pathname.slice(1, 13).toLowerCase();
 export const JoinMeeting = z.strictObject({
-  link: z.string().trim().max(2048).regex(/^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}\/?(?:[?#]\S*)?$/i, 'Paste a Google Meet link such as https://meet.google.com/abc-defg-hij.'),
+  link: MeetLink,
   consent: z.literal(true),
   useModel: z.boolean(),
   replies: z.boolean(),
   signedIn: z.boolean(),
 }).transform(({ link, useModel, replies, signedIn }) => ({
-  code: new URL(link).pathname.slice(1, 13).toLowerCase(), useModel, replies, signedIn,
+  code: codeOf(link), useModel, replies, signedIn,
 }));
 
 export function addMeetRoutes(server: Server, meetings: Meetings, roster: Roster) {
@@ -50,6 +52,12 @@ export function addMeetRoutes(server: Server, meetings: Meetings, roster: Roster
       const { id } = bot(request);
       meetings.active(id, param(request, 'id')).leave();
       return ok(meetings.view(id), 202);
+    }],
+    ['POST', '/v1/meetings/bots/:bot/:id/mute', async (request) => {
+      const { muted } = await request.body(z.strictObject({ muted: z.boolean() }));
+      const { id } = bot(request);
+      if (!meetings.active(id, param(request, 'id')).mute(muted)) throw new HttpError(409, 'The Bot only takes notes in this call.');
+      return ok(meetings.view(id));
     }],
     ['POST', '/v1/meetings/bots/:bot/:id/skip-summary', async (request) => {
       await request.body(empty);

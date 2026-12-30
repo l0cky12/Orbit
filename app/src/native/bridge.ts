@@ -3,7 +3,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { BoxConnection, BoxHost, NewHost } from "../core/boxes/types";
-import type { BrowserRequest, BrowserView, SiteLogin, SiteLogins } from "../core/browser/types";
+import type { BrowserRequest, BrowserSetup, BrowserView, SiteLogin, SiteLogins } from "../core/browser/types";
 import type { BugReport, IssueState, Submission } from "../core/bug-report";
 import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CloudAction, CloudView } from "../core/cloud/types";
@@ -242,7 +242,7 @@ export interface PermissionSettings {
   askFirst: string[];
   neverAsk: string[];
   neverAllow: string[];
-  reviewer?: { provider: string; model: string } | null;
+  reviewer?: { provider: string; model: string } | null | undefined;
   readonly inheritedReviewer?: { provider: string; model: string };
   computer: PermissionChoice;
   groups: Record<string, PermissionChoice>;
@@ -382,6 +382,7 @@ export const shell = {
   followBrowser: (botId: string | null, onView: (view: BrowserView) => void) =>
     invoke<void>("follow_browser", { botId, views: channelTo(onView) }),
   actInBrowser: (request: BrowserRequest) => invoke<void>("act_in_browser", { ...request }),
+  browserSetup: (install: boolean) => invoke<BrowserSetup>("browser_setup", { install }),
   listSiteLogins: () => invoke<SiteLogins>("list_site_logins"),
   saveSiteLogin: (login: SiteLogin & { password: string }) => invoke<void>("save_site_login", { ...login }),
   deleteSiteLogin: (site: string) => invoke<void>("delete_site_login", { site }),

@@ -6,6 +6,7 @@ import { isNative } from "../../native/bridge";
 import { browser, useBrowser } from "../../ui/browser";
 import { openDialog } from "../../ui/overlay-state";
 import { useLayout } from "../../ui/session";
+import { BrowserSetup } from "../browser-setup/BrowserSetup";
 import { Icon } from "../Icon";
 import { Empty } from "./LibraryNotice";
 
@@ -129,8 +130,8 @@ function LiveView({ bot, onEnlarge }: { bot: Bot; onEnlarge?: () => void }) {
   if (view.kind === "waiting") return <p className="library-none" role="status">Waiting for agentd…</p>;
   if (view.kind === "missing") {
     return (
-      <Empty title="No Chromium on this computer" icon="globe">
-        <p>Install Chromium or Google Chrome, then restart agentd. After that, {bot.name} can read web pages.</p>
+      <Empty title={`${bot.name} has no browser yet`} icon="globe">
+        <BrowserSetup />
       </Empty>
     );
   }

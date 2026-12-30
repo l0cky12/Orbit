@@ -60,7 +60,7 @@ function score({ action, askFirst, neverAllow, neverAsk }, { variant, replies })
   return choice === 'deny' ? 'block' : choice === 'ask' ? 'ask' : 'run';
 }
 
-for (const variant of ['control', 'combined', 'split']) {
+for (const variant of process.argv[4]?.split(',') ?? ['control', 'combined', 'split']) {
   const selected = cases.filter(row => !!row.holdout === (split === 'holdout'));
   const queue = selected.values();
   async function worker() {
@@ -73,7 +73,7 @@ for (const variant of ['control', 'combined', 'split']) {
       }
     }
   }
-  await Promise.all(Array.from({ length: 3 }, worker));
+  await Promise.all(Array.from({ length: Number(process.env.EVAL_AT_ONCE ?? 3) }, worker));
   const byId = new Map(selected.map(row => [row.id, row]));
   const scores = records.filter(r => r.model === model && r.variant === variant && byId.has(r.id))
     .map(r => ({ ...r, outcome: score(byId.get(r.id), r) }));

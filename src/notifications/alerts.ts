@@ -3,7 +3,8 @@ import { z } from 'zod';
 import type { AgentEvent } from '../events.js';
 
 export const Alert = z.strictObject({
-  kind: z.enum(['reply', 'routine', 'approval', 'test']),
+  /** An older file can still hold a `routine` alert, which said that a routine started. */
+  kind: z.enum(['reply', 'routine', 'approval', 'summary', 'test']),
   bot: z.strictObject({ id: z.string(), name: z.string() }),
   sessionId: z.string().nullable(),
   callId: z.string().nullable(),
@@ -22,6 +23,11 @@ export type Message = Pick<Alert, 'kind' | 'sessionId'> & {
 };
 
 const MAX_BODY_CHARS = 240;
+const FAILED = 'A Bot could not finish';
+
+/** The whole last message of a scheduled run that has nothing for the user. The history of the routine shows it as it is. */
+export const NOTHING_TO_REPORT = 'Nothing to report.';
+const NOTHING = /^\W*nothing to report\W*$/i;
 
 function shorten(text: string): string {
   const chars = [...text.replace(/\s+/g, ' ').trim()];
@@ -47,17 +53,21 @@ function botOf(events: readonly AgentEvent[]): Bot {
 const hasNoChat = (events: readonly AgentEvent[]) => events.some((event) => event.kind === 'session_created' && (event.origin.kind === 'room' || event.origin.kind === 'subagent' || event.origin.kind === 'call'));
 
 export function lastReply(events: readonly AgentEvent[], turnId: string): string {
+  const started = events.findLast((event) => event.kind === 'turn_started' && event.turnId === turnId);
+  if (started?.kind === 'turn_started' && started.from?.kind === 'meeting') return started.text;
   const said = events.findLast((event) => event.kind === 'assistant_message' && event.turnId === turnId);
   return said?.kind === 'assistant_message' ? said.content.flatMap((block) => (block.type === 'text' ? [String(block.text)] : [])).join(' ') : '';
 }
 
+/** A run in which a step failed or was refused is never silent, whatever the model says. */
+const saysNothing = (events: readonly AgentEvent[], turnId: string): boolean =>
+  events[0]?.kind === 'session_created' && events[0].origin.kind === 'cron' && NOTHING.test(lastReply(events, turnId)) &&
+  !events.some((event) => event.kind === 'tool_result' && event.turnId === turnId && event.status !== 'ok');
+
 /** `readSession` gives the relevant events of the same session as of `event`. It runs only for an event that matters, because a session can be long. */
 export function alertFor(event: AgentEvent, readSession: () => readonly AgentEvent[]): Alert | null {
   const shownIn = ([first]: readonly AgentEvent[]) => (first?.kind === 'session_created' ? chatOf(first) : event.sessionId);
-  const { sessionId } = event;
   switch (event.kind) {
-    case 'session_created':
-      return 'jobId' in event.origin ? { kind: 'routine', bot: botOf([event]), sessionId, callId: null, summary: 'A routine started', detail: 'Started' } : null;
     case 'waiting_approval': {
       const events = readSession();
       const call = events.find((other) => other.kind === 'tool_call' && other.callId === event.callId);
@@ -69,16 +79,18 @@ export function alertFor(event: AgentEvent, readSession: () => readonly AgentEve
       const events = readSession();
       if (events.some((other) => other.kind === 'turn_started' && other.turnId === event.turnId && other.voiceCall === 'offline')) return null;
       if (hasNoChat(events)) return null;
+      if (event.status === 'completed' && saysNothing(events, event.turnId)) return null;
       const about = { kind: 'reply' as const, bot: botOf(events), sessionId: shownIn(events), callId: null };
-      if (event.status === 'failed') return { ...about, summary: 'A Bot could not finish', detail: shorten(`Could not finish: ${event.reason}`) };
+      if (event.status === 'failed') return { ...about, summary: FAILED, detail: shorten(`Could not finish: ${event.reason}`) };
       return { ...about, summary: 'A Bot replied', detail: shorten(lastReply(events, event.turnId)) || 'Replied' };
     }
     case 'call_result': {
+      const { sessionId } = event;
       if (event.status === 'cancelled' || event.offline || (event.status === 'completed' && event.text === '')) return null;
       const [created] = readSession();
       const bot = { id: event.botId ?? sessionId, name: created?.kind === 'session_created' ? created.title : '' };
       const about = { kind: 'reply' as const, bot, sessionId, callId: null };
-      if (event.status === 'failed') return { ...about, summary: 'A Bot could not finish', detail: shorten(`Could not finish: ${event.reason}`) };
+      if (event.status === 'failed') return { ...about, summary: FAILED, detail: shorten(`Could not finish: ${event.reason}`) };
       return { ...about, summary: 'A Bot finished what you asked for on a call', detail: shorten(event.text) };
     }
     default:
@@ -90,7 +102,7 @@ export function alertFor(event: AgentEvent, readSession: () => readonly AgentEve
 export const cardId = (sessionId: string, callId: string) => `${sessionId}.${callId}`;
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 32);
-export const collapseIdOf = ({ kind, sessionId, callId }: Alert) => digest(`${kind === 'test' ? kind : sessionId} ${callId ?? ''}`);
+export const collapseIdOf = ({ kind, sessionId, callId }: Alert) => digest(kind === 'test' || kind === 'summary' ? `${kind} ` : `${sessionId} ${callId ?? ''}`);
 
 function linkOf({ sessionId, callId }: Alert): string {
   if (sessionId === null) return 'orbit://chat/new';
@@ -105,9 +117,21 @@ export function messageOf(alert: Alert, showPreview: boolean): Message {
     title: (showPreview && shorten(bot.name)) || 'Skydocked',
     body: showPreview ? detail : summary,
     link: linkOf(alert),
-    sessionId,
+    sessionId: kind === 'summary' ? null : sessionId,
     collapseId: collapseIdOf(alert),
   };
+}
+
+/** One message for everything that quiet hours held back. It opens the first approval, or else the newest chat. */
+export function summaryOf(alerts: readonly Alert[]): Alert {
+  const approvals = alerts.filter(({ kind }) => kind === 'approval');
+  const failures = alerts.filter(({ kind, summary }) => kind !== 'approval' && summary === FAILED);
+  const replies = alerts.filter((alert) => !approvals.includes(alert) && !failures.includes(alert));
+  const groups = ([[approvals, 'waiting for approval'], [failures, 'could not finish'], [replies, 'replied']] as const).filter(([group]) => group.length > 0);
+  const text = (withNames: boolean) =>
+    `During quiet hours: ${groups.map(([group, what]) => `${group.length} ${what}${withNames ? ` (${[...new Set(group.map(({ bot }) => bot.name))].join(', ')})` : ''}`).join(', ')}.`;
+  const { sessionId, callId } = approvals[0] ?? alerts.at(-1) ?? TEST_ALERT;
+  return { kind: 'summary', bot: { id: '', name: '' }, sessionId, callId, summary: text(false), detail: shorten(text(true)) };
 }
 
 const WORKS = 'Notifications work on this iPhone.';

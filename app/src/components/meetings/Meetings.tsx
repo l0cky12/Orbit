@@ -7,6 +7,7 @@ import { registeredBots } from "../../native/roster";
 import { copyText } from "../../ui/actions";
 import { openDialog, toast } from "../../ui/overlay-state";
 import { changingChat, chatChange } from "../../ui/session";
+import { BrowserSetup } from "../browser-setup/BrowserSetup";
 import { Field, ask } from "../dialogs/form";
 import { Icon } from "../Icon";
 import { openReminder } from "../reminders/Editor";
@@ -125,7 +126,7 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
   });
   const remove = data.hasProfile && <button type="button" disabled={busy} onClick={disconnect}>Remove profile</button>;
   if (!data.available) return <>
-    <p role="status">Install Chrome or Chromium on this computer and restart Skydocked to join a meeting.</p>
+    <BrowserSetup onReady={() => void tracker.refresh()} />
     {remove && <div className="meet-links">{remove}</div>}
   </>;
   return (
@@ -138,8 +139,8 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
         required maxLength={2048} spellCheck={false} value={link} onChange={(event) => setLink(event.target.value)} />
       <div className="meet-account">
         <p>{signedIn
-          ? "Joining with this Bot’s saved Google profile. Meet checks the sign-in when the Bot joins. Ask the host to invite its account."
-          : <>Joining as a guest, <b>{name} (notes)</b>. Meet often turns away guest note takers. Sign in with a Google account the host has invited.</>}</p>
+          ? <>Joining with the Google account you saved for {name}. If it is your own account, {name} joins next to you as you, and its chat replies appear under your name.</>
+          : <>Joining as a guest, <b>{name} (notes)</b>. Meet often turns away guest note takers. Sign in with your own account to have {name} join as you, or with an account the host has invited.</>}</p>
         {data.signingIn ? <p role="status">Sign in with the Bot’s Google account, then close the Chrome window.</p> : (
           <>
             {data.hasProfile && (
@@ -159,7 +160,7 @@ function Join({ bot, tracker, data, busy }: { bot: Bot; tracker: Tracker; data: 
       </div>
       <div className="setting-card">
         <div className="setting-row">
-          <span><b>Reply in Meet chat</b><small>Anyone can ask @{name} a question. Replies are visible to the group and may stay in Google Chat after the call.</small></span>
+          <span><b>Reply in Meet chat</b><small>Anyone in the call can say or type “{name}, …” to ask a question. {signedIn && <>Replies start with “{name} (AI):”. </>}Replies are visible to the group and may stay in Google Chat after the call.</small></span>
           <Switch type="button" label="Reply in Meet chat" on={replies} onToggle={() => setReplies(!replies)} />
         </div>
         <div className="setting-row">
@@ -193,12 +194,14 @@ function Live({ meeting, tracker, busy }: { meeting: LiveMeeting; tracker: Track
   const listening = status === "taking_notes" || status === "listening";
   const ending = status === "leaving" || status === "finishing";
   const summarizing = status === "finishing" && meeting.useModel;
+  const mute = () => void tracker.refresh({ kind: "mute", id: meeting.id, muted: !meeting.muted });
   const finish = (kind: "leave" | "skipSummary") => void tracker.refresh({ kind, id: meeting.id });
   return (
     <section className="meet-live">
       <p className="meet-title" role="status">{summarizing ? "Writing a summary…" : progress[status]}</p>
       <p>{name} · {code} · {meeting.useModel ? "Bot’s model" : "Local notes"}</p>
-      {listening && chat === "ready" && <p>In Meet chat, try “@{name} what did we decide?”</p>}
+      {listening && chat === "ready" && !meeting.muted && <p>In the call, say or type “{name}, what did we decide?”</p>}
+      {listening && chat !== "off" && meeting.muted && <p>{name} takes notes and answers nobody in the call.</p>}
       {listening && chat === "off" && <p>Chat replies are off.</p>}
       {listening && chat === "unavailable" && <p>Meet chat is unavailable. The Bot can still take notes.</p>}
       {!ending && warning && <p className="meet-warning" role="status">{warning}</p>}
@@ -208,7 +211,8 @@ function Live({ meeting, tracker, busy }: { meeting: LiveMeeting; tracker: Track
           {recent.map((line, index) => <p key={index}>{line}</p>)}
         </div>
       )}
-      {!ending && <p>You can close this window. Keep Skydocked running and this computer awake.</p>}
+      {!ending && <p>The Bot is in the call in the background. You can close this window. Keep Skydocked running and this computer awake.</p>}
+      {listening && chat !== "off" && <button className="pill" disabled={busy} onClick={mute}>{meeting.muted ? "Answer questions again" : "Stop answering questions"}</button>}
       {summarizing ? <>
         <p>The Bot has left. Skydocked saved the captions. You can close this window or stop the summary and use the excerpts now.</p>
         <button className="pill" disabled={busy} onClick={() => finish("skipSummary")}>Use saved excerpts</button>
