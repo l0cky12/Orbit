@@ -472,7 +472,7 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
       await shell.updateRoutine(id, changeOf(known, wanted));
       return id;
     },
-    deleteRoutine: ({ routineId, baseUpdatedAt }) => void shell.deleteRoutine(routineId, baseUpdatedAt).catch(onTrouble),
+    deleteRoutine: ({ routineId, baseUpdatedAt }) => shell.deleteRoutine(routineId, baseUpdatedAt),
     runRoutine: ({ routineId }) => void shell.runRoutine(routineId).catch(onTrouble),
     followRoutines,
     followAll,

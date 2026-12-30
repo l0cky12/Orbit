@@ -95,7 +95,7 @@ test.describe("Skydocked routines", () => {
     for (const title of ["Morning brief", "Friday wrap-up"]) {
       await expect(dialog.getByRole("heading", { level: 2 })).toHaveText(title);
       await dialog.getByRole("button", { name: "Delete", exact: true }).click();
-      const confirm = page.getByRole("dialog", { name: `Delete ${title}?` });
+      const confirm = page.getByRole("dialog", { name: `Delete “${title}”` });
       await confirm.getByRole("button", { name: "Delete", exact: true }).click();
       await expect(confirm).toHaveCount(0);
     }
@@ -103,10 +103,116 @@ test.describe("Skydocked routines", () => {
     await expect(dialog.locator(".routines-none")).toHaveText("No routines yet");
   });
 
-  test("offers only Add for a Bot without routines", async ({ page }) => {
+  test("keeps the manual editor available for a Bot without routines", async ({ page }) => {
     await openApp(page, "/?demo&bot=marlow");
     await expect(page.locator('[data-action="add-routine"]')).toBeVisible();
     await expect(page.locator('[data-action="open-routines"]')).toHaveCount(0);
     await expect(page.locator(".routine[data-routine]")).toHaveCount(0);
+  });
+});
+
+test.describe("Routine setup in chat", () => {
+  test.use({ timezoneId: "America/Chicago", viewport: { width: 1706, height: 720 } });
+
+  test("creates a morning weather check, reviews the answers and manages it from Activity", async ({ page }) => {
+    await openApp(page, "/?demo&bot=marlow");
+    const create = page.getByRole("button", { name: "Create a routine", exact: true });
+    await create.click();
+    const input = page.getByRole("textbox", { name: "Message", exact: true });
+    await expect(input).toBeFocused();
+    expect(await input.evaluate((el: HTMLTextAreaElement) => el.selectionEnd - el.selectionStart)).toBe((await input.inputValue()).length);
+    await input.press("End");
+    await input.pressSequentially(" to check the weather for me every day");
+    await input.press("Enter");
+    const card = page.getByRole("region", { name: "Routine setup" });
+    await card.getByRole("radio", { name: "New York" }).click();
+    await expect(card.getByRole("heading")).toContainText("Central Time");
+    await card.getByRole("radio", { name: "6:00 AM" }).click();
+    const wear = card.getByRole("checkbox", { name: "What to wear" });
+    await wear.click();
+    await page.locator('#sidebar [data-bot="pip"]').click();
+    await expect(card).toHaveCount(0);
+    await page.locator('#sidebar [data-bot="marlow"]').click();
+    await expect(wear).toBeChecked();
+    await card.getByRole("button", { name: "Back" }).click();
+    await card.getByRole("button", { name: "Next" }).click();
+    await expect(wear).toBeChecked();
+    await card.getByRole("button", { name: "Done" }).click();
+    const title = "Daily New York Weather & What to Wear";
+    const review = page.getByRole("region", { name: "Answered question" });
+    await expect(review).toContainText("New York");
+    await review.getByRole("button", { name: "Next" }).click();
+    await expect(review).toContainText("6:00 AM");
+    const row = page.getByRole("button", { name: new RegExp(title) });
+    await expect(row).toContainText("Every day around 6:00 AM");
+    await expect(create).toHaveCount(0);
+    const toggle = page.getByRole("switch", { name: title });
+    await toggle.click();
+    await expect(row).toContainText("Paused");
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Resume" }).click();
+    await expect(toggle).toBeChecked();
+    await page.reload();
+    await expect(toggle).toBeChecked();
+    await row.press("Shift+F10");
+    await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+    await expect(input).toHaveValue("Edit your routine: " + title);
+    await input.press("Enter");
+    const editor = page.getByRole("dialog", { name: "Edit routine" });
+    await expect(editor.locator('[name="prompt"]')).toHaveValue(/New York.*What to wear/);
+    await editor.getByRole("button", { name: "Cancel" }).click();
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    const dialog = page.getByRole("dialog", { name: /Delete “Daily/ });
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(toggle).toBeChecked();
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    await expect(create).toBeVisible();
+    await expect(row).toHaveCount(0);
+  });
+
+  test("replacing the selected starter stays in setup and Skip opens the manual editor", async ({ page }) => {
+    await openApp(page, "/?demo&bot=marlow");
+    await page.getByRole("button", { name: "Create a routine", exact: true }).click();
+    const input = page.locator("#composer-input");
+    await input.fill("Check the weather each morning");
+    await input.press("Enter");
+    const card = page.getByRole("region", { name: "Routine setup" });
+    await expect(card.getByRole("heading")).toContainText("Which city");
+    await page.setViewportSize({ width: 390, height: 740 });
+    await card.getByRole("textbox").fill("Saint-Jean-sur-Richelieu, Québec 🇨🇦");
+    await card.getByRole("textbox").press("Enter");
+    await card.getByRole("radio", { name: "7:00 AM" }).click();
+    await expect(card.getByRole("checkbox", { name: /bad weather/ })).toBeVisible();
+    expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await card.getByRole("button", { name: "Skip" }).click();
+    await expect(page.getByRole("dialog", { name: "New routine" })).toBeVisible();
+  });
+
+  test("preserves an existing message and supports a custom task and time", async ({ page }) => {
+    await openApp(page, "/?demo&bot=marlow");
+    const input = page.locator("#composer-input");
+    const create = page.getByRole("button", { name: "Create a routine", exact: true });
+    await input.fill("Unfinished message");
+    await create.click();
+    await page.getByRole("dialog", { name: "New routine" }).getByText("Cancel").click();
+    await expect(input).toHaveValue("Unfinished message");
+    await input.clear();
+    await create.click();
+    await input.press("Enter");
+    const card = page.getByRole("region", { name: "Routine setup" });
+    const other = card.getByRole("textbox");
+    await other.fill("Summarize messages from the Montréal team");
+    await other.press("Enter");
+    await other.fill("25:15");
+    await other.press("Enter");
+    await expect(card.getByRole("alert")).toContainText("Enter a time");
+    await other.fill("14:30");
+    await other.press("Enter");
+    await card.getByRole("radio", { name: "Weekdays" }).click();
+    await card.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByRole("button", { name: /Montréal team.*Weekdays/ })).toBeVisible();
   });
 });

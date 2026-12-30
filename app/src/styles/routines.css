@@ -128,3 +128,39 @@
 .routine-warning { display: flex; align-items: center; gap: 10px; padding: 8px 12px; font-size: var(--small-size); line-height: var(--small-line); }
 .routine-warning span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .routine-warning .pill { flex: none; height: 30px; }
+
+.routine-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 18px;
+  scroll-margin-bottom: calc(var(--composer-height) + var(--composer-bottom) + var(--status-slot) + var(--dock-grow, 0px));
+  overflow-wrap: anywhere;
+}
+.routine-setup .question-card { background: var(--card); display: flex; flex-direction: column; padding: 14px 16px 16px; border-radius: 24px; }
+.routine-setup .question-card[data-state="open"] { min-height: 296px; }
+.routine-setup .question-card[data-state="answered"] { min-height: 180px; }
+.routine-setup .options { margin: 12px -8px 0; gap: 1px; }
+.routine-setup .option { min-height: 38px; padding-inline: 7px; border-radius: 16px; }
+.routine-setup .option:is([aria-checked="true"], [data-chosen="true"]) .chip { background: #1075d6; color: white; }
+.routine-setup .card-actions { margin: auto 0 0; padding-top: 12px; gap: 8px; flex-wrap: wrap; }
+.routine-setup .pill { min-width: 0; height: 36px; padding-inline: 16px; }
+.routine-setup .chip { background: var(--control-hover); }
+.routine-setup .option:hover { background: var(--control-hover); }
+.routine-setup .pill.is-solid:disabled { opacity: 1; }
+.routine-setup .card-title { font-weight: 600; }
+.routine-setup .setup-review { padding-top: 20px; }
+.setup-steps { display: flex; gap: 8px; margin: 0 auto 0 8px; }
+.setup-steps i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; opacity: .08; }
+.setup-steps i[data-current="true"] { opacity: .32; }
+.setup-mode { display: flex; justify-content: space-between; padding: 0 12px 6px; color: var(--text-soft); font-size: var(--small-size); }
+.setup-mode button:hover { color: var(--text); }
+
+.dialog.routine-delete { width: 322px; background: var(--card); overflow-y: auto; }
+.routine-delete .dialog-head { padding: 20px 23px 10px; }
+.routine-delete .dialog-close { display: none; }
+.routine-delete fieldset > p { padding-inline: 6px; color: var(--text-soft); font-size: var(--chat-size); line-height: var(--chat-line); }
+.routine-delete .pill.is-danger { background: #ce2c3d; color: white; }
+.routine-delete .pill.is-danger:hover { background: #ba2535; }
+.routine-delete .pill:disabled { opacity: .5; }
+.routine-delete .dialog-head h2 { white-space: normal; overflow-wrap: anywhere; }

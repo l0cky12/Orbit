@@ -203,12 +203,13 @@ test("a new routine returns the id agentd gave it after saving", async () => {
 test("a refresh while the editor is open keeps the original revision for saving and deleting", async () => {
   const { bot, core, calls, list, routinesOf } = await openCore({
     updateRoutine: async () => { throw new Error("Routine changed on another device."); },
+    deleteRoutine: async () => { throw new Error("Routine changed on another device."); },
   });
   list([routineOf({ botId: bot, updatedAt: at })]);
   const [opened] = routinesOf(bot);
   list([routineOf({ botId: bot, updatedAt: "2026-12-01T09:05:00.000Z" })]);
   await assert.rejects(core.saveRoutine({ botId: bot, routine: { ...opened, on: false } }), /changed on another device/);
-  core.deleteRoutine({ botId: bot, routineId: opened.id, baseUpdatedAt: opened.updatedAt });
+  await assert.rejects(core.deleteRoutine({ botId: bot, routineId: opened.id, baseUpdatedAt: opened.updatedAt }), /changed on another device/);
   assert.deepEqual(calls, [
     ["updateRoutine", "r1", { paused: true, baseUpdatedAt: at }],
     ["deleteRoutine", "r1", at],

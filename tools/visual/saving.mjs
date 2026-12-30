@@ -275,7 +275,7 @@ check("routines that are added, edited and switched off survive a reload", async
   await submit(t);
   await t.click('.routine [role="switch"]');
   const routines = `[...document.querySelectorAll(".routine")].map((el) => [el.innerText.trim(), el.querySelector("[role=switch]").ariaChecked])`;
-  const expected = [["Battery digest\nEvery weekday at 8:00 AM", "false"], ["Reading list\nSundays at 10:00 AM", "true"]];
+  const expected = [["Battery digest\nPaused", "false"], ["Reading list\nSundays at 10:00 AM", "true"]];
   equal(await t.evaluate(routines), expected, "routines");
   await reload(t);
   equal(await t.evaluate(routines), expected, "routines");

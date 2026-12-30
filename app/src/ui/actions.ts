@@ -126,7 +126,8 @@ export function deleteBot(botId: string) {
     const { [botId]: _draft, ...drafts } = view.get().drafts;
     const { [botId]: _attempt, ...followUpAttempts } = view.get().followUpAttempts ?? {};
     if (!home) dropPending(botId);
-    view.set({ ...patchReply(botId), ...(!home && { drafts, followUpAttempts }), hiddenSuggestions: view.get().hiddenSuggestions.filter((id) => id !== botId) });
+    const { [botId]: _setup, ...routineSetups } = view.get().routineSetups ?? {};
+    view.set({ ...patchReply(botId), routineSetups, ...(!home && { drafts, followUpAttempts }), hiddenSuggestions: view.get().hiddenSuggestions.filter((id) => id !== botId) });
   });
 }
 
@@ -137,7 +138,7 @@ export function startOver() {
     visits.clear();
     cancelDictation();
     team.set({ drafts: new Map(), outgoing: [] });
-    view.set({ ...startView, ...freshChat, replyTargets: {}, followUpAttempts: {} });
+    view.set({ ...startView, ...freshChat, routineSetups: {}, replyTargets: {}, followUpAttempts: {} });
     dropPending();
     core.open(startView.selected);
     interview.clear();

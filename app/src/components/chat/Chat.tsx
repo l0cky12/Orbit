@@ -15,6 +15,7 @@ import { RoomPane } from "../multi-agent/RoomPane";
 import { useTeam } from "../multi-agent/state";
 import { Workers } from "../multi-agent/Workers";
 import { SetupBars, useSetup } from "../onboarding/SetupBars";
+import { RoutineSetup } from "../routines/RoutineSetup";
 import { RoutineHealthNotice } from "../routines/Routines";
 import { RoutineSuggestion, useChatRoutineOffer } from "../routines/suggestions/Suggestion";
 import { closePage, useViewer } from "../pages/state";
@@ -62,6 +63,7 @@ export function Transcript({ bot, items, offer, inert }: { bot: Bot; items: read
         {ready ? <Messages botId={bot.id} items={items} key={bot.id}
           after={offer ? { itemId: offer.replyId, content: <RoutineSuggestion shown={offer} /> } : undefined}
         /> : <Loading label="Loading conversation" bot={bot} />}
+        {ready && <RoutineSetup botId={bot.id} />}
       </div>
     </div>
   );
