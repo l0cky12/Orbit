@@ -363,3 +363,10 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 }
 
 .form-trouble { margin-top: 8px; color: var(--danger); font-size: var(--label-size); }
+
+.picture-picker, .picture-prompt { display: grid; gap: 10px; }
+.picture-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.picture-options .pill { flex: 1 0 auto; padding: 0 9px; height: 32px; }
+.picture-options [aria-pressed="true"], .picture-options [aria-expanded="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
+.picture-prompt { padding: 12px; }
+.picture-picker p { margin: 0; color: var(--text-soft); font-size: var(--label-size); }

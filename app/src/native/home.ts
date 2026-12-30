@@ -60,6 +60,7 @@ export function profileOf(bot: Bot): ProfileBot {
   const { id, name, shape, color, about, language, voice, tasks, suggestions, instructions, selection, primary, shared, hidden, pinned, section } = bot;
   const profile: Bot = {
     id, name, shape, color, about, language, voice, tasks, suggestions, preview: "", routines: [], computer: { state: "asleep" },
+    ...(bot.photo && { photo: bot.photo }),
     ...(bot.templateId && { templateId: bot.templateId }),
     ...(instructions && { instructions }), ...(selection && { selection }), ...(primary && { primary }), ...(shared && { shared }),
     ...(hidden && { hidden }), ...(pinned && { pinned }), ...(section && { section }),

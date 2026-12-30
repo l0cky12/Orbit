@@ -55,6 +55,7 @@ const savedBot = object<Bot>(
     voice: savedVoice,
   },
   {
+    photo: (value) => typeof value === "string" && value.length <= 24000 && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(value) ? value : "",
     apps: record(flag), section: text, primary: flag, shared: flag, resting: flag, unread: flag, pinned: flag, hidden: flag,
     templateId: text, instructions: text, selection: object<Selection>({ provider: text, model: text }, { effort: oneOf(EFFORTS), account: text }),
   },
