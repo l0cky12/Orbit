@@ -13,11 +13,10 @@ export function formatEntry({ time, level, source, message, ...fields }: LogEntr
 }
 
 const systemLines = ({ orbitVersion, nodeVersion, os, bwrap, daemon }: DiagnosticsReport) => [
-  `Skydocked: ${orbitVersion ?? 'unknown'}`,
   `Node.js: ${nodeVersion}`,
   `System: ${os.name ?? os.platform}, kernel ${os.kernel}, ${os.arch}`,
   `Sandbox: ${bwrap.available ? (bwrap.version ?? 'available') : 'unavailable'}`,
-  `agentd: ${daemon.state}, config ${daemon.config}, provider ${daemon.provider ?? 'unknown'}`,
+  `agentd: ${orbitVersion ?? 'unknown version'}, ${daemon.state}, config ${daemon.config}, provider ${daemon.provider ?? 'unknown'}`,
 ];
 
 /** The text of a problem report. The desktop app puts the words of the user above it. */

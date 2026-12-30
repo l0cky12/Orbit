@@ -33,7 +33,8 @@ export async function logged<T>(command: string, request: Promise<T>): Promise<T
     if (isDebug) logLine("debug", "a request of the window ended", about());
     return answer;
   } catch (error) {
-    logLine("error", "a request of the window failed", { ...about(), ...describe(error) });
+    // The window shows most of these, such as a request while agentd starts, so they are no errors of their own.
+    logLine("info", "a request of the window failed", { ...about(), ...describe(error) });
     throw error;
   }
 }

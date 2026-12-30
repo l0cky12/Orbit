@@ -765,7 +765,8 @@ async fn problem_report(shell: State<'_, Shell>, connection: State<'_, Arc<Conne
     let logs = connection.logs();
     if let (Some(local), Some(launch)) = (&connection.local_daemon, &shell.launch) {
         match launch.problem_report(local, &logs).await {
-            Ok(report) => return Ok(report),
+            // agentd has a version of its own.
+            Ok(report) => return Ok(report.replacen("System\n", concat!("System\nSkydocked: ", env!("CARGO_PKG_VERSION"), "\n"), 1)),
             Err(error) => crate::journal::error("agentd could not write a problem report", &format!("{error:?}")),
         }
     }
