@@ -172,3 +172,19 @@ test("checking another GitHub account keeps approved downloads and hides the pre
   assert.deepEqual(market.get().market.catalogs, []);
   assert.equal(packEntries(market.get().market)[0].offline, true);
 });
+
+test("the Docker listing matches the daemon, survives an offline refresh and adds all eleven to the picker", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { catalog } = JSON.parse(await readFile(new URL("../../src/skills/docker.json", import.meta.url), "utf8"));
+  const service = createSampleSkills();
+  const market = createMarket({ ...service, refreshSkillPacks: async () => { throw new Error("Offline"); } }, troubleOf, async () => {});
+  await market.refresh(true);
+  assert.deepEqual(market.get().market.builtIn, [catalog]);
+  const [entry] = packEntries(market.get().market);
+  assert.equal(matchesPack("docker sandboxes env", entry), true);
+  const selection = { bots: null, skills: entry.pack.skills.map(({ id }) => id) };
+  await market.change(packChange(entry, selection, false));
+  const docker = visibleToBot((await service.listSkills()).skills, "ada").filter(({ provider }) => provider === "Docker");
+  assert.equal(docker.length, 11);
+  assert.deepEqual(docker.map(({ slug }) => slug), entry.pack.skills.map(({ name }) => name));
+});

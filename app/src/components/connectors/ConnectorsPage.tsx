@@ -4,7 +4,7 @@ import { openTemplates } from "../../native/templates";
 import { openMenu } from "../../ui/overlay-state";
 import { market, skills, useSkills } from "../../ui/skills";
 import type { SkillSummary } from "../../core/skills/types";
-import { hasUpdate, matchesCatalog, matchesPack } from "../../core/skills/packs";
+import { hasUpdate, isDockerPack, matchesCatalog, matchesPack } from "../../core/skills/packs";
 import { matchesObsidian, Skills } from "../dialogs/skills";
 import { CatalogStatus, useCatalog } from "../skills/Catalog";
 import { AppSearch, type Suggestion } from "./AppSearch";
@@ -193,7 +193,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
     const icon = <PackMark entry={entry} />;
     const open = () => openPack(entry, openAppDetail, back);
     const focused = focus?.pack?.repository === repository && focus.pack.id === pack.id;
-    const action = hasUpdate(entry) ? "Review update" : download ? "Manage" : "Connect";
+    const action = hasUpdate(entry) ? "Review update" : download ? "Manage" : isDockerPack(entry) ? "View" : "Connect";
     items.push({
       key: `pack:${repository}/${pack.id}`, label: pack.name, category: pack.category || "Skills", pack: true, icon, open, hint: repository,
       managed: !!download, matches: value => matchesPack(value, entry),

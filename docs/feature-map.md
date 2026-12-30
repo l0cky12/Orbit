@@ -659,6 +659,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Select several facts and delete them with one confirmation | Settings, Memory, Select | `node tools/visual/saving.mjs "Select mode deletes the chosen facts"` |
 | Find near-duplicate facts and keep one of each group | Settings, Memory, Find duplicates | `node tools/visual/saving.mjs "the duplicate finder keeps the chosen fact"` |
 | Export memory as JSON, and import the new facts of such a file after a preview | Settings, Memory, Export all and Import | `node tools/visual/saving.mjs "memory exports as JSON"` |
+| Add Docker’s eleven skills, read their helper files and uninstall the pack | Apps, Developer tools, Docker, `POST /v1/skill-packs/decision`, `skill_load` | `npx vitest run test/docker-skills.test.ts`, `npm --prefix e2e test -- marketplace.spec.ts` |
 | Search for a pack, select skills and Bots, and approve a download | Apps, Skills | `node --test app/test/skill-packs.test.mjs` |
 | Browse an index and preview one skill | `GET /v1/skill-packs`, `POST /v1/skill-packs/refresh`, `POST /v1/skill-packs/preview` | `npx vitest run test/skill-packs.test.ts -t "browses metadata only"` |
 | Keep a downloaded pack offline and review an update before using it | Apps, Skills, Manage or Review update, `POST /v1/skill-packs/decision` | `npx vitest run test/skill-packs.test.ts` |

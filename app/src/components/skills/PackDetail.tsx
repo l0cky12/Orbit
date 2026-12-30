@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { hasUpdate, packChange, type PackChange, type PackEntry } from "../../core/skills/packs";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { hasUpdate, isDockerPack, packChange, type PackChange, type PackEntry } from "../../core/skills/packs";
 import { troubleOf } from "../../native/bridge";
 import { toast } from "../../ui/overlay-state";
 import { market, useSkills } from "../../ui/skills";
@@ -7,6 +7,7 @@ import { AppDetail, type OpenAppDetail } from "../connectors/AppDetail";
 import { ask } from "../dialogs/form";
 import { Row, Section } from "../dialogs/setting-rows";
 import { Icon } from "../Icon";
+import docker from "../../assets/marketplace/docker.svg";
 import lauren from "../../assets/marketplace/lauren-tan.jpg";
 import matt from "../../assets/marketplace/matt-pocock.jpg";
 import "./packs.css";
@@ -18,6 +19,7 @@ const portraits = new Map([
 
 export function PackMark({ entry }: { entry: PackEntry }) {
   const { repository, pack: { id } } = entry;
+  if (isDockerPack(entry)) return <i className="app-tile docker-mark"><img src={docker} alt="" /></i>;
   const portrait = portraits.get(`${repository}/${id}`);
   if (portrait) return <img className="app-tile" src={portrait} alt="" />;
   return (
@@ -37,6 +39,23 @@ function Preview({ text, problem }: SkillPreview) {
   if (problem) return <p className="pack-error" role="alert">{problem}</p>;
   if (!text) return <p role="status">Loading skill…</p>;
   return <pre className="scrolls" role="region" tabIndex={0} aria-label="Skill instructions">{text}</pre>;
+}
+
+function DockerHeader({ entry, children }: { entry: PackEntry; children: ReactNode }) {
+  const slot = useRef<HTMLElement>(null);
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const observer = new IntersectionObserver(([header]) => setCompact(!header?.isIntersecting));
+    observer.observe(slot.current!);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <header ref={slot}>
+      <div className={compact ? "is-compact" : undefined}>
+        <PackMark entry={entry} /><h2>{entry.pack.name}</h2>{children}
+      </div>
+    </header>
+  );
 }
 
 function PackDetail({ entry, done }: { entry: PackEntry; done: () => void }) {
@@ -87,6 +106,7 @@ function PackDetail({ entry, done }: { entry: PackEntry; done: () => void }) {
     } catch (error) {
       setTrouble(troubleOf(error));
       setBusy(false);
+      if (dockerPage) root.current?.scrollIntoView({ block: "start" });
     }
   };
 
@@ -101,17 +121,59 @@ function PackDetail({ entry, done }: { entry: PackEntry; done: () => void }) {
     });
   };
 
+  const dockerPage = isDockerPack(entry) && !update && (!download || connected);
   const action = reviewing || (!update && decision)
     ? <button className="pill is-solid" disabled={busy || !decision} onClick={() => decision && void apply(decision)}>
-      {busy ? "Saving…" : reviewing ? "Approve update" : "Connect"}
+      {busy ? "Saving…" : reviewing ? "Approve update" : dockerPage ? "Add" : "Connect"}
     </button>
     : null;
 
+  const control = action ?? (download && <button className="pill is-quiet" disabled={busy} onClick={uninstall}>
+    {busy ? "Uninstalling…" : "Uninstall"}
+  </button>);
+
+  if (dockerPage) return (
+    <div className="docker-detail" ref={root} aria-busy={busy}>
+      <DockerHeader entry={entry}>{control}</DockerHeader>
+      <p>{pack.description}</p>
+      {trouble && <p className="pack-error" role="alert">{trouble}</p>}
+      {connected && <p className="pack-access">Connected for all Bots.</p>}
+      <section>
+        <h3>Skills <span>{available.length}</span></h3>
+        <ul>
+          {available.map(({ id, name, description }) => {
+            const shown = preview?.skillId === id;
+            return (
+              <li className="pack-skill" data-pack-skill={id} key={id}>
+                <button aria-expanded={shown} aria-label={`${shown ? "Hide" : "Read"} ${name}`} title={description}
+                  onClick={() => shown ? setPreview(undefined) : void showPreview(id)}>
+                  <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+                    <path d="M23 25.5H9a3 3 0 0 1 0-6h14v-15H9a3 3 0 0 0-3 3v15" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinejoin="round" strokeLinecap="round" />
+                  </svg>
+                  <span><b>{name}</b><small>{description}</small></span>
+                </button>
+                {saved.some((skill) => skill.slug === name && !skill.provider) && <p>Your personal {name} skill takes priority.</p>}
+                {shown && <Preview {...preview} />}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <section>
+        <h3>Information</h3>
+        <dl>
+          <dt>Capabilities</dt><dd>{available.length} skills</dd>
+          <dt>Developer</dt><dd>{pack.author}</dd>
+          <dt>Category</dt><dd>{pack.category}</dd>
+          <dt>Website</dt><dd><a href="https://docker.com/" target="_blank" rel="noreferrer">docker.com</a></dd>
+          <dt>Availability</dt><dd>Public</dd>
+        </dl>
+      </section>
+    </div>
+  );
+
   return (
-    <AppDetail label={pack.name} note={pack.description} lead={<PackMark entry={entry} />}
-      action={action ?? (download && <button className="pill is-quiet" disabled={busy} onClick={uninstall}>
-        {busy ? "Uninstalling…" : "Uninstall"}
-      </button>)}>
+    <AppDetail label={pack.name} note={pack.description} lead={<PackMark entry={entry} />} action={control}>
       <div className="pack-detail" ref={root} aria-busy={busy}>
         {trouble && <p className="pack-error" role="alert">{trouble}</p>}
         <p className="pack-access">
