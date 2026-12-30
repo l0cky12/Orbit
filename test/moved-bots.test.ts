@@ -7,7 +7,7 @@ import { it, onTestFinished } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
 import { enlist } from './cast.js';
 import { FakeClouds, FLY_TOKEN } from './fake-clouds.js';
-import { call, makeHome, runEverything, scripted, Session, startInProcess, until, type Home } from './helpers.js';
+import { appendLine, call, makeHome, runEverything, Session, shell, startInProcess, until, writeLine, type Home, type Script } from './helpers.js';
 
 const { createRelay } = (await import(new URL('../apps/mobile/relay/orbit-relay.mjs', import.meta.url).href)) as { createRelay(options: { home: string }): Server };
 
@@ -16,7 +16,8 @@ const MOVE = { bot: 'bot-pip', cloud: 'fly', computer: 'dev', provider: 'openrou
 const filesWith = (home: Home, text: string) =>
   readdirSync(home.path, { recursive: true, encoding: 'utf8' }).filter((name) => statSync(join(home.path, name)).isFile() && readFileSync(join(home.path, name), 'latin1').includes(text));
 const write = (path: string, content = path) => call('write_file', { path, content });
-const run = (sh: string) => call('run_command', scripted({ sh, js: '' }));
+const delay = (seconds: number, { sh, js }: Script = { sh: '', js: '' }) =>
+  shell({ sh: `sleep ${seconds}; ${sh}`, js: `setTimeout(() => { ${js} }, ${seconds * 1_000});` });
 
 type Chat = { messages: { role: string; content?: string | null }[]; tools?: { function: { name: string } }[] };
 /** The model of the box, over HTTP, so that a test sees the exact bytes. It makes the calls that the last message names, like FakeProvider. */
@@ -112,11 +113,12 @@ it('moves a Bot after a private form, and then the box does the work', async ({ 
 
 it('goes on while this computer is off, and shows the whole answer once afterwards', async ({ expect }) => {
   const { box, daemon, pip, start } = await open();
-  await pip.post(`${run('sleep 2; echo one > one.txt')}\n${write('two.txt')}`);
+  await pip.post(`${delay(2, writeLine('one.txt', 'one'))}\n${write('two.txt')}`);
   await until('the first command there', async () => (await thisTurn(pip)).some(({ kind }) => kind === 'tool_started'));
   await daemon.stop();
   expect(box.home.read('one.txt')).toBeNull();
   await until('both steps there', () => box.home.read('two.txt'));
+  expect(box.home.read('one.txt')).toBe('one\n');
   const { api } = await start();
   const again = new Session(api, pip.id);
   expect(await again.settled()).toMatchObject({ status: 'idle', lastTurn: { status: 'completed' } });
@@ -129,7 +131,7 @@ it('goes on while this computer is off, and shows the whole answer once afterwar
 
 it('takes up a turn again after the connection broke, and runs nothing twice', async ({ expect }) => {
   const { box, pip, cut, connect } = await open();
-  await pip.post(`${run('sleep 1; echo x >> count.txt')}\n${write('end.txt')}`);
+  await pip.post(`${delay(1, appendLine('count.txt'))}\n${write('end.txt')}`);
   await until('the command there', async () => (await thisTurn(pip)).some(({ kind }) => kind === 'tool_started'));
   await cut();
   await until('the end there', () => box.home.read('end.txt'));
@@ -159,7 +161,7 @@ it('passes on the answer to a card, and a stop', async ({ expect }) => {
   await pip.settled();
   expect([box.home.read('yes.txt'), box.home.read('no.txt')]).toEqual(['yes.txt', null]);
 
-  await pip.post(run('sleep 30; echo late > late.txt'));
+  await pip.post(delay(30, writeLine('late.txt', 'late')));
   const [asked] = (await pip.settled()).approvals;
   await pip.decide(asked!.callId, 'approve');
   const running = async () => (await boxApi.call<{ sessions: { status: string }[] }>('GET', '/v1/sessions')).sessions.some(({ status }) => status !== 'idle');
@@ -216,7 +218,7 @@ it('does not move to a box that cannot take the rules along', async ({ expect })
 
 it('comes back to this computer, and lets the box sleep again', async ({ expect }) => {
   const { clouds, api, laptop, box, pip } = await open();
-  await pip.post(run('sleep 1'));
+  await pip.post(delay(1));
   await expect(api.call('DELETE', '/v1/desktop/bots/bot-pip/computer')).rejects.toThrow(/still working/);
   await pip.settled();
   expect(await api.call('DELETE', '/v1/desktop/bots/bot-pip/computer')).toEqual({ computers: {} });
@@ -241,7 +243,7 @@ it('keeps two Bots on one box apart, and lets the box sleep only after both left
 
 it('starts a message that was queued while the box worked', async ({ expect }) => {
   const { api, box, pip } = await open();
-  await pip.post(run('sleep 1; echo one > one.txt'));
+  await pip.post(delay(1, writeLine('one.txt', 'one')));
   await expect(pip.post(write('refused.txt'))).rejects.toThrow(/409/);
   await api.call('POST', `/v1/sessions/${pip.id}/follow-ups`, { id: 'next', text: write('queued.txt') });
   await until('the queued message there', () => box.home.read('queued.txt'));
@@ -250,7 +252,7 @@ it('starts a message that was queued while the box worked', async ({ expect }) =
 
 it('stops the old work before the next message when the box did not hear the stop', async ({ expect }) => {
   const { box, pip, cut, connect } = await open();
-  await pip.post(run('sleep 8; echo late > late.txt'));
+  await pip.post(delay(8, writeLine('late.txt', 'late')));
   await until('the command there', async () => (await thisTurn(pip)).some(({ kind }) => kind === 'tool_started'));
   await cut();
   await pip.stop();
