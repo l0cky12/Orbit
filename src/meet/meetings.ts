@@ -48,14 +48,14 @@ export class Meetings {
   }
 
   view(bot: string) {
-    const { db, browser, secrets, guestEntry = 'assisted' } = this.#options;
+    const { db, browser, secrets, guestEntry = 'automaticChrome' } = this.#options;
     const history = db.prepare<[string], Row>(`
       SELECT id, started_at AS startedAt, finished_at AS finishedAt, notice, summary, notes <> '' AS hasNotes
       FROM meet_notes WHERE bot = ? AND finished_at IS NOT NULL ORDER BY started_at DESC, rowid DESC
     `).all(bot).map((entry) => ({ ...entry, summary: !!entry.summary, hasNotes: !!entry.hasNotes }));
     return {
       available: browser.available, guestWindow: !!browser.guestWindow, canSignIn: browser.canSignIn, hasProfile: browser.hasProfile(bot),
-      ...(browser.guestWindow && { guestEntry }),
+      ...(browser.guestWindow && { guestEntry, guestElectron: !!browser.guestElectron }),
       ...(browser.supportsAvatarVideo && { supportsAvatarVideo: true, supportsAvatarMotion: true }),
       signingIn: this.#logins.has(bot), error: this.#errors.get(bot) ?? '',
       active: secrets.redactDeep(this.#calls.get(bot)?.meeting.view() ?? null), history,
@@ -114,6 +114,8 @@ export class Meetings {
     const browser = this.#idle(bot);
     if (!browser.available) throw new HttpError(409, 'There is no browser for Bots on this computer yet. Set one up, then join the meeting.');
     if (signedIn && !browser.hasProfile(bot)) throw new HttpError(409, 'Sign in with the Bot’s Google account first.');
+    // The card sends its selected entry explicitly. Older clients that omit
+    // it still require a human click unless the owner configured automation.
     const { db, providers, secrets, guestEntry = 'assisted' } = this.#options;
     const windowInvite = news && browser.guestWindow && !signedIn;
     if (entry && !windowInvite) throw new HttpError(409, 'Entry selection needs a local guest window invitation.');

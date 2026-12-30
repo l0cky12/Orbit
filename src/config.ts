@@ -98,7 +98,7 @@ const ConfigFile = z.strictObject({
       program: z.string().refine(isAbsolute, 'must be an absolute path'),
       model: z.string().refine(isAbsolute, 'must be an absolute path'),
     }).optional(),
-    meetGuestEntry: z.enum(['assisted', 'manual', 'automatic']).optional(),
+    meetGuestEntry: z.enum(['assisted', 'manual', 'automatic', 'automaticChrome']).optional(),
     idleMs: z.number().int().positive().max(LONGEST_TIMER_MS).default(600_000),
   }).refine(browser => !browser.meetGuestEntry || !!browser.meetGuestWindow,
     'meetGuestEntry requires browser.meetGuestWindow').refine(browser => !browser.meetGuestElectron || !!browser.meetGuestWindow,

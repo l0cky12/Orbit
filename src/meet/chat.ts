@@ -15,7 +15,7 @@ export const Decision = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('cancel') }),
   z.strictObject({
     mode: z.enum(['notes', 'replies']), token: z.uuid(), code: z.string(),
-    useModel: z.literal(true), entry: z.enum(['assisted', 'manual', 'automatic']).optional(),
+    useModel: z.literal(true), entry: z.enum(['assisted', 'manual', 'automatic', 'automaticChrome']).optional(),
     // Previous desktops send manual:true for a single manual invitation.
     manual: z.literal(true).optional(),
     avatarFrame: AvatarFrame.optional(),

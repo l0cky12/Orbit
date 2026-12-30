@@ -149,7 +149,7 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
   let sentBack = false;
   let nameChanged = false;
   const guestName = name + ' (AI Bot) - transcribing';
-  const namesGuest = text => /^(?:enter )?your name$/i.test(clean(text));
+  const namesGuest = text => /^(?:enter )?your name(?: to join)?$/i.test(clean(text));
   const nameField = () => {
     const fields = Array.from(document.querySelectorAll('input')).filter(node => node.type === 'text' &&
       (namesGuest(node.ariaLabel) || namesGuest(node.placeholder) || namesGuest(labelledBy(node)) ||

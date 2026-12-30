@@ -14,6 +14,7 @@ import { openTab, type Join, type MeetTab } from './tab.js';
 
 export type MeetBrowser = {
   readonly guestWindow?: boolean;
+  readonly guestElectron?: boolean;
   readonly supportsAvatarVideo?: boolean;
   readonly available: boolean;
   readonly canSignIn: boolean;
@@ -50,7 +51,7 @@ export function meetBrowser({ program: find, guestProgram, guestElectron, ...opt
   const guests = join(folder, 'guests');
   rmSync(guests, { recursive: true, force: true });
   return {
-    guestWindow: !!guestProgram,
+    guestWindow: !!guestProgram, guestElectron: !!guestElectron,
     get supportsAvatarVideo() { return process.platform === 'linux' && isProgram(bubblewrap); },
     get available() { return !!guestProgram || find() !== null; },
     get canSignIn() {

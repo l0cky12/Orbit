@@ -216,12 +216,14 @@ export async function guestWindow(options: GuestOptions, guests: string, request
     await rm(profile, { recursive: true, force: true, maxRetries: 5 });
   };
   try {
-    const entry = request.entry ?? 'manual';
-    const electron = entry === 'automatic' && options.guestElectron;
+    // Pick the browser before starting the guest. Both automatic choices
+    // use the same disclosed, single-submit reader and automation flag.
+    const electron = request.entry === 'automatic' && options.guestElectron;
+    const entry = request.entry === 'automaticChrome' ? 'automatic' : request.entry ?? 'manual';
     const config = electron && options.guestSpeech;
     const speech = config ? new LocalSpeech((pcm, stop) => transcribeLocal(config, options.home, pcm, stop), options.logger) : null;
     const pages = ['https://meet.google.com/' + request.code, 'https://meet.google.com/meet/' + request.code];
-    const script = guestReader(request, !!speech);
+    const script = guestReader({ ...request, entry }, !!speech);
     installCAs(profile, trustedCAs(options.home));
     proxy = await startPublicProxy(options.isAllowed, options.route);
     const flags = [...browserFlags(profile, proxy.url), '--lang=en-US', '--password-store=basic', '--deny-permission-prompts'];
@@ -271,7 +273,7 @@ export async function guestWindow(options: GuestOptions, guests: string, request
           if (connection) return socket.destroy();
           connection = socket;
           server?.close();
-          options.logger.info('Google Meet guest window', { engine: 'chromium', entry, avatarVideo: !!request.avatarFrame });
+          options.logger.info('Google Meet guest window', { engine: 'chromium', entry: request.entry ?? 'manual', avatarVideo: !!request.avatarFrame });
           resolve(chromeChannel(socket));
         });
       } else {
