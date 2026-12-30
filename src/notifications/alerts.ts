@@ -47,6 +47,8 @@ function botOf(events: readonly AgentEvent[]): Bot {
 const hasNoChat = (events: readonly AgentEvent[]) => events.some((event) => event.kind === 'session_created' && (event.origin.kind === 'room' || event.origin.kind === 'subagent' || event.origin.kind === 'call'));
 
 export function lastReply(events: readonly AgentEvent[], turnId: string): string {
+  const started = events.findLast((event) => event.kind === 'turn_started' && event.turnId === turnId);
+  if (started?.kind === 'turn_started' && started.from?.kind === 'meeting') return started.text;
   const said = events.findLast((event) => event.kind === 'assistant_message' && event.turnId === turnId);
   return said?.kind === 'assistant_message' ? said.content.flatMap((block) => (block.type === 'text' ? [String(block.text)] : [])).join(' ') : '';
 }

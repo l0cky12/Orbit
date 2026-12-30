@@ -18,6 +18,7 @@ async function request<T>(bot: string, action: MeetingAction): Promise<T> {
     case "disconnect": return send("DELETE", "/profile");
     case "join": return send("POST", "/join", action.options);
     case "leave": return send("POST", "/" + encodeURIComponent(action.id) + "/leave", {});
+    case "mute": return send("POST", "/" + encodeURIComponent(action.id) + "/mute", { muted: action.muted });
     case "skipSummary": return send("POST", "/" + encodeURIComponent(action.id) + "/skip-summary", {});
     case "notes": return send("GET", "/notes/" + encodeURIComponent(action.id));
     case "remove": return send("DELETE", "/notes/" + encodeURIComponent(action.id));

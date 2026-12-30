@@ -132,3 +132,12 @@ async fn agentd_itself_understands_the_requests() {
     quit.send_replace(true);
     timeout(SOON, supervisor).await.unwrap().unwrap();
 }
+
+#[tokio::test]
+async fn looks_at_the_browser_setup_and_starts_it_only_when_asked() {
+    let daemon = Daemon::answering(|_| (200, json!({ "state": "missing" }))).await;
+    for (install, expected, body) in [(false, "GET", json!(null)), (true, "POST", json!({}))] {
+        assert_eq!(daemon.client.browser_setup(install).await.unwrap(), json!({ "state": "missing" }));
+        assert_eq!(daemon.asked().last(), Some(&(format!("{expected} /v1/browser/setup"), body)));
+    }
+}
