@@ -10,11 +10,19 @@ async fn meeting_controls_stay_on_the_bots_fixed_routes() {
     let join = json!({
         "link": "https://meet.google.com/abc-defg-hij", "consent": true, "signedIn": false, "replies": true, "useModel": false
     });
+    let choice = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t"});
+    let manual = json!({"mode":"replies","code":"abc-defg-hij","useModel":true,"token":"t","manual":true});
+    let assisted = json!({"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","entry":"assisted"});
+    let automatic = json!({"mode":"replies","code":"abc-defg-hij","useModel":true,"token":"t","entry":"automatic"});
     for (action, expected, body) in [
         (json!({"kind":"overview"}), "GET /v1/meetings/bots/a%2Fb", json!(null)),
         (json!({"kind":"signIn"}), "POST /v1/meetings/bots/a%2Fb/sign-in", json!({})),
         (json!({"kind":"disconnect"}), "DELETE /v1/meetings/bots/a%2Fb/profile", json!(null)),
         (json!({"kind":"join","options":join}), "POST /v1/meetings/bots/a%2Fb/join", join),
+        (json!({"kind":"decide","id":"c/d","choice":choice}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", choice),
+        (json!({"kind":"decide","id":"c/d","choice":manual}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", manual),
+        (json!({"kind":"decide","id":"c/d","choice":assisted}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", assisted),
+        (json!({"kind":"decide","id":"c/d","choice":automatic}), "POST /v1/meetings/bots/a%2Fb/c%2Fd/decide", automatic),
         (json!({"kind":"leave","id":"call"}), "POST /v1/meetings/bots/a%2Fb/call/leave", json!({})),
         (json!({"kind":"mute","id":"call","muted":true}), "POST /v1/meetings/bots/a%2Fb/call/mute", json!({"muted": true})),
         (json!({"kind":"skipSummary","id":"call"}), "POST /v1/meetings/bots/a%2Fb/call/skip-summary", json!({})),
@@ -31,6 +39,11 @@ fn meeting_requests_need_an_explicit_choice_and_cannot_name_a_route() {
     for refused in [
         json!({"kind":"overview","method":"POST"}),
         json!({"kind":"join","options":{"link":"x","signedIn":true,"useModel":true,"replies":true}}),
+        json!({"kind":"decide","id":"abc","choice":{"mode":"cancel","replies":true}}),
+        json!({"kind":"decide","id":"abc","choice":{"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","account":"test@example.org"}}),
+        json!({"kind":"decide","id":"abc","choice":{"mode":"replies","code":"abc-defg-hij","useModel":true,"token":"t","signedIn":true}}),
+        json!({"kind":"decide","id":"abc","choice":{"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","manual":"true"}}),
+        json!({"kind":"decide","id":"abc","choice":{"mode":"notes","code":"abc-defg-hij","useModel":true,"token":"t","entry":"account"}}),
         json!({"kind":"signIn","url":"https://example.com"}),
         json!({"kind":"notes","id":"r","bot":"other"}),
     ] {

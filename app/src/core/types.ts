@@ -172,6 +172,7 @@ export interface EventItem extends ItemBase<"event"> {
 }
 
 export interface TextItem extends ItemBase<"text"> {
+  readonly meeting?: { readonly id?: string | undefined; readonly card: boolean };
   readonly turnId?: string;
   readonly replyable?: boolean;
   readonly clarification?: { readonly prompt: string; readonly labels: readonly string[] };

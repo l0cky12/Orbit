@@ -6,18 +6,36 @@ export interface JoinMeeting {
   signedIn: boolean;
 }
 
+export interface MeetingOffer {
+  id: string;
+  token: string;
+  codes: string[];
+  name: string;
+  provider?: string;
+}
+
+export type GuestEntry = "assisted" | "manual" | "automatic";
+
+export type MeetingDecision =
+  | { mode: "cancel" }
+  | { mode: "notes" | "replies"; token: string; code: string; useModel: true; entry?: GuestEntry };
+
 export type MeetingAction =
+  | { kind: "decide"; id: string; choice: MeetingDecision }
   | { kind: "overview" | "signIn" | "disconnect" }
   | { kind: "join"; options: JoinMeeting }
   | { kind: "mute"; id: string; muted: boolean }
   | { kind: "leave" | "skipSummary" | "remove" | "notes"; id: string };
 
 export interface LiveMeeting {
+  assisted?: boolean;
+  guestPrompt?: "loading" | "media" | "guest" | "sign_in" | "name" | "ready";
   id: string;
   startedAt: string;
   name: string;
+  signedIn: boolean;
   code: string;
-  status: "opening" | "waiting" | "captions" | "listening" | "taking_notes" | "reconnecting" | "leaving" | "finishing";
+  status: "opening" | "guest_window" | "refused" | "requesting" | "waiting" | "captions" | "listening" | "taking_notes" | "reconnecting" | "leaving" | "finishing";
   chat: "ready" | "unavailable" | "off";
   useModel: boolean;
   muted: boolean;
@@ -36,6 +54,9 @@ export interface PastMeeting {
 }
 
 export interface Meetings {
+  guestWindow?: boolean;
+  guestEntry?: GuestEntry;
+  offer?: MeetingOffer | null;
   available: boolean;
   canSignIn: boolean;
   hasProfile: boolean;

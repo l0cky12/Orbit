@@ -6,21 +6,23 @@ import type { Providers } from '../providers.js';
 import type { Secrets } from '../secrets.js';
 import type { MeetBrowser } from './browser.js';
 import { Meeting, type News, type Result } from './meeting.js';
+import type { GuestEntry } from './tab.js';
 
 type Options = {
   db: Db;
   browser: MeetBrowser;
+  guestEntry?: GuestEntry | undefined;
   providers: Pick<Providers, 'resolve'>;
   secrets: Pick<Secrets, 'redact' | 'redactDeep'>;
   logger: Logger;
 };
-type Start = { code: string; signedIn: boolean; replies: boolean; useModel: boolean };
+type Start = { code: string; entry?: GuestEntry; signedIn: boolean; replies: boolean; useModel: boolean };
 type Row = { id: string; startedAt: string; finishedAt: string; notice: string; summary: number; hasNotes: number };
 const STOPPED = 'The meeting stopped unexpectedly. These notes may be incomplete.';
 const ACCOUNT_MS = 10 * 60_000;
 const missing = () => new HttpError(404, 'This meeting is no longer available.');
 
-/** These notes never enter the Bot's chat, memory, workspace or shared pages. */
+/** Only chat invitations carry a private destination for the recap. */
 export class Meetings {
   readonly #options: Options;
   readonly #calls = new Map<string, { meeting: Meeting; done: Promise<void> }>();
@@ -37,6 +39,7 @@ export class Meetings {
         notes TEXT NOT NULL DEFAULT '', captions TEXT NOT NULL DEFAULT '',
         summary INTEGER NOT NULL DEFAULT 0, notice TEXT NOT NULL DEFAULT ''
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS meet_chats (id TEXT PRIMARY KEY REFERENCES meet_notes(id) ON DELETE CASCADE, session TEXT NOT NULL) STRICT;
       CREATE INDEX IF NOT EXISTS meet_by_bot ON meet_notes(bot, started_at DESC);
     `);
     options.db.prepare('UPDATE meet_notes SET finished_at = ?, notice = ? WHERE finished_at IS NULL')
@@ -44,13 +47,14 @@ export class Meetings {
   }
 
   view(bot: string) {
-    const { db, browser, secrets } = this.#options;
+    const { db, browser, secrets, guestEntry = 'assisted' } = this.#options;
     const history = db.prepare<[string], Row>(`
       SELECT id, started_at AS startedAt, finished_at AS finishedAt, notice, summary, notes <> '' AS hasNotes
-      FROM meet_notes WHERE bot = ? AND finished_at IS NOT NULL ORDER BY started_at DESC
+      FROM meet_notes WHERE bot = ? AND finished_at IS NOT NULL ORDER BY started_at DESC, rowid DESC
     `).all(bot).map((entry) => ({ ...entry, summary: !!entry.summary, hasNotes: !!entry.hasNotes }));
     return {
-      available: browser.available, canSignIn: browser.canSignIn, hasProfile: browser.hasProfile(bot),
+      available: browser.available, guestWindow: !!browser.guestWindow, canSignIn: browser.canSignIn, hasProfile: browser.hasProfile(bot),
+      ...(browser.guestWindow && { guestEntry }),
       signingIn: this.#logins.has(bot), error: this.#errors.get(bot) ?? '',
       active: secrets.redactDeep(this.#calls.get(bot)?.meeting.view() ?? null), history,
     };
@@ -79,6 +83,10 @@ export class Meetings {
     return this.#options.browser;
   }
 
+  inChat(id: string, session: string) {
+    return !!this.#options.db.prepare('SELECT 1 FROM meet_chats WHERE id = ? AND session = ?').get(id, session);
+  }
+
   signIn(bot: string) {
     const browser = this.#idle(bot);
     if (!browser.canSignIn) throw new HttpError(409, 'Google sign-in needs Chrome or Chromium on a Linux desktop.');
@@ -99,20 +107,26 @@ export class Meetings {
   }
 
   /** `news` tells the chat that sent the Bot. A call that the user started in the meeting window stays out of the chat. */
-  join(agent: Agent, { code, signedIn, replies, useModel }: Start, news?: News & { ended(result: Result): void }): string {
+  join(agent: Agent, { code, signedIn, replies, useModel, entry }: Start, news?: News & { ended(result: Result): void }): string {
     const bot = agent.id;
     const browser = this.#idle(bot);
     if (!browser.available) throw new HttpError(409, 'There is no browser for Bots on this computer yet. Set one up, then join the meeting.');
     if (signedIn && !browser.hasProfile(bot)) throw new HttpError(409, 'Sign in with the Bot’s Google account first.');
-    const { db, providers, secrets } = this.#options;
+    const { db, providers, secrets, guestEntry = 'assisted' } = this.#options;
+    const windowInvite = news && browser.guestWindow && !signedIn;
+    if (entry && !windowInvite) throw new HttpError(409, 'Entry selection needs a local guest window invitation.');
+    if (entry && entry !== 'manual' && guestEntry === 'manual') throw new HttpError(409, 'This desktop requires manual entry.');
+    const method = windowInvite ? entry ?? guestEntry : 'manual';
     const name = agent.name.replace(/\s+/g, ' ').trim().slice(0, 40);
     const meeting = new Meeting({
-      bot, browser, secrets, logger: this.#options.logger, join: { code, name, signedIn, replies },
+      bot, browser, secrets, logger: this.#options.logger,
+      join: { code, name, signedIn, replies, ...(method !== 'manual' && { entry: method }) },
       ...(news && { news }),
       model: useModel ? () => providers.resolve(agent.selection) : null,
       checkpoint: (notes, captions) => db.prepare('UPDATE meet_notes SET notes = ?, captions = ? WHERE id = ?').run(notes, captions, meeting.id),
     });
     db.prepare('INSERT INTO meet_notes (id, bot, started_at) VALUES (?, ?, ?)').run(meeting.id, bot, meeting.startedAt);
+    if (news) db.prepare('INSERT INTO meet_chats (id, session) VALUES (?, ?)').run(meeting.id, news.session);
     const done = meeting.run()
       .then((result) => {
         this.#finish(meeting, result);

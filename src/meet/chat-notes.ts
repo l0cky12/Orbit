@@ -1,7 +1,7 @@
 import type { Engine } from '../engine.js';
 import type { EventLog } from '../events.js';
 
-type Post = { sessionId: string; text: string };
+type Post = { sessionId: string; text: string; meetingId?: string | undefined };
 
 /** Puts what a call has to say into the chat that sent the Bot there, after any answer that the Bot is still writing. */
 export class ChatNotes {
@@ -16,8 +16,8 @@ export class ChatNotes {
     });
   }
 
-  post(sessionId: string, text: string): void {
-    this.#posts.push({ sessionId, text });
+  post(sessionId: string, text: string, meetingId?: string): void {
+    this.#posts.push({ sessionId, text, meetingId });
     this.#flush();
   }
 
@@ -31,7 +31,7 @@ export class ChatNotes {
     this.#posts = [];
     for (const post of posts) {
       const isBehind = this.#posts.some(({ sessionId }) => sessionId === post.sessionId);
-      if (isBehind || this.#engine.note(post.sessionId, post.text, { kind: 'meeting' }) === 'busy') this.#posts.push(post);
+      if (isBehind || this.#engine.note(post.sessionId, post.text, { kind: 'meeting', ...(post.meetingId && { meetingId: post.meetingId }) }) === 'busy') this.#posts.push(post);
     }
   }
 }

@@ -46,6 +46,10 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `publicUrl` | none | The address at which the internet reaches this daemon, such as `https://box.example.ts.net`. Skydocked shows it in webhook addresses. See [Receive webhooks](#receive-webhooks). |
 | `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
 | `browser.path` | The Chrome that Skydocked downloaded, or else the first Chromium or Google Chrome on `PATH` | The absolute path of the Chromium that Bots browse with. With a path here, Skydocked downloads no browser. |
+| `browser.meetGuestWindow` | Unset | Absolute executable path for the [local guest window](google-meet.md#local-guest-window) on Linux. With **Add meeting**, you submit the form yourself. |
+| `browser.meetGuestElectron` | Unset | Optional absolute path to a trusted standalone Electron executable for automatic chat invitations. Assisted and manual entry still use `browser.meetGuestWindow`, which must also be configured. |
+| `browser.meetGuestSpeech` | Unset | Optional [local speech recognition](google-meet.md#optional-local-speech-recognition) for automatic invitations. Set `program` and `model` to absolute paths for whisper-cli and its model. Requires `meetGuestElectron` and separate consent each call. |
+| `browser.meetGuestEntry` | `assisted` | After private chat approval the Bot fills in its name and waits for your click. Set `manual` to require you to complete the form or `automatic` to preselect automatic submission. Requires `browser.meetGuestWindow`. |
 | `browser.idleMs` | `600000` | A page that is not used for this long closes. Chromium stops with the last page. |
 | `skillCatalogs` | `[]` | Up to eight more GitHub repositories for [skill packs and bot templates](#skill-packs-and-bot-templates). Give each as `owner/repository`. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
@@ -257,9 +261,9 @@ The table describes a user-started chat in Auto-review. Safe tools and allowed a
 | `mcp__orbit-slack__list_channels`, `read_messages`, `search_messages`, `post_message` | auto-review | `workspace` and the fields of the tool. The daemon offers them when a workspace is connected. |
 | `write_page`, `edit_page`, `read_page`, `list_pages` | safe | See [Pages](pages.md#tools) |
 | `draft_external_message` | safe | `gmail` or `slack`. It makes a card and never sends. See [Draft & Send cards](#draft--send-cards). |
-| `join_meeting` | auto-review | `link` of a Google Meet call and `replies`, which lets people in the call talk to the Bot. On Linux only. See [Google Meet](google-meet.md#join-from-the-chat). |
-| `control_meeting` | safe | `action`, which is `leave`, `mute` or `unmute` |
-| `read_meeting_notes` | safe | Optional `id` of a past call |
+| `join_meeting` | safe | Explains how to join. Only the user can approve a [Meet invitation](google-meet.md#join-from-the-chat) in the app. Denying this tool blocks chat invitations. |
+| `control_meeting` | safe | `action`, either `leave` or `mute`. Resume replies on the card. |
+| `read_meeting_notes` | safe | Optional `id` of a past call from this chat and `captions` to include the transcript. Defaults to the current call or the last one after it ends. |
 | `mcp__<server>__<tool>` | auto-review | Set by the server or connector |
 
 A memory category is `user_profile`, `world`, `behavior`, or `workstream`. A new fact without a category gets `world`.

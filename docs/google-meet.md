@@ -1,14 +1,14 @@
 # Take notes in Google Meet
 
-Use a local Bot on a Linux computer. You don’t need to install Chrome: Skydocked can [download a browser for your Bots](#set-up-the-browser). Skydocked for Windows does not have Google Meet yet. The Bot joins the call in its own browser, which works in the background and shows no window. It reads Meet’s live captions with the microphone and camera blocked. Keep the computer awake and Skydocked running until the Bot leaves.
+Use a local Bot on a Linux computer. You don’t need to install Chrome: Skydocked can [download a browser for your Bots](#set-up-the-browser). Skydocked for Windows does not have Google Meet yet. The Bot uses a separate browser. The default participant runs in the background. On desktops configured for the [local guest window](#local-guest-window), the card tells you who completes the guest form. It reads Meet’s live captions with the microphone and camera blocked. Keep the computer awake and Skydocked running until the Bot leaves.
 
 ## Set up the browser
 
 Do this once. If Chrome or Chromium is already installed, Skydocked uses it and skips this step.
 
-1. Open **Add meeting**, or the **Browser** tab next to a chat.
+1. Paste a Meet link into the Bot’s chat or open **Add meeting**.
 2. Choose **Set up browser**. Skydocked downloads Google Chrome from Google, about 150 MB, and needs about 850 MB of free space while it installs. [Chrome’s terms](https://www.google.com/chrome/terms/) apply.
-3. Wait for the meeting form. You don’t need to restart Skydocked.
+3. Wait for the invitation or meeting form. You don’t need to restart Skydocked.
 
 All Bots share this browser program. Each Bot has its own sign-ins, and none of them can see the browser you use. Skydocked looks for a new version once a day. An open call stays in the version it started with.
 
@@ -16,14 +16,47 @@ The browser is in `~/.agentd/browser`. To remove it, quit Skydocked and delete t
 
 ## Join from the chat
 
-This is the quickest way. The Bot needs a [model](reference.md#configuration), and a [browser](#set-up-the-browser) and [Google sign-in](#google-sign-in) from an earlier setup.
+1. Tell everyone the Bot will take notes and obtain permission. The Bot never speaks. Chat invitations use the Bot’s [model provider](reference.md#configuration) for the recap. For notes that stay on this computer, use [Add meeting](#join-from-the-meeting-window) with the model off.
+2. Paste the Meet link or invitation into the Bot’s private chat. A short request like `join this meeting` works too. If there are several calls, pick one. Skydocked uses only the meeting code. This joins a current call and cannot schedule one for later.
+3. Check the guest name. A Bot called Pip appears as **Pip (AI Bot) - transcribing**. A chat invitation always uses a fresh guest browser, even if you saved a profile in **Add meeting**. If the card offers **How should I join?**, keep **Assisted** to have the Bot fill in its name or choose **Manual** to type it yourself. Both wait for your click. The choice applies to this invitation and keeps the same private recap.
+4. Choose **Just take notes** to keep Meet chat closed or **Let people talk to me** to allow public text replies to questions. You can also **Cancel**. Your choice confirms permission. Automatic approvals cannot make it for you. A new invitation replaces the previous one. Unused invitations expire after 30 minutes or a restart.
+5. If a [guest window](#local-guest-window) opens, leave it open. If you see **Finish joining**, check the complete name and click **Ask to join** or **Join now** once. In automatic mode the Bot submits the request. **Requesting entry** means the join control was activated. **Waiting for the host** means Meet showed a waiting screen. The organizer can check **People** for the guest name and choose **Admit** or **Bring in** if listed. **In the call, waiting for captions** means the Bot has joined. **Taking notes** appears when the first words arrive.
+6. With replies on, wait for the Bot’s introduction. Say or type “Pip, what did we decide?” to get a public text answer. **Stop replying** cancels pending replies and keeps notes running. The Bot can flag a request such as scheduling an event for private review. It cannot act on meeting requests.
+7. Ask “What have I missed so far?” for live excerpts. Say “Done, give me a rundown” in the private chat or choose **Leave meeting** to finish. The Bot posts one private recap when the call ends. Open **View saved notes** to check the final captions. If no words arrived, the card explains why no notes were saved.
 
-1. Tell the people in the call that a Bot will take notes. It sends their words to your Bot’s model provider.
-2. Copy the Meet link. In the Bot’s chat, write `join this meeting` and paste the link.
-3. The Bot asks whether people in the call can talk to it. Choose **Allow people to talk to me** or **Just take notes**. Approve the call if Skydocked asks.
-4. If Meet asks you to let the Bot in, choose **Admit**. The Bot says in your chat when it is in.
-5. To ask something, say or type the Bot’s name first, such as “Pip, what did we decide?”. The Bot answers in the Meet chat. It never speaks.
-6. When the call ends, Skydocked posts the notes in your chat. During the call, you can tell the Bot in your chat to leave, to stop answering people, or to answer them again. Later, you can ask the Bot for its meeting notes.
+### Local guest window
+
+The signed-out window opens on the Linux desktop running Skydocked. Keep it open on that meeting.
+
+- **Assisted (recommended)** is the default for chat with a local guest window. Skydocked tries to continue without devices, selects guest access if offered and fills an empty name field once. If a prompt remains, continue without devices as a guest. Check the full name against the card and click **Ask to join** or **Join now** yourself within five minutes. If the name is missing or different, choose **Copy guest name** and paste it into **Your name**.
+- **Manual** and **Add meeting** leave the form to you. Choose **Continue without microphone and camera**, then **Continue as guest** if offered. Choose **Copy guest name** on the Skydocked card and paste the complete name into **Your name**. Click **Ask to join** or **Join now** once within five minutes. The Bot waits for you to do this.
+- **Automatic (experimental)** lets the Bot submit the request. If the card says the Bot will request entry automatically, leave the form to the Bot. It continues without devices, chooses guest entry, fills in the disclosed name and requests entry once if Google offers these controls.
+
+The card shows each step as the form loads. Leave automatic entry to the Bot. In manual mode use the whole name, including **(AI Bot) - transcribing**. If Meet asks again about devices after you submit the form, choose **Join without microphone and camera**. Editing the name after submission can stop the connection. No mode resubmits an unchanged form.
+
+The host may need to choose **Admit** or **Bring in**. Skydocked waits for the waiting message to clear and checks for both **Leave** and a captions or presentation control before reading captions or opening chat. If the host moves the Bot back to the waiting room, it pauses captions and replies, discards pending answers and marks the gap in the notes. It can resume when the host brings it back.
+
+If captions stay off, choose **CC** or **Captions and translation → Turn on captions** in the guest window. See [Google’s live captions guide](https://support.google.com/meet/answer/15077804?hl=en). The Bot does not select a translation language. Replies require an in-page Meet chat with a send button.
+
+Choose **Leave meeting** in Skydocked when done. Closing the window, reloading or leaving the meeting page ends the connection. Skydocked never retries a refused or cancelled join automatically.
+
+If Meet refuses the guest before admission, Skydocked stops the attempt and keeps the refusal visible. The guest window goes offline. You can read the message for as long as you need. Close the window directly or choose **Close guest window** on the card to discard the temporary profile. This frees the Bot for another meeting. Quitting Skydocked also closes the window.
+
+A guest window cannot override the organizer’s access policy or a Google refusal. If there’s no form, stop there. Never sign in or open other sites in this temporary window.
+
+To enable this on another Linux desktop, set `browser.meetGuestWindow` in `~/.agentd/config.json` to the absolute path of a trusted Chromium or Chrome for Testing executable that supports local unpacked extensions. Restart Skydocked. Regular branded Chrome can ignore these extensions. The guest window uses a fresh signed-out profile, separate from any saved Bot or personal profile. Keep that browser updated independently. Leave `browser.meetGuestEntry` unset or set it to `"assisted"` for the recommended default. Set it to `"manual"` to require manual entry for every invitation or `"automatic"` to preselect automatic entry. Restart after changes. The separate saved-profile flow is unchanged.
+
+For a private tab on automatic invitations, also set `browser.meetGuestElectron` to the absolute path of a trusted, up-to-date standalone Electron executable. Restart Skydocked. This experimental option was tested offline with Electron 45.8.0 on Linux. The window shows the Bot’s initial and name locally before it opens Meet. Other participants see the disclosed guest name. The tab uses a fresh in-memory session, keeps the browser’s automation indicator and adds `SkydockedMeetBot/1.0` to its browser identifier. Assisted and manual entry use Chrome and rely on Meet captions. A refusal or startup failure ends the attempt. Skydocked never switches browsers during a call.
+
+### Optional local speech recognition
+
+If your desktop has a trusted copy of whisper.cpp and a local speech model, set `browser.meetGuestSpeech` to an object with absolute paths for `program` (the `whisper-cli` executable) and `model` (for example, `ggml-base.en.bin` for English). This requires both guest browsers above. Restart Skydocked.
+
+With everyone's permission, check **Allow local speech if CC is off** in the automatic guest window. It starts unchecked for each call. After admission, Skydocked can transcribe incoming audio if Meet exposes a compatible stream and captions are off. Uncheck it to stop. Moving to the waiting room or losing call controls stops recognition. Meet captions take priority when available. If the window reports no audio or recognition fails, turn on **CC** in Meet.
+
+Audio stays in memory on this computer. Recognized words follow the same rules as captions, including local storage, model summaries for chat invitations and any enabled replies. Check names, dates and decisions against what people said. Local speech can miss words or make mistakes and cannot identify speakers. This option cannot affect Google's admission decision.
+
+Remove `meetGuestSpeech` and `meetGuestElectron` and restart to use Chromium for all three guest entry options. Also remove `meetGuestWindow` and `meetGuestEntry` to restore the background participant.
 
 ### When the Bot leaves
 
@@ -41,9 +74,9 @@ Use this to choose each setting yourself, or to take notes without a model. Thes
 1. Ask the participants for permission to take notes. Tell them if you plan to use a model provider or let the Bot answer in chat.
 2. Open the Bot’s conversation in Skydocked and choose **Add meeting**. In a narrow window, use the calendar button.
 3. Paste the full link, for example `https://meet.google.com/abc-defg-hij`. Skydocked uses only the meeting code. For a nickname or a Calendar event, open the invitation and copy its Meet link.
-4. Choose how the Bot should join. [Sign it in](#google-sign-in) with a Google account that the host has invited. Without an account, a Bot called Pip asks to join as **Pip (notes)**. Meet often turns these guests away.
-5. To take questions from participants, turn on **Reply in Meet chat**. Confirm permission and choose **Join meeting**. The host may need to admit the Bot. You can cancel while it waits.
-6. Look for **Taking notes** and check the latest words. **Waiting for the first caption** means the Bot has joined but has yet to receive speech. You can close the dialog and reopen it with **View meeting**.
+4. The Bot joins as a guest by default. Only this manual window lets you opt into a [saved profile](#google-sign-in) under **Profile options**.
+5. To take questions from participants, turn on **Reply in Meet chat**. Confirm permission and choose **Join meeting**. If a guest window opens, complete the [guest form](#local-guest-window). The host may need to admit the Bot. You can cancel while it waits.
+6. Look for **Taking notes** and check the latest words. **In the call, waiting for captions** means the Bot has joined but has yet to receive speech. You can close the dialog and reopen it with **View meeting**.
 7. Choose **Leave meeting** when you finish. If the host ends the call for everyone, the Bot leaves on its own. Open **Add meeting** and select the time under **Past meetings** to read, copy or delete notes. **Show captions** lets you check the original words against the notes.
 
 Each Bot can join one call at a time. A link starts a call now. It does not schedule future joins.
@@ -52,14 +85,14 @@ See the [join dialog](images/meet-join.png) and [live caption preview](images/me
 
 ## Google sign-in
 
-Give the Bot a Google account and have the host invite it. Google says Meet [automatically denies](https://support.google.com/meet/answer/9302870) signed-out visitors and note-taking bots that ask to join, so the host may never see a request. With the default access setting, an account invited through the Calendar event can join without asking.
+This optional setup is only for the manual meeting window. For example, an organization may provide an approved identity for its own meetings. Ask the organizer about their rules. A saved profile never changes how the Bot joins from chat.
 
 You don’t need Google Cloud, an API key or OAuth. Connecting Google Calendar in Skydocked does not sign the Bot in to Meet.
 
 1. Create a Google account for the Bot. Give it a name that tells people it takes notes.
-2. In Skydocked, choose **Add meeting**, then **Sign in with Google**. Sign in directly in the Chrome window, then close it within ten minutes. Skydocked never asks you to paste a password or cookies.
+2. Choose **Add meeting → Profile options → Sign in with Google**. Sign in directly in the Chrome window, then close it within ten minutes. Skydocked never asks you to paste a password or cookies.
 3. Add the account’s email address to the guests of the Calendar event, or ask the organizer to add it.
-4. Join the meeting. Skydocked uses the saved profile unless you clear **Use this Bot’s saved Google profile**. Meet shows the name on the account. The chat command still uses the Bot’s Skydocked name.
+4. Under **Profile options**, select **Use this Bot’s saved Google profile** for that meeting. Meet shows the name on the account. The chat command still uses the Bot’s Skydocked name.
 
 If Google asks you to sign in again, choose **Open Google sign-in**. A saved Chrome profile can outlast a login. **Remove profile** deletes that local profile and keeps your notes.
 
@@ -76,7 +109,7 @@ Sign-in needs a graphical desktop. If the button is missing, check that the loca
 
 ## Notes and replies
 
-Skydocked saves the captions it receives and groups excerpts into notes on your computer. It looks for English phrases that suggest decisions and follow-ups. The notes include questions and a sample of the discussion. Skydocked saves no meeting audio or video.
+Skydocked saves the captions it receives and groups excerpts into notes on your computer. It looks for English phrases that suggest decisions, follow-ups and corrections. The notes include questions and a sample of the discussion. Check **Updates** for corrections to earlier statements. Skydocked saves no meeting audio or video.
 
 Check quotes and speaker names before sharing notes. Captions can miss words. When Meet changes a speaker’s name while correcting the text, Skydocked can keep an earlier draft or assign words to the wrong person.
 
@@ -89,34 +122,68 @@ With **Reply in Meet chat** on, the Bot writes once in the Meet chat that it tak
 
 If Meet opens a list of people when you type `@`, write `Pip, what did we decide?` instead. If someone in the call has the same name as the Bot, the Bot can answer a sentence that was for them.
 
-Replies start off for each call. Local replies quote this call. Everyone in the chat can see them. [Continuous meeting chat](https://support.google.com/meet/answer/9308979) can keep them after the call.
+In the meeting window, replies start off for each call. Local replies quote this call. Everyone in the chat can see them. [Continuous meeting chat](https://support.google.com/meet/answer/9308979) can keep them after the call.
 
-**Use the Bot’s model** is off by default. Turning it on sends caption text to the Bot’s configured provider for a summary. If replies are on, it also sends addressed questions and caption context as people ask. Long calls use selected excerpts. Your provider’s fees and retention policy apply. The model receives no Bot chat history or tools. Skydocked saves the captions before it asks for a summary. Choose **Use saved excerpts** to stop waiting. Skydocked also keeps the excerpts if the model fails or takes longer than three minutes. Check any names, deadlines and commitments against **Show captions** before you act on a summary.
+In the meeting window, **Use the Bot’s model** is off by default. Turning it on sends caption text to the Bot’s configured provider for a summary. If replies are on, it also sends addressed questions and caption context as people ask. Long calls use selected excerpts. Your provider’s fees and retention policy apply. The model receives no Bot chat history or tools. Skydocked saves the captions before it asks for a summary. Choose **Use saved excerpts** to stop waiting. Skydocked also keeps the excerpts if the model fails or takes longer than three minutes. Check any names, deadlines and commitments against **Show captions** before you act on a summary.
 
-Skydocked keeps notes and captions in the local daemon database, separate from your Bot’s memory. If the Bot joined from its chat, the notes are in that chat too, and the Bot can read the captions of past calls when you ask about them. People in a call cannot give the Bot work: a model without tools writes the answers and the notes. Deleting a record in **Past meetings** removes both. That does not remove a message in the chat. Removing a Bot or choosing **Start over** deletes the meeting history and saved Google profile. Skydocked Home does not transfer meeting notes, captions or profiles. Existing database backups can retain older copies.
+Skydocked keeps notes and captions in the local daemon database, separate from your Bot’s memory. If the Bot joined from its chat, the notes are in that chat too, and the Bot can read the captions of calls started in that chat when you ask about them. People in a call cannot give the Bot work: a model without tools writes the answers and the notes. Deleting a record in **Past meetings** removes both. That does not remove a message in the chat. Removing a Bot or choosing **Start over** deletes the meeting history and saved Google profile. Skydocked Home does not transfer meeting notes, captions or profiles. Existing database backups can retain older copies.
 
-## Check a private test call
+## Verify the guest window offline
 
-Create a Calendar event with a Meet link and invite only the Bot’s account. Join as the host in your own browser. Turn on **Reply in Meet chat** and send a test Bot. Admit it if Meet asks. Say “We agreed to release on Friday.” Check the words in **View meeting**. Send `@Pip what did we decide?` with the test Bot’s name and check for one reply. Leave, read the saved notes, delete the record and remove any test profile.
+On Linux, install the repository dependencies with Node.js 24 and the Go toolchain used for the daemon. The test needs a full Chromium or Chrome for Testing executable with unpacked extension support, Bubblewrap (`bwrap`) with user namespaces, Xvfb with `xvfb-run`, `xauth`, `xdotool`, OpenSSL and NSS `certutil`. From the repository root run
+
+```sh
+ORBIT_CHROMIUM=/absolute/path/to/chrome npm run verify:meet
+```
+
+To exercise Electron for automatic entry and Chromium for assisted and manual entry in the same test, set both paths.
+
+```sh
+ORBIT_MEET_ELECTRON=/absolute/path/to/electron ORBIT_CHROMIUM=/absolute/path/to/chrome npm run verify:meet
+```
+
+The Electron check uses an in-page audio stream and a simulated recognizer. To test real local recognition on synthetic English speech, install `espeak-ng` and `/usr/bin/whisper-cli` and add `ORBIT_MEET_WHISPER_MODEL=/absolute/path/to/ggml-base.en.bin` to the command.
+
+The check builds the daemon and runs a private virtual display in a network namespace with only loopback. The browser connects to a local HTTPS fixture. Set `ORBIT_MEET_STARTUP_CHECKS=40` with Electron to check the local proxy on 40 fresh sessions before running the rest of the suite. A disposable profile trusts the fixture certificate. No Google account, meeting link or model key is needed. It checks all three guest entry options, denied device permissions, a simulated lookup refusal, waiting, caption corrections, reply consent, the private recap and cleanup. The last checks use the compiled daemon, a temporary database and a simulated model. A pass cannot establish that Google will deliver a request or admit the Bot.
+
+## Test guest access
+
+Use only a fresh, disposable meeting expressly authorized by the organizer and participants. Keep real private meeting settings unchanged. Check the organizer’s guest policy first. [Google’s guide to joining without an account](https://support.google.com/meet/answer/9303069?hl=en) describes the guest form. Its [host controls guide](https://support.google.com/meet/answer/9302870?hl=en) also warns that anonymous users and third-party note takers using **Ask to join** can be denied automatically, without host action.
+
+Check **Host controls → Meeting access** with the organizer. **Open** may allow anyone with the link to enter without knocking. **Waiting room** is separate. A disposable room with **Bring in automatically** off can test the host’s manual approval step. A co-host joining can bring everyone in.
+
+Have the organizer join first. Send the Bot the link privately and choose **Just take notes**. Keep the [guest window](#local-guest-window) open if it appears. Follow the card’s instructions for the guest form. The organizer can check **People** for the exact guest name in [both admission queues](https://workspaceupdates.googleblog.com/2026/02/safeguarded-guest-admit-flow-in-google-meet.html) and **In the waiting room**. Admit only the expected guest if listed. If Meet refuses entry, stop. Record the time and the last stage shown, without sharing the link or meeting contents.
+
+Say “We agreed to release on Thursday.” Then say “Correction, make that Friday at noon.” Check the latest words, leave and confirm the corrected time in the saved captions and recap. If a separate test with public replies is authorized, choose **Let people talk to me**. Wait for the introduction, then say or type “Pip, what did we decide?” with the Bot’s name. Expect a public text reply if chat is available. Delete the test notes and any test chat messages you no longer need.
 
 ## If the Bot cannot join or take notes
 
-- **Meet turned the Bot away**. This refusal can have several causes, and Meet does not say which. It appears for a wrong link, and other note takers have seen it as guests. Check the link, then use an account that the host has invited. Skydocked does not retry or disguise the Bot.
-- **Waiting for the host**. The Bot asks once and leaves after five minutes if nobody admits it. A host or Workspace administrator can refuse guests or restrict the call. Skydocked respects that decision.
-- **No captions**. Check whether the host can turn on captions in Meet. The Bot leaves if it cannot enable them within 30 seconds. A silent room produces no notes. If people are speaking and the preview stays empty, leave and check the call’s caption language and availability.
-- **Chat unavailable**. The host can disable chat. In the meetings of a work account, Meet can show the chat in a frame of Google Chat, which the Bot can use too. Some versions of Meet use yet another chat panel. If the Bot found no chat it could use, the notes say so, and the [log](troubleshooting.md#read-the-log-of-agentd) has the line `the Google Meet chat` with what it found. That line has no messages or names. The Bot can still take notes without chat. If several people ask questions at once, the Bot can hold three questions while it replies. Ask again if Skydocked says it skipped a question.
+- **Meet stopped me before I could ask to join** means Google showed a refusal with a return button and no guest form. There is no request for the host to admit. Verify the link with the host. If an ordinary signed-out browser shows the name field on that same link, the two sessions got different results. A working guest form for a person cannot guarantee access for a Bot. Keep private meetings restricted.
+- **Meet refused entry without giving a reason** covers other generic refusals, including after a click. The Bot stops and never switches accounts or retries automatically.
+- **Guest access or sign-in restrictions** can come from the organizer, Workspace policy or Google itself. [Google’s host controls](https://support.google.com/meet/answer/9302870?hl=en) say anonymous visitors and third-party note takers using **Ask to join** can be denied automatically. In Trusted and Restricted meetings the host may never see a request. [Waiting rooms](https://support.google.com/meet/answer/16523457?hl=en) are a separate setting and cannot override an access restriction.
+- **Requesting entry** lasts up to one minute without confirmation. **Waiting for the host** lasts up to five minutes. The organizer can check both admission queues and **In the waiting room** in People. A waiting screen alone doesn’t prove that the host received a request.
+- **Troubleshooting a refusal** starts with the `Google Meet admission` entries in the [daemon log](troubleshooting.md#read-the-log-of-agentd). They record the guest flag, entry mode, observed stage and elapsed milliseconds without the link, account or meeting text. The preceding `Google Meet guest window` entry identifies Chromium or Electron and includes the Electron version when applicable. For a guest window, a change of prompt can also appear as `loading`, `media`, `guest`, `name`, `ready` or `sign_in`. A sign-in prompt alone does not establish that an account is required. A stop includes a reason such as `no_guest_entry`.
+- **HTTP 403** on `no_guest_entry` means Google refused the signed-out session’s meeting lookup. This can happen with the host present and **Anyone with the meeting link can ask to join** checked. The host has no request to approve. The status does not identify which rule Google applied. Stop on refusal and keep the meeting’s access settings intact.
+- **Lookup timing** comes from the browser’s existing resource timings. When available, `lookupStatus` records the HTTP status. Electron also observes the browser’s completed requests and logs `Google Meet guest network` with only the stage (`document` or `lookup`) and numeric HTTP status. This can supply a missing lookup status when resource timings omit it. In the guest window, `lookupAtMedia` describes the lookup when you or the Bot chose **Continue without microphone and camera**. It had finished (`complete`), was in progress (`pending`), or started later (`not_started`). An absent field means the order is unknown. A last prompt of `media` alone cannot establish the order or cause. Skydocked never replays the lookup or logs its URL or response body.
+- **No captions**. Check whether the host can turn on captions in Meet. The Bot waits up to 30 seconds for captions in the background, or two minutes in a guest window. A silent room produces no notes. If people are speaking and the preview stays empty, leave and check the call’s caption language and availability.
+- **Chat unavailable**. The host can disable chat. In the meetings of a work account, Meet can show the chat in a frame of Google Chat, which only the background participant can use. Some versions of Meet use yet another chat panel. If the Bot found no chat it could use, the notes say so, and the [log](troubleshooting.md#read-the-log-of-agentd) has the line `the Google Meet chat` with what it found. That line has no messages or names. The Bot can still take notes without chat. If several people ask questions at once, the Bot can hold three questions while it replies. Ask again if Skydocked says it skipped a question.
 - **Waiting for Meet to reconnect**. If the call controls disappear, Skydocked waits up to 20 seconds for them to return. If Meet reloads the page or removes the Bot, Skydocked saves the captions it has. It won’t request entry again on its own.
 - **Interrupted call**. Check past meetings for the latest saved captions. Skydocked does not automatically rejoin after a restart. The Bot leaves after eight hours, 10,000 caption rows or 500,000 characters, whichever comes first.
 
-Skydocked asks Meet for its English web controls. Google can change the layout or require an account check. Try a private call before relying on the Bot. Google’s [Meet Media API preview](https://developers.google.com/workspace/meet) is closed to new signups. The [Meet REST API](https://developers.google.com/workspace/meet/api/guides/overview) manages spaces and meeting records. Neither supplies this local participant.
+Skydocked asks Meet for its English web controls. Google can change the layout or require an account check. Test guest access before relying on the Bot. Google’s [Meet Media API preview](https://developers.google.com/workspace/meet) is closed to new signups. The [Meet REST API](https://developers.google.com/workspace/meet/api/guides/overview) manages spaces and meeting records. Neither supplies this local participant.
 
 ## HTTP API
+
+When `active.status` is `refused`, the guest window is disconnected and `active.warning` explains the refusal. No request is pending. Use `/:id/leave` to close the window and save the original reason in history. No captions or summary are generated.
+
+The overview includes `guestWindow`. When true, `guestEntry` is the default for approved chat invitations. It can be `assisted`, `manual` or `automatic`. A guest call started with `/join` uses manual entry there. During `active.status = "guest_window"`, the owner completes the form. During automatic entry the status stays `opening` until submission. The optional `active.guestPrompt` indicates the current step, one of `loading`, `media`, `guest`, `name`, `ready` or `sign_in`. During assisted entry, `active.assisted` is true on the guest form. The `ready` prompt means the name matches and the owner still needs to submit. The daemon rejects an entry selection without a guest window or a non-manual selection on a manual-only desktop.
 
 Use the [local daemon’s authentication header](reference.md#http-api). Skydocked Home does not expose these routes. Start each path with `/v1/meetings/bots/:bot` using a Bot id from `GET /v1/agents`. Actions return the updated overview unless the table says otherwise.
 
 | Method | Append to the path | JSON body | Result |
 |---|---|---|---|
-| GET | Nothing | | Browser availability, saved profile status, the active call and history |
+| GET | Nothing | | Browser availability, saved profile status, pending chat offer, active call and history |
+| POST | `/:id/decide` | `{mode, token, code, useModel}` or `{"mode":"cancel"}` | Use the current offer’s id, token and one listed code. Choose `notes` or `replies` and set `useModel` to true. Optionally include `entry` with a guest entry choice. Older clients can send `manual: true` instead. Chat always uses a guest. Account fields are rejected. |
 | POST | `/sign-in` | `{}` | Opens Chrome for the Bot. Wait for `signingIn` to become false. |
 | DELETE | `/profile` | | Removes the saved Google profile. |
 | POST | `/join` | `{link, consent, signedIn, replies, useModel}` | Returns 202 while the Bot requests entry. Check `active.status` for progress. |

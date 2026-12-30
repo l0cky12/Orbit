@@ -12,6 +12,23 @@ import { call, expectPrivateFile, makeHome, onFileFinished, Session, startInProc
 
 const PASSWORD = 'correct "horse" battery';
 
+it('reserves Google Meet calls for the owner even when the Bot follows a link from another site', async ({ expect }) => {
+  const url = 'https://meet.google.com/abc-defg-hij?authuser=1';
+  const sent: string[] = [];
+  const page = new Page({
+    async send<Result>(method: string) {
+      sent.push(method);
+      return (method === 'Page.getNavigationHistory' ? { currentIndex: 0, entries: [{ id: 1, url, title: 'Meet' }] } : {}) as Result;
+    },
+    onEvent() {}, exited: new Promise(() => {}), async close() {},
+  }, 'tab', 'session');
+  const signal = new AbortController().signal;
+  await expect(page.open(url, signal)).rejects.toThrow('Google Meet card');
+  await expect(page.click({ site: 'meet.google.com', element: 1, label: 'Join now' }, signal)).rejects.toThrow('Google Meet card');
+  expect(sent).not.toContain('Page.navigate');
+  expect(sent).not.toContain('Input.dispatchMouseEvent');
+});
+
 it('rejects input after Chromium confirms navigation and before the new document arrives', async ({ expect }) => {
   const sent: string[] = [];
   let navigate: () => object = () => ({ loaderId: 'next' });

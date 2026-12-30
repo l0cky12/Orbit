@@ -21,6 +21,7 @@ import { SentFiles } from "./AttachmentViews";
 import { QuestionCardView } from "../question-card/QuestionCardView";
 import { ApprovalCard, ClarificationCard, DraftCard, FileCards, ImageRow, QuestionCard, ToolCard } from "./cards";
 import { LinkCards, VouchedUrls } from "./LinkCards";
+import { MeetingMessage } from "../meetings/Meetings";
 import { PageCard } from "../pages/PageCard";
 import { closePage } from "../pages/state";
 import { openMessageMenu, openReactMenu, replyTo } from "./menus";
@@ -221,6 +222,7 @@ function MessageActions({ item, botId }: { item: Said; botId: string }) {
 export function Content({ item, botId }: { item: Said; botId: string }) {
   switch (item.kind) {
     case "text":
+      if (item.meeting) return <MeetingMessage botId={botId} text={item.md} meeting={item.meeting} />;
       return item.clarification ? <ClarificationCard botId={botId} id={item.id} {...item.clarification} /> : <Bubble item={item} />;
     case "question":
       return item.card ? <QuestionCardView card={item.card} botId={botId} /> : <QuestionCard item={item} botId={botId} />;

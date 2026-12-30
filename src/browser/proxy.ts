@@ -6,7 +6,7 @@ import { guardedLookup, isPublicAddress, systemResolve } from '../link-preview.j
 
 export type ProxyRoute = (destination: { host: string; port: number }) => Duplex | undefined;
 
-export type PublicProxy = { url: string; close(): void };
+export type PublicProxy = { url: string; disconnect(): void; close(): void };
 
 const HOP_HEADERS = ['proxy-connection', 'proxy-authorization', 'trailer'];
 const endToEnd = (headers: IncomingHttpHeaders) => Object.fromEntries(Object.entries(headers).filter(([name]) => !HOP_HEADERS.includes(name)));
@@ -27,6 +27,13 @@ export async function startPublicProxy(isAllowed: (address: string) => boolean, 
   // Node does not call `lookup` for a host that is already an address.
   const isRefused = (host: string) => isIP(host) !== 0 && !isAllowed(host);
   const sockets = new Set<Duplex>();
+  let offline = false;
+  // Keep the port reserved until the browser exits. A different session
+  // must never take over the proxy address of a disconnected window.
+  const disconnect = () => {
+    offline = true;
+    for (const socket of sockets) socket.destroy();
+  };
   const track = <Socket extends Duplex>(socket: Socket): Socket => {
     sockets.add(socket);
     socket.once('close', () => sockets.delete(socket));
@@ -65,7 +72,7 @@ export async function startPublicProxy(isAllowed: (address: string) => boolean, 
     response.once('close', () => upstream.destroy());
     request.pipe(upstream);
   });
-  server.on('connection', track);
+  server.on('connection', socket => offline ? socket.destroy() : track(socket));
   server.on('connect', (request, client: Duplex, head: Buffer) => {
     const url = URL.parse(`https://${request.url}`);
     const host = url ? bareHost(url.hostname) : '';
@@ -98,9 +105,10 @@ export async function startPublicProxy(isAllowed: (address: string) => boolean, 
   });
   return {
     url: socketPath ?? `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    disconnect,
     close: () => {
       server.close();
-      for (const socket of sockets) socket.destroy();
+      disconnect();
     },
   };
 }

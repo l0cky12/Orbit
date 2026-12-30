@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import type { MeetChat } from './meet/chat.js';
+import { invitation, rundown } from './meet/invitation.js';
 import type { Db } from './db.js';
 import { SHOWN_IN_CHAT, type ChatInput, type EventLog } from './events.js';
 import type { Engine, SessionView, StopResult } from './engine.js';
@@ -19,6 +22,7 @@ export class ChatTasks {
     private engine: Engine,
     private roster: Roster,
     private secrets: Secrets,
+    private meet?: MeetChat,
   ) {}
 
   parent(session: string) {
@@ -130,6 +134,22 @@ export class ChatTasks {
     if (!latest) return;
     const event = this.log.read(latest.session, latest.seq - 1, 1)[0];
     return event?.kind === 'turn_started' ? event.persona : undefined;
+  }
+
+  meeting(root: string, { text, persona, turnId }: { text: string; persona?: ChatInput['persona']; turnId?: string | undefined }) {
+    if (!this.meet) return;
+    const codes = invitation(text);
+    const command = rundown(text);
+    if (!codes.length && !command) return;
+    const agent = this.roster.ofSession(root);
+    if (!agent || agent.sessionId !== root || this.engine.view(root)?.origin.kind !== 'chat') return;
+    if ((persona && persona.id !== agent.id) || this.db.prepare('SELECT 1 FROM retired_chat_queues WHERE session_id=?').get(root)) return 'other_bot';
+    turnId ??= randomUUID();
+    if (this.find(root, turnId)) return 'duplicate';
+    const result = this.meet.message(agent, codes, command);
+    if (!result) return;
+    this.log.append(root, [{ kind: 'chat_pending', turnId, text, meetingText: true, ...result }]);
+    return 'started';
   }
 
   submit(root: string, input: ChatInput, reply: string | null) {

@@ -1,11 +1,13 @@
-import { writeFileSync } from 'node:fs';
+import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { describe, it, vi } from 'vitest';
 import { findChromium, type Chromium } from '../src/browser/chromium.js';
 import { createLogger } from '../src/logger.js';
 import { launchForMeet } from '../src/meet/browser.js';
+import { guestWindow } from '../src/meet/guest-window.js';
 import { MeetingNotes } from '../src/meet/notes.js';
-import { openTab } from '../src/meet/tab.js';
+import { openTab, screenReader } from '../src/meet/tab.js';
 import { program } from './browsing.js';
 import { gate } from './cast.js';
 import { makeHome, until } from './helpers.js';
@@ -84,6 +86,67 @@ async function fixture(html: string, signedIn = false, replies = true, savedHome
   }
 }
 
+/** Exercise the same named request before installing the in-call fixture. */
+async function guestCall(html: string, replies = true, width = 0) {
+  const room = await fixture(lobby, false, replies, undefined, { width });
+  try {
+    await until('guest request', async () => (await room.read()).state === 'requesting');
+    await room.evaluate(`document.body.replaceChildren(document.createRange().createContextualFragment(${JSON.stringify(html)}))`);
+    return room;
+  } catch (error) {
+    await room.close();
+    throw error;
+  }
+}
+
+it('keeps the last in-call correction on an interrupted read of the return to waiting', async ({ expect }) => {
+  const held = gate();
+  const captions = [{ id: 1, speaker: 'Jo', text: 'We agreed on Friday.' }];
+  const reader = screenReader(async () => {
+    await held.opened;
+    return { state: 'waiting', beforeWaiting: { captions, overflow: false } };
+  });
+  const stop = new AbortController();
+  const reading = reader.read(stop.signal);
+  stop.abort();
+  await expect(reading).rejects.toMatchObject({ name: 'AbortError' });
+  held.open();
+  expect(await reader.finish(AbortSignal.timeout(1000), Promise.resolve(false))).toEqual({ clicked: false, captions, overflow: false });
+});
+
+it.runIf(process.platform === 'linux')('stops guest browser helpers before removing a failed window’s profile', async ({ expect }) => {
+  const home = makeHome().path;
+  const guests = join(home, 'guests');
+  // A browser helper can still flush its cache after the main process exits.
+  const helper = `
+    process.stdout.write('ready');
+    setTimeout(() => require('node:fs').mkdirSync(process.env.HOME, { recursive: true }), 150);
+  `;
+  const earlyExit = `
+    const helper = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(helper)}]);
+    helper.stdout.once('data', () => process.exit(1));
+  `;
+  const failed = guestWindow({
+    program: process.execPath, args: ['-e', earlyExit, '--'], home, logger: createLogger(value => value), isAllowed: () => false,
+  }, guests, meeting, AbortSignal.timeout(5000));
+  await expect(failed).rejects.toThrow('could not start');
+  await delay(400);
+  expect(readdirSync(guests)).toEqual([]);
+});
+
+it.runIf(process.platform === 'linux')('does not start a second browser if the automatic guest runtime fails', async ({ expect }) => {
+  const home = makeHome().path;
+  const guests = join(home, 'guests');
+  const logger = { info: vi.fn(), error: vi.fn() };
+  const failed = guestWindow({
+    program: process.execPath, args: ['-e', 'process.exit(1)', '--'], guestElectron: join(home, 'missing'),
+    home, logger, isAllowed: () => false,
+  }, guests, { ...meeting, entry: 'automatic' }, AbortSignal.timeout(5000));
+  await expect(failed).rejects.toThrow('could not start');
+  expect(logger.info).not.toHaveBeenCalled();
+  expect(readdirSync(guests)).toEqual([]);
+});
+
 it('prefers desktop Chrome for Meet and honors a configured path', ({ expect }) => {
   const folder = makeHome().path;
   const suffix = process.platform === 'win32' ? '.exe' : '';
@@ -124,7 +187,7 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
     vi.stubEnv('DISPLAY', ':4099');
     vi.stubEnv('WAYLAND_DISPLAY', 'wayland-none');
     try {
-      const room = await fixture(call + '<button>3</button>');
+      const room = await guestCall(call + '<button>3</button>');
       try {
         await until('the call', async () => (await room.read()).state === 'live');
         expect(await room.read()).toMatchObject({ state: 'live', people: 3 });
@@ -140,7 +203,7 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
 
   it('opens the chat in a window that the desktop made narrow', async ({ expect }) => {
     const narrow = '<style>@media (max-width: 800px) { [aria-label="Chat with everyone"] { display: none } }</style>';
-    const room = await fixture(narrow + call, false, true, undefined, { width: 503 });
+    const room = await guestCall(narrow + call, true, 503);
     try {
       expect(await room.evaluate('outerWidth')).toBe(503);
       await until('the chat', async () => {
@@ -149,6 +212,361 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
       });
       expect(await room.send('Here.')).toBe(true);
       expect(await room.evaluate('document.body.dataset.reply')).toBe('Here.');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it.for([
+    'You’re in the waiting room', 'Asking to join…', 'You’ll join the call when someone lets you in',
+    'You were sent to the waiting room', 'Your request to join has been sent', 'Waiting for the host',
+    'Waiting for a host', 'Wait until your host arrives', 'Someone will let you in soon',
+  ])('keeps the guest out of chat and captions while Meet says %s, even with call controls visible', async (status, { expect }) => {
+    const room = await fixture(lobby);
+    try {
+      await until('guest request', async () => (await room.read()).state === 'requesting');
+      const held = `<h1>${status}</h1><button>Leave call</button><textarea aria-label="Send a message"></textarea>
+        <button aria-label="Turn on captions" onclick="document.title='captions'">CC</button>`;
+      await room.evaluate('document.body.innerHTML = ' + JSON.stringify(held));
+      expect(await room.read()).toEqual({ state: 'waiting' });
+      expect(await room.evaluate('document.title')).toBe('');
+      expect(await room.send('too soon')).toBe(false);
+      await room.evaluate('document.body.innerHTML = ' + JSON.stringify(call));
+      expect(await room.read()).toMatchObject({ state: 'live' });
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('waits for a placeholder-only guest form after an optional sign-in link and knocks once', async ({ expect }) => {
+    const room = await fixture('<a>Sign in to join faster</a>');
+    try {
+      expect(await room.read()).toEqual({ state: 'opening' });
+      await room.evaluate(`document.body.insertAdjacentHTML('beforeend',
+        '<input placeholder="Enter your name"><button aria-label="Ask to join (Ctrl + Enter)">Request</button>');
+        document.querySelector("button").onclick = () => document.title += document.querySelector("input").value;`);
+      await until('requesting admission', async () => (await room.read()).state === 'requesting');
+      expect(await room.read()).toEqual({ state: 'requesting' });
+      expect(await room.evaluate('document.title')).toBe('Sam (AI Bot) - transcribing');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('allows the name field to load after bare sign-in text and ignores instructions about waiting', async ({ expect }) => {
+    const room = await fixture('Sign in to join');
+    try {
+      expect(await room.read()).toEqual({ state: 'opening' });
+      await room.evaluate('document.body.innerHTML = ' + JSON.stringify(lobby + '<p>After you ask, someone will let you in.</p>'));
+      expect(await room.read()).toEqual({ state: 'opening' });
+      expect(await room.read()).toEqual({ state: 'requesting' });
+      expect(await room.evaluate('document.body.dataset.name')).toBe('Sam (AI Bot) - transcribing');
+      expect(await room.read()).toEqual({ state: 'requesting' });
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('does not treat a sign-in requirement for another feature as a guest refusal', async ({ expect }) => {
+    const room = await fixture('<p>You need to sign in to use effects.</p>');
+    try {
+      expect(await room.read()).toEqual({ state: 'opening' });
+      await room.evaluate('document.body.innerHTML = ' + JSON.stringify(lobby));
+      await until('guest request', async () => (await room.read()).state === 'requesting');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('requires more than a Leave call button before using the meeting chat', async ({ expect }) => {
+    const room = await fixture(lobby);
+    try {
+      await until('requesting admission', async () => (await room.read()).state === 'requesting');
+      await room.evaluate(`document.body.innerHTML = '<button>Leave call</button><button disabled>Turn on captions</button><textarea aria-label="Send a message"></textarea>'`);
+      expect(await room.read()).toEqual({ state: 'requesting' });
+      expect(await room.send('too soon')).toBe(false);
+      await room.evaluate(`document.body.insertAdjacentHTML('afterbegin', '<h1>You were denied entry</h1>')`);
+      expect(await room.read()).toEqual({ state: 'denied' });
+    } finally {
+      await room.close();
+    }
+  });
+
+  it.for([
+    ['no_response', '<h1>No one responded to your request</h1>'],
+    ['guests_blocked', '<div role="alert">Anonymous users cannot join this video call</div>'],
+    ['blocked', '<h2>You are not allowed to join this video call</h2>'],
+    ['denied', '<div role="dialog">Your request to join was declined</div>'],
+    ['login', '<h1>You must be signed in to join this meeting</h1>'],
+  ] as const)('honors %s despite leftover call controls', async ([state, notice], { expect }) => {
+    const room = await fixture(lobby);
+    try {
+      await until('guest request', async () => (await room.read()).state === 'requesting');
+      const stopped = notice + `<button>Leave call</button><textarea aria-label="Send a message"></textarea>
+        <button onclick="document.title='captions'">Turn on captions</button>`;
+      await room.evaluate('document.body.innerHTML = ' + JSON.stringify(stopped));
+      expect(await room.read()).toEqual({ state });
+      expect(await room.evaluate('document.title')).toBe('');
+      expect(await room.send('too soon')).toBe(false);
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('stops on a mandatory sign-in notice over a stale guest form', async ({ expect }) => {
+    const room = await fixture('<h1>You must sign in to join this meeting</h1>' + lobby);
+    try {
+      expect(await room.read()).toEqual({ state: 'login' });
+      expect(await room.evaluate('document.querySelector("input").value')).toBe('');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('ignores an inaccessible old sign-in screen and recognizes an associated guest label', async ({ expect }) => {
+    const room = await fixture(`<section aria-hidden="true"><h1>You must sign in to join this meeting</h1></section>
+      <label for="name">Your name</label><input id="name">
+      <button onclick="document.title+=document.querySelector('input').value">Ask to join</button>`);
+    try {
+      expect(await room.read()).toEqual({ state: 'opening' });
+      expect(await room.read()).toEqual({ state: 'requesting' });
+      expect(await room.evaluate('document.title')).toBe('Sam (AI Bot) - transcribing');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('keeps the guest in pre-join while the name form remains alongside early call controls', async ({ expect }) => {
+    const room = await fixture(lobby + call);
+    try {
+      expect(await room.read()).toEqual({ state: 'opening' });
+      expect(await room.read()).toEqual({ state: 'requesting' });
+      expect(await room.read()).toEqual({ state: 'requesting' });
+      expect(await room.evaluate('document.querySelector("textarea").hidden')).toBe(true);
+      expect(await room.evaluate('document.body.dataset.name')).toBe('Sam (AI Bot) - transcribing');
+      await room.evaluate('document.querySelector("input").remove(); document.querySelector("button").disabled = false');
+      expect(await room.read()).toEqual({ state: 'requesting' });
+      expect(await room.evaluate('document.querySelector("textarea").hidden')).toBe(true);
+      await room.evaluate('document.body.innerHTML = ' + JSON.stringify(call));
+      expect(await room.read()).toMatchObject({ state: 'live' });
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('recognizes a guest field named by visible aria-labelledby text', async ({ expect }) => {
+    const room = await fixture(`<span id="name">Your name</span><input aria-labelledby="name">
+      <button onclick="document.title+=document.querySelector('input').value">Ask to join</button>`);
+    try {
+      expect(await room.read()).toEqual({ state: 'opening' });
+      expect(await room.read()).toEqual({ state: 'requesting' });
+      expect(await room.evaluate('document.title')).toBe('Sam (AI Bot) - transcribing');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('uses an accessible join button with a separate visible label, once', async ({ expect }) => {
+    const room = await fixture(`<input placeholder="Your name"><span id="join">Ask to join</span>
+      <button aria-labelledby="join" onclick="document.title+=document.querySelector('input').value">→</button>`);
+    try {
+      expect(await room.read()).toEqual({ state: 'opening' });
+      expect(await room.read()).toEqual({ state: 'requesting' });
+      expect(await room.read()).toEqual({ state: 'requesting' });
+      expect(await room.evaluate('document.title')).toBe('Sam (AI Bot) - transcribing');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('distinguishes quoted waiting messages in the call from actual admission notices', async ({ expect }) => {
+    const room = await guestCall(call + `<div data-message-id="x"><h1>Asking to join</h1></div>
+      <div class="Ge9Kpc" aria-live="polite">You were sent to the waiting room</div>`);
+    try {
+      expect(await room.read()).toMatchObject({ state: 'live', messages: [] });
+      await room.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div role="status">Jo is asking to join</div>')`);
+      expect(await room.read()).toMatchObject({ state: 'live', messages: [] });
+      await room.evaluate(`document.body.insertAdjacentHTML('afterbegin', '<h1>You were removed from this meeting</h1>')`);
+      expect(await room.send('after removal')).toBe(false);
+      expect(await room.read()).toEqual({ state: 'removed' });
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('ignores new waiting-room caption nodes inserted between the waiting and admission reads', async ({ expect }) => {
+    const room = await guestCall('<h1>You are in the waiting room</h1>' + call);
+    try {
+      expect(await room.read()).toEqual({ state: 'waiting' });
+      await room.evaluate(`document.querySelector('[role=region]').innerHTML =
+        '<div><span data-caption-text>Only in the waiting room.</span></div>'`);
+      await room.evaluate(`document.querySelector('h1').remove();
+        document.querySelector('[role=region]').insertAdjacentHTML('beforeend',
+          '<div><span data-caption-text>First admitted words.</span></div>')`);
+      expect(await room.read()).toMatchObject({ state: 'live', captions: [{ text: 'First admitted words.' }] });
+      await room.evaluate(`document.querySelector('[data-caption-text]').appendChild(document.createElement('i'))`);
+      expect(await room.read()).toMatchObject({ state: 'live', captions: [] });
+      await room.evaluate(`document.querySelector('[data-caption-text]').append('New sentence.')`);
+      expect(await room.read()).toMatchObject({ state: 'live', captions: [{ text: 'New sentence.' }] });
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('reads a reused text node only after Meet clears its waiting-room words in the call', async ({ expect }) => {
+    const room = await guestCall('<h1>Waiting for the host</h1>' + call);
+    try {
+      await room.evaluate(`document.querySelector('[role=region]').innerHTML =
+        '<div data-caption-text>Private waiting-room text.</div>'`);
+      expect(await room.read()).toEqual({ state: 'waiting' });
+      await room.evaluate('document.querySelector("h1").remove()');
+      expect(await room.read()).toMatchObject({ state: 'live', captions: [] });
+      await room.evaluate(`document.querySelector('[data-caption-text]').firstChild.appendData(' Still private.')`);
+      expect(await room.read()).toMatchObject({ state: 'live', captions: [] });
+      await room.evaluate(`const words = document.querySelector('[data-caption-text]').firstChild;
+        words.data = ''; words.data = 'We agreed to release on Friday.'`);
+      expect(await room.read()).toMatchObject({ state: 'live', captions: [{ text: 'We agreed to release on Friday.' }] });
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('stops after the host ends the call even if controls remain on screen', async ({ expect }) => {
+    const room = await guestCall(call);
+    try {
+      expect(await room.read()).toMatchObject({ state: 'live' });
+      await room.evaluate(`document.body.insertAdjacentHTML('beforeend', '<h1>The host ended the meeting for everyone</h1>');
+        document.querySelector('[aria-label="Leave call"]').onclick = () => document.body.dataset.clicked = 'left'`);
+      expect(await room.read()).toEqual({ state: 'ended' });
+      expect(await room.send('after ending')).toBe(false);
+    } finally {
+      expect(await room.close()).toBeUndefined();
+    }
+  });
+
+  it('never chooses the signed-in Join here too option for a guest', async ({ expect }) => {
+    const room = await fixture('<input placeholder="Your name"><button onclick="document.title=1">Join here too</button>');
+    try {
+      await room.read();
+      expect(await room.read()).toEqual({ state: 'opening' });
+      expect(await room.evaluate('document.title')).toBe('');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('requires a verified guest request even in the background browser', async ({ expect }) => {
+    const room = await fixture(call);
+    try {
+      expect(await room.read()).toEqual({ state: 'wrong_guest' });
+      expect(await room.evaluate('document.querySelector("textarea").hidden')).toBe(true);
+      expect(await room.send('unverified')).toBe(false);
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('uses the visible guest option and field, then Join now with a shortcut hint', async ({ expect }) => {
+    const form = `<input aria-label="Your name" style="visibility:hidden"><input placeholder="Your name">
+      <button style="visibility:hidden" onclick="document.title='stale'">Ask to join</button>
+      <button onclick="document.title+=this.previousElementSibling.previousElementSibling.value">Join now (Ctrl + Enter)</button>`;
+    const room = await fixture('<button aria-label="Other options">Continue as guest</button>');
+    try {
+      await room.evaluate('document.querySelector("button").onclick = () => document.body.innerHTML = ' + JSON.stringify(form));
+      expect(await room.read()).toEqual({ state: 'opening' });
+      expect(await room.evaluate('document.querySelectorAll("input").length')).toBe(2);
+      expect(await room.read()).toEqual({ state: 'opening' });
+      expect(await room.read()).toEqual({ state: 'requesting' });
+      expect(await room.read()).toEqual({ state: 'requesting' });
+      expect(await room.evaluate('document.title')).toBe('Sam (AI Bot) - transcribing');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('will not shorten the disclosure to fit a guest name field', async ({ expect }) => {
+    const room = await fixture('<input placeholder="Your name" maxlength="12"><button onclick="document.title=1">Ask to join</button>');
+    try {
+      expect(await room.read()).toEqual({ state: 'wrong_guest' });
+      expect(await room.evaluate('document.querySelector("input").value')).toBe('');
+      expect(await room.evaluate('document.title')).toBe('');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('reads only visible caption regions and rows after admission', async ({ expect }) => {
+    const room = await fixture(lobby);
+    try {
+      await until('guest request', async () => (await room.read()).state === 'requesting');
+      await room.evaluate(`document.body.innerHTML = ${JSON.stringify(call)};
+        const area = document.querySelector('[role=region]');
+        area.insertAdjacentHTML('beforebegin', '<div role="region" aria-label="Captions" hidden><div data-caption-text>Private lobby</div></div>');
+        area.innerHTML = '<div aria-hidden="true"><span data-caption-text>Hidden</span></div><div><span data-caption-text>We agreed.</span></div>'`);
+      expect(await room.read()).toMatchObject({ state: 'live', captions: [{ text: 'We agreed.' }] });
+      await room.evaluate(`document.querySelector('[aria-hidden=true]').firstChild.textContent = 'Still hidden'`);
+      expect(await room.read()).toMatchObject({ captions: [] });
+      await room.evaluate(`document.querySelector('[aria-hidden=true]').removeAttribute('aria-hidden')`);
+      expect(await room.read()).toMatchObject({ captions: [{ text: 'Still hidden' }] });
+    } finally {
+      expect(await room.finish()).toMatchObject({ captions: [] });
+    }
+  });
+
+  it('excludes a hidden earlier draft inside a caption, including after visibility changes', async ({ expect }) => {
+    const room = await guestCall(call);
+    try {
+      await room.evaluate(`document.querySelector('[role=region]').innerHTML =
+        '<div data-caption-text><span id="old" aria-hidden="true">Thursday.</span><span id="new">Friday.</span></div>'`);
+      expect(await room.read()).toMatchObject({ captions: [{ text: 'Friday.' }] });
+      await room.evaluate(`document.querySelector('#old').removeAttribute('aria-hidden');
+        document.querySelector('#new').setAttribute('inert', '')`);
+      expect(await room.read()).toMatchObject({ captions: [{ text: 'Thursday.' }] });
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('suspends chat and captions if sent back to the waiting room, then resumes without another request', async ({ expect }) => {
+    const room = await fixture(lobby);
+    try {
+      await until('guest request', async () => (await room.read()).state === 'requesting');
+      await room.evaluate(`document.body.innerHTML = ${JSON.stringify(call)};
+        document.querySelector('textarea').hidden = false;
+        document.querySelector('[role=region]').innerHTML = '<div><span data-caption-text>First decision.</span></div>'`);
+      expect(await room.read()).toMatchObject({ state: 'live', chat: true, captions: [{ text: 'First decision.' }] });
+      await room.evaluate(`document.body.insertAdjacentHTML('afterbegin', '<h1>You were sent to the waiting room</h1>');
+        document.querySelector('[data-caption-text]').textContent = 'Private waiting room';
+        document.body.insertAdjacentHTML('beforeend', '<div data-message-id="held">@Sam private question</div>')`);
+      expect(await room.send('not in the call')).toBe(false);
+      expect(await room.read()).toEqual({ state: 'waiting' });
+      await room.evaluate('document.querySelector("h1").remove()');
+      expect(await room.read()).toMatchObject({ state: 'live', captions: [], messages: [] });
+      await room.evaluate(`document.querySelector('[data-caption-text]').textContent = 'Back in the call.'`);
+      expect(await room.read()).toMatchObject({ captions: [{ text: 'Back in the call.' }] });
+      await room.evaluate(`document.body.insertAdjacentHTML('afterbegin', '<h1>You’re in the waiting room</h1>');
+        document.querySelector('[data-caption-text]').textContent = 'Private on exit'`);
+    } finally {
+      expect(await room.finish()).toMatchObject({ captions: [] });
+    }
+  });
+
+  it('delivers the last in-call correction when the host sends the Bot back to waiting between reads', async ({ expect }) => {
+    const room = await guestCall(call);
+    try {
+      await room.evaluate(`document.querySelector('[role=region]').innerHTML =
+        '<div data-caption-text>We agreed on Thursday.</div>'`);
+      const first = await room.read();
+      if (first.state !== 'live') throw new Error('Expected admission');
+      await room.evaluate(`document.querySelector('[data-caption-text]').textContent = 'We agreed on Friday.'`);
+      await room.evaluate(`document.body.insertAdjacentHTML('afterbegin', '<h1>You’re in the waiting room</h1>');
+        document.querySelector('[data-caption-text]').textContent = 'Private waiting message.'`);
+      expect(await room.read()).toEqual({ state: 'waiting', beforeWaiting: {
+        captions: [{ ...first.captions[0], text: 'We agreed on Friday.' }], overflow: false,
+      } });
+      expect(await room.read()).toEqual({ state: 'waiting' });
+      await room.evaluate('document.querySelector("h1").remove()');
+      expect(await room.read()).toMatchObject({ state: 'live', captions: [] });
     } finally {
       await room.close();
     }
@@ -173,7 +591,7 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
   });
 
   it('turns on captions after the chat took the cursor, but never types into a draft', async ({ expect }) => {
-    const room = await fixture(`<button aria-label="Leave call"></button><button aria-label="Captions and translation" aria-pressed="false"></button>
+    const room = await guestCall(`<button aria-label="Leave call"></button><button aria-label="Captions and translation" aria-pressed="false"></button>
       <textarea aria-label="Send a message"></textarea><script>
         document.querySelector('textarea').focus();
         addEventListener('keydown', ({ key, target }) => {
@@ -198,11 +616,13 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
   it('knocks once, watches revised captions and posts only to an empty Meet chat input', async ({ expect }) => {
     const room = await fixture(lobby);
     try {
-      await until('waiting for admission', async () => (await room.read()).state === 'waiting');
-      expect(await room.evaluate('document.body.dataset.name')).toBe('Sam (notes)');
+      await until('requesting admission', async () => (await room.read()).state === 'requesting');
+      expect(await room.evaluate('document.body.dataset.name')).toBe('Sam (AI Bot) - transcribing');
       expect(await room.evaluate('navigator.permissions.query({name:"microphone"}).then(p => p.state)')).toBe('denied');
       expect(await room.evaluate('navigator.permissions.query({name:"camera"}).then(p => p.state)')).toBe('denied');
       expect(await room.send('too soon')).toBe(false);
+      await room.evaluate('document.body.innerHTML = "<h1>Asking to join</h1>"');
+      expect(await room.read()).toEqual({ state: 'waiting' });
       await room.evaluate(`document.body.innerHTML=${JSON.stringify(call)}`);
       expect(await room.read()).toMatchObject({ state: 'live', chat: false });
       expect(await room.read()).toMatchObject({ state: 'live', enabled: true, chat: true, messages: [] });
@@ -232,9 +652,9 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
     // Chrome can consume Enter when focus changes. Meet also offers a Send button.
     const roomHtml = call + `<button aria-label="Send message"
       onclick="const field=this.previousElementSibling;document.body.dataset.reply=field.value;field.value=''">Send</button>`;
-    const first = await fixture(roomHtml);
+    const first = await guestCall(roomHtml);
     try {
-      const second = await fixture(roomHtml);
+      const second = await guestCall(roomHtml);
       try {
         for (const room of [first, second]) {
           await until('opened chat', async () => {
@@ -255,7 +675,7 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
   });
 
   it('replaces only an untouched reply left by a failed send', async ({ expect }) => {
-    const room = await fixture(call);
+    const room = await guestCall(call);
     try {
       await until('chat ready', async () => {
         const screen = await room.read();
@@ -358,7 +778,7 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
     });
 
   it('finds a field that is named by the element around it', async ({ expect }) => {
-    const room = await fixture(`<button aria-label="Leave call"></button><button aria-label="Turn off captions"></button>
+    const room = await guestCall(`<button aria-label="Leave call"></button><button aria-label="Turn off captions"></button>
       <div aria-label="Send a message to everyone"><div contenteditable="true"></div></div><div aria-label="Notes"><div contenteditable="true"></div></div>`);
     try {
       expect(await room.read()).toMatchObject({ state: 'live', chat: true });
@@ -368,7 +788,7 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
   });
 
   it('reads multi-part captions without opening chat when replies are off', async ({ expect }) => {
-    const room = await fixture(call, false, false);
+    const room = await guestCall(call, false);
     try {
       await until('captions enabled', async () => {
         const screen = await room.read();
@@ -388,7 +808,7 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
   });
 
   it('keeps both speakers when Meet reuses a caption row between reads', async ({ expect }) => {
-    const room = await fixture(call, false, false);
+    const room = await guestCall(call, false);
     try {
       await until('admitted', async () => (await room.read()).state === 'live');
       await room.evaluate(`document.querySelector('[role=region]').innerHTML =
@@ -418,7 +838,7 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
   });
 
   it.for(['', 'Ana'])('keeps the earlier decision when the next speaker still reads "%s" for a frame', async (interim, { expect }) => {
-    const room = await fixture(call, false, false);
+    const room = await guestCall(call, false);
     const notes = new MeetingNotes({ redact: (text) => text });
     try {
       await until('admitted', async () => (await room.read()).state === 'live');
@@ -443,7 +863,7 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
   });
 
   it('keeps sentences that scroll off a single caption row while the rest is revised', async ({ expect }) => {
-    const room = await fixture(call, false, false);
+    const room = await guestCall(call, false);
     try {
       await until('admitted', async () => (await room.read()).state === 'live');
       await room.evaluate(`document.querySelector('[role=region]').innerHTML =
@@ -470,7 +890,7 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
   });
 
   it('keeps a decision when a scroll and a correction arrive together', async ({ expect }) => {
-    const room = await fixture(call, false, false);
+    const room = await guestCall(call, false);
     try {
       await until('admitted', async () => (await room.read()).state === 'live');
       await room.evaluate(`document.querySelector('[role=region]').innerHTML =
@@ -488,7 +908,7 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
   });
 
   it('prefers a longer overlap when consecutive sentences start with the same words', async ({ expect }) => {
-    const room = await fixture(call, false, false);
+    const room = await guestCall(call, false);
     try {
       await until('admitted', async () => (await room.read()).state === 'live');
       await room.evaluate(`document.querySelector('[role=region]').innerHTML =
@@ -503,7 +923,7 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
   });
 
   it('tells a hidden control bar apart from removal or a normal end', async ({ expect }) => {
-    const room = await fixture(call, false, false);
+    const room = await guestCall(call, false);
     try {
       await until('admitted', async () => (await room.read()).state === 'live');
       await room.evaluate(`document.querySelector('button').hidden = true;
@@ -536,9 +956,9 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
   it('never repeats an unacknowledged join click or a join on a reloaded page', async ({ expect }) => {
     const room = await fixture('<input aria-label="Your name"><button onclick="document.title += 1">Ask to join</button>');
     try {
-      await until('first knock', async () => (await room.read()).state === 'waiting');
-      expect((await room.read()).state).toBe('opening');
-      expect((await room.read()).state).toBe('opening');
+      await until('first knock', async () => (await room.read()).state === 'requesting');
+      expect((await room.read()).state).toBe('requesting');
+      expect((await room.read()).state).toBe('requesting');
       expect(await room.evaluate('document.title')).toBe('1');
       await room.evaluate('location.reload()');
       await until('replacement document', async () => await room.evaluate('document.title === "" && !!document.querySelector("input")'));
@@ -550,7 +970,7 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
   });
 
   it('keeps a long presentation through a slow read and hangs up when asked', async ({ expect }) => {
-    const room = await fixture(call, false, false);
+    const room = await guestCall(call, false);
     const waiting = gate();
     try {
       await until('in the call', async () => (await room.read()).state === 'live');
@@ -573,19 +993,35 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
   it('accepts the no-media confirmation even when Meet shows it after asking to join', async ({ expect }) => {
     const room = await fixture(lobby);
     try {
-      await until('asked to join', async () => (await room.read()).state === 'waiting');
+      await until('asked to join', async () => (await room.read()).state === 'requesting');
       await room.evaluate(`document.body.innerHTML =
         '<button onclick="this.remove()">Join without microphone and camera</button>'`);
       await room.read();
       expect(await room.evaluate('document.querySelector("button") === null')).toBe(true);
-      expect((await room.read()).state).toBe('waiting');
+      expect((await room.read()).state).toBe('requesting');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('handles the no-media confirmation before trusting call controls behind it', async ({ expect }) => {
+    const room = await guestCall(`<div role="dialog"><button onclick="document.title += 1">
+      Join without microphone and camera</button></div>` + call);
+    try {
+      expect(await room.read()).toEqual({ state: 'requesting' });
+      expect(await room.read()).toEqual({ state: 'requesting' });
+      expect(await room.evaluate('document.title')).toBe('1');
+      expect(await room.evaluate('document.querySelector("textarea").hidden')).toBe(true);
+      expect(await room.send('too soon')).toBe(false);
+      await room.evaluate('document.querySelector("[role=dialog]").remove()');
+      expect(await room.read()).toMatchObject({ state: 'live' });
     } finally {
       await room.close();
     }
   });
 
   it('returns a final correction if the call ends between reads', async ({ expect }) => {
-    const room = await fixture(call, false, false);
+    const room = await guestCall(call, false);
     let final;
     try {
       await until('entered', async () => (await room.read()).state === 'live');
@@ -601,13 +1037,24 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
     expect(final).toMatchObject({ captions: [{ speaker: 'Jo', text: 'We agreed on Monday.' }] });
   });
 
-  it('chooses the guest step before entering its name, but never for a Bot that should be signed in', async ({ expect }) => {
+  it('keeps the last words if Meet replaces the caption region just before leaving', async ({ expect }) => {
+    const room = await guestCall(call, false);
+    try {
+      expect(await room.read()).toMatchObject({ state: 'live', captions: [] });
+      await room.evaluate(`document.querySelector('[role=region]').outerHTML =
+        '<div role="region" aria-label="Captions"><div data-caption-text>Correction, Friday.</div></div>'`);
+    } finally {
+      expect(await room.finish()).toMatchObject({ captions: [{ text: 'Correction, Friday.' }] });
+    }
+  });
+
+  it.for(['Continue as guest', 'Join as a guest'])('chooses %s before entering its name, but never for a signed-in Bot', async (label, { expect }) => {
     const choice = `<h1>Sign in to join with your account</h1><button>Sign in with Google</button>
-      <button onclick='document.body.dataset.guest="yes"; document.body.innerHTML=${JSON.stringify(lobby).replaceAll("'", '&#39;')}'>Continue as guest</button>`;
+      <button onclick='document.body.dataset.guest="yes"; document.body.innerHTML=${JSON.stringify(lobby).replaceAll("'", '&#39;')}'>${label}</button>`;
     const guest = await fixture(choice);
     try {
-      await until('waiting for admission', async () => (await guest.read()).state === 'waiting');
-      expect(await guest.evaluate('document.body.dataset.name')).toBe('Sam (notes)');
+      await until('requesting admission', async () => (await guest.read()).state === 'requesting');
+      expect(await guest.evaluate('document.body.dataset.name')).toBe('Sam (AI Bot) - transcribing');
     } finally {
       await guest.close();
     }
@@ -627,7 +1074,7 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
       <button onclick="${log('more')}; setTimeout(() => document.querySelector('#beside').hidden=false, 50)">Other ways to join</button>
       <div role="${role}" id="beside" tabindex="0" hidden onclick="${log('beside')}; this.remove()">Join here too</div>`, true);
     try {
-      await until('waiting for the call', async () => (await room.read()).state === 'waiting');
+      await until('waiting for the call', async () => (await room.read()).state === 'requesting');
       expect(await room.evaluate('document.body.dataset.log')).toBe('mute more beside ');
     } finally {
       await room.close();
@@ -666,7 +1113,7 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
     try {
       expect(await room.read()).toEqual({ state: 'opening' });
       await room.evaluate('document.querySelector("#more").onclick = () => { document.querySelector("#beside").hidden = false }');
-      await until('joining beside', async () => (await room.read()).state === 'waiting');
+      await until('joining beside', async () => (await room.read()).state === 'requesting');
     } finally {
       await room.close();
     }
@@ -677,8 +1124,20 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
       <button aria-label="Turn off camera" onclick="document.body.dataset.camera='off'; this.remove()"></button>
       <button onclick="document.body.dataset.joined=document.body.dataset.camera||'on'; this.remove()">Join now</button>`, true);
     try {
-      await until('joining', async () => (await room.read()).state === 'waiting');
+      await until('joining', async () => (await room.read()).state === 'requesting');
       expect(await room.evaluate('document.body.dataset.joined')).toBe('off');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('turns off both media controls by their visible actions before submitting the guest name', async ({ expect }) => {
+    const room = await fixture(`<button aria-label="Microphone" onclick="document.title+='mic-'; this.remove()">Turn off microphone</button>
+      <button aria-label="Camera" onclick="document.title+='camera-'; this.remove()">Turn off your camera</button>
+      <input placeholder="Your name"><button onclick="document.title+=document.querySelector('input').value">Ask to join</button>`);
+    try {
+      await until('requesting admission', async () => (await room.read()).state === 'requesting');
+      expect(await room.evaluate('document.title')).toBe('mic-camera-Sam (AI Bot) - transcribing');
     } finally {
       await room.close();
     }
@@ -687,8 +1146,78 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
   it('leaves other ways to join alone on a normal lobby', async ({ expect }) => {
     const room = await fixture('<button onclick="document.body.dataset.more=1">Other ways to join</button><button onclick="this.disabled=true">Join now</button>', true);
     try {
-      expect(await room.read()).toEqual({ state: 'waiting' });
+      expect(await room.read()).toEqual({ state: 'requesting' });
       expect(await room.evaluate('document.body.dataset.more')).toBeUndefined();
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('waits for a document body instead of losing contact while Meet loads', async ({ expect }) => {
+    const room = await fixture(lobby);
+    try {
+      await room.evaluate('window.lobby = document.body; document.body.remove()');
+      expect(await room.read()).toEqual({ state: 'opening' });
+      await room.evaluate('document.documentElement.append(window.lobby)');
+      expect(await room.read()).toEqual({ state: 'opening' });
+      expect(await room.read()).toEqual({ state: 'requesting' });
+    } finally {
+      await room.close();
+    }
+  });
+
+  // The media dialog hid the actual result from the accessibility tree.
+  const refused = `<h1>You can't join this video call</h1><button>Return to home screen</button><button>Submit feedback</button>
+    <h2>Your meeting is safe</h2><p>No one can join a meeting unless invited or admitted by the host</p>`;
+  const mediaDialog = `<div role="dialog" aria-modal="true"><button onclick="document.querySelector('main').removeAttribute('aria-hidden');this.parentNode.remove()">Continue without microphone and camera</button></div>`;
+
+  it('recognizes a guest refusal before Google offered a request, even behind the media dialog', async ({ expect }) => {
+    const room = await fixture(`<main aria-hidden="true">${refused}</main>${mediaDialog}`);
+    try {
+      await room.evaluate('document.addEventListener("click", e => document.title += e.target.innerText)');
+      expect(await room.read()).toEqual({ state: 'opening' });
+      expect(await room.read()).toEqual({ state: 'no_guest_entry' });
+      expect(await room.evaluate('document.title')).toBe('Continue without microphone and camera');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('reports a pre-form refusal even if stale call controls are present', async ({ expect }) => {
+    const room = await fixture(refused + call);
+    try {
+      expect(await room.read()).toEqual({ state: 'no_guest_entry' });
+      expect(await room.send('never admitted')).toBe(false);
+      expect(await room.evaluate('document.querySelector("textarea").hidden')).toBe(true);
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('uses an available guest form despite incidental help text and distinguishes a later refusal', async ({ expect }) => {
+    const room = await fixture(`<main aria-hidden="true">${lobby}<a>If you can’t join, check your setup</a></main>${mediaDialog}`);
+    try {
+      expect(await room.read()).toEqual({ state: 'opening' });
+      expect(await room.read()).toEqual({ state: 'opening' });
+      expect(await room.read()).toEqual({ state: 'requesting' });
+      expect(await room.evaluate('document.body.dataset.name')).toBe('Sam (AI Bot) - transcribing');
+      expect(await room.read()).toEqual({ state: 'requesting' });
+      await room.evaluate('document.body.innerHTML = ' + JSON.stringify(refused));
+      expect(await room.read()).toEqual({ state: 'blocked' });
+    } finally {
+      await room.close();
+    }
+  });
+
+  it.for([
+    '<div role="alert">You can’t join this video call</div>',
+    '<p>You are not allowed to join this video call</p>',
+    '<p>Only people in this organization can join</p>',
+  ])('stops on an explicit refusal even with a stale guest form, %s', async (notice, { expect }) => {
+    const room = await fixture(notice + lobby);
+    try {
+      expect(await room.read()).toEqual({ state: 'blocked' });
+      expect(await room.evaluate('document.querySelector("input").value')).toBe('');
     } finally {
       await room.close();
     }
@@ -696,8 +1225,7 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
 
   it.for([
     // Copied from Meet on 2026-12-27 for a guest and a code that matches no meeting.
-    ['blocked', `<h1>You can't join this video call</h1><button>Return to home screen</button><button>Submit feedback</button>
-      <h2>Your meeting is safe</h2><p>No one can join a meeting unless invited or admitted by the host</p>`],
+    ['blocked', refused],
     ['unsupported', '<h1>Your browser is not supported</h1>'],
     ['unsupported', '<h1>Your browser is not supported</h1><button>Continue as guest</button>'],
     ['blocked', "<h1>You can't join this video call</h1><button>Continue as guest</button>"],
@@ -713,7 +1241,7 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
   it('withdraws a pending join request before closing Chrome', async ({ expect }) => {
     const room = await fixture(lobby + '<button onclick="document.body.dataset.clicked=\'cancelled\'">Cancel request</button>');
     try {
-      await until('asked to join', async () => (await room.read()).state === 'waiting');
+      await until('asked to join', async () => (await room.read()).state === 'requesting');
     } finally {
       expect(await room.close()).toBe('cancelled');
     }
@@ -721,6 +1249,9 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
 
   it.each([
     ['sign-in required', 'Sign in to join', false, 'login'],
+    ['guests prohibited', 'Anonymous users cannot join this video call', false, 'guests_blocked'],
+    ['no answer', 'No one responded to your request', false, 'no_response'],
+    ['guest declined', 'Your request to join was denied', false, 'denied'],
     ['signed-out profile', lobby, true, 'login'],
     ['denied by the host', 'Someone denied your request', false, 'denied'],
     ['blocked in this browser', 'You can’t join this video call', false, 'blocked'],

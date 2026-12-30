@@ -4,14 +4,24 @@ import type { Chromium } from '../browser/chromium.js';
 import { MAX_TEXT, type Caption } from './notes.js';
 import { MEET_PAGE } from './page.js';
 
-export type Join = { code: string; name: string; signedIn: boolean; replies: boolean };
+export type GuestEntry = 'assisted' | 'manual' | 'automatic';
+export type Join = { code: string; name: string; signedIn: boolean; replies: boolean; entry?: GuestEntry };
+export type GuestPrompt = 'media' | 'guest' | 'name' | 'sign_in' | 'loading' | 'ready';
 export type Screen =
-  | { state: 'opening' | 'waiting' | 'denied' | 'blocked' | 'unsupported' | 'login' | 'invalid' | 'redirect' | 'gone' | 'ended' | 'removed' | 'reloaded' }
-  | { state: 'live'; enabled: boolean; chat: boolean; captions: Caption[]; messages: string[]; overflow: boolean; shortcut: boolean; people: number | null };
+  | { state: 'guest_window'; prompt: GuestPrompt }
+  | { state: 'opening'; prompt?: GuestPrompt }
+  | { state: 'wrong_guest' | 'window_closed' }
+  | { state: 'no_guest_entry'; lookupStatus?: number; lookupAtMedia?: 'complete' | 'pending' | 'not_started' }
+  | { state: 'waiting'; beforeWaiting?: FinalCaptions }
+  | { state: 'requesting' | 'denied' | 'blocked' | 'unsupported' | 'no_response' | 'guests_blocked' | 'login' | 'invalid' | 'redirect' | 'gone' | 'ended' | 'removed' | 'reloaded' }
+  | { state: 'live'; enabled: boolean; localSpeech?: 'active' | 'failed'; chat: boolean; captions: Caption[]; messages: string[]; overflow: boolean; shortcut: boolean; people: number | null };
 type FinalCaptions = { captions: Caption[]; overflow: boolean };
+export type LeaveResult = FinalCaptions & { clicked: boolean };
 /** Counts of what the page and the frames of its chat have, to find out why the chat does not work. */
 export type ChatOutline = Record<string, string | number | boolean>[];
 export type MeetTab = {
+  /** Disconnect a refused guest and wait for the owner to close the visible window. */
+  holdRefusal?(): Promise<void>;
   read(signal: AbortSignal): Promise<Screen>;
   reply(text: string, signal: AbortSignal): Promise<boolean>;
   outline(): Promise<ChatOutline>;
@@ -29,6 +39,36 @@ const SENT_MS = 1_000;
 const PAGE_SIZE = { width: 1280, height: 900 };
 
 const framesIn = ({ frame, childFrames = [] }: FrameTree): FrameTree['frame'][] => [frame, ...childFrames.flatMap(framesIn)];
+
+/** Each page step drains its caption queue. A late result belongs to the next
+ * read, or must precede the last corrections if the owner leaves meanwhile. */
+export function screenReader(step: () => Promise<Screen>) {
+  let pending: Promise<Screen> | undefined;
+  return {
+    async read(stop: AbortSignal) {
+      stop.throwIfAborted();
+      pending ??= step();
+      try {
+        return await untilAborted(stop, pending);
+      } finally {
+        if (!stop.aborted) pending = undefined;
+      }
+    },
+    async finish(stop: AbortSignal, leave: Promise<LeaveResult | false>) {
+      const [read, final] = await Promise.all([
+        pending && untilAborted(stop, pending).catch(() => undefined),
+        untilAborted(stop, leave).catch(() => undefined),
+      ]);
+      const earlier = read?.state === 'live' ? read : read?.state === 'waiting' ? read.beforeWaiting : undefined;
+      if (!earlier) return final || undefined;
+      return {
+        clicked: !!final && final.clicked,
+        captions: earlier.captions.concat(final ? final.captions : []),
+        overflow: earlier.overflow || (!!final && final.overflow),
+      };
+    },
+  };
+}
 
 export async function openTab(browser: Chromium, join: Join, signal: AbortSignal): Promise<MeetTab> {
   const { code, name, signedIn, replies } = join;
@@ -59,7 +99,7 @@ export async function openTab(browser: Chromium, join: Join, signal: AbortSignal
   const documentInfo = async () => {
     const { frameTree: { frame } } = await send<{ frameTree: { frame: { url: string; loaderId: string } } }>('Page.getFrameTree');
     const url = new URL(frame.url);
-    const state = url.origin + url.pathname === location ? 'meet'
+    const state = url.origin === ORIGIN && [`/${code}`, `/meet/${code}`].includes(url.pathname) ? 'meet'
       : url.origin === 'https://accounts.google.com' ? 'login' : 'redirect';
     return { url: frame.url, loaderId: frame.loaderId, state } as const;
   };
@@ -85,7 +125,7 @@ export async function openTab(browser: Chromium, join: Join, signal: AbortSignal
     if (!objectId) throw new Error('Meet controls are unavailable');
     return async <T>(functionDeclaration: string, values: unknown[] = []) => {
       const response = await browser.send<Result<T>>('Runtime.callFunctionOn', {
-        objectId, functionDeclaration, arguments: values.map((value) => ({ value })), returnByValue: true,
+        objectId, functionDeclaration, arguments: values.map((value) => ({ value })), returnByValue: true, awaitPromise: true,
       }, session);
       if (response.exceptionDetails) throw new Error('Meet controls changed');
       return response.result.value;
@@ -125,6 +165,13 @@ export async function openTab(browser: Chromium, join: Join, signal: AbortSignal
   const step = async (): Promise<Screen> => {
     try {
       const screen = await action<Screen>('function (elsewhere) { return this.step(elsewhere) }', [chatFrames.size > 0]);
+      if (screen.state === 'live' && screen.shortcut) await press('c', 'KeyC', 67);
+      if (screen.state === 'waiting') {
+        // A host can move the Bot back to the waiting room. Re-seed any
+        // separate Google Chat frame as history on the next admission.
+        chatAt = action;
+        chatFrames.clear();
+      }
       if (screen.state !== 'live' || !replies) return screen;
       if (screen.chat) {
         chatAt = action;
@@ -140,24 +187,13 @@ export async function openTab(browser: Chromium, join: Join, signal: AbortSignal
       throw error;
     }
   };
-  let pending: Promise<Screen> | undefined;
+  const reader = screenReader(step);
   return {
-    async read(stop) {
-      stop.throwIfAborted();
-      // The page drains its caption queue on each step. A late answer still belongs
-      // to this call, so the next read should pick it up instead of skipping it.
-      pending ??= step();
-      try {
-        const view = await untilAborted(stop, pending);
-        if (view.state === 'live' && view.shortcut) await untilAborted(stop, press('c', 'KeyC', 67));
-        return view;
-      } finally {
-        if (!stop.aborted) pending = undefined;
-      }
-    },
+    read: reader.read,
     async reply(text, stop) {
       stop.throwIfAborted();
       const chat = chatAt;
+      if (chat !== action && !await untilAborted(stop, action<boolean>('function () { return this.canChat() }'))) return false;
       const isSent = async () => {
         for (let waited = 0; waited < SENT_MS; waited += 100) {
           await delay(100, undefined, { signal: stop });
@@ -178,17 +214,9 @@ export async function openTab(browser: Chromium, join: Join, signal: AbortSignal
     },
     async close() {
       try {
-        // An interrupted read may already have drained part of the page queue.
-        // Keep it in front of the last corrections, even when Meet has ended.
-        const stop = AbortSignal.timeout(1500);
-        const leave = action<FinalCaptions & { clicked: boolean }>('function () { return this.leave() }');
-        const [read, final] = await Promise.all([
-          pending && untilAborted(stop, pending).catch(() => undefined),
-          untilAborted(stop, leave).catch(() => undefined),
-        ]);
+        const final = await reader.finish(AbortSignal.timeout(1500), action<LeaveResult>('function () { return this.leave() }'));
         if (final?.clicked) await delay(250);
-        if (read?.state !== 'live') return final;
-        return { captions: read.captions.concat(final?.captions ?? []), overflow: read.overflow || !!final?.overflow };
+        return final;
       } finally {
         await browser.close();
       }

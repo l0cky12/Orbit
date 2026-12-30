@@ -684,6 +684,14 @@ test("tool activity distinguishes edits and full writes", () => {
   }
 });
 
+test("Meet guidance is distinct from a historical join in the activity log", () => {
+  const link = "https://meet.google.com/abc-defg-hij";
+  for (const [input, title] of [[{}, "Explain how to join Google Meet"], [{ link }, `Join ${link}`]]) {
+    const chat = addEvents(emptyChat, [{ seq: 1, at: at(0), kind: "tool_call", callId: "a", tool: "join_meeting", input, access: "safe" }]);
+    assert.equal(chat.items.at(-1).title, title);
+  }
+});
+
 test("a call to the browser names the page, or the control and its site", () => {
   const card = (tool, input) => addEvents(emptyChat, [started(1, "hi"), { seq: 2, at: at(0), kind: "tool_call", callId: "a", tool, input, access: "needs_approval" }]);
   const control = { site: "shop.example", element: 7, label: "Pay now" };

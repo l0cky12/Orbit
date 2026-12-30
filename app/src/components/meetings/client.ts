@@ -17,6 +17,7 @@ async function request<T>(bot: string, action: MeetingAction): Promise<T> {
     case "signIn": return send("POST", "/sign-in", {});
     case "disconnect": return send("DELETE", "/profile");
     case "join": return send("POST", "/join", action.options);
+    case "decide": return send("POST", "/" + encodeURIComponent(action.id) + "/decide", action.choice);
     case "leave": return send("POST", "/" + encodeURIComponent(action.id) + "/leave", {});
     case "mute": return send("POST", "/" + encodeURIComponent(action.id) + "/mute", { muted: action.muted });
     case "skipSummary": return send("POST", "/" + encodeURIComponent(action.id) + "/skip-summary", {});
@@ -29,36 +30,48 @@ interface State {
   data: Meetings | null;
   error: string;
   busy: boolean;
+  revision: number;
 }
 
 /** Share one refresh loop between a Bot's header and its dialog. Idle Bots have no timer. */
 export function trackMeetings(bot: string) {
-  const state = createStore<State>({ data: null, error: "", busy: false });
+  const state = createStore<State>({ data: null, error: "", busy: false, revision: 0 });
   let latest = 0;
   let timer: number | undefined;
   let watching = 0;
+  let queued = false;
   const refresh = async (action: MeetingAction = { kind: "overview" }) => {
-    if (state.get().busy) return;
+    if (state.get().busy) { queued = true; return; }
     const read = action.kind === "overview";
     const ticket = ++latest;
     clearTimeout(timer);
     if (!read) state.set({ busy: true, error: "" });
     try {
       const data = await request<Meetings>(bot, action);
-      if (ticket === latest) state.set({ data, error: "", busy: false });
+      if (ticket === latest) state.set({ data, error: "", busy: false, revision: ticket });
     } catch (error) {
-      if (ticket === latest) state.set({ error: troubleOf(error), busy: false });
+      // A stale decision or a lost response may already have changed the call.
+      const data = !read ? await request<Meetings>(bot, { kind: "overview" }).catch(() => null) : null;
+      if (ticket === latest) state.set({ ...(data && { data, revision: ticket }), error: troubleOf(error), busy: false });
     }
     if (ticket !== latest || !watching) return;
+    if (queued) { queued = false; void refresh(); return; }
     const { data } = state.get();
     if (data?.active || data?.signingIn) timer = window.setTimeout(() => void refresh(), 1500);
   };
+  // Restoring a long chat can mount many historical cards in one render.
+  let scheduled = false;
+  const sync = () => {
+    if (scheduled) return;
+    scheduled = true;
+    queueMicrotask(() => { scheduled = false; if (watching) void refresh(); });
+  };
   const watch = () => {
     watching++;
-    void refresh();
+    sync();
     return () => {
       if (--watching === 0) clearTimeout(timer);
     };
   };
-  return { state, watch, refresh, notes: (id: string) => request<{ notes: string; captions: string }>(bot, { kind: "notes", id }) };
+  return { state, watch, refresh, sync, notes: (id: string) => request<{ notes: string; captions: string }>(bot, { kind: "notes", id }) };
 }

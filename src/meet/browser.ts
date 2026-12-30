@@ -7,9 +7,11 @@ import { browserFlags, desktopEnvironment, launchChromium, type ChromiumOptions 
 import { startPublicProxy } from '../browser/proxy.js';
 import { meetFolder } from '../config.js';
 import { kill, ownerEnv } from '../process.js';
+import { guestWindow, type GuestOptions } from './guest-window.js';
 import { openTab, type Join, type MeetTab } from './tab.js';
 
 export type MeetBrowser = {
+  readonly guestWindow?: boolean;
   readonly available: boolean;
   readonly canSignIn: boolean;
   hasProfile(bot: string): boolean;
@@ -31,14 +33,17 @@ export function launchForMeet(options: ChromiumOptions, profile: string, keep: b
 }
 
 /** `program` is asked each time, because a browser can be installed or updated between two calls. */
-export function meetBrowser({ program: find, ...options }: Omit<ChromiumOptions, 'program'> & { program(): string | null }): MeetBrowser {
+export function meetBrowser({ program: find, guestProgram, guestElectron, ...options }: Omit<GuestOptions, 'program'> & {
+  program(): string | null; guestProgram?: string | undefined;
+}): MeetBrowser {
   const { home, args, isAllowed } = options;
   const folder = meetFolder(home);
   const profileOf = (bot: string) => join(folder, 'profiles', hash('sha256', bot));
   const guests = join(folder, 'guests');
   rmSync(guests, { recursive: true, force: true });
   return {
-    get available() { return find() !== null; },
+    guestWindow: !!guestProgram,
+    get available() { return !!guestProgram || find() !== null; },
     get canSignIn() {
       const program = find();
       return program !== null && isFull(program) && hasDesktop();
@@ -76,6 +81,10 @@ export function meetBrowser({ program: find, ...options }: Omit<ChromiumOptions,
       }
     },
     async open(bot, joinAs, signal) {
+      if (!joinAs.signedIn && guestProgram) {
+        if (!hasDesktop()) throw new Error('The guest window needs a desktop.');
+        return guestWindow({ ...options, program: guestProgram, guestElectron }, guests, joinAs, signal);
+      }
       const program = find();
       if (!program) throw new Error('Chrome is not installed.');
       const profile = joinAs.signedIn ? profileOf(bot) : join(guests, hash('sha256', bot));

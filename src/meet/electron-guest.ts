@@ -1,0 +1,203 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { GUEST_AUDIO } from './guest-audio.js';
+
+// Local chrome lives in a separate document. No scripts, media or remote
+// assets. The Meet tab cannot draw over the consent control or change it.
+const HEADER = `<!doctype html><html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<style>
+body{margin:0;background:#151b26;color:#f4f6fc;font:14px system-ui;display:flex;align-items:center;height:68px;gap:12px;padding:0 20px}
+b{display:grid;place-items:center;background:#b9dbff;color:#142d4b;font-size:17px;border-radius:50%;width:38px;height:38px;flex:none}
+div{min-width:0}strong,small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+small{color:#b6c6db;margin-top:3px;font-size:12px}label{margin-left:auto;cursor:pointer;flex:none}
+input{vertical-align:middle;accent-color:#91caff}
+</style>
+<body><b></b><div><strong></strong><small>Private tab · Mic and camera off</small></div>
+<label hidden><input type="checkbox"> Allow local speech if CC is off
+<small>Only with everyone’s consent · No audio saved</small></label></body></html>`;
+
+/** A fresh Electron process owns one visible private tab. Only the main
+ * process talks to the daemon. Neither document exposes an IPC bridge. */
+export function installElectronGuest(profile: string, pages: string[], reader: string, name: string, speech: boolean) {
+  const main = join(profile, 'main.cjs');
+  const preload = join(profile, 'reader.cjs');
+  const header = join(profile, 'header.cjs');
+  writeFileSync(header, `
+    const { ipcRenderer } = require('electron');
+    window.addEventListener('DOMContentLoaded', () => {
+      const name = ${JSON.stringify(name)};
+      document.querySelector('b').textContent = Array.from(name)[0]?.toUpperCase() || 'AI';
+      document.querySelector('strong').textContent = name + ' (AI Bot) · Skydocked';
+      document.querySelector('label').hidden = ${!speech};
+      const input = document.querySelector('input');
+      input.addEventListener('change', event => {
+        if (event.isTrusted) ipcRenderer.send('consent', input.checked);
+      });
+      ipcRenderer.on('status', (_, label) => {
+        document.querySelector('small').textContent = 'Private tab · Mic and camera off · ' + label;
+      });
+    });
+  `);
+  writeFileSync(preload, `
+    const { ipcRenderer } = require('electron');
+    if (process.isMainFrame && ${JSON.stringify(pages)}.includes(location.origin + location.pathname)) {
+      if (!process.sandboxed || !process.contextIsolated || navigator.webdriver !== true) {
+        throw new Error('Guest isolation or automation indicator missing');
+      }
+      const port = {
+        postMessage: value => ipcRenderer.send('answer', value),
+        onMessage: { addListener: handle => ipcRenderer.on('command', (_, message) => handle(message)) },
+      };
+      ${speech ? GUEST_AUDIO : ''}
+      ${reader}
+      ipcRenderer.send('ready');
+    }
+  `);
+  writeFileSync(main, `
+    const { app, BrowserWindow, WebContentsView, session, Menu } = require('electron');
+    const pages = ${JSON.stringify(pages)};
+    const allowed = address => {
+      const url = URL.parse(address);
+      return url && pages.includes(url.origin + url.pathname);
+    };
+    const stop = () => app.exit();
+    process.once('disconnect', stop);
+    app.enableSandbox();
+    app.on('login', (event, _contents, _details, _auth, cancel) => { event.preventDefault(); cancel(); });
+    app.whenReady().then(async () => {
+      Menu.setApplicationMenu(null);
+      const isolated = {
+        sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
+        devTools: false, disableDialogs: true, backgroundThrottling: false,
+      };
+      const window = new BrowserWindow({
+        width: 1280, height: 968, minWidth: 760, minHeight: 480, title: 'Skydocked automatic guest',
+        backgroundColor: '#151b26', show: false,
+        webPreferences: { ...isolated, partition: 'header', preload: ${JSON.stringify(header)} },
+      });
+      window.once('closed', stop);
+      const bar = window.webContents;
+      bar.once('preload-error', stop);
+      bar.once('render-process-gone', stop);
+      bar.on('will-navigate', event => event.preventDefault());
+      bar.setWindowOpenHandler(() => ({ action: 'deny' }));
+      await bar.loadURL(${JSON.stringify('data:text/html;charset=utf-8,' + encodeURIComponent(HEADER))});
+      const guest = session.fromPartition('guest', { cache: false });
+      guest.setUserAgent(guest.getUserAgent() + ' SkydockedMeetBot/1.0');
+      guest.setPermissionRequestHandler((_contents, _permission, decide) => decide(false));
+      guest.setPermissionCheckHandler(() => false);
+      guest.setDisplayMediaRequestHandler((_request, decide) => decide({}));
+      guest.on('will-download', event => event.preventDefault());
+      const view = new WebContentsView({
+        webPreferences: { ...isolated, session: guest, preload: ${JSON.stringify(preload)} },
+      });
+      const tab = view.webContents;
+      window.contentView.addChildView(view);
+      const resize = () => {
+        const [width, height] = window.getContentSize();
+        view.setBounds({ x: 0, y: 68, width, height: Math.max(0, height - 68) });
+      };
+      window.on('resize', resize);
+      resize();
+      window.show();
+      tab.focus();
+      tab.on('page-title-updated', (_event, title) => window.setTitle('Skydocked automatic guest · ' + title));
+      tab.setAudioMuted(true);
+      tab.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
+      tab.setWindowOpenHandler(() => ({ action: 'deny' }));
+      tab.once('render-process-gone', stop);
+      tab.once('preload-error', stop);
+      let ready = false;
+      let terminal;
+      let consent = false;
+      let lookupStatus;
+      let observedDocument = false;
+      let speechFailed = false;
+      // Only retain the numeric status of Meet's own lookup. Browser timing
+      // sometimes withholds cross-origin status. Never repeat the request.
+      guest.webRequest.onCompleted(details => {
+        if (details.webContentsId !== tab.id || details.statusCode < 100 || details.statusCode >= 600) return;
+        const url = URL.parse(details.url);
+        if (!observedDocument && details.resourceType === 'mainFrame' && allowed(details.url)) {
+          observedDocument = true;
+          process.send({ network: 'document', status: details.statusCode });
+        }
+        if (url && ['https://meet.google.com','https://meetings.googleapis.com','https://meetings.clients6.google.com'].includes(url.origin) &&
+            /[./]MeetingSpaceService[./]ResolveMeetingSpace$/.test(url.pathname)) {
+          if (!lookupStatus) process.send({ network: 'lookup', status: details.statusCode });
+          lookupStatus = details.statusCode;
+        }
+      });
+      bar.ipc.on('consent', (event, value) => {
+        if (!${speech} || event.senderFrame !== bar.mainFrame || terminal) return;
+        consent = value === true;
+        speechFailed = false;
+        if (ready) tab.send('speech-consent', consent);
+        if (!consent && ready) process.send({ revoked: true });
+      });
+      const finish = state => { terminal ??= state; };
+      // One document only. No reload, sign-in flow, or second meeting.
+      tab.on('will-navigate', event => {
+        event.preventDefault();
+        finish('window_closed');
+      });
+      tab.on('will-redirect', (event, url, _inPlace, mainFrame) => {
+        if (mainFrame && !allowed(url)) {
+          event.preventDefault();
+          finish(URL.parse(url)?.origin === 'https://accounts.google.com' ? 'login' : 'redirect');
+        }
+      });
+      tab.on('did-start-navigation', (_event, url, inPlace, mainFrame) => {
+        if (mainFrame && ready && (!inPlace || !allowed(url))) stop();
+      });
+      const fromGuest = event => event.senderFrame === tab.mainFrame && allowed(event.senderFrame.url);
+      tab.ipc.on('ready', event => {
+        if (!fromGuest(event) || ready) return stop();
+        ready = true;
+        if (consent) tab.send('speech-consent', true);
+      });
+      tab.ipc.on('answer', (event, message) => {
+        if (!fromGuest(event) || !ready) return;
+        const result = message.result;
+        if (result && (!consent || speechFailed)) {
+          delete result.pcm;
+          delete result.listening;
+        }
+        if (result?.state === 'no_guest_entry' && lookupStatus) result.lookupStatus ??= lookupStatus;
+        if (result?.state) {
+          const status = result.state === 'waiting' ? 'Waiting for host'
+            : result.state === 'requesting' ? 'Requesting admission'
+            : result.state === 'live' ? (result.enabled ? 'Meet captions' : speechFailed ? 'Local speech failed · Turn on CC' : result.listening ? 'Local speech' : 'Waiting for captions or audio')
+            : result.state === 'opening' ? 'Opening Meet' : 'Stopped';
+          bar.send('status', status);
+        }
+        process.send(message);
+      });
+      process.on('message', message => {
+        if (message.speechFailed) {
+          speechFailed = true;
+          if (ready) tab.send('speech-consent', false);
+          return;
+        }
+        if (ready && !terminal) tab.send('command', message);
+        else process.send({ id: message.id, result: message.action === 'read'
+          ? { state: terminal ?? 'opening' } : false });
+      });
+      // The session can still use DIRECT while its network context starts.
+      // Resolve routes locally, with no HTTP request, before loading any page.
+      const proxyRules = app.commandLine.getSwitchValue('proxy-server');
+      const proxy = new URL(proxyRules);
+      if (proxy.hostname !== '127.0.0.1' || !proxy.port || tab.session !== guest) return app.exit(1);
+      await guest.setProxy({ mode: 'fixed_servers', proxyRules, proxyBypassRules: '<-loopback>' });
+      const expected = 'PROXY ' + proxy.host;
+      for (const address of [pages[0], 'http://127.0.0.1/']) {
+        if (await guest.resolveProxy(address) !== expected) return app.exit(1);
+      }
+      process.send({ electron: process.versions.electron });
+      await tab.loadURL(pages[0] + '?hl=en').catch(() => finish('window_closed'));
+    }).catch(() => app.exit(1));
+  `);
+  return main;
+}

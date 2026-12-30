@@ -477,6 +477,31 @@ describe('what the browser needs', () => {
     expect(await ask()).toBe('200 hi');
   });
 
+  it('disconnects existing tunnels and rejects new traffic while a guest inspects a refusal', async ({ expect }) => {
+    const { site } = await startSite();
+    const proxy = await startPublicProxy(isTestSite);
+    const open = () => {
+      const socket = connect(Number(new URL(proxy.url).port), '127.0.0.1');
+      socket.write(`CONNECT ${site} HTTP/1.1\r\nhost: ${site}\r\n\r\n`);
+      return socket;
+    };
+    try {
+      const existing = open();
+      expect(String((await once(existing, 'data'))[0])).toContain('200 Connection Established');
+      const closed = once(existing, 'close');
+      proxy.disconnect();
+      await closed;
+      const next = open();
+      let response = '';
+      next.on('data', bytes => { response += String(bytes); });
+      next.on('error', () => {});
+      await new Promise<void>(resolve => next.once('close', () => resolve()));
+      expect(response).toBe('');
+    } finally {
+      proxy.close();
+    }
+  });
+
   it('tunnels encrypted connections to allowed addresses only', async ({ expect }) => {
     const { site } = await startSite();
     const proxy = await startPublicProxy(isTestSite);

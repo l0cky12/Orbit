@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { untilAborted } from '../abort.js';
+import { MeetLink } from '../meet/invitation.js';
 import { PageClosed, type CdpEvent } from './cdp.js';
 import type { Chromium } from './chromium.js';
 import { HAS_FOCUS, HAS_PAINTED, IS_LOADED, IS_ON_TOP, PUT_TEXT, type Login } from './page-scripts.js';
@@ -32,6 +33,14 @@ const DIALOG_LENGTH = 500;
 const BLANK = 'about:blank';
 
 const siteOf = (url: string) => URL.parse(url)?.host || url;
+
+// Only the owner can invite a meeting participant. This also covers a call reached through a redirect.
+function checkBotPage(url: string) {
+  const location = URL.parse(url);
+  if (location?.hostname === 'meet.google.com' && MeetLink.safeParse(location.origin + location.pathname).success) {
+    throw new Error('Ask the user to paste the Meet link in private chat and choose a mode on the Google Meet card.');
+  }
+}
 
 export class Page {
   readonly targetId: string;
@@ -136,6 +145,7 @@ export class Page {
 
   /** It waits for its turn, but while the site is slow the page can be used, or sent to another address. */
   async open(url: string, signal: AbortSignal, isSeen?: () => boolean): Promise<void> {
+    if (!isSeen) checkBotPage(url);
     const { before, loaded } = await this.#alone(signal, async () => ({ before: this.id, loaded: this.#send<Navigation>(signal, 'Page.navigate', { url }) }), isSeen);
     const { errorText, loaderId, isDownload } = await loaded;
     if (errorText) throw new Error(`${errorText}. The site did not answer, or its address is not on the public internet, which is all the browser can reach.`);
@@ -299,6 +309,7 @@ export class Page {
 
   async #findApproved({ site, element, label }: Target, signal: AbortSignal): Promise<Node> {
     const { url } = await this.#location(signal);
+    checkBotPage(url);
     if (siteOf(url) !== site) throw new Error(`the open page is on ${siteOf(url)}, not on ${site}`);
     const found = await this.#send<{ nodes: AxNode[] }>(signal, 'Accessibility.getPartialAXTree', { backendNodeId: element, fetchRelatives: false }).catch(() => {
       signal.throwIfAborted();

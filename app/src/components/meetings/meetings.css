@@ -32,7 +32,8 @@
 .meet-form .setting-row { min-height: 0; padding: 12px 0; }
 .meet-form .setting-row small, .meet-record small { color: var(--text-soft); margin-top: 3px; }
 .meet-account { font-size: var(--label-size); }
-.meet-account > :where(:not(:first-child)) { margin-top: 6px; }
+.meet-account summary { cursor: pointer; color: var(--accent); }
+.meet-account > :where(:not(:first-child)), .meet-account details > :where(:not(:first-child)) { margin-top: 6px; }
 .meet-links { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--label-size); }
 .meet-links button, .meet-warning button { color: var(--accent); font-weight: var(--weight-medium); }
 .meet-links button:hover, .meet-warning button:hover { text-decoration: underline; }
@@ -54,3 +55,21 @@
 .meet-notes .meet-links button:first-child { margin-right: auto; }
 .meet-notes > .meet-links:first-child button:last-child { color: var(--danger); }
 .meet-text { white-space: pre-wrap; user-select: text; color: var(--text); }
+
+.meet-message { max-width: 100%; overflow-wrap: anywhere; line-height: var(--ui-line); color: var(--text-soft); }
+.meet-message > .meet-links { margin-top: 8px; }
+.meet-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  width: min(390px, 100%);
+  padding: 16px;
+  font-size: var(--label-size);
+}
+.meet-card h3 { display: flex; align-items: center; gap: 8px; color: var(--accent); font-weight: var(--weight-medium); }
+.meet-card b, .meet-card legend { color: var(--text); font-weight: var(--weight-medium); }
+.meet-card fieldset { min-width: 0; padding: 0; border: 0; }
+.meet-card .meet-choice { margin-top: 8px; }
+.meet-card .meet-warning { color: var(--danger); }
+.meet-card .pill { height: auto; min-height: 36px; white-space: normal; padding: 6px 12px; }
+.meet-card > .meet-links:last-child { justify-content: center; }

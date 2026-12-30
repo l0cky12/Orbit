@@ -69,7 +69,7 @@ async function setup(page: Page) {
 test("start a local meeting, reopen it, leave and read or delete plain-text notes", async ({ page }, info) => {
   const { data, joins, panel, open, field, consent, join } = await setup(page);
   await open.click();
-  await expect(panel.getByText("Pip (notes)")).toBeVisible();
+  await expect(panel.getByText("Pip (AI Bot) - transcribing")).toBeVisible();
   await field.fill(link);
   await expect(join).toBeDisabled();
   await expect(panel.getByRole("switch", { name: "Use the Bot’s model" })).not.toBeChecked();
@@ -88,7 +88,7 @@ test("start a local meeting, reopen it, leave and read or delete plain-text note
   await expect(panel.getByText(/say or type “Pip, what did we decide/)).toBeVisible();
   await expect(panel.getByText("Jo: We agreed to release on Friday.")).toBeVisible();
   await panel.screenshot({ path: info.outputPath("live-notes.png") });
-  await panel.getByRole("button", { name: "Stop answering questions" }).click();
+  await panel.getByRole("button", { name: "Stop replying" }).click();
   await expect(panel.getByText("Pip takes notes and answers nobody in the call.")).toBeVisible();
   await panel.screenshot({ path: info.outputPath("muted.png") });
   await panel.getByRole("button", { name: "Answer questions again" }).click();
@@ -116,6 +116,20 @@ test("start a local meeting, reopen it, leave and read or delete plain-text note
   expect(data.history).toEqual([]);
 });
 
+test("a refused guest can inspect the result and close the window without another join", async ({ page }) => {
+  const { data, joins, panel } = await setup(page);
+  data.active = { ...call, status: "refused", warning: "Google denied the meeting lookup (HTTP 403)." };
+  await page.reload();
+  await page.getByRole("button", { name: "View meeting" }).click();
+  await expect(panel).toContainText("HTTP 403");
+  await expect(panel).toContainText("guest window is offline");
+  await expect(panel).not.toContainText(/Waiting for the host|Leave meeting|Stop replying|Cancel join/);
+  await panel.getByRole("button", { name: "Close guest window" }).click();
+  await expect(panel.getByText("Past meetings")).toBeVisible();
+  expect(data.active).toBeNull();
+  expect(joins).toEqual([]);
+});
+
 test("an active meeting reopens with its captions after a page reload and a collapsed sidebar", async ({ page }) => {
   const { data, panel } = await setup(page);
   data.active = { ...call, status: "taking_notes", count: 1, chat: "ready", recent: ["Jo: We agreed to release on Friday."] };
@@ -131,9 +145,12 @@ test("an active meeting reopens with its captions after a page reload and a coll
   await reopen();
 });
 
-test("a signed-in Bot joins with its account unless you choose guest, and the model stays off until you ask", async ({ page }) => {
+test("the manual form defaults to guest and keeps signed-in and model use opt-in", async ({ page }) => {
   const { panel, data, joins, open, field, join, consent } = await setup(page);
   await open.click();
+  const options = panel.getByText("Profile options");
+  await expect(panel.getByRole("button", { name: "Sign in with Google" })).toHaveCount(0);
+  await options.click();
   await panel.getByRole("button", { name: "Sign in with Google" }).click();
   await expect(panel.getByText(/close the Chrome window/)).toBeVisible();
   await field.fill(link);
@@ -143,10 +160,11 @@ test("a signed-in Bot joins with its account unless you choose guest, and the mo
   data.hasProfile = true;
   const profile = panel.getByRole("checkbox", { name: /saved Google profile/ });
   await expect(profile).toBeVisible();
-  await expect(profile).toBeChecked();
+  await expect(profile).not.toBeChecked();
+  await profile.check();
   await expect(panel.getByText(/Joining with the Google account you saved for Pip/)).toBeVisible();
   await profile.uncheck();
-  await expect(panel.getByText(/Meet often turns away guest note takers/)).toBeVisible();
+  await expect(panel.getByText(/Joining as a guest/)).toBeVisible();
   await profile.check();
   await panel.getByRole("switch", { name: "Use the Bot’s model" }).click();
   await expect(panel.getByText(/Sends captions to the Bot’s model provider/)).toBeVisible();
@@ -161,7 +179,8 @@ test("a signed-in Bot joins with its account unless you choose guest, and the mo
     // A closed dialog leaves the accessibility tree before its exit animation ends.
     await expect(page.locator('dialog[aria-label="Remove Google profile?"]')).toHaveCount(0);
   };
-  await profile.uncheck();
+  await options.click();
+  await expect(profile).not.toBeChecked();
   await page.route("**/v1/meetings/bots/*/profile", (route) => route.fulfill({ status: 409, json: { error: "Close the Google sign-in window first." } }), { times: 1 });
   await remove();
   await expect(panel.getByRole("alert")).toContainText("Close the Google sign-in window first.");
@@ -172,7 +191,9 @@ test("a signed-in Bot joins with its account unless you choose guest, and the mo
   await panel.getByRole("button", { name: "Close" }).click();
   await expect(panel).toHaveCount(0);
   await open.click();
-  await expect(profile).toBeChecked();
+  await expect(panel.getByText(/Joining as a guest/)).toBeVisible();
+  await options.click();
+  await expect(profile).not.toBeChecked();
 });
 
 test("a bad link is editable and the panel fits a small window", async ({ page }, info) => {
@@ -246,10 +267,25 @@ test("the meeting button leaves space for a long Bot name beside the drawer butt
   }
 });
 
-async function openDesktop(page: Page, system: string) {
-  await page.addInitScript(({ userAgent, call }) => {
+async function openDesktop(page: Page, system: string, guestWindow = false, guestEntry = "assisted") {
+  await page.addInitScript(({ userAgent, call, saved, guestWindow, guestEntry }) => {
     Object.defineProperty(navigator, "userAgent", { value: userAgent });
-    let active: object | null = null;
+    let active: (typeof call & { guestPrompt?: string; assisted?: boolean }) | null = null;
+    let offer: { id: string; codes: string[]; name: string; token: string } | null = null;
+    let emit: (event: object) => void;
+    let history: typeof saved[] = [];
+    const hasProfile = true;
+    window.addEventListener("meet-name", () => {
+      if (active) active.guestPrompt = "name";
+    });
+    for (const status of ["requesting", "waiting"]) {
+      window.addEventListener("meet-" + status, () => {
+        if (active) active = { ...call, status, useModel: true };
+      });
+    }
+    window.addEventListener("meet-captions", () => {
+      if (active) active = { ...active, status: "taking_notes", count: 1, chat: "ready", recent: ["Jo: Friday."] };
+    });
     const callbacks = new Map<number, (value: unknown) => void>();
     let ready: Promise<void>;
     const hold = () => { ready = new Promise((resolve) => window.addEventListener("register-test-bots", () => resolve(), { once: true })); };
@@ -261,12 +297,39 @@ async function openDesktop(page: Page, system: string) {
       chat_reminders: () => ({ items: [] }),
       provider_overview: () => ({ configured: { provider: "fake" }, cli: [] }),
       desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" } }),
-      follow: ({ updates }: { updates: { id: number } }) => callbacks.get(updates.id)?.({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
+      follow: ({ updates }: { updates: { id: number } }) => {
+        const callback = callbacks.get(updates.id);
+        let index = 0;
+        callback?.({ index: index++, message: { kind: "opening", lastSeq: 0 } });
+        emit = (event) => callback?.({ index: index++, message: { kind: "events", events: [{ ...event, seq: index, at: "2026-01-01T00:00:00Z" }] } });
+      },
+      send_message: ({ text, turnId }: { text: string; turnId: string }) => {
+        offer = { id: call.id, codes: [call.code], name: "Pip", token: "once" };
+        emit({ kind: "chat_pending", text, turnId, notice: "Can people talk to me in this call?", meetingText: true, meetingId: call.id });
+      },
       multi_agent: ({ action }: { action: { kind: string } }) => action.kind === "syncAgents" ? ready : { rooms: [], subagents: [] },
       reset_conversations: () => { if (Object.hasOwn(window, "refuseReset")) throw new Error("Skydocked is offline"); },
-      meeting: ({ action }: { action: { kind: string } }) => {
-        if (action.kind === "join") active = call;
-        return { available: true, canSignIn: true, active, history: [] };
+      meeting: ({ action }: { action: { kind: string; choice?: { mode: string; entry?: string }; muted?: boolean } }) => {
+        if (action.kind === "join") active = guestWindow ? { ...call, status: "guest_window" } : call;
+        if (action.kind === "signIn") throw new Error("Unexpected sign-in");
+        if (action.kind === "decide") {
+          Object.assign(window, { decision: action });
+          offer = null;
+          if (action.choice?.mode !== "cancel") active = guestEntry === "manual" || action.choice?.entry === "manual"
+            ? { ...call, status: "guest_window", guestPrompt: "guest", useModel: true }
+            : action.choice?.entry === "assisted" ? { ...call, status: "guest_window", assisted: true, guestPrompt: "ready", useModel: true }
+            : guestWindow ? { ...call, status: "opening", guestPrompt: "media", useModel: true }
+            : { ...call, status: "waiting", useModel: true };
+        }
+        if (action.kind === "mute" && active) active.muted = !!action.muted;
+        if (action.kind === "leave") {
+          active = null;
+          history = [saved];
+          emit({ kind: "turn_started", turnId: "recap", text: "Private recap. Friday.", from: { kind: "meeting", meetingId: call.id } });
+          emit({ kind: "turn_ended", turnId: "recap", status: "completed", reason: "" });
+        }
+        if (action.kind === "notes") return { notes: "Decision from this meeting", captions: "Jo: Friday." };
+        return { available: true, guestWindow, guestEntry, canSignIn: true, active, offer, hasProfile, signingIn: false, history };
       },
     };
     Object.assign(window, {
@@ -279,7 +342,7 @@ async function openDesktop(page: Page, system: string) {
         invoke: async (command: keyof typeof commands, args: never) => commands[command]?.(args) ?? null,
       },
     });
-  }, { userAgent: `Mozilla/5.0 (${system})`, call });
+  }, { userAgent: `Mozilla/5.0 (${system})`, call, saved, guestWindow, guestEntry });
   await page.goto("/");
   const header = page.locator(".chat-head");
   await expect(header.getByRole("button", { name: "Share" })).toBeVisible();
@@ -373,4 +436,161 @@ test("set up the browser from the meeting dialog, retry a failure and go on to j
   state = { state: "ready" };
   await expect(field).toBeVisible();
   expect(starts).toHaveLength(2);
+});
+
+test("a private link uses one guest card despite a saved profile, through admission, mute and saved recap", async ({ page }, info) => {
+  const header = await openDesktop(page, "X11; Linux x86_64");
+  await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
+  await expect(header.getByRole("button", { name: "Add meeting" })).toBeVisible();
+  const draft = page.getByRole("textbox", { name: "Message", exact: true });
+  await draft.fill("join thtis metting " + link);
+  await draft.press("Enter");
+  const card = page.locator(".meet-card");
+  await expect(card).toContainText("abc-defg-hij");
+  await expect(card).toContainText("model provider");
+  await expect(card).toContainText("Pip (AI Bot) - transcribing");
+  await expect(card).toContainText("Can people talk to me in this call?");
+  await expect(card).not.toContainText(/sign.in|profile|account|email/i);
+  await expect(card.locator("input")).toHaveCount(0);
+  await expect(card.getByRole("button")).toHaveText(["Just take notes", "Let people talk to me", "Cancel"]);
+  await expect(card.getByRole("button", { name: "Just take notes" })).toBeEnabled();
+  const choice = card.getByRole("button", { name: "Let people talk to me" });
+  expect(await page.evaluate(() => "decision" in window)).toBe(false);
+  await page.setViewportSize({ width: 360, height: 760 });
+  await expect(choice).toBeEnabled();
+  expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await expect(page.locator(".app.is-single")).toBeVisible();
+  await expect(page.locator(".details")).toBeHidden();
+  await card.screenshot({ path: info.outputPath("meeting-invitation.png"), animations: "disabled" });
+  await choice.click();
+  await expect(card).toContainText("Waiting for the host");
+  expect(await page.evaluate(() => Reflect.get(window, "decision"))).toEqual({
+    kind: "decide", id: call.id, choice: { mode: "replies", code: call.code, token: "once", useModel: true },
+  });
+  await expect(card).not.toContainText("Taking notes");
+  await page.evaluate(() => window.dispatchEvent(new Event("meet-captions")));
+  await expect(card).toContainText("Taking notes");
+  await card.getByRole("button", { name: "Stop replying" }).click();
+  await expect(card).toContainText("answers nobody");
+  await card.getByRole("button", { name: "Leave meeting" }).click();
+  const recap = page.locator(".meet-message").filter({ hasText: "Private recap. Friday." });
+  await recap.getByRole("button", { name: "View saved notes" }).click();
+  await expect(page.getByRole("dialog", { name: "Google Meet" })).toContainText("Decision from this meeting");
+});
+
+test("Add meeting still lets the owner complete the local guest form manually", async ({ page }) => {
+  const header = await openDesktop(page, "X11; Linux x86_64", true);
+  await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
+  await header.getByRole("button", { name: "Add meeting" }).click();
+  const panel = page.getByRole("dialog", { name: "Google Meet" });
+  await panel.getByLabel("Google Meet link").fill(link);
+  await panel.getByRole("checkbox", { name: /I have permission/ }).check();
+  await panel.getByRole("button", { name: "Join meeting" }).click();
+  await expect(panel.getByRole("button", { name: "Copy guest name" })).toBeVisible();
+  await expect(panel).toContainText("Ask to join");
+  await expect(panel).not.toContainText(/Waiting for the host|Taking notes/);
+});
+
+test("manual chat entry shows the guest choice and name before waiting for admission", async ({ page }) => {
+  const header = await openDesktop(page, "X11; Linux x86_64", true, "manual");
+  await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
+  await expect(header.getByRole("button", { name: "Add meeting" })).toBeVisible();
+  const draft = page.getByRole("textbox", { name: "Message", exact: true });
+  await draft.fill(link);
+  await draft.press("Enter");
+  const card = page.locator(".meet-card");
+  await expect(card).toContainText("You’ll finish joining");
+  await expect(card).not.toContainText(/automatic|sign.in|profile|account|email/i);
+  await expect(card.getByRole("button")).toHaveText(["Just take notes", "Let people talk to me", "Cancel"]);
+  await card.getByRole("button", { name: "Just take notes" }).click();
+  await expect(card).toContainText("Continue as guest");
+  await expect(card).toContainText("Pip (AI Bot) - transcribing");
+  await expect(card.getByRole("button", { name: "Copy guest name" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Cancel join" })).toBeVisible();
+  await expect(card).not.toContainText(/Waiting for the host|Taking notes/);
+  await page.evaluate(() => window.dispatchEvent(new Event("meet-name")));
+  await expect(card).toContainText("Your name");
+  await expect(card).toContainText("Ask to join");
+  await expect(card).not.toContainText("Continue as guest");
+  await page.evaluate(() => window.dispatchEvent(new Event("meet-captions")));
+  await expect(card).toContainText("Taking notes");
+  await expect(card.getByRole("button", { name: "Copy guest name" })).toHaveCount(0);
+});
+
+test("assisted entry defaults to a user click, then waits for the host", async ({ page }) => {
+  await openDesktop(page, "X11; Linux x86_64", true);
+  await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
+  const draft = page.getByRole("textbox", { name: "Message", exact: true });
+  await draft.fill(link);
+  await draft.press("Enter");
+  const card = page.locator(".meet-card");
+  await expect(card.getByRole("radio", { name: "Assisted (recommended)" })).toBeChecked();
+  await expect(card).toContainText("You click Ask to join");
+  await card.getByRole("button", { name: "Let people talk to me" }).click();
+  expect(await page.evaluate(() => Reflect.get(window, "decision"))).toMatchObject({
+    kind: "decide", choice: { mode: "replies", entry: "assisted", useModel: true },
+  });
+  await expect(card).toContainText("Check Pip (AI Bot) - transcribing in Chrome");
+  await expect(card).not.toContainText(/Requesting entry|Waiting for the host|Paste/);
+  await page.evaluate(() => window.dispatchEvent(new Event("meet-name")));
+  await expect(card.getByRole("button", { name: "Copy guest name" })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("meet-waiting")));
+  await expect(card).toContainText("Waiting for the host");
+  await expect(card).not.toContainText("Ask to join");
+});
+
+test("a single invitation can use manual guest entry with the same private recap", async ({ page }) => {
+  await openDesktop(page, "X11; Linux x86_64", true);
+  await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
+  const draft = page.getByRole("textbox", { name: "Message", exact: true });
+  await draft.fill(link);
+  await draft.press("Enter");
+  const card = page.locator(".meet-card");
+  const manual = card.getByRole("radio", { name: "Manual" });
+  await expect(manual).not.toBeChecked();
+  await manual.check();
+  await expect(card).toContainText("You’ll finish joining");
+  await expect(card).not.toContainText("automatically");
+  expect(await page.evaluate(() => "decision" in window)).toBe(false);
+  await card.getByRole("button", { name: "Just take notes" }).click();
+  expect(await page.evaluate(() => Reflect.get(window, "decision"))).toEqual({
+    kind: "decide", id: call.id, choice: { mode: "notes", code: call.code, token: "once", useModel: true, entry: "manual" },
+  });
+  await expect(card.getByRole("button", { name: "Copy guest name" })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("meet-captions")));
+  await card.getByRole("button", { name: "Leave meeting" }).click();
+  await expect(page.locator(".meet-message").filter({ hasText: "Private recap. Friday." })).toBeVisible();
+});
+
+test("the local guest window submits a chat invitation without an account or manual join step", async ({ page }) => {
+  const header = await openDesktop(page, "X11; Linux x86_64", true);
+  await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
+  await expect(header.getByRole("button", { name: "Add meeting" })).toBeVisible();
+  const draft = page.getByRole("textbox", { name: "Message", exact: true });
+  await draft.fill(link);
+  await draft.press("Enter");
+  const card = page.locator(".meet-card");
+  await card.getByRole("radio", { name: "Automatic (experimental)" }).check();
+  await expect(card).toContainText("automatically", { timeout: 3000 });
+  await expect(card).not.toContainText(/sign.in|profile|account|email/i);
+  await expect(card.getByRole("button")).toHaveText(["Just take notes", "Let people talk to me", "Cancel"]);
+  await card.getByRole("button", { name: "Just take notes" }).click();
+  await expect(card.getByRole("button", { name: "Copy guest name" })).toHaveCount(0);
+  await expect(card).toContainText("Continuing without microphone and camera");
+  await expect(card).not.toContainText(/Waiting for the host|Ask to join|Taking notes/);
+  await page.evaluate(() => window.dispatchEvent(new Event("meet-name")));
+  await expect(card).toContainText("Entering the guest name");
+  await expect(card).toContainText("Pip (AI Bot) - transcribing");
+  await page.evaluate(() => window.dispatchEvent(new Event("meet-requesting")));
+  await expect(card).toContainText("Requesting entry");
+  await expect(card).toContainText("Meet hasn’t confirmed");
+  await expect(card).not.toContainText("Waiting for the host");
+  await page.evaluate(() => window.dispatchEvent(new Event("meet-waiting")));
+  await expect(card).toContainText("Pip (AI Bot) - transcribing");
+  await expect(card).toContainText("Waiting for the host");
+  await expect(card.getByRole("button", { name: "Cancel join" })).toBeVisible();
+  await expect(card).not.toContainText(/Ask to join|Taking notes/);
+  await page.evaluate(() => window.dispatchEvent(new Event("meet-captions")));
+  await expect(card).toContainText("Taking notes");
+  await expect(card.getByRole("button", { name: "Copy guest name" })).toHaveCount(0);
 });

@@ -65,6 +65,7 @@ import { ConnectorStore } from './mcp/store.js';
 import type { TailnetsDeps } from './mcp/tailnets.js';
 import { McpServers } from './mcp.js';
 import { meetBrowser, type MeetBrowser } from './meet/browser.js';
+import { MeetChat } from './meet/chat.js';
 import { ChatNotes } from './meet/chat-notes.js';
 import { Meetings } from './meet/meetings.js';
 import { meetingTools } from './meet/tools.js';
@@ -308,11 +309,16 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const engine = new Engine({ google, workspace, computers: botComputers, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready: readyForBots, holdFollowUps: (id) => followUps.setPaused(id, true) });
   // Nobody has checked the sign-in window or the profile's permissions on Windows.
   const meetings = accountId || process.platform === 'win32' ? null : new Meetings({
-    db, providers, secrets, logger,
-    browser: override.meetBrowser ?? meetBrowser({ program: () => chrome.find(true), args: override.browserArgs ?? [], home: config.home, logger, isAllowed: override.isBrowsable ?? isBrowsable }),
+    db, providers, secrets, logger, guestEntry: config.browser.meetGuestEntry,
+    browser: override.meetBrowser ?? meetBrowser({
+      program: () => chrome.find(true), guestProgram: config.browser.meetGuestWindow, guestElectron: config.browser.meetGuestElectron,
+      guestSpeech: config.browser.meetGuestSpeech,
+      args: override.browserArgs ?? [], home: config.home, logger, isAllowed: override.isBrowsable ?? isBrowsable,
+    }),
   });
+  let meetChat: MeetChat | undefined;
   let moved: MovedBots | null = null;
-  const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); meetings?.forget(bot); moved?.forget(bot); }, isOnCall: (sessionId) => voiceCalls.isLive(sessionId) });
+  const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); meetings?.forget(bot); meetChat?.forget(bot); moved?.forget(bot); }, isOnCall: (sessionId) => voiceCalls.isLive(sessionId) });
   // Skydocked Home has no single desktop that owns these settings.
   const appSettings = accountId ? null : new AppSettings({ db, bots: team.roster, secrets });
   if (appSettings) tools.add(appSettingsTools(appSettings));
@@ -323,7 +329,14 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
       const agent = team.roster.ofSession(sessionId);
       return agent && !team.rooms.isSeat(sessionId) ? agent : null;
     };
-    tools.add(meetingTools({ meetings, botOf, chat, secrets, outputLimitBytes: config.outputLimitBytes }));
+    meetChat = new MeetChat({
+      meetings, chat, tools, providers, secrets, reviewer: config.approvalReviewer,
+      localBot: (id) => {
+        const agent = team.roster.get(id);
+        return agent && !moved?.placeOf(agent.sessionId) ? agent : null;
+      },
+    });
+    tools.add(meetingTools({ meetings, botOf, secrets, outputLimitBytes: config.outputLimitBytes }));
   }
   const cron = new CronScheduler({
     db,
@@ -356,7 +369,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   tools.add([draftTool(draftCards.create.bind(draftCards), secrets, (wanted) => google.draftAddress(wanted))]);
 
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
-  const tasks = new ChatTasks(db, log, engine, team.roster, secrets);
+  const tasks = new ChatTasks(db, log, engine, team.roster, secrets, meetChat);
   const profile = new HomeProfile({ db, team, engine, tasks, secrets, selection: providers.selection });
   const storage = { db, profile, log, secrets };
   const moves = new Moves(db, followUps);
@@ -388,7 +401,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   addPageRoutes(server, pages);
   const calls = new Calls(loopback);
   addCallRoutes(server, { calls, log, token, logger });
-  if (meetings) addMeetRoutes(server, meetings, team.roster);
+  if (meetings && meetChat) addMeetRoutes(server, meetings, team.roster, meetChat);
   addProfileRoutes(server, profile, keys);
   homeRoute?.attach(server, token);
   const url = await listen(server, config.port);

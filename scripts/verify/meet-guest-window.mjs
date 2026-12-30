@@ -1,0 +1,829 @@
+// After npm run build, run with ORBIT_CHROMIUM pointing to Chrome for Testing or Chromium.
+// This test opens a private virtual display. Only a local HTTPS fixture can receive traffic.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:https';
+import { connect } from 'node:net';
+import { networkInterfaces } from 'node:os';
+import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+
+if (!process.env.ORBIT_CHROMIUM) throw new Error('Set ORBIT_CHROMIUM to a browser with unpacked extension support');
+if (process.argv[2] !== '--virtual') {
+  // Keep the entire fixture offline even if a browser starts before its proxy is active.
+  execFileSync('bwrap', ['--unshare-net', '--bind', '/', '/', '--dev-bind', '/dev', '/dev', '--',
+    'xvfb-run', '-a', '-s', '-screen 0 1440x1000x24 -nolisten tcp', process.execPath, process.argv[1], '--virtual', resolve(process.argv[2] ?? 'dist')], {
+    env: { ...process.env, WAYLAND_DISPLAY: '', XDG_SESSION_TYPE: 'x11', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/nonexistent/orbit-tests' }, stdio: 'inherit',
+  });
+  process.exit(0);
+}
+assert.deepEqual(Object.keys(networkInterfaces()), ['lo'], 'The fixture requires an isolated loopback network');
+const built = file => import(pathToFileURL(join(process.argv[3], file)));
+const { meetBrowser } = await built('meet/browser.js');
+const home = mkdtempSync('/tmp/skydocked-window-');
+const guests = join(home, 'google-meet', 'guests');
+const openssl = (...args) => execFileSync('openssl', args, { cwd: home, stdio: 'ignore' });
+const read = (file) => readFileSync(join(home, file));
+const title = 'Guest-test-' + randomUUID();
+const events = [];
+const network = [];
+const steps = new Map();
+const slowLookup = Promise.withResolvers();
+const refusalShown = Promise.withResolvers();
+let page;
+let redirect;
+let electronPage;
+let disclosed;
+let tab;
+let server;
+let interrupt;
+let fixture = 0;
+try {
+  openssl('req', '-new', '-x509', '-newkey', 'rsa:2048', '-noenc', '-days', '1', '-subj', '/CN=Local Meet Fixture',
+    '-addext', 'basicConstraints=critical,CA:TRUE', '-keyout', 'ca.key', '-out', 'trusted-ca.pem');
+  openssl('req', '-new', '-newkey', 'rsa:2048', '-noenc', '-subj', '/CN=meet.google.com', '-keyout', 'leaf.key', '-out', 'leaf.csr');
+  writeFileSync(join(home, 'leaf.ext'), 'subjectAltName=DNS:meet.google.com\nextendedKeyUsage=serverAuth\n');
+  openssl('x509', '-req', '-in', 'leaf.csr', '-CA', 'trusted-ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-days', '1', '-extfile', 'leaf.ext', '-out', 'leaf.pem');
+  server = createServer({ cert: read('leaf.pem'), key: read('leaf.key') }, (request, response) => {
+    events.push(request.url);
+    if (request.url === '/abc-defg-hij?hl=en') {
+      electronPage = /Electron\//.test(request.headers['user-agent']);
+      disclosed = request.headers['user-agent'].includes('SkydockedMeetBot/1.0');
+      if (redirect) return response.writeHead(302, { Location: redirect }).end();
+    }
+    const step = steps.get(request.url);
+    if (step) return void step.promise.then((status = 200) => response.writeHead(status).end());
+    if (request.url === '/slow-read') interrupt.abort();
+    if (request.url === '/refusal-shown') refusalShown.resolve(true);
+    if (request.url.endsWith('?private=slow')) {
+      response.writeHead(403).write('Refused');
+      return void slowLookup.promise.then(() => response.end(' details'));
+    }
+    if (request.url.endsWith('?private=forbidden')) return response.writeHead(403).end('Private refusal details');
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(request.url === '/abc-defg-hij?hl=en' ? page : '');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const mockSpeech = join(home, 'mock-speech');
+  writeFileSync(mockSpeech, `#!${process.execPath}
+    const sound = require('node:fs').readFileSync(0);
+    if (sound.toString('ascii', 0, 4) !== 'RIFF' || sound.readUInt32LE(24) !== 16000 ||
+        sound.readUInt32LE(40) !== sound.length - 44 || !sound.subarray(44).some(Boolean)) process.exit(1);
+    console.log('We agreed to release on Friday.');
+  `, { mode: 0o700 });
+  const browser = meetBrowser({
+    guestSpeech: process.env.ORBIT_MEET_WHISPER_MODEL
+      ? { program: '/usr/bin/whisper-cli', model: process.env.ORBIT_MEET_WHISPER_MODEL }
+      : { program: mockSpeech, model: 'offline' },
+    home, program: () => null, guestProgram: process.env.ORBIT_CHROMIUM, guestElectron: process.env.ORBIT_MEET_ELECTRON,
+    args: [], logger: {
+      info(message, fields) {
+        if (message === 'Google Meet guest network') network.push(fields);
+        else console.info(message, fields);
+      },
+      error: console.error,
+    }, isAllowed: () => false,
+    route: ({ host, port }) => {
+      if (host !== 'meet.google.com' || port !== 443) throw new Error('Offline test');
+      return connect(server.address().port, '127.0.0.1');
+    },
+  });
+  const wait = async (state, prompt) => {
+    const signal = AbortSignal.timeout(12_000);
+    let value;
+    for (let i = 0; i < 45; i++) {
+      value = await tab.read(signal).catch(cause => {
+        throw new Error('Guest fixture ' + fixture + ' failed while waiting for ' + state, { cause });
+      });
+      if (value.state === state && (!prompt || value.prompt === prompt)) return value;
+      if (value.state === 'login') assert.fail('Expected ' + state + ', got login');
+      await delay(100);
+    }
+    assert.fail('Fixture ' + fixture + ' expected ' + state + ', got ' + value.state + ', local requests ' + events.length);
+  };
+  let automatic;
+  const open = async (html, replies = false, entry = 'manual') => {
+    automatic = entry === 'automatic';
+    electronPage = undefined;
+    fixture++;
+    events.length = network.length = 0;
+    page = '<!doctype html><title>' + title + '</title><body>' + html;
+    tab = await browser.open('fixture', { name: 'Pip', code: 'abc-defg-hij', signedIn: false, replies, entry }, AbortSignal.timeout(25_000))
+      .catch(cause => { throw new Error('Could not start guest fixture ' + fixture, { cause }); });
+  };
+  const close = async () => {
+    const final = await tab.close();
+    tab = undefined;
+    assert.deepEqual(readdirSync(guests), []);
+    assert.equal(events.filter(url => url.startsWith('/abc-defg-hij')).length, 1);
+    assert.equal(electronPage, !!process.env.ORBIT_MEET_ELECTRON && automatic);
+    assert.equal(disclosed, electronPage);
+    return final;
+  };
+  const x = (...args) => execFileSync('xdotool', args, { timeout: 3000, encoding: 'utf8' }).trim();
+  const focusWindow = () => {
+    const win = x('search', '--onlyvisible', '--name', title);
+    assert.match(win, /^\d+$/);
+    x('windowfocus', '--sync', win);
+    assert.equal(x('getwindowfocus'), win);
+    return win;
+  };
+  // A user can interact with a visible automatic window between two reads.
+  // Neither that nor a second press on an unchanged form may send a second knock.
+  for (const submit of ['auto', 'click', 'enter', 'enter-again', 'disabled']) {
+    const autoJoin = submit === 'auto';
+    await open(`
+      <style>input,button { position:fixed; top:30%; height:50%; width:40% }button { left:50% }</style>
+      <form onsubmit="return false"><input placeholder="Your name"><button ${submit === 'disabled' ? 'disabled' : ''}>Ask to join</button></form>
+      <script>
+        const field = document.querySelector('input');
+        field.onkeyup = event => {
+          if (event.key === 'Enter') document.querySelector('button').disabled = false;
+        };
+        document.querySelector('button').onclick = () => fetch('/knock-' + (field.value === 'Pip (AI Bot) - transcribing'));
+      </script>`, false, autoJoin ? 'automatic' : 'manual');
+    await wait(autoJoin ? 'opening' : 'guest_window', 'name');
+    const win = focusWindow();
+    const click = (left) => x('mousemove', '--window', win, left, '450', 'click', '1');
+    if (autoJoin) {
+      click('750');
+    } else {
+      click('180');
+      x('type', '--delay', '5', 'Pip (AI Bot) - transcribing');
+      if (submit === 'disabled') {
+        x('key', 'Return');
+        assert.equal((await tab.read(AbortSignal.timeout(2000))).state, 'guest_window');
+        assert(!events.some(url => url.startsWith('/knock')));
+      }
+      if (submit.startsWith('enter')) x('key', 'Return');
+      else click('750');
+    }
+    await wait('requesting');
+    if (submit === 'enter-again') x('key', 'Return');
+    click('750');
+    click('180');
+    x('key', 'ctrl+a');
+    x('type', '--delay', '5', 'Other');
+    assert.equal((await tab.read(AbortSignal.timeout(2000))).state, 'wrong_guest');
+    await delay(200);
+    await close();
+    assert.deepEqual(events.filter(url => url.startsWith('/knock')), ['/knock-true']);
+  }
+  if (process.env.ORBIT_MEET_ELECTRON) {
+    // The only audio source is an in-page synthetic MediaStream. With
+    // ORBIT_MEET_WHISPER_MODEL, run the installed offline recognizer too.
+    const voice = process.env.ORBIT_MEET_WHISPER_MODEL
+      ? execFileSync('espeak-ng', ['-s', '143', '--stdout', 'We agreed to release the new version on Friday. Joe will send the checklist.']).toString('base64')
+      : '';
+    const startVoice = Promise.withResolvers();
+    const holdVoice = Promise.withResolvers();
+    steps.set('/start-voice', startVoice);
+    steps.set('/hold-voice', holdVoice);
+    await open(`
+      <input placeholder="Enter your name"><button>Ask to join</button>
+      <script>
+        document.querySelector('button').onclick = async () => {
+          document.body.innerHTML = '<button>Leave call</button><button>Share screen</button><audio autoplay></audio>';
+          const context = new AudioContext();
+          const out = context.createMediaStreamDestination();
+          document.querySelector('audio').srcObject = out.stream;
+          await context.resume();
+          await fetch('/start-voice');
+          const voice = '${voice}';
+          const node = voice ? context.createBufferSource() : context.createOscillator();
+          if (voice) node.buffer = await context.decodeAudioData(Uint8Array.from(atob(voice), c => c.charCodeAt(0)).buffer);
+          node.connect(out);
+          node.start();
+          if (!voice) node.stop(context.currentTime + 1.25);
+          await fetch('/hold-voice');
+          document.body.insertAdjacentHTML('beforeend', '<h1>You are in the waiting room</h1>');
+        };
+      </script>`, false, 'automatic');
+    assert.equal((await wait('live')).localSpeech, undefined);
+    const win = focusWindow();
+    const consent = () => x('mousemove', '--window', win, '1100', '24', 'click', '1');
+    consent();
+    const waitSpeech = async (check, reason) => {
+      for (let i = 0; i < 100; i++) {
+        const screen = await wait('live');
+        assert(!('pcm' in screen));
+        assert.notEqual(screen.localSpeech, 'failed');
+        if (check(screen)) return screen;
+        await delay(150);
+      }
+      assert.fail(reason);
+    };
+    await waitSpeech(view => view.localSpeech === 'active', 'Speech did not start after consent');
+    startVoice.resolve();
+    const spoken = await waitSpeech(view => view.captions.length, 'No local transcript');
+    assert.match(spoken.captions[0].text, /Friday/i);
+    assert.equal(spoken.captions[0].speaker, '');
+    assert(spoken.captions[0].id < 0);
+    consent();
+    await waitSpeech(view => !view.localSpeech && !view.enabled, 'Speech continued after consent was withdrawn');
+    consent();
+    await waitSpeech(view => view.localSpeech === 'active', 'Local speech did not resume');
+    holdVoice.resolve();
+    const held = await wait('waiting');
+    assert(!('pcm' in held) && !('localSpeech' in held));
+    assert.deepEqual((await close()).captions, []);
+    console.log('Verified local speech, consent withdrawal and pause on hold with ' + (voice ? 'whisper.cpp.' : 'a simulated recognizer.'));
+    // Exercise the first navigation of fresh in-memory sessions. A late proxy
+    // setting used to miss the fixture intermittently.
+    const starts = Number(process.env.ORBIT_MEET_STARTUP_CHECKS ?? 1);
+    assert(Number.isSafeInteger(starts) && starts >= 1 && starts <= 100);
+    for (let i = 0; i < starts; i++) {
+      await open('<h1>Your browser is not supported</h1>', false, 'automatic');
+      await wait('unsupported');
+      await close();
+    }
+    console.log('Verified the local route on ' + starts + ' fresh Electron session(s).');
+    for (const [target, state] of [['https://accounts.google.com/', 'login'], ['/xyz-abcd-efg', 'redirect']]) {
+      redirect = target;
+      await open('', false, 'automatic');
+      assert.equal((await wait(state)).state, state);
+      await close();
+      assert(!events.includes(target));
+      redirect = undefined;
+    }
+    // Keep the page out of Node, deny popups and stop on a reload or a
+    // change of meeting. No new navigation can submit a second request.
+    for (const navigation of ['location.reload()', 'location.replace("/xyz-abcd-efg")']) {
+      await open(`
+        <input placeholder="Enter your name"><button>Ask to join</button>
+        <script>
+          if (typeof require !== 'undefined' || typeof process !== 'undefined' ||
+              typeof ipcRenderer !== 'undefined' || document.cookie || localStorage.length) fetch('/unsafe');
+          document.cookie = 'private=yes';
+          localStorage.setItem('private', 'yes');
+          document.querySelector('button').onclick = async () => {
+            window.open('/popup');
+            await fetch('/knock');
+            ${navigation};
+          };
+        </script>`, false, 'automatic');
+      await wait('window_closed');
+      await close();
+      assert.deepEqual(events.filter(url => ['/unsafe', '/popup', '/knock', '/xyz-abcd-efg'].includes(url)), ['/knock']);
+    }
+  }
+  // The window has no DevTools keyboard channel. Use the visible captions
+  // menu and never toggle translation, type into chat or reopen the menu.
+  await open(`
+    <input placeholder="Your name"><button id="ask">Ask to join</button>
+    <script>
+      document.querySelector('#ask').onclick = () => {
+        document.body.innerHTML = '<button>Leave call</button>' +
+          '<button id="menu" aria-haspopup="menu">Captions and translation</button>' +
+          '<div role="menu" hidden><div role="menuitemcheckbox" aria-checked="false">Translated captions</div>' +
+          '<div id="toggle" role="menuitemcheckbox" aria-checked="false">Turn on captions</div></div>' +
+          '<textarea aria-label="Send a message">My draft</textarea>';
+        const menu = document.querySelector('#menu');
+        const field = document.querySelector('textarea');
+        field.focus();
+        field.oninput = () => fetch('/unexpected-input');
+        menu.onclick = () => {
+          fetch('/menu');
+          menu.setAttribute('aria-expanded', 'true');
+          document.querySelector('[role=menu]').hidden = false;
+        };
+        document.querySelector('[role=menuitemcheckbox]').onclick = () => fetch('/translation');
+        document.querySelector('#toggle').onclick = () => {
+          fetch('/cc');
+          document.querySelector('[role=menu]').remove();
+          menu.setAttribute('aria-expanded', 'false');
+          document.body.insertAdjacentHTML('beforeend', '<div role="region" aria-label="Captions"><div data-caption-text>Friday.</div></div>');
+        };
+      };
+    </script>`, false, 'automatic');
+  await wait('requesting');
+  const collected = [];
+  for (let i = 0; i < 5; i++) {
+    const screen = await wait('live');
+    collected.push(...screen.captions.map(row => row.text));
+  }
+  await close();
+  assert.deepEqual(collected, ['Friday.']);
+  assert.deepEqual(events.filter(url => /^\/(menu|cc|translation|unexpected-input)$/.test(url)), ['/menu', '/cc']);
+  await open(`
+    <input placeholder="Your name"><button id="ask">Ask to join</button>
+    <script>
+      document.querySelector('#ask').onclick = () => {
+        fetch('/knock');
+        document.body.innerHTML = '<h1>Your request to join was denied</h1><button>Leave call</button><button>Cancel request</button>';
+        for (const control of document.querySelectorAll('button')) control.onclick = () => fetch('/unexpected-action');
+      };
+    </script>`, false, 'automatic');
+  await wait('denied');
+  await close();
+  assert.deepEqual(events.filter(url => url === '/knock' || url === '/unexpected-action'), ['/knock']);
+  for (const entry of ['manual', 'assisted', 'automatic']) {
+    await open(`<h1>You can’t join this video call</h1><button>Return to home screen</button>
+      <button onclick="fetch('/unexpected-leave')">Leave call</button>`, false, entry);
+    assert.deepEqual(await wait('no_guest_entry'), { state: 'no_guest_entry' });
+    await close();
+    assert(!events.includes('/unexpected-leave'), 'Interacted with a stale control after a pre-form refusal');
+  }
+  const lookup = '/$rpc/google.rtc.meetings.v1.MeetingSpaceService/ResolveMeetingSpace';
+  // fetch() can show the refusal as soon as response headers arrive. The
+  // browser only publishes a resource timing once the body has finished.
+  await open(`<script>
+    fetch('${lookup}?private=slow').then(response => {
+      document.body.innerHTML = '<h1>You can’t join this video call</h1><button>Return to home screen</button>';
+      fetch('/refusal-shown');
+      return response.text();
+    });
+  </script>`, false, 'automatic');
+  assert.ok(await Promise.race([refusalShown.promise, delay(4000, false, { ref: false })]), 'Missing refusal');
+  const refusal = tab.read(AbortSignal.timeout(3000));
+  await delay(75);
+  slowLookup.resolve();
+  assert.deepEqual(await refusal, { state: 'no_guest_entry', lookupStatus: 403 });
+  await close();
+  assert.equal(events.filter(url => url.startsWith(lookup)).length, 1);
+  // The refusal may already be behind the media dialog, or the lookup
+  // may still be in flight when the Bot dismisses it. Both log "media".
+  for (const [order, autoJoin] of [['complete', true], ['pending', true], ['complete', false]]) {
+    const resource = lookup + '?private=' + (order === 'complete' ? 'forbidden' : 'delayed');
+    const held = Promise.withResolvers();
+    if (order === 'pending') steps.set(resource, held);
+    await open(`
+      <style>#media { position:fixed; top:30%; height:50%; width:90% }</style>
+      <div role="dialog"><button id="media" hidden>Continue without microphone and camera</button></div>
+      <main aria-hidden="true"></main>
+      <script>
+        const media = document.querySelector('#media');
+        const main = document.querySelector('main');
+        const lookup = fetch(${JSON.stringify(resource)}).then(response => response.text()).then(() => {
+          main.innerHTML = '<h1>You can’t join this video call</h1><button>Return to home screen</button>';
+        });
+        media.onclick = event => {
+          if (event.isTrusted !== ${!autoJoin}) return;
+          media.parentNode.remove();
+          main.removeAttribute('aria-hidden');
+        };
+        (${order === 'complete'} ? lookup : fetch('/started')).then(() => media.hidden = false);
+      </script>`, false, autoJoin ? 'automatic' : 'manual');
+    await wait(autoJoin ? 'opening' : 'guest_window', 'media');
+    if (!autoJoin) x('mousemove', '--window', focusWindow(), '400', '450', 'click', '1');
+    held.resolve(403);
+    assert.deepEqual(await wait('no_guest_entry'), { state: 'no_guest_entry', lookupStatus: 403, lookupAtMedia: order });
+    await close();
+    if (process.env.ORBIT_MEET_ELECTRON && autoJoin) {
+      assert.deepEqual(network, [{ stage: 'document', status: 200 }, { stage: 'lookup', status: 403 }]);
+    } else assert.deepEqual(network, []);
+    steps.delete(resource);
+    assert.equal(events.filter(url => url === resource).length, 1);
+  }
+  for (const [resource, expected] of [
+    ['/other?private=forbidden', {}],
+    [lookup + '?private=forbidden', { lookupStatus: 403, lookupAtMedia: 'not_started' }],
+    [lookup + '?private=ordinary', { lookupStatus: 200, lookupAtMedia: 'not_started' }],
+  ]) {
+    await open(`
+      <div role="dialog"><button id="media">Continue without microphone and camera</button></div>
+      <script>
+        document.querySelector('#media').onclick = async () => {
+          document.body.replaceChildren();
+          await fetch('/media-clicked');
+          await fetch(${JSON.stringify(resource)});
+          document.body.innerHTML = '<h1>You can’t join this video call</h1><button>Return to home screen</button>';
+        };
+      </script>`, false, 'automatic');
+    assert.deepEqual(await wait('no_guest_entry'), { state: 'no_guest_entry', ...expected });
+    await close();
+    assert.equal(events.filter(url => url === resource).length, 1);
+  }
+  // Stop a read after the page processed a caption but before the native
+  // messaging reply can arrive. The synchronous fixture request orders the two.
+  for (const resume of [true, false]) {
+    await open(`
+      <input placeholder="Your name"><button id="join">Ask to join</button>
+      <script>
+        document.querySelector('#join').onclick = () => {
+          document.body.innerHTML = '<button>Leave call</button><button id="cc">Turn on captions</button>' +
+            '<div role="region" aria-label="Captions"><div data-caption-text>First words.</div></div>';
+          document.querySelector('#cc').onclick = () => {
+            const stop = new XMLHttpRequest();
+            stop.open('GET', '/slow-read', false);
+            stop.send();
+          };
+        };
+      </script>`, false, 'automatic');
+    await wait('requesting');
+    interrupt = new AbortController();
+    await assert.rejects(tab.read(AbortSignal.any([interrupt.signal, AbortSignal.timeout(3000)])), { name: 'AbortError' });
+    if (resume) {
+      assert.deepEqual((await wait('live')).captions.map(row => row.text), ['First words.']);
+      assert.deepEqual((await wait('live')).captions, []);
+    }
+    assert.deepEqual((await close()).captions.map(row => row.text), resume ? [] : ['First words.']);
+    assert.equal(events.filter(url => url === '/slow-read').length, 1);
+  }
+  // Inspect a manual guest form and cancel without submitting a name.
+  // These are illustrative strings, not a recording of the user's meeting.
+  await open(`
+    <style>#media { position:fixed; top:30%; height:50%; width:90% }</style>
+    <main aria-hidden="true"><a>Sign in to join</a><input placeholder="Your name" oninput="fetch('/edit')">
+      <button onclick="fetch('/knock')">Ask to join</button></main>
+    <div role="dialog"><button id="media">Continue without microphone and camera</button></div>
+    <script>
+      document.querySelector('#media').onclick = event => {
+        if (!event.isTrusted) return void fetch('/unexpected-dismissal');
+        document.querySelector('[role=dialog]').remove();
+        document.querySelector('main').removeAttribute('aria-hidden');
+      };
+    </script>
+  `);
+  await wait('guest_window', 'media');
+  x('mousemove', '--window', focusWindow(), '400', '450', 'click', '1');
+  await wait('guest_window', 'name');
+  await close();
+  assert(!events.some(url => ['/unexpected-dismissal', '/edit', '/knock'].includes(url)));
+  await open('<a>Sign in to join</a>');
+  assert.equal((await wait('guest_window')).prompt, 'sign_in');
+  await close();
+  await open('<p>You don’t need to sign in to join this meeting.</p><button>Continue as guest</button>');
+  assert.equal((await wait('guest_window')).prompt, 'guest');
+  await close();
+  for (const entry of ['manual', 'assisted', 'automatic']) {
+    await open('<h1>You must be signed in to join this meeting</h1><button>Sign in</button>', false, entry);
+    await wait('login');
+    await close();
+  }
+  await open('<input placeholder="Your name"><button>Ask to join</button>');
+  await wait('guest_window');
+  await close();
+  await open('<script>setTimeout(() => location.replace("/outside"), 700)</script><input placeholder="Your name">');
+  await wait('guest_window');
+  await wait('window_closed');
+  await close();
+  assert(events.includes('/outside'));
+  await open('<button>Leave call</button><button onclick="fetch(\'/unsafe\')">Turn on captions</button>');
+  await wait('wrong_guest');
+  await close();
+  assert(!events.includes('/unsafe'));
+  await open(`
+    <main aria-hidden="true"><a>Sign in to join faster</a><button id="guest">Continue as guest</button></main>
+    <div role="dialog"><button id="skip">Continue without microphone and camera</button></div>
+    <script>
+      const main = document.querySelector('main');
+      document.querySelector('#skip').onclick = () => {
+        document.querySelector('[role=dialog]').remove();
+        main.removeAttribute('aria-hidden');
+      };
+      document.querySelector('#guest').onclick = () => {
+        main.innerHTML = '<a>Sign in to join faster</a>';
+        setTimeout(() => {
+          main.insertAdjacentHTML('beforeend', '<input placeholder="Enter your name"><button>Ask to join (Ctrl + Enter)</button>');
+          main.querySelector('button').onclick = async () => {
+            fetch('/knock-' + (main.querySelector('input').value === 'Pip (AI Bot) - transcribing'));
+            const media = await Promise.all(['microphone','camera'].map(name => navigator.permissions.query({name})));
+            fetch('/automated-' + navigator.webdriver + '-' + media.map(p => p.state).join('-'));
+            main.innerHTML = '<h1>Your request to join has been sent</h1><button>Leave call</button><textarea aria-label="Send a message"></textarea><button>Turn on captions</button>';
+            main.lastChild.onclick = () => fetch('/unsafe');
+            setTimeout(() => {
+              main.innerHTML = '<button>Leave call</button><button>Turn off captions</button>' +
+                '<div role="region" aria-label="Captions"><div data-caption-id><span data-caption-text>Admitted.</span></div></div>' +
+                '<textarea aria-label="Send a message"></textarea><button>Send a message</button>';
+              main.lastChild.onclick = () => {
+                const draft = main.querySelector('textarea');
+                fetch('/reply-' + draft.value);
+                draft.value = '';
+              };
+            }, 1000);
+          };
+        }, 300);
+      };
+    </script>`, true, 'automatic');
+  await wait('waiting');
+  assert.equal(await tab.reply('early', AbortSignal.timeout(2000)), false);
+  assert.equal((await wait('live')).captions[0]?.text, 'Admitted.');
+  assert.equal(await tab.reply('hello', AbortSignal.timeout(2000)), true);
+  await close();
+  assert.deepEqual(events.filter(url => url.startsWith('/knock')), ['/knock-true']);
+  assert.deepEqual(events.filter(url => url.startsWith('/reply')), ['/reply-hello']);
+  assert(events.includes('/automated-true-denied-denied'));
+  assert(!events.includes('/unsafe'));
+  await open(`
+    <button aria-label="Ask to join" onclick="fetch('/knock')">Continue as guest</button>
+    <button onclick="fetch('/knock')">Join as guest</button>`, false, 'assisted');
+  await wait('guest_window', 'guest');
+  await close();
+  assert(!events.includes('/knock'));
+  for (const [replies, entry] of [[false, 'manual'], [true, 'manual'], [false, 'assisted'], [true, 'assisted']]) {
+    await open(`
+      <style>input, #skip, #guest { position:fixed; top:30%; height:50%; width:90% }</style>
+      <main aria-hidden="true">
+        <a>Sign in to join</a>
+        <input aria-label="Your name" oninput="fetch('/edit')"><button id="ask">Ask to join</button>
+      </main>
+      <div role="dialog" id="choice" hidden><button id="guest">Continue as guest</button></div>
+      <div role="dialog" id="media"><button id="skip">Continue without microphone and camera</button></div>
+      <script>
+        const field = document.querySelector('input');
+        skip.onclick = () => {
+          document.querySelector('#media').remove();
+          document.querySelector('#choice').hidden = false;
+        };
+        guest.onclick = () => {
+          document.querySelector('#choice').remove();
+          document.querySelector('main').removeAttribute('aria-hidden');
+          field.focus();
+        };
+        Promise.all(['microphone','camera'].map(name=>navigator.permissions.query({name})))
+          .then(results=>fetch('/media-' + results.map(p=>p.state).join('-')));
+        ask.onclick = event => {
+          fetch('/knock-' + (event.isTrusted && field.value === 'Pip (AI Bot) - transcribing'));
+          document.body.innerHTML = '<p>Asking to join…</p><button>Leave call</button><button onclick="fetch(\\'/unsafe\\')">Turn on captions</button>';
+          setTimeout(() => {
+            document.body.innerHTML = '<button>Leave call</button><button aria-label="Turn off captions"></button>' +
+              '<div role="region" aria-label="Captions"><div data-caption-id><b data-speaker>Jo</b><span data-caption-text>Friday.</span></div></div>' +
+              '<textarea aria-label="Send a message"></textarea><button id="send">Send a message</button>';
+            document.querySelector('#send').onclick = () => {
+              const draft = document.querySelector('textarea');
+              fetch('/reply-' + draft.value);
+              draft.value = '';
+            };
+          }, 800);
+        };
+      </script>`, replies, entry);
+    const assisted = entry === 'assisted';
+    await wait('guest_window', assisted ? 'ready' : 'media');
+    const win = focusWindow();
+    if (assisted) {
+      await wait('guest_window', 'ready');
+      assert.deepEqual(events.filter(url => url === '/edit'), ['/edit']);
+    } else {
+      for (const prompt of ['guest', 'name']) {
+        x('mousemove', '--window', win, '400', '450', 'click', '1');
+        await delay(300);
+        assert.deepEqual(await tab.read(AbortSignal.timeout(2000)), { state: 'guest_window', prompt });
+      }
+      assert(!events.includes('/edit'));
+    }
+    assert(!events.some(url => url.startsWith('/knock')));
+    assert(events.includes('/media-denied-denied'), events.join(', '));
+    x('mousemove', '--window', win, '400', '450', 'click', '1');
+    if (assisted) {
+      x('key', 'ctrl+a', 'BackSpace');
+      await wait('guest_window', 'name');
+    }
+    x('type', '--delay', '10', 'Pip');
+    await wait('guest_window', 'name');
+    x('key', 'Tab', 'Return');
+    await delay(200);
+    assert(!events.some(url => url.startsWith('/knock')));
+    x('mousemove', '--window', win, '400', '450', 'click', '1');
+    x('key', 'ctrl+a');
+    x('type', '--delay', '10', 'Pip (AI Bot) - transcribing');
+    x('key', 'Tab', 'Return');
+    await wait('waiting');
+    assert.equal(await tab.reply('early', AbortSignal.timeout(2000)), false);
+    const live = await wait('live');
+    assert.equal(live.captions[0]?.text, 'Friday.');
+    assert.equal(live.chat, replies);
+    assert.equal(await tab.reply('hello', AbortSignal.timeout(2000)), replies);
+    await close();
+    assert.deepEqual(events.filter(url => url.startsWith('/knock')), ['/knock-true']);
+    assert.deepEqual(events.filter(url => url.startsWith('/reply')), replies ? ['/reply-hello'] : []);
+    assert(!events.includes('/unsafe'));
+  }
+  await verifyInvitations(browser, lookup, focusWindow, () => x('key', 'ctrl+w'), () => {
+    const win = focusWindow();
+    x('mousemove', '--window', win, '180', '450', 'click', '1');
+    x('type', '--delay', '5', 'Pip (AI Bot) - transcribing');
+    x('key', 'Tab', 'Return');
+  }, () => x('mousemove', '--window', focusWindow(), '750', '450', 'click', '1'));
+  console.log('Passed offline guest refusal, identity gate, blocked media, assisted, automatic and manual join, waiting, corrected captions, chat consent, saved recaps and cleanup.');
+} finally {
+  await tab?.close();
+  server?.closeAllConnections();
+  server?.close();
+  rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+}
+
+// Run the compiled daemon and the guest reader together with a temporary
+// database. Only the HTTPS fixture and the model's text response are simulated.
+async function verifyInvitations(browser, lookup, focusWindow, closeChrome, submitManually, clickPrepared) {
+  // This is the private Xvfb child. Keep desktop skills and credentials out
+  // of this daemon just as we keep the browser in its disposable profile.
+  process.env.HOME = home;
+  for (const key of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GROK_HOME', 'OPENCODE_CONFIG_DIR', 'XDG_CONFIG_HOME']) delete process.env[key];
+  process.env.DBUS_SESSION_BUS_ADDRESS = 'unix:path=/nonexistent/orbit-tests';
+  const { startDaemon } = await built('daemon.js');
+  const { ApiClient } = await built('client.js');
+  const { openKeychain } = await built('keychain.js');
+  const inputs = [];
+  const provider = {
+    async complete(request) {
+      const input = JSON.parse(request.messages[0].content[0].text);
+      inputs.push({ ...input, tools: request.tools, allowTools: request.allowTools });
+      const text = input.question ? 'On Friday.' : input.captions;
+      return { content: [{ type: 'text', text }], stopReason: 'end_turn' };
+    },
+  };
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' } }));
+  const daemon = await startDaemon(home, {
+    provider, meetBrowser: browser, isBrowsable: () => false,
+    openVault: () => openKeychain({ home, backend: 'encrypted-file' }),
+  });
+  try {
+    const api = new ApiClient(daemon.url, daemon.token);
+    const { id: sessionId } = await api.call('POST', '/v1/sessions', {});
+    const session = '/v1/sessions/' + sessionId;
+    const path = '/v1/meetings/bots/bot-pip';
+    const view = () => api.call('GET', path);
+    await api.call('PUT', '/v1/agents', { agents: [{ id: 'bot-pip', name: 'Pip', instructions: 'You are Pip.', sessionId }] });
+    const until = async (label, accept) => {
+      const deadline = Date.now() + 20_000;
+      let state;
+      while (Date.now() < deadline) {
+        state = await view();
+        if (accept(state)) return state;
+        if (!state.active) break;
+        await delay(100);
+      }
+      assert.fail('Expected ' + label + ', got ' + (state.active?.status ?? state.history[0]?.notice));
+    };
+    for (const mode of ['refused', 'manual-refused', 'assisted-refused', 'assisted', 'notes', 'replies', 'manual-chat', 'manual']) {
+      const refused = mode.endsWith('refused');
+      const assisted = mode.startsWith('assisted');
+      const automatic = !assisted && !mode.startsWith('manual');
+      inputs.length = events.length = 0;
+      steps.clear();
+      for (const name of ['/admit', '/correct', '/update', '/hold', '/readmit']) steps.set(name, Promise.withResolvers());
+      page = refused ? `<!doctype html><title>${title}</title><body>
+        <div role="dialog"><button id="media" disabled>Continue without microphone and camera</button></div>
+        <main aria-hidden="true"><h1>You can’t join this video call</h1><button>Return to home screen</button></main>
+        <script>
+          const media = document.querySelector('#media');
+          media.onclick = () => {
+            media.parentNode.remove();
+            document.querySelector('main').removeAttribute('aria-hidden');
+          };
+          fetch('${lookup}?private=forbidden').then(response => response.text()).then(() => {
+            media.disabled = false;
+            if (${mode === 'manual-refused'}) media.onclick();
+          });
+        </script>` : `<!doctype html><title>${title}</title><body>
+        <style>input,#ask { position:fixed; top:30%; height:50%; width:40% } input { left:0 } #ask { left:50% }</style>
+        <label>Your name<input></label><button id="ask">Ask to join</button>
+        <script>
+          document.querySelector('#ask').onclick = async event => {
+            fetch('/knock-' + (event.isTrusted === ${!automatic} && document.querySelector('input').value === 'Pip (AI Bot) - transcribing'));
+            document.body.innerHTML = '<h1>You are in the waiting room</h1><button>Leave call</button><button>Turn off captions</button>' +
+              '<div role="region" aria-label="Captions"><div data-caption-text>Waiting room only.</div></div>' +
+              '<textarea aria-label="Send a message"></textarea><button id="send">Send a message</button>';
+            document.querySelector('#send').onclick = () => {
+              const draft = document.querySelector('textarea');
+              fetch('/sent-' + encodeURIComponent(draft.value));
+              draft.value = '';
+            };
+            await fetch('/admit');
+            document.querySelector('h1').remove();
+            document.querySelector('[role=region]').insertAdjacentHTML('beforeend',
+              '<div data-caption-id><span data-speaker>Jo</span><span id="line" data-caption-text>We agreed on Thursday.</span></div>');
+            await fetch('/correct');
+            document.querySelector('#line').textContent = 'We agreed on Friday.';
+            document.body.insertAdjacentHTML('beforeend', '<div data-message-id="q"><span data-message-text>Pip, when?</span></div>');
+            if (${mode !== 'replies'}) return;
+            // A send event precedes the extension's confirmation. Wait for
+            // the daemon to complete that read and pick up another draft.
+            await fetch('/update');
+            document.querySelector('#line').textContent = 'We agreed on Friday at eleven.';
+            // Let the caption observer see a last correction while admitted,
+            // then move to waiting before the daemon's next read.
+            await fetch('/hold');
+            document.querySelector('#line').textContent = 'We agreed on Friday at noon.';
+            await Promise.resolve();
+            document.body.insertAdjacentHTML('afterbegin', '<h1>You were sent to the waiting room</h1>');
+            document.querySelector('#line').textContent = 'Private waiting room update.';
+            document.body.insertAdjacentHTML('beforeend', '<div data-message-id="held">Pip, private question?</div>');
+            await fetch('/readmit');
+            document.querySelector('h1').remove();
+            document.querySelector('[role=region]').insertAdjacentHTML('beforeend',
+              '<div data-caption-id><span data-speaker>Ana</span><span data-caption-text>I will book the room.</span></div>');
+          };
+        </script>`;
+      const link = 'https://meet.google.com/abc-defg-hij';
+      let id;
+      if (mode === 'manual') {
+        await api.call('POST', path + '/join', { link, consent: true, signedIn: false, replies: false, useModel: false });
+        const { active } = await until('manual guest form', state =>
+          state.active?.status === 'guest_window' && state.active.guestPrompt === 'name');
+        id = active.id;
+        assert.equal(active.useModel, false);
+        assert(!events.some(url => url.startsWith('/knock')));
+        submitManually();
+      } else {
+        const text = mode === 'refused' ? 'join this metting' + link : link;
+        await api.call('POST', session + '/messages', { text });
+        const { offer } = await view();
+        assert.deepEqual(offer?.codes, ['abc-defg-hij']);
+        assert.deepEqual(inputs, []);
+        assert.deepEqual(events, []);
+        id = offer.id;
+        const decide = () => api.call('POST', path + '/' + id + '/decide', {
+          ...(automatic && { entry: 'automatic' }),
+          ...(mode === 'assisted-refused' && { entry: 'assisted' }),
+          ...(mode.startsWith('manual-') && { manual: true }),
+          mode: mode === 'replies' ? 'replies' : 'notes', token: offer.token, code: offer.codes[0], useModel: true,
+        });
+        await decide();
+        await assert.rejects(decide(), /expired/);
+        if (mode === 'assisted') {
+          const { active } = await until('prepared guest name', state =>
+            state.active?.status === 'guest_window' && state.active.guestPrompt === 'ready');
+          assert.equal(active.assisted, true);
+          await delay(1000);
+          assert(!events.some(url => url.startsWith('/knock')));
+          clickPrepared();
+        }
+        if (mode === 'manual-chat') {
+          await until('manual chat guest form', state =>
+            state.active?.status === 'guest_window' && state.active.guestPrompt === 'name');
+          assert(!events.some(url => url.startsWith('/knock')));
+          submitManually();
+        }
+      }
+      const sent = () => events.filter(url => url.startsWith('/sent-')).map(url => decodeURIComponent(url.slice(6)));
+      if (refused) {
+        const { active } = await until('refusal left visible', state => state.active?.status === 'refused');
+        assert.match(active.warning, /HTTP 403/);
+        assert.equal(active.count, 0);
+        const win = focusWindow();
+        await delay(1700);
+        assert.equal(focusWindow(), win);
+        assert.equal((await view()).active?.status, 'refused');
+        assert.equal(readdirSync(guests).length, 1);
+        if (mode === 'manual-refused') closeChrome();
+        else await api.call('POST', path + '/' + id + '/leave', {});
+      } else {
+        const { active } = await until('waiting', state => state.active?.status === 'waiting');
+        assert.equal(active.signedIn, false);
+        assert.equal(active.count, 0);
+        assert.deepEqual(sent(), []);
+        assert.deepEqual(inputs, []);
+        steps.get('/admit').resolve();
+        await until('draft caption', state => state.active?.recent[0] === 'Jo: We agreed on Thursday.');
+        steps.get('/correct').resolve();
+        await until('correction and optional reply', state =>
+          state.active?.recent[0] === 'Jo: We agreed on Friday.' && (mode !== 'replies' || sent().length >= 2));
+        if (mode === 'replies') {
+          steps.get('/update').resolve();
+          await until('next draft', state => state.active?.recent[0] === 'Jo: We agreed on Friday at eleven.');
+          steps.get('/hold').resolve();
+          const { active } = await until('back in waiting', state => state.active?.status === 'waiting');
+          assert.equal(active.chat, 'unavailable');
+          assert.deepEqual(active.recent, ['Jo: We agreed on Friday at noon.']);
+          steps.get('/readmit').resolve();
+          await until('second admission', state => state.active?.chat === 'ready' && state.active.recent[1] === 'Ana: I will book the room.');
+        }
+        await api.call('POST', path + '/' + id + '/leave', {});
+      }
+      const { history: [saved] } = await until('saved meeting', state => !state.active);
+      assert.equal(saved.id, id);
+      assert.equal(electronPage, !!process.env.ORBIT_MEET_ELECTRON && automatic);
+      const record = await api.call('GET', path + '/notes/' + id);
+      const chat = await api.call('GET', session + '/events');
+      const recaps = chat.events.filter(e => e.kind === 'turn_started' && e.from?.meetingId === id);
+      assert.deepEqual(readdirSync(guests), []);
+      assert.equal(events.filter(url => url.startsWith('/abc-defg-hij')).length, 1);
+      assert.deepEqual(events.filter(url => url.startsWith('/knock')), refused ? [] : ['/knock-true']);
+      if (refused) {
+        assert.match(saved.notice, /HTTP 403/);
+        assert.match(saved.notice, /even when the host allows requests/);
+        assert.equal(events.filter(url => url.startsWith(lookup)).length, 1);
+        assert.deepEqual(record, { notes: '', captions: '' });
+        assert.deepEqual([inputs, recaps, sent()], [[], [], []]);
+        continue;
+      }
+      const expected = { captions: 'Jo: We agreed on Friday.', tools: [], allowTools: false };
+      if (mode === 'manual') {
+        assert.equal(saved.summary, false);
+        assert.deepEqual(record, { notes: 'Decisions\n• ' + expected.captions, captions: expected.captions });
+        assert.deepEqual([inputs, recaps, sent()], [[], [], []]);
+        continue;
+      }
+      const captions = mode === 'replies' ? 'Jo: We agreed on Friday at noon.\nAna: I will book the room.' : expected.captions;
+      assert.deepEqual(inputs, [...(mode === 'replies' ? [{ ...expected, question: 'when?' }] : []), { ...expected, captions, question: null }]);
+      assert.deepEqual(record, { notes: captions, captions });
+      assert.equal(saved.summary, true);
+      assert.equal(recaps.length, 1);
+      assert.equal(saved.notice, mode === 'replies' ? 'Some captions may be missing.' : '');
+      assert.ok(recaps[0].text.endsWith(captions + (saved.notice ? '\n\n' + saved.notice : '')));
+      assert.equal(sent().length, mode === 'replies' ? 2 : 0);
+      if (mode === 'replies') {
+        assert.match(sent()[0], /^Pip \(AI\) is here to take notes/);
+        assert.equal(sent()[1], 'On Friday.');
+      }
+    }
+  } finally {
+    await daemon.stop();
+  }
+}

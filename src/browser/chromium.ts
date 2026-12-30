@@ -136,7 +136,7 @@ export async function launchChromium({ program, args, home, logger, isAllowed, r
   };
 }
 
-function installCAs(profile: string, certs: string[]): void {
+export function installCAs(profile: string, certs: string[]): void {
   if (certs.length === 0) return;
   const database = join(profile, '.pki', 'nssdb');
   mkdirSync(database, { recursive: true, mode: 0o700 });
