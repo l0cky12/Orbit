@@ -172,6 +172,7 @@ function ServiceCard({ service, login, configured, detail = false, trouble, open
   const reusable = otherAccounts(service);
   const retryAccount = reconnecting || reusable.some(({ id }) => id === current?.account) ? current?.account ?? undefined : undefined;
   const lead = <GoogleTile id={id} />;
+  const show = () => openGoogleDetail(id, label, openDetail);
   const connect = accounts.length === 0 && current?.state !== "pending" && (
     <button className={detail ? "pill is-solid" : "pill is-quiet"} data-google-connect={id}
       aria-label={`Connect ${label}`} aria-description={AI_ACCESS} disabled={disabled} onClick={() => chooseAccount(service, reusable, start)}>
@@ -228,13 +229,12 @@ function ServiceCard({ service, login, configured, detail = false, trouble, open
   );
   return (
     <div className="setting-card google-service" data-google-service={id}>
-      <AppRow label={label} note={description} lead={lead} open={() => openGoogleDetail(id, label, openDetail)}>
-        {connect}
-        {accounts.length > 0 && !current && (accounts.some(account => account.problem)
-          ? <span className="connector-badge" data-account-state="needs_sign_in">Needs attention</span>
-          : connected)}
+      <AppRow label={label} note={description} lead={lead} open={show}>
+        {accounts.length > 0 ? (
+          <button className="pill is-quiet" aria-label={`Manage ${label}`} onClick={show}>Manage</button>
+        ) : connect}
       </AppRow>
-      {signInStatus}
+      {accounts.length === 0 && signInStatus}
     </div>
   );
 }

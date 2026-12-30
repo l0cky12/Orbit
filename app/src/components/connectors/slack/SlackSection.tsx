@@ -158,12 +158,11 @@ export const openSlack = (open: OpenAppDetail = openAppDetail) => open("Slack", 
 export function SlackRow({ overview, openDetail = openAppDetail }: { overview: SlackOverview; openDetail?: OpenAppDetail }) {
   const { workspaces } = overview;
   const show = () => openSlack(openDetail);
-  const worst = (["problem", "connecting", "waiting", "connected"] as const).flatMap((state) => workspaces.find((workspace) => workspace.state === state) ?? [])[0];
+  const action = workspaces.length ? "Manage" : "Connect";
   return (
     <AppRow open={show} label="Slack" note={SLACK_DESCRIPTION} lead={<Logo />}>
-      {worst && <Badge workspace={worst} />}
-      <button className="pill is-quiet" data-slack-open aria-label={worst ? "Manage Slack" : "Connect Slack"} onClick={show}>
-        {worst ? "Manage" : "Connect"}
+      <button className="pill is-quiet" data-slack-open aria-label={`${action} Slack`} onClick={show}>
+        {action}
       </button>
     </AppRow>
   );

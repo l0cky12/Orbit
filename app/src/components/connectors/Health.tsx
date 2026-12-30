@@ -2,7 +2,7 @@ import type { Connector } from "../../core/connectors/types";
 import { toast } from "../../ui/overlay-state";
 import { Row, Section } from "../dialogs/setting-rows";
 import { changeOrTell, titleFor } from "./state";
-import { badgeOf, clockOf } from "./words";
+import { clockOf } from "./words";
 
 export const reconnect = (name: string) =>
   changeOrTell(async (client) => {
@@ -10,18 +10,6 @@ export const reconnect = (name: string) =>
     toast(`Checking ${titleFor(name)} again`);
     return connector;
   });
-
-export const HealthBadge = ({ connector }: { connector: Connector }) => (
-  <span className="connector-badge" data-health={connector.status}>
-    {badgeOf(connector)}
-  </span>
-);
-
-export const ReconnectButton = ({ name }: { name: string }) => (
-  <button className="pill is-quiet" data-reconnect={name} onClick={() => reconnect(name)}>
-    Reconnect
-  </button>
-);
 
 const lastCheckOf = ({ status, health: { checkedAt, latencyMs } }: Connector) => {
   if (checkedAt === null) return "Not checked yet";
