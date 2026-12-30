@@ -53,9 +53,9 @@ it.for([false, true])('acknowledges current and delayed retries without stopping
   await call.end();
 });
 
-it.for([false, true])('drains interrupted requests before reporting a call (aside=%s)', async (aside, { expect }) => {
+it.for([false, true])('answers what was said before a hangup and refuses what comes after it, also while an answer stops (aside=%s)', async (aside, { expect }) => {
   const call = await voice();
-  if (aside) await call.hold('main');
+  const main = aside ? await call.hold('main') : undefined;
   await call.hold('answer', aside);
   // Hold cancellation after the engine records the stop but before its promise settles.
   const stopped = gate();
@@ -78,13 +78,18 @@ it.for([false, true])('drains interrupted requests before reporting a call (asid
     resume.open();
     await hangup;
     expect(before.some(e => e.kind === 'call_ended')).toBe(false);
-    expect(await interrupt).toMatch(/404.*ended/);
-    expect(call.events('replacement')).toEqual([]);
+    expect(await interrupt).toEqual({ result: 'started' });
+    main?.release();
     const events = await until('one report', async () => {
       const all = await call.chat.events();
       return all.some(e => e.kind === 'call_report') && all;
     });
-    expect(events.map(e => e.kind)).toEqual(['session_created', 'call_ended', 'call_report']);
+    expect(call.events('replacement')).toEqual([{ kind: 'turn_started', status: null }, { kind: 'turn_ended', status: 'completed' }]);
+    expect(call.events('late')).toEqual([]);
+    const kinds = events.map(e => e.kind);
+    expect(kinds.slice(0, 2)).toEqual(['session_created', 'call_ended']);
+    expect(kinds.at(-1)).toBe('call_report');
+    expect(events.flatMap(e => e.kind === 'call_result' ? [`${e.turnId} ${e.status}`] : []).sort()).toEqual([...(aside ? ['main completed'] : []), 'replacement completed']);
   } finally {
     resume.open();
     pending.mockRestore();

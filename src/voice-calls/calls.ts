@@ -41,6 +41,8 @@ type Live = {
   aside: (Line & { owner: string | null }) | null;
   /** The end of the last request to take a turn. */
   taken: Promise<void>;
+  /** The caller hung up. Turns that came before that still count, and no other one gets in. */
+  isEnding: boolean;
   /** Retry ids belong to the whole call, including all side questions. */
   accepted: Set<string>;
   updates: Numbered[];
@@ -122,7 +124,7 @@ export class VoiceCalls {
     const chosen = selection ?? chat.selection ?? undefined;
     const callId = engine.createSession(chat.title, { kind: 'call', parentSessionId: parent, ...(persona && { botId: persona.id }) }, chosen);
     this.#live.set(callId, {
-      parent, mode: voiceCall, selection: chosen, persona, main: this.#line(callId), aside: null, taken: Promise.resolve(), accepted: new Set(), updates: [], followers: 0, left: undefined, heardThrough: null, wake: new Set(),
+      parent, mode: voiceCall, selection: chosen, persona, main: this.#line(callId), aside: null, taken: Promise.resolve(), isEnding: false, accepted: new Set(), updates: [], followers: 0, left: undefined, heardThrough: null, wake: new Set(),
     });
     this.#lease(callId);
     return { callId };
@@ -131,6 +133,7 @@ export class VoiceCalls {
   /** Words that arrive while the Bot still answers replace that answer. Turns are taken in the order in which they came. */
   turn(callId: string, turn: NewTurn): Promise<void> {
     const live = this.#running(callId);
+    if (live.isEnding) throw new HttpError(404, 'This call has ended.');
     const taken = live.taken.then(() => this.#take(callId, turn));
     live.taken = taken.catch(() => {});
     return taken;
@@ -219,7 +222,7 @@ export class VoiceCalls {
   async end(callId: string): Promise<void> {
     const live = this.#live.get(callId);
     if (!live) return;
-    // What the caller said before they hung up still counts. A turn that comes after this finds no call.
+    live.isEnding = true;
     await live.taken;
     if (!this.#live.delete(callId)) return;
     clearTimeout(live.left);
