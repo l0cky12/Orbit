@@ -71,7 +71,7 @@ from PIL import Image
 from Xlib import X, XK, Xatom, error as xerror, protocol
 from Xlib import display as xdisplay
 from Xlib.ext import composite as xcomposite
-from Xlib.ext import xinput, xtest
+from Xlib.ext import shape, xinput, xtest
 
 __all__ = ["X11", "X11Error", "X11Interrupted", "windows"]
 
@@ -469,6 +469,7 @@ class X11:
         self._redirected = False
         self._shot: Optional[tuple[int, int]] = None
         self._target = None
+        self._border = None
         self._fingerprint: Optional[tuple] = None
         self._expect_xy: Optional[tuple[int, int]] = None
         self._xtest_ids: set[int] = set()
@@ -746,11 +747,30 @@ class X11:
         if r:
             raise X11Error(f"refused: {r}")
 
+    def show_desktop_border(self) -> None:
+        if self._target is not None or not self.d.has_extension("SHAPE"):
+            raise X11Error("Desktop outline requires X11 SHAPE support.")
+        w, h = self._geometry()
+        edge = self.root.create_window(0, 0, w, h, 0, X.CopyFromParent,
+                                       override_redirect=True, background_pixel=0x2583FF)
+        edge.shape_rectangles(shape.SO.Set, shape.SK.Bounding, X.Unsorted, 0, 0,
+                              [(0, 0, w, 4), (0, h - 4, w, 4), (0, 0, 4, h), (w - 4, 0, 4, h)])
+        edge.shape_rectangles(shape.SO.Set, shape.SK.Input, X.Unsorted, 0, 0, [])
+        self._sync()
+        self._border_size = (w, h)
+        self._border = edge
+        edge.map()
+        self._sync()
+
     def capture(self) -> Image.Image:
         self._require_open()
         self._pump()
         if self._target is None:
             w, h = self._geometry()
+            if self._border:
+                if (w, h) != self._border_size:
+                    raise X11Error("Desktop size changed. Restart Computer Use.")
+                self._border.raise_window()
             img = self._grab(self.root, w, h)
         else:
             self._validate_target()
@@ -898,6 +918,9 @@ class X11:
         if self._target is not None:
             return
         for win in reversed(self.root.query_tree().children):
+            # The outline has a desktop-sized bounding box but no input region.
+            if win == self._border:
+                continue
             a = _try(win.get_attributes)
             if a is None or a.map_state != X.IsViewable:
                 continue

@@ -210,6 +210,28 @@ def test_desktop_capture_is_the_whole_root(stage):
         assert rgb(img, (gx + gw - 5, gy + gh - 5)) == S.YELLOW
 
 
+def test_desktop_outline_preserves_focus_and_pointer_input(stage):
+    p = stage.probe()
+    p.focus()
+    gx, gy, _, _ = p.mapped_geometry()
+    points = [(0, H // 2), (W - 1, H // 2), (W // 2, 0), (W // 2, H - 1)]
+    with desk(stage) as x:
+        x.perform({"kind": "move", **norm(1, H // 2)})
+        child = x.root.query_pointer().child
+        before = x.capture()
+        focus = x.d.get_input_focus().focus
+        x.show_desktop_border()
+        frame = x.capture()
+        assert all(rgb(frame, point) == (37, 131, 255) for point in points)
+        assert x.d.get_input_focus().focus == focus
+        assert x.root.query_pointer().child == child
+        x.perform({"kind": "click", **norm(gx + 50, gy + 40)})
+        assert p.wait_for(("press",))[0]["x"] == 50
+    with desk(stage) as observer:
+        after = observer.capture()
+        assert all(rgb(after, point) == rgb(before, point) for point in points)
+
+
 def test_desktop_capture_covers_every_monitor():
     with S.Server("2560x800x24") as srv:
         r = srv.run("xrandr", "--setmonitor", "left", "1280/338x800/211+0+0", "screen")
@@ -896,6 +918,7 @@ def test_pointer_actions_on_orbit_windows_are_refused(stage):
     time.sleep(0.2)
     orbit.clear()  # the stage parked the pointer inside it while it was being created
     with desk(stage) as x:
+        x.show_desktop_border()
         for kind in ("move", "click", "doubleClick", "rightClick", "scroll"):
             act = {"kind": kind, **norm(ox + 40, oy + 40)}
             if kind == "scroll":

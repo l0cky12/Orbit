@@ -10,6 +10,12 @@
 4. Check the marked point, text or shortcut before pressing **Allow once**. Stop if Skydocked picked the wrong control. Keyboard actions go to the focused application on the desktop. Shortcuts can start applications, switch workspaces or trigger system actions. Do not approve a request for credentials or a security prompt.
 5. Use **Pause**, **Resume** or **Stop** on the control strip. Desktop input pauses on detected human activity. Use Ctrl+Alt+Escape on X11 or the configured emergency shortcut on Hyprland. For a shared tab, use the page indicator to resume or Chrome's debugger bar to cancel. Start again to change scope.
 
+## Watch the pointer in Chrome
+
+Open Chrome and sign in yourself. For example, ask “Find Alex Lin (alex.lin@example.com) in the test directory and enable that account.” Choose **Entire desktop** to watch the system pointer move. Check the full address and proposed change before allowing the click, then verify the result in the directory.
+
+On X11 a blue outline marks the outer edge of the shared desktop, including while paused or waiting for approval. It uses X11 SHAPE and covers four pixels at the edges. Stop the session before changing display size. Window, tab and experimental Wayland sessions do not show this outline.
+
 ## Choose the smallest scope that works
 
 | Scope | What Skydocked receives and does | Limits |

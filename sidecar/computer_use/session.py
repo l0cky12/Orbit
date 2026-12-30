@@ -78,7 +78,7 @@ def setup(draft, selection):
             except (ImportError, RuntimeError) as problem:
                 hint.set_text(str(problem))
         elif chosen == "tab":
-            hint.set_text("Click the extension in the intended tab before starting.")
+            hint.set_text("Click the extension in the intended tab before starting. Choose Entire desktop to watch the system pointer move in Chrome.")
         else:
             hint.set_text("Skydocked can move the pointer and type in any app. Ctrl+Alt+Escape stops desktop control.")
         ready()
@@ -132,6 +132,8 @@ class Monitor:
         self.parent = os.getppid()
         self.state = "active"
         self.tab_paused = False
+        if scope == "desktop" and hasattr(backend, "show_desktop_border"):
+            backend.show_desktop_border()
         self.window = Gtk.Window(title="Skydocked Computer Use")
         self.window.set_keep_above(True)
         self.window.set_accept_focus(False)
