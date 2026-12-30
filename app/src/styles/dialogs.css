@@ -57,14 +57,6 @@
 .dialog-manage { width: 480px; }
 .dialog-manage form { max-height: calc(100vh - 100px); padding: 0 17px 14px; overflow-y: auto; scrollbar-width: none; }
 .dialog-manage .field { margin-bottom: 14px; }
-.app-switches { border: 1px solid var(--menu-separator); border-radius: 13px; background: var(--menu); list-style: none; }
-.app-switches li { display: flex; align-items: center; gap: 12px; margin: 0 14px; padding: 9px 0; }
-.app-switches li + li { border-top: 1px solid var(--menu-separator); }
-.app-switches li > span { flex: 1; }
-.app-switches b, .app-switches small { display: block; }
-.app-switches b { font-weight: var(--weight-medium); }
-.app-switches small { color: var(--text-faint); font-size: var(--small-size); line-height: var(--small-line); }
-.app-switches .icon { color: var(--text-soft); }
 
 .dialog-file { width: 760px; }
 .file-head { padding: 13px 60px 12px 22px; border-bottom: 1px solid var(--dialog-border); }
@@ -376,43 +368,6 @@ button.memory-source:hover { text-decoration: underline; }
 }
 
 .form-trouble { margin-top: 8px; color: var(--danger); font-size: var(--label-size); }
-
-.dialog.bot-manager {
-  width: 100%; height: 100%; max-width: none; max-height: none; border: 0; border-radius: 0;
-}
-.bot-manager form {
-  height: 100%; overflow-y: auto; scrollbar-width: thin;
-  padding: 0 max(16px, (100% - 864px) / 2) 40px;
-  background: linear-gradient(46deg, transparent 18%, #ffffff20 20%, transparent 22%),
-    linear-gradient(115deg, #292929, #101010 40%, #292929);
-  background-size: 100% 125px; background-repeat: no-repeat; background-attachment: local;
-}
-.bot-manager .dialog-close, .bot-share {
-  position: absolute; top: 12px; right: 16px; background: var(--menu); border: 1px solid var(--panel-border);
-}
-.bot-manager .bot-share { right: 56px; height: 32px; }
-.bot-profile { padding: 94px 12px 18px; }
-.bot-profile input { display: block; width: 100%; margin: 6px 0; font-size: 26px; font-weight: var(--weight-medium); background: transparent; }
-.bot-profile > span, .bot-heading, .bot-card, .bot-list button { display: flex; align-items: center; gap: 8px; }
-.bot-profile > span, .bot-heading, .bot-tabs, .bot-more, .bot-list p, .bot-manager small { color: var(--text-soft); }
-.bot-tabs button { padding: 6px 14px; border-radius: 30px; }
-.bot-tabs button[aria-pressed=true], .bot-tabs button:hover { color: var(--text); background: var(--menu-hover); }
-.bot-heading, .bot-manager .field > span:first-child { margin: 26px 12px 12px; padding: 0; font-size: var(--label-size); justify-content: space-between; }
-.bot-heading button:hover, .bot-more:hover { color: var(--text); text-decoration: underline; }
-.bot-card, .bot-list, .bot-blocks, .bot-manager textarea {
-  width: 100%; background: var(--menu); border: 1px solid var(--panel-border); border-radius: 16px; overflow-wrap: anywhere;
-}
-.bot-card, .bot-blocks, .bot-list button, .bot-list p { padding: 12px 14px; min-height: 56px; text-align: left; }
-.bot-card { justify-content: space-between; }
-.bot-list { overflow: hidden; }
-.bot-list p { text-align: center; }
-.bot-list button { width: 100%; gap: 14px; }
-.bot-list svg { flex: none; color: var(--text-soft); }
-.bot-list button:hover, button.bot-card:hover { background: var(--menu-hover); }
-.bot-manager small { display: block; margin-top: 3px; font-size: var(--label-size); }
-.bot-more { margin: 12px; text-decoration: underline; }
-.bot-blocks .app-switches { margin-top: 10px; }
-.bot-manager .dialog-actions { max-width: 240px; margin-left: auto; }
 
 .picture-picker, .picture-prompt { display: grid; gap: 10px; }
 .picture-options { display: flex; flex-wrap: wrap; gap: 6px; }

@@ -9,7 +9,8 @@ import { useCapture } from "../../ui/capture";
 import { isNative } from "../../native/bridge";
 import { botComputers, mode, useView, useWorld, view } from "../../ui/session";
 import { cssVars } from "../Avatar";
-import { askRoutine, useManage } from "../dialogs/bot-dialogs";
+import { openBotSettings } from "../bot-settings/BotSettings";
+import { askRoutine } from "../dialogs/bot-dialogs";
 import { openComputer } from "../dialogs/computer";
 import { Icon } from "../Icon";
 import { useOpenMeetings } from "../meetings/Meetings";
@@ -173,7 +174,7 @@ export function Activity({ bot }: { bot: Bot }) {
   const hidden = useView((v) => v.hiddenSuggestions.includes(bot.id));
   const quiet = useCapture((c) => c.quiet);
   const place = useStore(botComputers, ({ places }) => places[bot.id]);
-  const manage = useManage(bot, "knowledge");
+  const editAbout = () => openBotSettings(bot, "profile");
   const suggested = !hidden && bot.suggestions.some(({ label }) => label === "Create a routine");
   return (
     <>
@@ -222,13 +223,13 @@ export function Activity({ bot }: { bot: Bot }) {
               title="About"
               aside={
                 !quiet && (
-                  <button data-action="manage" onClick={manage}>
+                  <button data-action="manage" onClick={editAbout}>
                     Edit
                   </button>
                 )
               }
             >
-              <p className="about" id="about" data-action="edit-about" onClick={manage}>
+              <p className="about" id="about" data-action="edit-about" onClick={editAbout}>
                 {bot.about}
               </p>
             </Section>
