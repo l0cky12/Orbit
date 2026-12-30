@@ -6,7 +6,7 @@ import type { ModelChoice } from "../core/providers/types";
 import type { RoomPlace, SidebarLayout } from "../core/arrangement";
 import type { Color } from "../core/types";
 import { parseCleanup, type Cleanup } from "../core/voice/cleanup";
-import type { CallMode } from "../core/voice/call";
+import type { CallMode, CallStatus } from "../core/voice/call";
 import { parseVoice, type VoiceConfig } from "../core/voice/config";
 import { SPEECH_PROVIDERS, type SpeechProvider } from "../core/voice/read-aloud";
 import { VOICE_SOURCES, type VoiceSource } from "../core/voice/voices";
@@ -115,10 +115,16 @@ export interface View extends SavedView {
   readonly replyTo: string | null;
   readonly recording: "simulated" | DictationPhase | "cleaning" | null;
   readonly voiceChat: { readonly botId: string; readonly mode: CallMode; readonly speech: SpeechProvider } | null;
-  readonly callStatus: string;
+  readonly callStatus: CallStatus | "";
   readonly voiceMuted: boolean;
+  /** The call fills the chat of its Bot. Otherwise it is a pill. */
+  readonly callOpen: boolean;
+  /** When the Bot began to listen, in milliseconds since 1970. */
+  readonly callSince: number | null;
   readonly reading: { readonly id: string; readonly paused: boolean; readonly started: boolean } | null;
 }
+
+export const NO_CALL = { voiceChat: null, callStatus: "", voiceMuted: false, callOpen: false, callSince: null } as const;
 
 export const firstView: SavedView = {
   theme: "dark",

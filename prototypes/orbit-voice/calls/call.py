@@ -3,7 +3,7 @@ import array, json, os, subprocess, time
 from pathlib import Path
 
 home, lab = Path.home(), Path(os.environ["LAB"])
-CALL, START = (1142, 781), (732, 494)
+CALL, START, END = (1142, 781), (732, 494), (936, 30)
 LOUD = 500
 
 
@@ -148,7 +148,8 @@ def is_blue(point):
     return blue > 120 and blue > red + 60
 
 
-BUTTON = (1131, 781)  # Beside the icon of the call button: blue before a call, and the red end button during one.
+BUTTON = (1131, 781)  # Beside the icon of the call button, which is blue before a call.
+END_FILL = (926, 30)  # Beside the icon of the red end button in the island.
 
 
 def begin(ready=3, *, recordings):
@@ -161,6 +162,6 @@ def begin(ready=3, *, recordings):
     if not os.environ.get("OFFLINE_MODEL"):
         until("the question before the call", lambda: min(pixel((660, 494))) > 200)
         click(START)
-    until("the call to start", lambda: pixel(BUTTON)[0] > 150)
+    until("the call to start", lambda: pixel(END_FILL)[0] > 150)
     time.sleep(ready)
     shot("call")

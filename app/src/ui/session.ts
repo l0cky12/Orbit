@@ -15,7 +15,7 @@ import { createHomeSync, type HomeStatus } from "../native/home";
 import { createRoutineSuggestions } from "../native/routine-suggestions";
 import { announce, toast } from "./overlay-state";
 import { params, showsSample } from "./params";
-import { firstView, freshChat, parseView, savedPart, SELECTORS, THEMES, type SavedView, type View } from "./state";
+import { firstView, freshChat, NO_CALL, parseView, savedPart, SELECTORS, THEMES, type SavedView, type View } from "./state";
 
 const TROUBLE = {
   unreadable: "Saved data could not be read. Skydocked started over and kept the old copy.",
@@ -199,9 +199,7 @@ const keepMaple = isNative && isMainWindow && !savedView.prefs.voicePack &&
 export const view = createStore<View>({
   ...savedView,
   ...freshChat,
-  voiceChat: null,
-  callStatus: "",
-  voiceMuted: false,
+  ...NO_CALL,
   theme: THEMES.find((theme) => theme === params.theme) ?? savedView.theme,
   // Without a choice, the main window of the desktop app starts on the default Bot, once the Bots are known.
   selected: params.bot ?? (isNative && isMainWindow && params.point === null ? "" : savedView.selected),

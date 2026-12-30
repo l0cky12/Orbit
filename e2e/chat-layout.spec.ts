@@ -109,9 +109,11 @@ test("room and page layout rules follow the active pane", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 650 });
   await page.getByRole("button", { name: "Start voice chat" }).click();
   const end = page.getByRole("button", { name: "End voice chat" });
+  // The call stays between the header of the page, which is 60px high, and the message field.
   const dock = await page.locator("#dock").boundingBox();
-  const button = await end.boundingBox();
-  expect(button!.y).toBeGreaterThan(dock!.y + dock!.height);
+  const call = await page.getByRole("group", { name: /^Call with/ }).boundingBox();
+  expect(call!.y).toBeGreaterThanOrEqual(60);
+  expect(call!.y + call!.height).toBeLessThan(dock!.y);
   await end.click();
   await page.locator(".page-panel").evaluate((el) => el.remove());
   await expect(chat).toBeVisible();

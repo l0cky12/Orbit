@@ -47,6 +47,9 @@ export interface CallTurn {
 }
 export type CallReport = { readonly state: "ready"; readonly text: string } | { readonly state: "writing" } | { readonly state: "failed"; readonly reason: string };
 
+/** What a call is doing, in the words that the user reads. */
+export type CallStatus = "Connecting" | "Listening" | "Hearing you" | "Thinking" | "Speaking" | "Review in chat";
+
 export interface CallVoice {
   say(sentences: readonly string[]): void;
   pause(): void;
@@ -63,7 +66,7 @@ export interface CallVoice {
 interface CallIO {
   readonly voice: CallVoice;
   send(turn: CallTurn): Promise<void>;
-  status(label: string): void;
+  status(label: CallStatus): void;
   hangUp(): void;
   fail(error: unknown): void;
 }
@@ -101,7 +104,7 @@ export function conversation({ voice, send, status, hangUp, fail: report }: Call
       timer = setTimeout(() => fail(new Error("The bot stopped responding. Check the conversation before trying again.")), ANSWERS_WITHIN_MS);
     }
   }
-  const label = () => {
+  const label = (): CallStatus => {
     const states = [turn?.state, owner?.state];
     if (hearing) return "Hearing you";
     if (turn?.state === "waiting") return "Review in chat";
