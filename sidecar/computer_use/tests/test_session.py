@@ -11,6 +11,13 @@ from test_x11_support import Server, tools_available
 
 @unittest.skipUnless(tools_available(), "needs Xvfb, Openbox and xdotool")
 class SessionTest(unittest.TestCase):
+    def test_wayland_direct_start_never_takes_over_the_shared_mouse(self):
+        from unittest.mock import patch
+        from computer_use.session import setup
+        with patch.dict(os.environ, WAYLAND_DISPLAY="wayland-test"):
+            with self.assertRaisesRegex(RuntimeError, "separate pointer"):
+                setup("Play and pause", {}, direct_desktop=True)
+
     def test_review_perform_verify_and_stop(self):
         self.exercise("900x740x24")
 

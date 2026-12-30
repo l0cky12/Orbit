@@ -98,5 +98,6 @@ const SOURCES: &[(&str, &str)] = &[
     ("wl_portal.py", include_str!("../../sidecar/computer_use/wl_portal.py")),
     ("wl_protocols.py", include_str!("../../sidecar/computer_use/wl_protocols.py")),
     ("wl_wire.py", include_str!("../../sidecar/computer_use/wl_wire.py")),
+    ("x11_pointer.py", include_str!("../../sidecar/computer_use/x11_pointer.py")),
     ("x11.py", include_str!("../../sidecar/computer_use/x11.py")),
 ];

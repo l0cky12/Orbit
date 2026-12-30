@@ -9,7 +9,7 @@
 Everything runs on the caller's thread. There are no helper threads.
 
 Desktop scope
-    Real input through XTEST on the real pointer and keyboard: smooth pointer moves, clicks,
+    XTEST input on a separate master pointer and the shared keyboard: smooth pointer moves, clicks,
     drags, scroll ticks, typed text and key chords. The capture is the whole root window, so
     it covers every monitor.
 
@@ -72,6 +72,11 @@ from Xlib import X, XK, Xatom, error as xerror, protocol
 from Xlib import display as xdisplay
 from Xlib.ext import composite as xcomposite
 from Xlib.ext import shape, xinput, xtest
+
+if __package__:
+    from .x11_pointer import Pointer
+else:
+    from x11_pointer import Pointer
 
 __all__ = ["X11", "X11Error", "X11Interrupted", "windows"]
 
@@ -469,6 +474,7 @@ class X11:
         self._redirected = False
         self._shot: Optional[tuple[int, int]] = None
         self._target = None
+        self._pointer = None
         self._border = None
         self._fingerprint: Optional[tuple] = None
         self._expect_xy: Optional[tuple[int, int]] = None
@@ -538,6 +544,9 @@ class X11:
         self._down_keys = self._keys_down()
         if self._target is None:
             p = self.root.query_pointer()
+            self._user_xy = (p.root_x, p.root_y)
+            if self._pointer:
+                p = self._pointer.root.query_pointer()
             self._expect_xy = (p.root_x, p.root_y)
 
     def _keys_down(self) -> set[int]:
@@ -577,11 +586,13 @@ class X11:
         if ev.evtype not in (_RAW_KEY_PRESS, _RAW_KEY_RELEASE, _RAW_BUTTON_PRESS,
                              _RAW_BUTTON_RELEASE, _RAW_MOTION):
             return
-        _dev, _t, detail, source, _n, _flags = struct.unpack_from("=HIIHHI", bytes(ev.data))
+        device, _t, detail, source, _n, _flags = struct.unpack_from("=HIIHHI", bytes(ev.data))
         if source not in self._xtest_ids:
             self._refresh_devices()
         injected = source in self._xtest_ids
         et = ev.evtype
+        if self._pointer and et in (_RAW_MOTION, _RAW_BUTTON_PRESS, _RAW_BUTTON_RELEASE):
+            injected = injected and device == self._pointer.device
         if injected and et != _RAW_MOTION and self._expected[(et, detail)] > 0:
             self._expected[(et, detail)] -= 1
             return
@@ -645,6 +656,10 @@ class X11:
         if self._target is not None or self._expect_xy is None:
             return
         p = self.root.query_pointer()
+        if self._pointer:
+            if (p.root_x, p.root_y) != self._user_xy:
+                self._pause = True
+            p = self._pointer.root.query_pointer()
         ex, ey = self._expect_xy
         if abs(p.root_x - ex) > POINTER_TOLERANCE or abs(p.root_y - ey) > POINTER_TOLERANCE:
             self._pause = True
@@ -719,6 +734,8 @@ class X11:
                 self.d.close()
             except Exception:
                 pass
+            if self._pointer:
+                self._pointer.close()
 
     def _require_open(self) -> None:
         if not self._open:
@@ -746,6 +763,13 @@ class X11:
         r = self.prot.reason(win, self.root)
         if r:
             raise X11Error(f"refused: {r}")
+
+    def _start_pointer(self):
+        if self._pointer is None:
+            self._pointer = Pointer(self.d.get_display_name(), self._on_error)
+            p = self._pointer.root.query_pointer()
+            self._expect_xy = (p.root_x, p.root_y)
+            self._sync()
 
     def show_desktop_border(self) -> None:
         if self._target is not None or not self.d.has_extension("SHAPE"):
@@ -806,6 +830,8 @@ class X11:
                 elif (w, h) != self._border_size:
                     self._resize_border(w, h)
                 self._border.raise_window()
+            if self._pointer:
+                self._pointer.style()
             img = self._grab(self.root, w, h)
         else:
             self._validate_target()
@@ -969,21 +995,43 @@ class X11:
                     raise X11Error(f"refused: pointer target is protected ({r})")
                 return
 
-    def _guard_pointer_now(self) -> None:
+    def _guard_pointer_now(self, *, keyboard=False):
         if self._target is not None:
             return
-        child = self.root.query_pointer().child
+        root = self.root if keyboard else self._pointer.root
+        child = root.query_pointer().child
         if child:
             r = self.prot.reason(child, self.root)
             if r:
                 raise X11Error(f"refused: window under the pointer is protected ({r})")
+        return child
+
+    def _activate(self, top):
+        # Some window managers implement click-to-focus only for the primary pointer.
+        active = self.atoms("_NET_ACTIVE_WINDOW")
+        current = _prop(self.root, active, Xatom.WINDOW)
+        if not current or top.get_attributes().override_redirect:
+            return
+        for win in [top, *_clients_in(top, self.atoms)]:
+            if _prop(win, self.atoms("WM_STATE")) is None:
+                continue
+            if win.id != current[0]:
+                event = protocol.event.ClientMessage(window=win.id, client_type=active,
+                                                     data=(32, [2, X.CurrentTime, 0, 0, 0]))
+                self.root.send_event(event, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+                self._sync()
+                self._check()
+                child = self._guard_pointer_now()
+                if not child or child.id != top.id:
+                    raise X11Error("Window changed while focusing the pointer target.")
+            break
 
     def _guard_focus(self) -> None:
         if self._target is not None:
             return
         focus = self.d.get_input_focus().focus
         if focus == X.PointerRoot:
-            return self._guard_pointer_now()
+            return self._guard_pointer_now(keyboard=True)
         if isinstance(focus, int) or focus.id == self.root.id:
             return
         r = self.prot.reason(focus, self.root)
@@ -1001,13 +1049,16 @@ class X11:
             self._expected[(_RAW_BUTTON_PRESS, detail)] += 1
         elif etype == X.ButtonRelease:
             self._expected[(_RAW_BUTTON_RELEASE, detail)] += 1
-        xtest.fake_input(self.d, etype, detail, X.CurrentTime,
-                         self.root if etype == X.MotionNotify else X.NONE, x, y)
+        if etype in (X.KeyPress, X.KeyRelease):
+            xtest.fake_input(self.d, etype, detail)
+        else:
+            self._pointer.send(etype, detail, x, y)
 
     def _move(self, x: int, y: int, drag: bool = False) -> None:
         if self._target is not None:
             return self._send_pointer_move(x, y, drag)
-        p = self.root.query_pointer()
+        self._start_pointer()
+        p = self._pointer.root.query_pointer()
         sx, sy = p.root_x, p.root_y
         self._check()
         dist = math.hypot(x - sx, y - sy)
@@ -1018,7 +1069,6 @@ class X11:
             e = t * t * (3 - 2 * t)
             nx, ny = round(sx + (x - sx) * e), round(sy + (y - sy) * e)
             self._xtest(X.MotionNotify, 0, nx, ny)
-            self.d.flush()
             self._expect_xy = (nx, ny)
             if steps > 1:
                 time.sleep(STEP_SECONDS)
@@ -1029,7 +1079,9 @@ class X11:
         self._check()
         if self._target is not None:
             return self._send_button(button, True)
-        self._guard_pointer_now()
+        child = self._guard_pointer_now()
+        if button == 1 and child:
+            self._activate(child)
         self._held_buttons.append(button)
         self._xtest(X.ButtonPress, button)
         self._sync()

@@ -297,7 +297,14 @@ def test_desktop_pointer_actions_reach_the_app(stage):
         press, release = p.wait_for(("press", "release"), 2)
         assert (press["b"], press["x"], press["y"], press["sent"]) == (1, 50, 40, False)
         assert (release["b"], release["x"], release["y"]) == (1, 50, 40)
-        assert S.pointer_state(stage)["x"] == gx + 50 and S.pointer_state(stage)["y"] == gy + 40
+        state = S.pointer_state(stage)
+        assert (state["x"], state["y"]) == (640, 400)
+        x._pointer.d.xfixes_query_version()
+        sprite = x._pointer.d.xfixes_get_cursor_image(x._pointer.root)
+        assert (sprite.x, sprite.y) == (gx + 50, gy + 40)
+        assert 0xFF8234FF in sprite.cursor_image
+        x.d.xfixes_query_version()
+        assert 0xFF8234FF not in x.d.xfixes_get_cursor_image(x.root).cursor_image
 
         p.clear()
         x.perform({"kind": "rightClick", **norm(gx + 60, gy + 70)})
@@ -331,9 +338,8 @@ def test_desktop_pointer_actions_reach_the_app(stage):
 def test_desktop_pointer_moves_smoothly_and_visibly(stage):
     p = stage.probe()
     gx, gy, gw, gh = p.mapped_geometry()
-    stage.run("xdotool", "mousemove", str(gx + 5), str(gy + 5))
-    time.sleep(0.2)
     with desk(stage) as x:
+        x.perform({"kind": "move", **norm(gx + 5, gy + 5)})
         p.clear()
         start = time.monotonic()
         x.perform({"kind": "move", **norm(gx + gw - 10, gy + gh - 10)})
@@ -347,7 +353,34 @@ def test_desktop_pointer_moves_smoothly_and_visibly(stage):
     assert times[-1] - times[0] > 0.08  # spread over time, not one jump
     steps = [b - a for a, b in zip(xs, xs[1:])]
     assert max(steps) < (gw - 15) / 2  # no single teleport covers half the distance
-    assert S.pointer_state(stage)["x"] == gx + gw - 10
+    assert S.pointer_state(stage)["x"] == 640
+
+
+def test_pointer_loss_never_redirects_input_to_user(stage):
+    before = S.pointer_state(stage)
+    with desk(stage) as x:
+        x.perform({"kind": "move", **norm(640, 400)})
+        x._pointer.owner.stdin.close()
+        x._pointer.owner.wait(timeout=3)
+        with pytest.raises(RuntimeError, match="lost its separate pointer"):
+            x.perform({"kind": "click", **norm(200, 300)})
+    assert S.pointer_state(stage) == before
+
+
+def test_pointer_removed_after_supervisor_is_killed(stage):
+    with desk(stage) as observer:
+        def devices():
+            return {d.name for d in observer.d.xinput_query_device(x11.xinput.AllDevices).devices}
+
+        before = devices()
+        script = ("import sys, time; sys.path.insert(0, sys.argv[1]); from x11 import X11; "
+                  "x = X11(); x.perform(dict(kind='move', x=.5, y=.5)); print('ready', flush=True); time.sleep(10)")
+        child = stage.spawn(sys.executable, "-c", script, str(S.PARENT), stdout=subprocess.PIPE)
+        assert child.stdout.readline() == b"ready\n"
+        assert any(name.startswith("Skydocked-") for name in devices() - before)
+        child.kill()
+        child.wait(timeout=3)
+        stage._wait(lambda: devices() == before, timeout=3)
 
 
 def test_desktop_type_text_with_shift_symbols_and_unicode(stage):
@@ -731,7 +764,7 @@ def test_physical_style_input_pauses_even_while_idle_and_reset_resumes(stage):
         assert x.interrupted() is None
         x.perform({"kind": "click", "x": 0.5, "y": 0.5})
         assert x.interrupted() is None
-        for foreign in (["key", "a"], ["click", "1"], ["click", "4"]):
+        for foreign in (["mousemove", "700", "400"], ["key", "a"], ["click", "1"], ["click", "4"]):
             stage.run("xdotool", *foreign)
             time.sleep(0.2)
             assert x.interrupted() == "pause", foreign

@@ -6,23 +6,25 @@
 
 1. Use a local Bot in the Linux app. Pick a model that accepts images and can locate controls. The tested model is Ollama `qwen2.5vl:3b`. Other configured providers use Skydocked's existing image adapters. An adapter accepting an image does not guarantee that the model understands it. Text-only models are unsuitable.
 2. Close private content on every monitor. Type a task of up to 2,000 characters in chat without attachments. Leave the application you want to control open behind Skydocked.
-3. In the **+** menu, check the selected model and choose **Start Computer Use**. Skydocked hides its main window and starts controlling the entire desktop immediately. There is no setup dialog or per-input prompt. The draft stays unsent. The main window returns when the session ends.
+3. On X11, in the **+** menu, check the selected model and choose **Start Computer Use**. Skydocked hides its main window and starts controlling the entire desktop immediately. There is no setup dialog or per-input prompt. The draft stays unsent. The main window returns when the session ends.
 4. For a narrower scope or input review, go to **Settings → Computer Use → Open Computer Use** instead. Choose a shared Chrome tab or a compatible X11 window and press **Start session**, or select **Entire desktop** and press **Start with review**. Check the point, text or shortcut before pressing **Allow once**. Do not approve requests for credentials or security prompts.
 5. Use **Pause**, **Resume** or **Stop** on the control strip. Desktop input pauses on detected human activity. Use Ctrl+Alt+Escape on X11 or the configured emergency shortcut on Hyprland. For a shared tab, use the page indicator to resume or Chrome's debugger bar to cancel. Start again to change scope.
 
 ## Hands-free desktop control
 
-The composer action and the **Start hands-free** option in Settings both authorize clicks, typing and shortcuts in any app for this session. The control strip shows a blue light and **Hands-free**. On X11 it sits near the bottom center of the primary display, clear of the browser toolbar. The bot can make changes without another prompt, including sending a message or changing an account. Stay nearby. Use **Start with review** for sensitive tasks.
+On X11, the composer action and the **Start hands-free** option in Settings both authorize clicks, typing and shortcuts in any app for this session. The control strip shows a blue light and **Hands-free**. It sits near the bottom center of the primary display, clear of the browser toolbar. The bot can make changes without another prompt, including sending a message or changing an account. Stay nearby. Use **Start with review** for sensitive tasks.
 
-Moving the mouse or typing pauses control when detected. The light turns amber and **Paused** appears. The pause and play icons stay in place. Select the play icon to **Resume** after a fresh observation. **Stop** ends permission. Each new session requires a new choice. Window and tab sessions always require review.
+A purple arrow with a white outline appears on the first pointer action. Skydocked creates a second XInput2 master pointer, so your mouse stays where you left it. Keyboard focus is shared. The bot can bring a different app to the front. Chrome can change the shape of your stationary pointer while the bot hovers over a link. If X11 cannot create or keep the separate pointer, pointer input fails without taking over yours. Stop removes the extra pointer.
+
+Moving your mouse or typing pauses control when detected. The light turns amber and **Paused** appears. The pause and play icons stay in place. Select the play icon to **Resume** after a fresh observation. **Stop** ends permission. Each new session requires a new choice. Window and tab sessions always require review.
 
 [Watch the direct start in Chrome](directory/hands-free.mp4) or inspect [the composer action](directory/start.png), [the enabled account](directory/hands-free.png), [paused controls](directory/paused.png) and [the result after reload](directory/verified.png).
 
-The recording uses the built React composer and the real Python supervisor in Chrome for Testing on Xvfb. A test bridge forwards the draft, model selection and desktop flag, hides the test window and restores it at the end. A script proposes the two clicks. The X11 pointer operates the disposable directory without a setup or approval dialog. The test clicks Pause, Resume and Stop on the strip. After a reload, Alex Lin is enabled and Alex Lee remains disabled. The recording uses no packaged Tauri app, live model or directory service.
+The recording uses the built React composer and the real Python supervisor in Chrome for Testing on Xvfb. A test bridge forwards the draft, model selection and desktop flag, hides the test window and restores it at the end. A script proposes the two clicks. The recorder reads both cursor images and their positions from XFixes. The purple pointer clicks at (1010, 544) and (1006, 662) while the regular pointer stays at (410, 587). The test clicks Pause, Resume and Stop on the strip. After a reload, Alex Lin is enabled and Alex Lee remains disabled. The recording uses no packaged Tauri app, live model or directory service.
 
 ## Watch the pointer in Chrome
 
-Open Chrome and sign in yourself. For example, ask “Find Alex Lin (alex.lin@example.com) in the test directory and enable that account.” Use desktop control to watch the system pointer move. To inspect each proposed click first, choose **Start with review** in Settings. Verify the full address and final state in the directory.
+Open Chrome and sign in yourself. For example, ask “Find Alex Lin (alex.lin@example.com) in the test directory and enable that account.” Use X11 desktop control to watch the purple pointer move. To inspect each proposed click first, choose **Start with review** in Settings. Verify the full address and final state in the directory.
 
 On X11 a blue outline marks the outer edge of the shared desktop, including while paused or waiting for approval. On a composited X11 desktop, the blue edge fades to transparent within 24 pixels. Without transparency, it uses a six-pixel strip. Clicks pass through the outline. A popup can cover part of the outline until the next screenshot. Window, tab and experimental Wayland sessions do not show this outline.
 
@@ -38,8 +40,8 @@ To repeat the task, open [the disposable directory](directory/directory.html) fr
 | --- | --- | --- |
 | Chrome tab | The extension attaches to the tab chosen with its toolbar button. It sends viewport JPEGs and dispatches browser input in the tab. | The system pointer stays free. Other tabs are outside the share. Leaving the origin or disconnecting revokes it. No browser UI, file pickers or clipboard shortcuts. |
 | X11 window | XComposite reads the window. Targeted X events stay inside its window tree. | Some toolkits ignore synthetic events. GTK and Qt controls that require XInput2 can refuse clicks. Separate dialogs are outside the target. No global input fallback. |
-| X11 desktop | Root-window screenshots cover all monitors. XTEST moves the pointer and types. AT-SPI can add names and positions of visible controls in the active window. | A desktop session can affect any app. Use a 24 or 32 bit display with XInput2, XTEST and SHAPE. Leave fullscreen if it covers the controls. |
-| Hyprland desktop, experimental | Compositor capture, virtual pointer and virtual keyboard. The stop shortcut must pass a self-test. | No isolated window mode. Idle notification cannot distinguish every physical key during a short input burst. Other compositors without the required protocols and stop channel refuse to start. |
+| X11 desktop | Root-window screenshots cover all monitors. XTEST moves the separate purple pointer and types on the shared keyboard. AT-SPI can add names and positions of visible controls in the active window. | A desktop session can affect any app. Use a 24 or 32 bit display with XInput2 master device creation, XTEST and SHAPE. Leave fullscreen if it covers the controls. |
+| Hyprland desktop, experimental | Reviewed input only. The compositor’s virtual pointer moves your regular cursor. Hands-free start is unavailable on Wayland. The stop shortcut must pass a self-test. | No isolated window mode. Idle notification cannot distinguish every physical key during a short input burst. Other compositors without the required protocols and stop channel refuse to start. |
 
 A window or tab restricts input and capture. The application can still act on that input, including saving files or opening links. The extension's socket trusts processes running as your Linux user. Only use it on a trusted account.
 
@@ -59,7 +61,7 @@ See [Wayland setup and limitations](../../sidecar/computer_use/WAYLAND.md). Scre
 
 ## What leaves the computer
 
-The local Tauri main window launches one Python controller. Only the controller can operate the input backend. A remote Bot, a routine or a call to the planning endpoint cannot start it. The controller exchanges messages with the desktop process over pipes. The local agent service asks the selected model for one action with tools disabled. It validates the response before passing the proposal back.
+The local Tauri main window launches one Python controller. On X11 a helper creates the temporary pointer and removes it when the controller disconnects. Only the controller can operate the input backend. A remote Bot, a routine or a call to the planning endpoint cannot start it. The controller exchanges messages with the desktop process over pipes. The local agent service asks the selected model for one action with tools disabled. It validates the response before passing the proposal back.
 
 The model receives the goal, screenshot, accessible control labels when available, and up to 12 recent action descriptions including typed text. Hosted providers receive that data and may retain it. Skydocked does not add it to a conversation or a persistent action log. CLI providers can stage an image in a temporary file. The provider's own logging rules still apply.
 

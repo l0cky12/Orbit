@@ -21,7 +21,11 @@ def emit(event, **fields):
 
 
 def setup(draft, selection, direct_desktop=False):
+    wayland = bool(os.getenv("WAYLAND_DISPLAY"))
     if direct_desktop is True:
+        if wayland:
+            raise RuntimeError("Hands-free control requires a separate pointer on X11. "
+                               "On Wayland, open Computer Use in Settings for reviewed input.")
         if not draft.strip() or len(draft) > 2000:
             raise ValueError("Type a task of up to 2,000 characters in the chat first.")
         return draft.strip(), "desktop", None, True
@@ -71,13 +75,13 @@ def setup(draft, selection, direct_desktop=False):
 
     def choose(*_):
         chosen = scope.get_active_id()
-        hands_free.set_visible(chosen == "desktop")
+        hands_free.set_visible(chosen == "desktop" and not wayland)
         start.set_label("Start with review" if chosen == "desktop" else "Start session")
         target.remove_all()
         target.set_visible(chosen == "window")
         if chosen == "window":
             try:
-                if os.getenv("WAYLAND_DISPLAY"):
+                if wayland:
                     raise RuntimeError("Window isolation is unavailable on Wayland.")
                 from .x11 import windows
                 for window in windows():
@@ -86,9 +90,12 @@ def setup(draft, selection, direct_desktop=False):
             except (ImportError, RuntimeError) as problem:
                 hint.set_text(str(problem))
         elif chosen == "tab":
-            hint.set_text("Click the extension in the intended tab before starting. Choose Entire desktop to watch the system pointer move in Chrome.")
+            hint.set_text("Click the extension in the intended tab before starting. Tab input leaves your mouse in place.")
+        elif wayland:
+            hint.set_text("On Wayland, desktop control moves your mouse. You approve each input.")
         else:
-            hint.set_text("With review, you approve each input. Hands-free lets Skydocked click and type "
+            hint.set_text("Skydocked uses a separate purple pointer. With review, you approve each input. "
+                          "Hands-free lets Skydocked click and type "
                           "in any app without asking again this session. Stay nearby. Ctrl+Alt+Escape stops control.")
         ready()
 
@@ -100,7 +107,7 @@ def setup(draft, selection, direct_desktop=False):
     hands_free.hide()
     ready()
     response = dialog.run()
-    automatic = response == Gtk.ResponseType.APPLY and scope.get_active_id() == "desktop"
+    automatic = not wayland and response == Gtk.ResponseType.APPLY and scope.get_active_id() == "desktop"
     if not automatic and response != Gtk.ResponseType.OK:
         raise Stopped()
     result = goal.get_text().strip(), scope.get_active_id(), target.get_active_id(), automatic
