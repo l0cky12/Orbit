@@ -164,6 +164,35 @@ test("silence, muted audio and device loss never send a transcript", (t) => {
   assert.deepEqual(failed, ["microphone disconnected"]);
 });
 
+test("a long silence of the Bot shows as work, and never ends the call", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { speak, update, answer, statuses, failed, voice } = fixture(t);
+  speak("Do deep research on this");
+  t.mock.timers.tick(89_000);
+  assert.equal(statuses.at(-1), "Thinking");
+  t.mock.timers.tick(1_000);
+  assert.equal(statuses.at(-1), "Still working");
+  t.mock.timers.tick(600_000);
+  update("acting");
+  assert.equal(statuses.at(-1), "Thinking");
+  answer("Bell Rock.");
+  assert.deepEqual([failed, voice.said], [[], ["Bell Rock."]]);
+});
+
+test("thanks and goodbye leave work alone, and only new wishes replace it", (t) => {
+  const { speak, sent, voice, answer, end } = fixture(t);
+  speak("Do deep research on this");
+  answer("On it. ");
+  voice.hear();
+  for (const words of ["Thanks.", "Okay, great, thank you! Bye.", "Perfect", "Thanks, bye bye.", "All right, talk to you later."]) speak(words);
+  assert.equal(sent.length, 1);
+  speak("Thanks. Bye. But only the first one", true);
+  assert.deepEqual([sent.length, sent.at(-1).text], [2, "Thanks. Bye. But only the first one"]);
+  end();
+  speak("Thanks.");
+  assert.equal(sent.at(-1).text, "Thanks.");
+});
+
 test("a refused turn is never retried, and a replaced one is not a failure", async (t) => {
   const { sent, speak, failed } = fixture(t);
   speak("one"); speak("two");

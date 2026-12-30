@@ -153,6 +153,33 @@ test("a voice call leaves one line in the chat, and its actions leave no status 
   assert.equal(after.items.length, 3);
 });
 
+test("work from a call shows on the line of the call until its result arrives, and can be stopped there", async () => {
+  const over = { seq: 9, at: at(4), kind: "call_ended", callId: "call-1", startedAt: at(0), endedAt: at(4) };
+  const task = { seq: 10, at: at(4), kind: "call_task", callId: "call-1", turnId: "spoken" };
+  const result = (more) => ({ seq: 20, at: at(9), kind: "call_result", callId: "call-1", turnId: "spoken", status: "completed", reason: "", text: "# Lighthouses", ...more });
+  const line = ({ items }) => items.find(({ id }) => id === "call9");
+  const card = addEvents(emptyChat, asks(3, "w1").map((event) => ({ ...event, turnId: "spoken", task: { call: true } })));
+  const waiting = addEvents(card, [over, task]);
+  assert.equal(waiting.status.label, "Waiting for your approval");
+  const working = addEvents(emptyChat, [over, task]);
+  assert.deepEqual([line(working).working, working.status.label, working.turnId], [true, "Working on your call", "spoken"]);
+  const done = addEvents(working, [result()]);
+  assert.deepEqual([line(done).working, done.status, done.turnId], [false, null, null]);
+  assert.deepEqual(done.items.at(-1), { id: "t20", kind: "text", from: "bot", md: "# Lighthouses" });
+  assert.equal(addEvents(working, [result({ text: "" })]).items.length, 1);
+  assert.equal(addEvents(working, [result({ status: "cancelled", text: "" })]).items.at(-1).label, "Stopped");
+  assert.match(addEvents(working, [result({ status: "failed", reason: "no model", text: "" })]).items.at(-1).label, /no model/);
+
+  const { core, bot, calls, news, events, update, turnsEnded } = await openCore();
+  update({ kind: "opening", lastSeq: 0 });
+  events(over, task, { ...task, seq: 11, turnId: "aside" });
+  core.stopForMessage(bot, "call9")();
+  assert.deepEqual(calls.filter(([name]) => name === "stopTurn").map(([, body]) => body), [{ botId: bot, turnId: "spoken" }, { botId: bot, turnId: "aside" }]);
+  events(result());
+  assert.deepEqual(news.at(-1), ["reply", bot, "Lighthouses"]);
+  assert.equal(turnsEnded(), 1);
+});
+
 test("a finished turn becomes a question and an answer", () => {
   const chat = addEvents(emptyChat, [started(2, "Hello"), said(3, "Hi there"), ended(4)]);
   assert.deepEqual(chat.items.map(({ kind, from, md }) => [kind, from, md]), [

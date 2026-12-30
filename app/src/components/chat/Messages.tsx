@@ -133,7 +133,7 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
     case "note":
       return <div className={cx("msg-note", entering)} {...frame}>{item.label}</div>;
     case "event":
-      if (item.callId) return <CallLine item={item} callId={item.callId} className={cx("msg-event", entering)} {...frame} />;
+      if (item.callId) return <CallLine item={item} callId={item.callId} botId={botId} className={cx("msg-event", entering)} {...frame} />;
       return (
         <div className={cx("msg-event", entering)} {...frame}>
           {item.lead} <Icon name={item.icon} size={13} /> <span>{item.detail}</span>

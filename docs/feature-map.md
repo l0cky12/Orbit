@@ -266,6 +266,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Refuse a secret as a dictionary word | `POST /v1/dictionary` | `npx vitest run test/voice.test.ts -t "refuses secrets, empty words and too many words"` |
 | Speak each sentence of a call while the model writes, and keep the words out of the chat | `POST /v1/sessions/:id/voice-calls`, `POST /v1/voice-calls/:call/turns` | `npx vitest run test/voice-calls.test.ts` |
 | Carry a call into later messages and calls, also after a crash or a failed report | `GET /v1/voice-calls/:call/report` | `npx vitest run test/voice-calls.test.ts -t "knows the chat"` |
+| Finish what the caller asked for after the call ends, and give the chat the full result | `POST /v1/voice-calls/:call/end` | `npx vitest run test/voice-calls.test.ts -t "outlives its call"` |
 | Answer a question on a call while a tool runs or an approval card waits | `POST /v1/voice-calls/:call/turns` with `aside` | `npx vitest run test/voice-calls.test.ts -t "never lets a question on the side"` |
 | Check the selected model before starting a voice call | `POST /v1/voice/preflight` | `npx vitest run test/offline-call.test.ts` |
 | Prepare a cleanup while the person dictates | `POST /v1/voice/cleanup/prepare` | `npm run verify:live -- voice` |
@@ -549,6 +550,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Find in the conversation | Ctrl F | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "find counts matches, steps through them and closes"` |
 | Dictate a message | Ctrl D | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |
 | Dictate with the chosen engine | Ctrl D, with a model or a provider chosen in Settings, Voice | `node tools/visual/saving.mjs "a local dictation lands after the words that are already in the composer" "a cancelled local dictation leaves the draft alone, also while it is written" "a local dictation that cannot start or crashes says why and gives the composer back" "Dictate asks for a model until one is chosen"` |
+| Mute the microphone in a call, also while it connects | **Mute** on the call, or Ctrl D | `node --test app/test/call-navigation.test.mjs` |
 | Call a Bot, interrupt it and open the report | Voice button, then **Open** on the call | `node --test app/test/voice-call.test.mjs` |
 | Open a call over the chat, fold it, and take it to other chats and Settings | The island at the top during a call | `npm --prefix e2e test -- voice-call.spec.ts` |
 | Voice chat, simulated in the browser | Voice button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "voice chat starts, mutes and ends"` |

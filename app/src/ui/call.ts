@@ -59,7 +59,8 @@ export function offerCall(bot: Bot) {
     let closed = false;
     let opening = false;
     let ready = false;
-    let changing = false;
+    let muted = false;
+    let telling = Promise.resolve();
     let callId: string | null = null;
     const stop = () => shell.stopVoiceCall(id).catch((error: unknown) => toast(troubleOf(error)));
     const fail = (error: unknown, missingPack = false) => {
@@ -113,16 +114,16 @@ export function offerCall(bot: Bot) {
       callId = null;
       if (ended) shell.endVoiceCall(ended).catch((error: unknown) => toast(troubleOf(error)));
     }
+    /** Counts at once here. The microphone hears of each click in order, or of the last one as soon as it is open. */
     function mute(value: boolean) {
-      if (closed || !ready || changing) return;
-      changing = true;
-      if (value) call.mute(true);
-      shell.muteVoiceCall(id, value).then(() => {
-        if (closed) return;
-        changing = false;
-        call.mute(value);
-        view.set({ voiceMuted: value });
-      }, fail);
+      if (closed) return;
+      muted = value;
+      call.mute(value);
+      view.set({ voiceMuted: value });
+      if (ready) tellMicrophone(value);
+    }
+    function tellMicrophone(value: boolean) {
+      telling = telling.then(() => (closed ? undefined : shell.muteVoiceCall(id, value))).catch(fail);
     }
 
     async function connect() {
@@ -155,6 +156,7 @@ export function offerCall(bot: Bot) {
       const echoCancelled = await shell.startVoiceCall(id, engine, voice.microphones.map(({ id }) => id), call.input, heard);
       if (closed) return stop();
       ready = true;
+      if (muted) tellMicrophone(true);
       view.set({ callSince: Date.now() });
       status("Listening");
       if (!echoCancelled) toast("Echo cancellation is unavailable. Use headphones for this call.");
@@ -177,7 +179,7 @@ export function offerCall(bot: Bot) {
   ask({
     title: "Call " + bot.name + "?",
     text: "Audio goes to " + recognition + ". Your conversation goes to " + (model ? model.provider + " (" + model.model + ")" : "the configured bot provider")
-      + ". It includes this chat and earlier calls. The call stays out of the chat, and a report of it is saved for the bot. " + spoken.name + " (" + sourceNames[spoken.source] + ") reads the replies."
+      + ". It includes this chat and earlier calls. The call stays out of the chat, and a report of it is saved for the bot. If the bot still works when you hang up, its answer comes in the chat. " + spoken.name + " (" + sourceNames[spoken.source] + ") reads the replies."
       + (speech === "kokoro" || speech === "system" ? "" : " This sends reply text, including any Google data, to " + sourceNames[spoken.source] + " for this call.")
       + " Providers may charge for use. Use headphones to avoid echo.",
     confirm: "Start call", onSubmit: start,

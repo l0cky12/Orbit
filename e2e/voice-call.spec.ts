@@ -48,6 +48,34 @@ test.describe("Skydocked voice call", () => {
     await expect(page.locator("#identity")).toBeVisible();
   });
 
+  test("mute works while the call connects, and the island goes on to show what the Bot does", async ({ page }) => {
+    await openApp(page);
+    await start(page);
+    const during = (callStatus: "Connecting" | "Listening" | "Speaking") => page.evaluate((now) => window.Orbit!.set({ callStatus: now }), callStatus);
+    const mute = island(page).getByRole("button", { name: "Mute", exact: true });
+    const word = island(page).getByRole("status");
+    await during("Connecting");
+    await expect(mute).toHaveText("Mute");
+    await mute.click();
+    await expect(mute).toHaveText("Muted");
+    await expect(word).toHaveText("Connecting");
+    await during("Listening");
+    await expect(word).toHaveText("Muted");
+    await during("Speaking");
+    await expect(word).toHaveText("Speaking");
+    await expect(island(page)).toHaveAttribute("data-state", "speaking");
+    await expect(mute).toHaveAttribute("aria-pressed", "true");
+
+    await page.locator("#composer-input").focus();
+    await page.keyboard.press("Control+d");
+    await expect(mute).toHaveAttribute("aria-pressed", "false");
+    await page.keyboard.press("Control+d");
+    await page.locator("#call-open").click();
+    await expect.poll(() => heightOf(page)).toBeGreaterThan(500);
+    await expect(island(page).locator("footer")).toContainText("Muted");
+    await expect(mute).toHaveAttribute("aria-pressed", "true");
+  });
+
   test("the call follows into other chats and Settings, and opens again from there", async ({ page }) => {
     await openApp(page);
     await start(page);
@@ -99,6 +127,13 @@ test.describe("Skydocked voice call", () => {
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(400);
     expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
+    for (const [width, callStatus, mode] of [[400, "Review in chat", "standard"], [400, "Hearing you", "offline"], [320, "Review in chat", "standard"]] as const) {
+      await page.setViewportSize({ width, height: 700 });
+      await page.evaluate((now) => window.Orbit!.set({ callStatus: now.callStatus, voiceChat: { botId: "marlow", mode: now.mode, speech: "off" } }), { callStatus, mode });
+      const end = (await island(page).getByRole("button", { name: "End voice chat" }).boundingBox())!;
+      const pill = (await island(page).boundingBox())!;
+      expect(end.x + end.width, `${callStatus} at ${width}`).toBeLessThanOrEqual(pill.x + pill.width);
+    }
   });
 
   test("with reduced motion the island opens at once and the face rests", async ({ page }) => {

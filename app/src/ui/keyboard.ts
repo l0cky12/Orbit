@@ -9,7 +9,7 @@ import { openPalette } from "../components/dialogs/palette";
 import { openSettings } from "../components/dialogs/settings";
 import { openShortcuts } from "../components/dialogs/shortcuts";
 import {
-  cancelDictation, closeFind, closePanes, finishDictation, focusComposer, openFind, revisit, selectBot, startDictation, toggleDetails, toggleSidebar,
+  cancelDictation, closeFind, closePanes, finishDictation, focusComposer, openFind, revisit, selectBot, startDictation, toggleDetails, toggleMute, toggleSidebar,
 } from "./actions";
 import { moveInList, stepRegion } from "./focus";
 import { closeMenus, menuOpen, toast, topDialog } from "./overlay-state";
@@ -81,6 +81,12 @@ export function onKeyDown(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || core.snapshot().phase !== "ready") return;
   if (windowKey(event)) return event.preventDefault();
   if (moveInList(event)) return event.preventDefault();
+  // The bar of a call stays in reach above a dialog, and so does its key.
+  if (view.get().voiceChat && event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === "d") {
+    event.preventDefault();
+    if (!event.repeat) toggleMute();
+    return;
+  }
   if (topDialog()) return;
   if (stepRegion(event)) return event.preventDefault();
   if (event.key === "Escape") return menuOpen() ? closeMenus({ restoreFocus: true }) : dismiss();

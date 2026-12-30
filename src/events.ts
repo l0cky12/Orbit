@@ -49,6 +49,9 @@ export type EventBody =
   | { kind: 'request_rejected'; turnId: string }
   /** In the chat: a call that is over. Its report follows when it is written. */
   | { kind: 'call_ended'; callId: string; startedAt: string; endedAt: string }
+  /** In the chat: a request from a call that nobody listens to any more, and then its answer in writing. `text` is empty when there is nothing to say. */
+  | { kind: 'call_task'; callId: string; turnId: string }
+  | { kind: 'call_result'; callId: string; turnId: string; status: TurnStatus; reason: string; text: string; botId?: string; offline?: true }
   | { kind: 'call_report'; callId: string; text: string }
   /** In the call: what the report used. After it, the words of the call are gone. */
   | ({ kind: 'call_closed' } & ModelCall)
@@ -104,7 +107,8 @@ function summarizedPrefix(events: AgentEvent[]): number {
 /** An app asks for the report of a call only when the user opens it. */
 const withoutReport = (event: AgentEvent): AgentEvent => (event.kind === 'call_report' ? { ...event, text: '' } : event);
 
-const isAboutCall = ({ kind }: AgentEvent) => kind === 'call_ended' || kind === 'call_report' || kind === 'call_closed';
+const isAboutCall = ({ kind }: AgentEvent) =>
+  kind === 'call_ended' || kind === 'call_task' || kind === 'call_result' || kind === 'call_report' || kind === 'call_closed';
 
 function hasValidViewSuffix(events: AgentEvent[]): boolean {
   const [start, ...rest] = events.slice(2).filter((event) => !isAboutCall(event));

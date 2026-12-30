@@ -167,6 +167,7 @@ export class Notifications {
     const read = () => {
       if (event.kind === 'turn_ended') return events ??= this.#log.readForReply(event);
       if (event.kind === 'waiting_approval') return events ??= this.#log.readForApproval(event);
+      if (event.kind === 'call_result') return events ??= this.#log.read(event.sessionId, 0, 1);
       return [];
     };
     const comparison = event.kind === 'turn_ended' ? this.#recordResult(event, read) : undefined;

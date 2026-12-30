@@ -76,3 +76,21 @@ it.for(['queued', 'retry'])('drops a settled approval before a %s delivery', asy
   expect(waiting()).toEqual([]);
   expect(notifications.collect('phone')).toEqual([]);
 });
+
+it('holds the results of calls during quiet hours, and counts a failed one as unfinished', async ({ expect }) => {
+  vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(new Date('2026-01-10T23:00:00Z'));
+  const { notifications, send, log, waiting } = setup({ start: '22:00', end: '07:00', timezone: 'UTC' });
+  for (const [chat, title, ended] of [['garden', 'Garden', { status: 'completed', reason: '', text: 'Three lighthouses compared.' }], ['mail', 'Mail', { status: 'failed', reason: 'The model is unavailable.', text: '' }]] as const) {
+    log.append(chat, [
+      { kind: 'session_created', title, origin: { kind: 'chat' } },
+      { kind: 'call_result', callId: 'spoken', turnId: 'asked', ...ended },
+    ]);
+  }
+  await vi.waitFor(() => expect(waiting()).toHaveLength(2));
+  notifications.tick();
+  expect(send).not.toHaveBeenCalled();
+  vi.setSystemTime(new Date('2026-01-11T07:01:00Z'));
+  notifications.tick();
+  await notifications.test('phone');
+  expect(send.mock.calls.map(([, message]) => message.body)).toEqual(['During quiet hours: 1 could not finish, 1 replied.', expect.any(String)]);
+});

@@ -828,10 +828,12 @@ A client that recognizes and speaks by itself uses these requests. The daemon ne
 | `POST /v1/sessions/:id/voice-calls` | `{voiceCall, selection?, persona?}`. `voiceCall` is `standard` or `offline`. | 201 and `{callId}`. Ends an earlier call in the same chat. |
 | `POST /v1/voice-calls/:call/turns` | `{turnId, text, heard?, joins?, aside?}`. `heard` is what the caller heard of an answer they interrupted. `joins` says that `text` replaces the last message, because the caller only went on. `aside` asks something else while a tool runs or an approval card waits. | 202. Reusing a turn ID in the same call acknowledges the earlier request without interrupting any answer. A new ID stops an answer that still runs. With `aside`, the tool or the card stays, and the Bot answers next to it without tools. Without it, 409 while an approval card waits. |
 | `GET /v1/voice-calls/:call/stream?after=` | | Server-sent events, each with a number `n`: `say` with a finished sentence, `waiting` for an approval, `acting` while a tool runs, `resumed` and `ended`. A call ends when nobody has listened for 20 seconds. |
-| `POST /v1/voice-calls/:call/end` | | `{result: "ended"}` |
+| `POST /v1/voice-calls/:call/end` | | `{result: "ended"}`. Open requests go on. Stop one with `POST /v1/sessions/:id/stop` and the `turnId` of its `call_task`. |
 | `GET /v1/voice-calls/:call/report` | | `{state: "ready", text}`, `{state: "writing"}` or `{state: "failed", reason}`. A failed report is tried again. |
 
 A finished call adds `call_ended` and then `call_report` to the events of the chat. The text of the report is only in the last request.
+
+Work that outlives the call adds two more events between them. `call_task` is `{callId, turnId}`. `call_result` is `{callId, turnId, status, reason, text}`, with the whole answer in Markdown. `status` is `completed`, `failed` or `cancelled`, and `text` is empty when there is nothing to say.
 
 The channel below carries raw sound instead.
 

@@ -31,8 +31,8 @@ function OfflineCalls() {
         <Switch large label="Offline calls only" on={offline} onToggle={() => setPref("offlineCalls", !offline)} />
       </Row>
       <Row label="Call privacy" note={offline
-        ? "What you say stays out of the chat. Your local model writes a report, and the words are then deleted. If you switch to a hosted bot later, it can receive the report. Use headphones to avoid echo."
-        : "Calls use the speech model above. What you say stays out of the chat. The bot writes a report, and the words are then deleted. Approve tools in the chat. Use headphones to avoid echo."}>{null}</Row>
+        ? "What you say stays out of the chat. Your local model writes a report, and the words are then deleted. If it still works when you hang up, its answer comes in the chat. If you switch to a hosted bot later, it can receive the report. Use headphones to avoid echo."
+        : "Calls use the speech model above. What you say stays out of the chat. The bot writes a report, and the words are then deleted. If it still works when you hang up, its answer comes in the chat. Approve tools in the chat. Use headphones to avoid echo."}>{null}</Row>
     </Section>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ApprovalItem, Bot, Item } from "../../core/types";
 import type { CallStatus } from "../../core/voice/call";
 import { cx } from "../../lib/cx";
@@ -19,25 +19,28 @@ const STATES: Readonly<Record<CallStatus, CallState>> = {
   "Hearing you": "hearing",
   Thinking: "thinking",
   Speaking: "speaking",
+  "Still working": "thinking",
   "Review in chat": "waiting",
 };
 
 interface CallProps {
   readonly bot: Bot;
   readonly state: CallState;
+  readonly muted: boolean;
   readonly words: string;
 }
 
 const Words = ({ children }: { children: string }) => <span className="call-words" role="status">{children}</span>;
 
-function MuteButton({ state, className }: { state: CallState; className: string }) {
-  const muted = state === "muted";
-  return (
-    <button type="button" className={className} data-action="voice-mute" disabled={state === "connecting"} aria-pressed={muted} aria-label="Mute" title={muted ? "Unmute" : "Mute"} onClick={toggleMute}>
-      <Icon name={muted ? "micOff" : "mic"} size={className === "call-key" ? 20 : 17} />
-    </button>
-  );
-}
+/** The name stays the same for a screen reader, which hears the state as pressed. The eye reads it from the word. */
+const MuteButton = ({ muted, className, children }: { muted: boolean; className: string; children?: ReactNode }) => (
+  <button type="button" className={className} data-action="voice-mute" aria-pressed={muted} aria-label="Mute" title={`${muted ? "Unmute" : "Mute"} (Ctrl D)`} onClick={toggleMute}>
+    <Icon name={muted ? "micOff" : "mic"} size={className === "call-key" ? 20 : 17} />
+    {children}
+  </button>
+);
+
+const muteWord = (muted: boolean) => (muted ? "Muted" : "Mute");
 
 const EndButton = ({ className }: { className: string }) => (
   <button type="button" className={`${className} is-end`} data-action="voice-end" aria-label="End voice chat" title="End call" onClick={endVoiceChat}>
@@ -45,7 +48,7 @@ const EndButton = ({ className }: { className: string }) => (
   </button>
 );
 
-function Pill({ bot, state, words, inView }: CallProps & { inView: boolean }) {
+function Pill({ bot, state, muted, words, inView }: CallProps & { inView: boolean }) {
   return (
     <div className="call-pill">
       <canvas className="call-wave" aria-hidden="true" />
@@ -57,7 +60,7 @@ function Pill({ bot, state, words, inView }: CallProps & { inView: boolean }) {
           <Icon name="expand" size={16} />
         </button>
       )}
-      <MuteButton state={state} className="composer-button" />
+      <MuteButton muted={muted} className="call-mute"><span>{muteWord(muted)}</span></MuteButton>
       <EndButton className="composer-button" />
     </div>
   );
@@ -78,7 +81,7 @@ function Clock() {
 
 const isOpenQuestion = (item: Item): item is ApprovalItem => item.kind === "approval" && (item.state === "open" || item.state === "processing");
 
-function Stage({ bot, state, words, question }: CallProps & { question: ApprovalItem | undefined }) {
+function Stage({ bot, state, muted, words, question }: CallProps & { question: ApprovalItem | undefined }) {
   return (
     <div className="call-stage">
       <header>
@@ -93,7 +96,7 @@ function Stage({ bot, state, words, question }: CallProps & { question: Approval
         {state === "waiting" && !question && <button type="button" className="pill" data-action="call-show-chat" onClick={foldCall}>Show the chat</button>}
       </div>
       <footer>
-        <div><MuteButton state={state} className="call-key" /><span aria-hidden="true">Mute</span></div>
+        <div><MuteButton muted={muted} className="call-key" /><span aria-hidden="true">{muteWord(muted)}</span></div>
         <div><EndButton className="call-key" /><span aria-hidden="true">End</span></div>
         {isNative && <div>
           <button type="button" className="call-key" data-action="call-voice" aria-label="Change voice" aria-haspopup="dialog" onClick={({ currentTarget }) => openVoiceMenu(currentTarget, bot)}>
@@ -118,7 +121,9 @@ function Island({ bot, inDialog }: { bot: Bot; inDialog: boolean }) {
   const isStage = isOpen && !inDialog;
   // The stage hides the chat, so it shows the oldest question that still waits there.
   const question = useItems(bot.id).find(isOpenQuestion);
-  const state = muted && status !== "Connecting" ? "muted" : status ? STATES[status] : "listening";
+  const doing = status ? STATES[status] : "listening";
+  // Muting stops the microphone and not the Bot, so the island goes on to show what the Bot does.
+  const state = muted && (doing === "listening" || doing === "hearing") ? "muted" : doing;
   const word = state === "muted" ? "Muted" : state === "waiting" && isStage && question ? "Needs your OK" : status || "Simulated";
   const words = offline ? `Offline · ${word}` : word;
   useChatFrame(layer, inDialog);
@@ -133,7 +138,7 @@ function Island({ bot, inDialog }: { bot: Bot; inDialog: boolean }) {
     if (!here || here === document.body || here.closest("[inert]")) island.current?.focus({ preventScroll: true });
   }, [isStage]);
 
-  const props = { bot, state, words };
+  const props = { bot, state, muted, words };
   return (
     <div className={cx("call-layer", inDialog && "is-in-dialog")} ref={layer}>
       <div
