@@ -11,7 +11,7 @@ import { fileVersion } from '../task-capacity.js';
 import type { BuiltInTool, ToolOutput } from '../tools.js';
 import type { Workspace } from '../workspace.js';
 import { botDesktop } from './bot-desktop.js';
-import { BotCall, isComputerTool, MAX_CALL_BYTES, MAX_SENT_FILE_BYTES, SentFile, type BotAnswer } from './bot-tools.js';
+import { BotCall, isComputerTool, MAX_CALL_BYTES, MAX_SENT_FILE_BYTES, SentFile, type BotAnswer } from './bot-call.js';
 
 /** True in a box that somebody can open. A managed Home has no screens and serves its own account only. */
 export const isOpenBox = (env = process.env) => env.ORBIT_BOX_PORT !== undefined && env.ORBIT_RUN !== undefined && env.ORBIT_HOME_ACCOUNT_ID === undefined;

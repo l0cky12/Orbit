@@ -147,6 +147,17 @@ export const routineSuggestions = isNative && isMainWindow && params.point === n
   ? createRoutineSuggestions(shell, () => !document.hidden && document.hasFocus())
   : null;
 
+export interface Place {
+  readonly cloud: string;
+  readonly box: string;
+}
+/** The Bots that live on a cloud computer. agentd owns the list. */
+export const botComputers = createStore<{ readonly places: Readonly<Record<string, Place>> }>({ places: {} });
+
+/** Counts the changes to settings that a Bot asked for. */
+export const settingRequests = createStore({ revision: 0 });
+export const refreshSettings = () => settingRequests.set({ revision: settingRequests.get().revision + 1 });
+
 export const botCreations = createStore({ revision: 0 });
 export function refreshCreatedBots() {
   if (home) void home.refresh();
@@ -176,6 +187,7 @@ export const native = isNative
       onTrouble: (error) => toast(troubleOf(error)),
       onNews: (news) => newsListeners.forEach((listener) => listener(news)),
       onBotCreated: refreshCreatedBots,
+      onSettingRequested: refreshSettings,
       onTurnEnded: () => turnListeners.forEach((listener) => listener()),
     })
   : null;

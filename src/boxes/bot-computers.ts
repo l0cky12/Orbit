@@ -7,7 +7,7 @@ import { ApiClient } from '../client.js';
 import { errorMessage } from '../logger.js';
 import type { ToolContext, ToolOutput } from '../tools.js';
 import type { Workspace } from '../workspace.js';
-import { BotAnswer, FileVersion, MAX_SENT_FILE_BYTES, SentFile, type BotCall, type ComputerTool } from './bot-tools.js';
+import { BotAnswer, FileVersion, MAX_SENT_FILE_BYTES, SentFile, type BotCall, type ComputerTool } from './bot-call.js';
 import type { BoxHosts } from './hosts.js';
 import { BoxError, type Target } from './types.js';
 

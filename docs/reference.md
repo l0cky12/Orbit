@@ -222,10 +222,10 @@ The table describes a user-started chat in Auto-review. Safe tools and allowed a
 | `web_search` | safe | `query`, up to 500 characters. Skydocked sends the search terms to Bing. |
 | `read_file` | safe | `path`, and `containing` for only the lines that have this exact text |
 | `list_files` | safe | `path` |
-| `write_file` | auto-review | `path`, and either `content` for the whole file or `find` and `replace` for one exact match |
+| `write_file` | auto-review, and always asks with a Vault value | `path`, and either `content` for the whole file or `find` and `replace` for one exact match |
 | `ask_question` | safe | `questions`, 1 to 8, each with `id`, `prompt`, 1 to 9 `options` of `{id, label, style?}`, `select?`, `allowCustom?` |
-| `run_command` | simple reads allowed, otherwise auto-review | `program`, `args`, `cwd`, `env`, `timeoutMs` |
-| `run_command_with_network` | auto-review | Same arguments as `run_command`. Scheduled runs ask by default. |
+| `run_command` | simple reads allowed, otherwise auto-review. Always asks with a Vault value | `program`, `args`, `cwd`, `env`, `timeoutMs` |
+| `run_command_with_network` | auto-review, and always asks with a Vault value | Same arguments as `run_command`. Scheduled runs ask by default. |
 | `browser_open` | auto-review | `url`, which starts with `http://` or `https://` |
 | `browser_read` | safe | `from`, the line to start at, optional. Without it, a repeated read can return only the lines that changed. |
 | `browser_click` | auto-review | `site`, `element`, `label` |
@@ -235,7 +235,14 @@ The table describes a user-started chat in Auto-review. Safe tools and allowed a
 | `memory_write` | auto-review | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters |
 | `memory_forget` | auto-review | `fact`, the exact text, and its `subject` if it has one |
 | `memory_recall` | safe | `query`, `category`, `subject`, `limit`, all optional |
+| `list_computers` | safe | |
+| `connect_cloud` | always asks, with a form | `cloud`, `fly` or `hetzner` |
+| `create_cloud_computer` | always asks, with the price | `cloud`, `name`, `region`, `size` |
+| `use_cloud_computer` | always asks, with a form | `bot`, `cloud`, `computer`, `provider`, `model` |
 | `list_teammates` | safe | |
+| `read_settings` | safe | |
+| `change_setting` | safe, and always asks after the chat held text from outside | `change`, with `setting` and `bot` or `value`. The settings are `primary_bot`, `bot_pinned`, `theme`, `accent`, `density`, `send_key` and `sound`. |
+| `request_setting_change` | always asks | `change`, with `setting` `notifications` or `bot_name`, and `value` |
 | `send_to_agent` | safe | `to`, `message`, `priority` |
 | `read_transcript` | safe | `agent`, `limit` |
 | `spawn_subagent` | safe | `title`, `task` |
@@ -392,7 +399,7 @@ A box is a Debian 13 computer with `agentd` and a desktop, which runs in your ow
 | You need | An organization token | A project token with read and write access, and a Tailscale auth key for each box |
 | Runs on | One Machine with a 10 GB volume. The form starts with 2 GB of memory, because Chromium with six open pages ran out of memory with 1 GB. | One Debian 13 server with Docker |
 | Reached at | `https://<app>.fly.dev` | Port 7720 in your tailnet. The firewall of the server accepts nothing from the internet. |
-| When nobody is connected | It sleeps, even if a Bot is still working. Opening it wakes it. | It keeps running. |
+| When nobody is connected | It sleeps, even if a Bot is still working. Opening it wakes it. While a Bot of the desktop app lives there, it stays on and costs the full monthly price. | It keeps running. |
 | Cost when stopped | Storage, about $1.80 a month | The same as when it runs |
 
 A Fly.io account without a credit card is on a trial, and Fly.io then [stops every Machine after 5 minutes](https://docs.fly.io/about/free-trial), even while you use the box. Its files stay, and **Connect** starts it again.
@@ -484,6 +491,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `PUT /v1/agents` | `{agents}`, each with `id`, `name`, `about?` (up to 400 characters), `instructions`, `sessionId`, and `selection?` | `{agents}`. Replaces the whole list. A Bot that is missing leaves its rooms, and its workers stop. |
 | `GET /v1/subagents?session=` or `?agent=` | | `{subagents}`, every worker of one conversation that runs or waits for an answer, and then the 20 newest that ended. Each has its open `approvals` and `cards`. |
 | `POST /v1/subagents/:id/stop` | | `{subagent}`. Changes nothing when the worker has ended. |
+| `POST /v1/desktop/settings` | `{shown, done}`, the settings that the desktop shows and the changes that it saved, each with `id` and `problem` | `{changes, computers}`, the changes of Bots that wait for the desktop, and the cloud computer of each Bot that has one. A change comes again until `done` names it. Not on Skydocked Home. |
+| `DELETE /v1/desktop/bots/:id/computer` | | `{computers}`. Brings a Bot back to this computer. 409 while it works. |
 | `GET /v1/rooms` | | `{rooms}`, each with `members`, `lastMessage`, `replyMode` (`auto`, `everyone` or `speaker`) and `speakerId` (null outside Speaker mode). A room has `routing: true` while it chooses responders. |
 | `POST /v1/rooms` | `{title, members}`, with at least two Bot ids | 201 and `{room}` in Auto mode |
 | `GET /v1/rooms/:id` | | `{room}`, with the 200 newest `messages`, the open `approvals`, the `cards` that wait, and the `subagents` of its Bots. A card is a `question` with its `questions`, or a `draft` with its `draftId`. A member with `asks` has a card that waits. A reply or note carries the original user message’s `requestId`. The `runs` of a member are its turns, each with the `sessionId` and `turnId` that stop it and the `requestId` it works on. The `sessionId` and `turnId` of the member are those of the run that needs the user first. `gathers` holds, for each message that the speaker answers, the `reports` of the other Bots and the Bots it is `waitingFor`. |

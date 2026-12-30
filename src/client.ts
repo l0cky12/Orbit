@@ -95,6 +95,13 @@ export class ApiClient {
     return client;
   }
 
+  /** A daemon behind the relay of a cloud computer. The address comes from the cloud account of the user. */
+  static at(url: string, token: string): ApiClient {
+    const client = new ApiClient(url, token);
+    client.#remote = true;
+    return client;
+  }
+
   static local(home: string): ApiClient {
     if (!existsSync(join(home, 'endpoint.json'))) throw new Error(`no daemon has run with home ${home}; start one with agentd`);
     return new ApiClient(readEndpoint(home), readFileSync(join(home, 'token'), 'utf8').trim());

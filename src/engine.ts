@@ -7,9 +7,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { untilAborted } from './abort.js';
 import { filesNamedIn, type Attachments } from './attachments.js';
 import type { BotComputers } from './boxes/bot-computers.js';
-import { isComputerTool } from './boxes/bot-tools.js';
+import { isComputerTool } from './boxes/bot-call.js';
 import { isSameTarget } from './boxes/placement.js';
 import type { Target } from './boxes/types.js';
+import type { AppForm } from './cards/vault-form/app-forms.js';
 import { ASK_QUESTION, type SettledCard } from './cards/question/card.js';
 import { isRestricted, wordsOfUser, type AgentEvent, type Decision, type EventBody, type EventLog, type ModelCall, type Persona, type RestrictedOrigin, type SessionOrigin, type ToolStatus, type TurnSource } from './events.js';
 import type { GoogleApps } from './google/apps.js';
@@ -31,7 +32,8 @@ import { newest } from './voice-calls/transcript.js';
 import { ASIDE_NO_TOOLS, NO_CARDS_IN_CALLS, OFFLINE_ASSISTANT, offlineCallSystem, REPORT, SPOKEN_REPLY, type VoiceCall } from './voice/call-mode.js';
 
 export type Limits = { chatConcurrency?: number; chatProviderLimits?: Record<string, number>; maxModelCallsPerTurn: number; compactAtTokens: number; outputLimitBytes: number };
-export type PendingApproval = { sessionId: string; callId: string; tool: string; input: unknown; reason: string };
+export type PendingApproval = { sessionId: string; callId: string; tool: string; input: unknown; reason: string; form?: AppForm };
+const withForm = (form: AppForm | null | undefined) => form && { form };
 export type SessionView = {
   id: string;
   title: string;
@@ -45,6 +47,8 @@ export type SessionView = {
 export type PostResult = 'started' | 'duplicate' | 'busy' | 'unknown_session' | 'other_bot' | 'offline_requires_chat' | 'restricted_run';
 export type DecideResult = 'decided' | 'already_decided' | 'conflict' | 'turn_stopped' | 'unknown_call' | 'calendar_review';
 export type StopResult = 'stopped' | 'not_running';
+
+export type RemoteTurns = { isMoved(sessionId: string): boolean; run(sessionId: string, turn: Turn, signal: AbortSignal): Promise<void> };
 
 /** What another module adds to a turn. `open` and `interject` run in the transaction that writes their answer to the log. */
 export type TurnHooks = {
@@ -158,6 +162,7 @@ export class Engine {
   readonly #google: GoogleApps | undefined;
   readonly #calendar = new Map<string, CalendarReview>();
   readonly #attachments: Attachments;
+  #remote: RemoteTurns | undefined;
   readonly #limits: Limits;
   readonly #logger: Logger;
   readonly #ready: () => Promise<void>;
@@ -298,7 +303,7 @@ export class Engine {
       const newPersona = persona !== undefined && !isDeepStrictEqual(persona, state.persona);
       const { context = [], from } = (offline ? undefined : this.#hooks?.open(sessionId, turnId, card?.askedInTurn, state.origin.kind === 'task')) ?? {};
       this.#log.append(sessionId, [
-        { kind: 'turn_started', turnId, text, context: [`Current time: ${new Date().toString()}`, ...notes, ...context, ...(clarified ? ['The user clarified that this earlier request applies here: ' + clarified] : [])].join('\n\n'), selection: card ? inherited : selection, ...(from && { from }), ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}), ...(card && { card: card.settlement }), ...(voiceCall && { voiceCall }), ...(source === 'user' && { userStarted: true as const }), ...(context.length > 0 && { assisted: true as const }) },
+        { kind: 'turn_started', turnId, text, context: [`Current time: ${new Date().toString()}`, ...notes, ...context, ...(clarified ? ['The user clarified that this earlier request applies here: ' + clarified] : [])].join('\n\n'), selection: card ? inherited : selection, ...(from && { from }), ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}), ...(card && { card: card.settlement }), ...(voiceCall && { voiceCall }), ...(source === 'user' && { userStarted: true as const }), ...(context.length > 0 && { assisted: true as const }), ...(this.#remote?.isMoved(sessionId) && { isRemote: true as const }) },
       ]);
       if (pickedSkill !== undefined && !offline) this.#log.append(sessionId, this.#loadPicked(sessionId, pickedSkill));
       return 'started';
@@ -402,7 +407,7 @@ export class Engine {
       status: step === 'idle' ? 'idle' : step === 'wait_for_approval' ? 'waiting_approval' : 'running',
       lastTurn: state.lastTurn,
       lastSeq: last.seq,
-      approvals: awaitingApproval(state.turn).map((call) => ({ sessionId, callId: call.callId, tool: call.tool, input: call.input, reason: call.approvalReason })),
+      approvals: awaitingApproval(state.turn).map((call) => ({ sessionId, callId: call.callId, tool: call.tool, input: call.input, reason: call.approvalReason, ...withForm(call.form) })),
     };
   }
 
@@ -425,7 +430,13 @@ export class Engine {
     this.#running.set(sessionId, { controller, done: Promise.resolve().then(() => this.#advance(sessionId, controller.signal)) });
   }
 
+  /** Names who runs the turns of the Bots that live on a cloud computer. */
+  useRemote(remote: RemoteTurns): void {
+    this.#remote = remote;
+  }
+
   async #advance(sessionId: string, signal: AbortSignal): Promise<void> {
+    let remoteTurn: string | undefined;
     let read: ReadEvidence | undefined;
     const readEvents = this.#log.stepReader(sessionId);
     try {
@@ -434,6 +445,11 @@ export class Engine {
         const events = readEvents();
         const state = fold(events);
         const step = this.#nextStep(sessionId, state);
+        if (state.turn?.isRemote) {
+          remoteTurn = state.turn.turnId;
+          await this.#remote?.run(sessionId, state.turn, signal);
+          break;
+        }
         if (!state.turn || step.kind === 'idle' || step.kind === 'wait_for_approval') break;
         const { turn } = state;
         if (step.kind === 'call_model' && !isRestricted(turn.origin) && turn.voiceCall !== 'offline' && this.#interject(sessionId, turn.turnId)) continue;
@@ -468,7 +484,9 @@ export class Engine {
       if (!signal.aborted) this.#logger.error('session stopped; it resumes when the daemon restarts', { sessionId, error: errorMessage(error) });
     }
     this.#running.delete(sessionId);
-    if (signal.aborted) this.#kick(sessionId);
+    // A remote turn ends inside its run, so the next message can come before this line and find the session busy.
+    const next = remoteTurn === undefined ? undefined : fold(this.#log.read(sessionId)).turn?.turnId;
+    if (signal.aborted || (next !== undefined && next !== remoteTurn)) this.#kick(sessionId);
   }
 
   #interject(sessionId: string, turnId: string): boolean {
@@ -749,14 +767,14 @@ export class Engine {
   }
 
   /* A rule's decision is an approval_decided with no waiting_approval before it, or a rejected call that ends denied. src/approvals-audit.ts reads them that way. */
-  #admitCall({ turnId, scope, origin, voiceCall }: Turn, block: ToolUseBlock, review?: Review, computer: Target | null = null): EventBody[] {
+  #admitCall({ turnId, scope, origin, voiceCall, readOutside, byUser }: Turn, block: ToolUseBlock, review?: Review, computer: Target | null = null): EventBody[] {
     const call = { kind: 'tool_call' as const, turnId, callId: block.id, tool: block.name, input: block.input, ...(computer && { computer }), ...(review && { review }) };
     if (voiceCall === 'offline') {
       return [{ ...call, access: 'rejected' }, { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: OFFLINE_TOOL_DENIAL }];
     }
     if (origin.kind === 'call' && block.name === ASK_QUESTION) return [{ ...call, access: 'rejected' }, { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: NO_CARDS_IN_CALLS }];
     const secretNames = this.#secrets.mentionedIn(block.input);
-    const { tool, rule, denial, verdict } = this.#gate(block.name, block.input, { origin, scope }, review, computer !== null);
+    const { tool, rule, denial, verdict } = this.#gate(block.name, block.input, { origin, scope, readOutside }, review, computer !== null);
     if (rule === 'deny') {
       return [
         { ...call, access: 'rejected' },
@@ -770,11 +788,13 @@ export class Engine {
       const unknown = secretNames.filter((name) => !this.#secrets.names.includes(name));
       if (unknown.length > 0) throw new Error(`there is no secret named ${unknown.join(', ')}`);
       tool.check(block.input, scope);
+      if (tool.userOnly && !byUser) throw new Error('only a message from the user can start this. Tell the user what you would do.');
       const reason = rule === 'ask' && verdict ? reviewReason(verdict) : approvalReason(rule, tool);
       if (reason !== null) {
+        const asked = tool.reasonFor?.(block.input, scope) ?? reason;
         return [
           { ...call, access: 'needs_approval' },
-          { kind: 'waiting_approval', turnId, callId: block.id, reason: computer ? `${reason} (on the computer ${computer.box}, not on this one)` : reason },
+          { kind: 'waiting_approval', turnId, callId: block.id, reason: computer ? `${asked} (on the computer ${computer.box}, not on this one)` : asked, ...withForm(tool.form?.(block.input)) },
         ];
       }
       if (tool.access === 'safe') return [{ ...call, access: 'safe' }];
@@ -841,13 +861,19 @@ export class Engine {
     return parent?.kind === 'session_created' ? parent.origin : origin;
   }
 
+  /** A side conversation starts from the text of its chat, and a room holds the words of other Bots. */
+  #parentReadOutside(origin: SessionOrigin): boolean {
+    if (origin.kind === 'room') return true;
+    return 'parentSessionId' in origin && fold(this.#log.read(origin.parentSessionId)).readOutside;
+  }
+
   #blocked(name: string, scope: Scope, root: SessionOrigin) {
     const settings = this.#tools.permissions ?? defaults;
     const owner = 'botId' in root ? root.botId : undefined;
     return appBlocked(settings, scope, name) || appBlocked(settings, owner ?? null, name);
   }
 
-  #gate(name: string, input: unknown, { origin, scope }: Pick<Turn, 'origin' | 'scope'>, review?: Review, isInBox = false): Gated & { denial?: string; verdict?: Review['verdict'] | undefined; pending?: { settings: typeof defaults; key: string; secret: boolean } } {
+  #gate(name: string, input: unknown, { origin, scope, readOutside }: Pick<Turn, 'origin' | 'scope' | 'readOutside'>, review?: Review, isInBox = false): Gated & { denial?: string; verdict?: Review['verdict'] | undefined; pending?: { settings: typeof defaults; key: string; secret: boolean } } {
     const saved = this.#tools.permissions ?? defaults;
     // Bind the review to the effective model without persisting an inherited choice.
     const settings = saved.reviewer === undefined && this.inheritedReviewer
@@ -860,7 +886,7 @@ export class Engine {
     if (restricted?.rule === 'deny') return restricted;
     const base = this.#tools.gate(name, root, isInBox);
     const secret = name === 'browser_sign_in' || this.#secrets.mentionedIn(input).length > 0 || !isDeepStrictEqual(input, this.#secrets.redactDeep(input));
-    const action = { ...base, name, input, secret, outside: root.kind === 'trigger', scheduled: root.kind === 'cron' || root.kind === 'subagent' };
+    const action = { ...base, name, input, secret, outside: root.kind === 'trigger', scheduled: root.kind === 'cron' || root.kind === 'subagent', ...(base.tool?.card && { readOutside: readOutside || this.#parentReadOutside(origin) }) };
     const key = reviewKey(settings, action);
     const answer = review && (review.key === key ? review.verdict : 'unclear');
     const rule = decide(settings, action, answer);

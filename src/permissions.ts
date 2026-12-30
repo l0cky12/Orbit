@@ -62,6 +62,8 @@ export function appBlocked(settings: Permissions, botId: string | null, name: st
 }
 
 const local = new Set(['read_file', 'list_files', 'write_file', 'run_command', 'run_command_with_network']);
+/* A program can print a value in a form that redaction does not know, and it can read each file of the workspace. */
+const givesToPrograms = new Set(['write_file', 'run_command', 'run_command_with_network']);
 const reasons = {
   restart: 'This restarts your server.',
   delete: 'This deletes data.',
@@ -78,7 +80,7 @@ export const ReviewAnswer = z.strictObject({
   reason: z.enum(['restart', 'delete', 'share', 'pay', 'access', 'secret', 'rule', 'unknown']),
 });
 export type Verdict = z.infer<typeof ReviewAnswer> | 'unclear';
-type Action = Gated & { name: string; input: unknown; secret: boolean; outside?: boolean; scheduled?: boolean };
+type Action = Gated & { name: string; input: unknown; secret: boolean; outside?: boolean; scheduled?: boolean; readOutside?: boolean };
 export type Review = { key: string; verdict: Verdict };
 export function reviewKey(settings: Permissions, action: Action) {
   const { tool, ...facts } = action;
@@ -122,6 +124,8 @@ export function decide(settings: Permissions, action: Action, answer?: Verdict):
   if (answer && !checks && !settings.neverAsk.length && answer.match !== 'none') return decide(settings, action, { ...answer, match: 'none' });
   if (answer?.match === 'block') return 'deny';
   if (name === VAULT_FORM_TOOL || (calendarWrite(name, action.input) && !isOwnEvent(name, action.input)) || answer?.match === 'ask') return 'ask';
+  if (tool.card === 'always' || (tool.card && action.readOutside)) return 'ask';
+  if (secret && givesToPrograms.has(name)) return 'ask';
   // Nobody watches a routine, and a Bot stays until the user removes it.
   if (name === 'create_bot' && action.scheduled) return 'ask';
   if (settings.mode === 'run') return 'allow';

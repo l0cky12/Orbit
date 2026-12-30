@@ -1,7 +1,8 @@
 import { isUtf8 } from 'node:buffer';
 import { delimiter } from 'node:path';
 import { z } from 'zod';
-import { isComputerTool } from './boxes/bot-tools.js';
+import { isComputerTool } from './boxes/bot-call.js';
+import type { AppForm } from './cards/vault-form/app-forms.js';
 import type { Config } from './config.js';
 import { Category, FactText, Subject } from './facts.js';
 import type { McpServers } from './mcp.js';
@@ -29,6 +30,14 @@ export type Tool = {
   owner?: object;
   readOnly?: boolean;
   approvalReason: string;
+  /** Shows a card in every mode: for each call, or once the conversation holds text from outside. */
+  card?: 'always' | 'after_outside_text';
+  /** Refused in a turn that a schedule, an event, a worker or another Bot started. */
+  userOnly?: true;
+  /** What only the user can type. Skydocked words it, and the values never reach the chat. */
+  form?(input: unknown): AppForm | null;
+  /** Says what this call changes, for the card. */
+  reasonFor?(input: unknown, scope: Scope): string;
   prepare?(input: unknown): unknown;
   check(input: unknown, scope: Scope): void;
   run(input: unknown, context: ToolContext): Promise<ToolOutput>;
@@ -44,6 +53,10 @@ export function defineTool<Schema extends z.ZodType>(definition: {
   schema: Schema;
   access: Tool['access'];
   approvalReason?: string;
+  card?: NonNullable<Tool['card']>;
+  userOnly?: true;
+  form?(input: z.infer<Schema>): AppForm | null;
+  reasonFor?(input: z.infer<Schema>, scope: Scope): string;
   isOffered?: boolean;
   isLocal?: boolean;
   check?(input: z.infer<Schema>, scope: Scope): void;
@@ -57,6 +70,10 @@ export function defineTool<Schema extends z.ZodType>(definition: {
     isOffered: definition.isOffered ?? true,
     access: definition.access,
     approvalReason: definition.approvalReason ?? '',
+    ...(definition.card && { card: definition.card }),
+    ...(definition.userOnly && { userOnly: true as const }),
+    ...(definition.form && { form: (input: unknown) => definition.form?.(schema.parse(input)) ?? null }),
+    ...(definition.reasonFor && { reasonFor: (input: unknown, scope: Scope) => definition.reasonFor?.(schema.parse(input), scope) ?? '' }),
     check: (input, scope) => {
       const parsed = schema.parse(input);
       definition.check?.(parsed, scope);

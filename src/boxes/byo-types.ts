@@ -26,6 +26,8 @@ export interface ByoBoxProvider {
   destroyBox(name: string): Promise<void>;
   status(name: string): Promise<ByoBox>;
   connectUrl(name: string): Promise<BoxConnection>;
+  /** Without it, a cloud may put the box to sleep while nobody is connected, also when a Bot is working there. */
+  setAlwaysOn(name: string, on: boolean): Promise<void>;
 }
 
 /** The token that each box asks for. It never leaves the keychain except to reach the box and the user. */

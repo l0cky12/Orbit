@@ -1,8 +1,14 @@
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { ApiKeys, savedKeyName } from './api-keys.js';
+import { AppSettings } from './app-settings/app-settings.js';
+import { addAppSettingsRoutes } from './app-settings/routes.js';
+import { appSettingsTools } from './app-settings/tools.js';
 import { Attachments } from './attachments.js';
+import { computerTools } from './boxes/bot-tools.js';
 import { ByoBoxes } from './boxes/byo-boxes.js';
+import { MovedBots } from './boxes/moved-bots.js';
+import { moveTool } from './boxes/move-tool.js';
 import { Browser } from './browser/browser.js';
 import { removeChromiumProfile } from './browser/chromium.js';
 import { SiteLogins } from './browser/logins.js';
@@ -124,6 +130,8 @@ export type Override = {
   speechFetch?: typeof fetch;
   calls?: { leaseMs?: number; retryMs?: readonly number[] };
   vaultFetch?: typeof fetch;
+  cloudFetch?: typeof fetch;
+  movedBots?: { addressOf?: (address: string) => string; retryMs?: number; giveUpAfterMs?: number };
   keychain?: KeychainKind;
   google?: { urls: GoogleUrls; desktopClientFile?: URL };
   isBrowsable?: (address: string) => boolean;
@@ -274,14 +282,18 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const followUps = new ChatFollowUps(db, accountId ?? 'local', secrets);
   const boxHosts = new BoxHosts({ home: config.home, source: { image: config.byoBoxImage, repository: config.boxSource }, secrets, openKeychain: openVault, hasBot: (id) => !!team.roster.get(id) });
   releases.push(() => boxHosts.close());
-  const computers = new BotComputers({ hosts: boxHosts, workspace, attachments, logins: siteLogins });
-  const engine = new Engine({ google, workspace, computers, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
+  const botComputers = new BotComputers({ hosts: boxHosts, workspace, attachments, logins: siteLogins });
+  const engine = new Engine({ google, workspace, computers: botComputers, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
   // Nobody has checked the sign-in window or the profile's permissions on Windows.
   const meetings = accountId || process.platform === 'win32' ? null : new Meetings({
     db, providers, secrets, logger,
     browser: override.meetBrowser ?? meetBrowser({ program: () => chrome.find(true), args: override.browserArgs ?? [], home: config.home, logger, isAllowed: override.isBrowsable ?? isBrowsable }),
   });
-  const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); meetings?.forget(bot); } });
+  let moved: MovedBots | null = null;
+  const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); meetings?.forget(bot); moved?.forget(bot); } });
+  // Skydocked Home has no single desktop that owns these settings.
+  const appSettings = accountId ? null : new AppSettings({ db, bots: team.roster, secrets });
+  if (appSettings) tools.add(appSettingsTools(appSettings));
   if (meetings) {
     const chat = new ChatNotes(engine, log);
     releases.push(() => chat.close());
@@ -301,7 +313,16 @@ async function start(config: Config, override: Override, releases: (() => void)[
       return sessionId;
     },
   });
-  const vaultForms = new VaultForms({ engine, log, vault });
+  const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault, ...(override.cloudFetch && { send: override.cloudFetch }) });
+  // A box has no keychain of the user, and it cannot reach the clouds for them.
+  const computers = accountId ? null : computerTools(byoBoxes);
+  moved = accountId ? null : new MovedBots({
+    db, log, logger, policy, secrets, boxes: byoBoxes, bots: team.roster, isIdle: (id) => engine.view(id)?.status === 'idle', ...override.movedBots,
+  });
+  if (moved) engine.useRemote(moved);
+  const move = moved && moveTool(moved, team.roster);
+  if (computers && move) tools.add([...computers.tools, move.tool]);
+  const vaultForms = new VaultForms({ engine, log, vault, ...(computers && move && { appForms: new Map([...computers.forms, ...move.forms]) }) });
   const routines = new Routines({ db, engine, secrets, logger, suggestions });
   const triggers = new Triggers({ db, routines, secrets });
   const hooks = new Hooks({ routines, triggers, secrets, openVault, logger });
@@ -311,7 +332,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const draftCards = new DraftCards({ db, secrets, google, policy, connectors: { gmail: sendWithGmail(google), slack: sendWithSlack(slack) } });
   tools.add([draftTool(draftCards.create.bind(draftCards), secrets, (wanted) => google.draftAddress(wanted))]);
 
-  const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
   const tasks = new ChatTasks(db, log, engine, team.roster, secrets);
   const profile = new HomeProfile({ db, team, engine, tasks, secrets, selection: providers.selection });
@@ -325,12 +345,13 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const index = decisionIndex(db, secrets);
   const cards = pendingCards({ index, drafts: draftCards, log, secrets });
   const voiceCalls = new VoiceCalls({ db, log, words, engine, secrets, logger, ...override.calls });
-  const server = createApi({ tasks, home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage: new UsageHistory(db, secrets), skills, availableSkills, pulledSkills, skillAccess, library: new Library(workspace), attachments, browser, chrome, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, config.home, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
+  const server = createApi({ tasks, placeOf: (id) => moved?.placeOf(id) ?? null, home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage: new UsageHistory(db, secrets), skills, availableSkills, pulledSkills, skillAccess, library: new Library(workspace), attachments, browser, chrome, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, config.home, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms, moved ?? undefined), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
   const dispatch = followUps.connect({ engine, log, ready, logger, active: () => !moves.frozen });
   releases.push(dispatch.close);
   addChatFollowUpRoutes(server, { engine, queue: followUps, selection: providers.selection, kick: dispatch.kick });
   if (!accountId) addLocalQueueRoutes(server, followUps);
+  if (appSettings && moved) addAppSettingsRoutes(server, appSettings, moved);
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
   addReminderRoutes(server, reminders);
@@ -376,7 +397,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       resume,
     });
   }
-  addMultiAgentRoutes(server, team, providers.selection, () => !!accountId || profile.shared());
+  addMultiAgentRoutes(server, team, providers.selection, () => !!accountId || profile.shared(), () => appSettings?.hasWaiting() ?? false);
   writeEndpoint(config.home, url);
   if (!moves.frozen) {
     voiceCalls.recover();
