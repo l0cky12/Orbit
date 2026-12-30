@@ -249,7 +249,7 @@ def test_outline_passes_edge_clicks_and_follows_resize():
 @pytest.mark.skipif(not shutil.which("xcompmgr"), reason="needs an X11 compositor")
 def test_outline_blends_into_live_content_within_24_pixels():
     with S.Server(wm=False) as server:
-        server.spawn("xcompmgr", "-n")
+        compositor = server.spawn("xcompmgr", "-n")
         with desk(server) as x:
             S.Server._wait(lambda: x.d.get_selection_owner(x.atoms("_NET_WM_CM_S0")))
             server.probe(x=0, y=100)
@@ -259,6 +259,10 @@ def test_outline_blends_into_live_content_within_24_pixels():
             blue = [rgb(frame, (i, 140))[2] for i in range(3, 25)]
             assert all(a > b for a, b in zip(blue, blue[1:]))
             assert rgb(frame, (24, 140)) == S.RED
+            compositor.terminate()
+            compositor.wait(timeout=3)
+            S.Server._wait(lambda: rgb(x.capture(), (6, 140)) == S.RED)
+            assert rgb(x.capture(), (0, 140)) == (37, 131, 255)
 
 
 def test_desktop_capture_covers_every_monitor():

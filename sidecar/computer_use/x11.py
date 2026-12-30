@@ -752,11 +752,12 @@ class X11:
             raise X11Error("Desktop outline requires X11 SHAPE support.")
         w, h = self._geometry()
         screen = self.d.screen()
-        compositor = self.d.get_selection_owner(self.atoms(f"_NET_WM_CM_S{self.d.get_default_screen()}"))
+        self._compositor_atom = self.atoms(f"_NET_WM_CM_S{self.d.get_default_screen()}")
         visual = next((v.visual_id for depth in screen.allowed_depths if depth.depth == 32
                        for v in depth.visuals if v.visual_class == X.TrueColor), None)
         # Without a compositor, alpha would turn into an opaque band over the desktop.
-        self._glow = bool(compositor and visual)
+        self._composited = bool(self.d.get_selection_owner(self._compositor_atom))
+        self._glow = self._composited and visual is not None
         attributes = {}
         if self._glow:
             attributes = dict(visual=visual, colormap=self.root.create_colormap(visual, X.AllocNone))
@@ -799,7 +800,10 @@ class X11:
         if self._target is None:
             w, h = self._geometry()
             if self._border:
-                if (w, h) != self._border_size:
+                if bool(self.d.get_selection_owner(self._compositor_atom)) != self._composited:
+                    self._border.destroy()
+                    self.show_desktop_border()
+                elif (w, h) != self._border_size:
                     self._resize_border(w, h)
                 self._border.raise_window()
             img = self._grab(self.root, w, h)

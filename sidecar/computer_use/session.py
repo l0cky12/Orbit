@@ -151,7 +151,10 @@ class Monitor:
         self.window.connect("delete-event", lambda *_: self.set_state("stop"))
         box = Gtk.Box(spacing=8, border_width=8)
         box.add(Gtk.Label(label="Skydocked · " + scope + (" · Hands-free" if self.hands_free else "")))
-        self.toggle = button(box, "Pause", self.pause)
+        # Moving toward Pause can already pause input. Never turn that click into Resume.
+        self.pause_button = button(box, "Pause", self.pause)
+        self.resume_button = button(box, "Resume", self.resume)
+        self.resume_button.set_sensitive(False)
         button(box, "Stop", lambda: self.set_state("stop"))
         self.window.add(box)
         self.window.show_all()
@@ -160,13 +163,18 @@ class Monitor:
         self.state = state
 
     def pause(self):
-        if self.state == "paused":
-            self.backend.reset()
-            self.toggle.set_label("Pause")
-            self.state = "active"
-        elif self.state == "active":
-            self.toggle.set_label("Resume")
+        if self.state == "active":
             self.state = "paused"
+            self.pause_button.set_sensitive(False)
+            self.resume_button.set_sensitive(True)
+
+    def resume(self):
+        if self.state == "paused" and not self.tab_paused:
+            self.backend.reset()
+            self.state = "active"
+            self.pause_button.set_sensitive(True)
+            self.resume_button.set_sensitive(False)
+            self.resume_button.set_label("Resume")
 
     def tick(self):
         pump()
@@ -177,12 +185,11 @@ class Monitor:
             if interrupted == "pause" and self.state in ("active", "review", "approved"):
                 self.state = "paused"
                 self.tab_paused = True
-                self.toggle.set_sensitive(False)
-                self.toggle.set_label("Resume in Chrome")
+                self.pause_button.set_sensitive(False)
+                self.resume_button.set_label("Resume in Chrome")
             elif self.tab_paused and interrupted is None:
                 self.tab_paused = False
-                self.toggle.set_sensitive(True)
-                self.pause()
+                self.resume()
         if interrupted == "pause" and self.state == "active":
             self.pause()
         time.sleep(0.02)
@@ -221,7 +228,7 @@ class Monitor:
         if self.hands_free:
             return
         self.state = "review"
-        self.toggle.set_sensitive(False)
+        self.pause_button.set_sensitive(False)
         window = Gtk.Window(title="Review Skydocked input")
         window.set_keep_above(True)
         window.set_accept_focus(False)
@@ -263,7 +270,7 @@ class Monitor:
             raise TabInterrupted("pause", "Tab paused during review.")
         self.backend.reset()
         self.state = "active"
-        self.toggle.set_sensitive(True)
+        self.pause_button.set_sensitive(True)
         self.wait(0.3)
 
 

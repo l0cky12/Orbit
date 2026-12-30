@@ -83,7 +83,9 @@ class MonitorTest(unittest.TestCase):
         surface.reset.assert_not_called()
         monitor.tick()
         self.assertEqual(monitor.state, "paused")
-        monitor.toggle.clicked()
+        monitor.pause_button.clicked()
+        self.assertEqual(monitor.state, "paused")
+        monitor.resume_button.clicked()
         self.assertEqual(monitor.state, "active")
         surface.interrupted.return_value = "stop"
         with self.assertRaises(Stopped):

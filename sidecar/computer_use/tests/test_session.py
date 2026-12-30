@@ -65,6 +65,16 @@ if __name__ == "__main__":
     surface = X11(None)
     ui = Monitor(surface, "desktop", hands_free="hands-free" in sys.argv)
     ui.wait(0.5)
+    if ui.hands_free:
+        _, left, top = ui.window.get_window().get_origin()
+        x, y = ui.pause_button.translate_coordinates(ui.window, 10, 10)
+        subprocess.run(["xdotool", "mousemove", str(left + x), str(top + y)], check=True)
+        ui.wait(0.2)
+        assert ui.state == "paused"
+        subprocess.run(["xdotool", "click", "1"], check=True)
+        ui.wait(0.2)
+        assert ui.state == "paused"
+        ui.resume_button.clicked()
     actions = iter([dict(kind="click", x=0.355, y=0.432), dict(kind="key", keys=["space"])])
     def plan(observation):
         if len(observation['history']) == 2:
