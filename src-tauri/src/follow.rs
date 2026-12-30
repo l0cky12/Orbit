@@ -66,6 +66,9 @@ pub async fn follow(client: &Client, bot: &str, mut emit: impl FnMut(Update)) {
             () = follow_session(client, &session, &mut opened, Some(fresh), &mut emit) => return,
             () = moved(client, bot, Some(&session), &mut changes) => {
                 emit(Update::Cleared);
+                if client.sessions.was_removed(bot) {
+                    return;
+                }
                 opened = false;
             }
         }
