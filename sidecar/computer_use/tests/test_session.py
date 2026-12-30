@@ -14,10 +14,13 @@ class SessionTest(unittest.TestCase):
     def test_review_perform_verify_and_stop(self):
         self.exercise("900x740x24")
 
+    def test_hands_free_perform_verify_and_stop(self):
+        self.exercise("900x740x24", hands_free=True)
+
     def test_fullscreen_player_cannot_hide_controls(self):
         self.exercise("640x640x24", hidden=True)
 
-    def exercise(self, size, hidden=False):
+    def exercise(self, size, hidden=False, hands_free=False):
         with Server(size) as server:
             player = subprocess.Popen([sys.executable, str(Path(__file__).with_name("player.py"))],
                                       env=server.env, stdout=subprocess.PIPE, text=True)
@@ -25,7 +28,8 @@ class SessionTest(unittest.TestCase):
                 from demo import read
                 self.assertEqual(read(player.stdout), "ready")
                 env = dict(server.env, PYTHONPATH=os.pathsep.join(sys.path))
-                result = subprocess.run([sys.executable, __file__], env=env, timeout=20,
+                mode = "hands-free" if hands_free else "review"
+                result = subprocess.run([sys.executable, __file__, mode], env=env, timeout=20,
                                         capture_output=True, text=True)
                 if hidden:
                     self.assertNotEqual(result.returncode, 0)
@@ -59,7 +63,7 @@ if __name__ == "__main__":
         return True
 
     surface = X11(None)
-    ui = Monitor(surface, "desktop")
+    ui = Monitor(surface, "desktop", hands_free="hands-free" in sys.argv)
     ui.wait(0.5)
     actions = iter([dict(kind="click", x=0.355, y=0.432), dict(kind="key", keys=["space"])])
     def plan(observation):
@@ -72,7 +76,8 @@ if __name__ == "__main__":
                 print("Stop observed after %.3fs" % (time.monotonic() - start))
                 raise
             raise AssertionError("Stop missed")
-        GLib.timeout_add(300, allow)
+        if not ui.hands_free:
+            GLib.timeout_add(300, allow)
         return dict(action=next(actions))
 
     try:

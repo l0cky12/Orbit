@@ -77,8 +77,8 @@ Additional API keys are stored in the private, unencrypted `secrets.json` in the
 ## Control a local Linux desktop
 
 Choose a vision model, type a task in a draft and select **Computer Use** from the composer menu.
-Choose one shared Chrome tab, one compatible X11 window or the full desktop. Review the proposed input
-before each step. [Setup, privacy and test recording](docs/computer-use/README.md)
+Choose one shared Chrome tab, one compatible X11 window or the full desktop. Review each input,
+or choose **Start hands-free** to let the bot operate the entire desktop for one session. [Setup, privacy and test recording](docs/computer-use/README.md)
 
 ## Get a Bot template
 

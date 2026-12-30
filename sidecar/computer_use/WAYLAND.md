@@ -2,7 +2,7 @@
 
 `wayland.py` lets the parent app look at and drive the user's **visible** Wayland desktop, after the
 parent has asked for consent. It never asks for consent itself: the parent shows its own prompt for
-the session and for each action, then calls this backend.
+the session. It asks again for each action unless the user chose hands-free desktop control.
 
 ```python
 from computer_use.wayland import Wayland, WaylandInterrupted

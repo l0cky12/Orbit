@@ -24,6 +24,7 @@ def setup(draft, selection):
     dialog = Gtk.Dialog(title="Computer Use")
     dialog.set_default_size(490, -1)
     dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+    hands_free = dialog.add_button("Start hands-free", Gtk.ResponseType.APPLY)
     start = dialog.add_button("Start session", Gtk.ResponseType.OK)
     content = dialog.get_content_area()
     content.set_border_width(20)
@@ -54,17 +55,19 @@ def setup(draft, selection):
     hint.set_line_wrap(True)
     content.add(hint)
     label(f"Screenshots go to {selection['provider']} / {selection['model']}. "
-          "The provider may retain them. Close private content first. "
-          "Review each input before it runs. Stop at any time.")
+          "The provider may retain them. Close private content first.")
     label("Skydocked keeps the pictures out of chat history.")
 
     def ready(*_):
         chosen = scope.get_active_id()
         start.set_sensitive(bool(goal.get_text().strip() and chosen and
                                  (chosen != "window" or target.get_active_id())))
+        hands_free.set_sensitive(chosen == "desktop" and start.get_sensitive())
 
     def choose(*_):
         chosen = scope.get_active_id()
+        hands_free.set_visible(chosen == "desktop")
+        start.set_label("Start with review" if chosen == "desktop" else "Start session")
         target.remove_all()
         target.set_visible(chosen == "window")
         if chosen == "window":
@@ -80,7 +83,8 @@ def setup(draft, selection):
         elif chosen == "tab":
             hint.set_text("Click the extension in the intended tab before starting. Choose Entire desktop to watch the system pointer move in Chrome.")
         else:
-            hint.set_text("Skydocked can move the pointer and type in any app. Ctrl+Alt+Escape stops desktop control.")
+            hint.set_text("With review, you approve each input. Hands-free lets Skydocked click and type "
+                          "in any app without asking again this session. Stay nearby. Ctrl+Alt+Escape stops control.")
         ready()
 
     goal.connect("changed", ready)
@@ -88,10 +92,13 @@ def setup(draft, selection):
     target.connect("changed", ready)
     dialog.show_all()
     target.hide()
+    hands_free.hide()
     ready()
-    if dialog.run() != Gtk.ResponseType.OK:
+    response = dialog.run()
+    automatic = response == Gtk.ResponseType.APPLY and scope.get_active_id() == "desktop"
+    if not automatic and response != Gtk.ResponseType.OK:
         raise Stopped()
-    result = goal.get_text().strip(), scope.get_active_id(), target.get_active_id()
+    result = goal.get_text().strip(), scope.get_active_id(), target.get_active_id(), automatic
     dialog.destroy()
     return result
 
@@ -127,8 +134,9 @@ def describe(action):
 
 
 class Monitor:
-    def __init__(self, backend, scope):
+    def __init__(self, backend, scope, *, hands_free=False):
         self.backend = backend
+        self.hands_free = hands_free and scope == "desktop"
         self.parent = os.getppid()
         self.state = "active"
         self.tab_paused = False
@@ -142,7 +150,7 @@ class Monitor:
         self.window.move(12, 12)
         self.window.connect("delete-event", lambda *_: self.set_state("stop"))
         box = Gtk.Box(spacing=8, border_width=8)
-        box.add(Gtk.Label(label="Skydocked · " + scope))
+        box.add(Gtk.Label(label="Skydocked · " + scope + (" · Hands-free" if self.hands_free else "")))
         self.toggle = button(box, "Pause", self.pause)
         button(box, "Stop", lambda: self.set_state("stop"))
         self.window.add(box)
@@ -210,6 +218,8 @@ class Monitor:
         return json.loads(line)
 
     def approve(self, action, frame):
+        if self.hands_free:
+            return
         self.state = "review"
         self.toggle.set_sensitive(False)
         window = Gtk.Window(title="Review Skydocked input")
@@ -270,11 +280,11 @@ def connect(scope, target):
 
 
 def main():
-    goal, scope, target = setup(**json.loads(sys.stdin.readline()))
+    goal, scope, target, hands_free = setup(**json.loads(sys.stdin.readline()))
     pump()
     backend = connect(scope, target)
     try:
-        ui = Monitor(backend, scope)
+        ui = Monitor(backend, scope, hands_free=hands_free)
         ui.wait(0.4)
     except BaseException:
         backend.close()

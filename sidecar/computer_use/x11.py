@@ -751,8 +751,17 @@ class X11:
         if self._target is not None or not self.d.has_extension("SHAPE"):
             raise X11Error("Desktop outline requires X11 SHAPE support.")
         w, h = self._geometry()
-        edge = self.root.create_window(0, 0, w, h, 0, X.CopyFromParent,
-                                       override_redirect=True, background_pixel=0x2583FF)
+        screen = self.d.screen()
+        compositor = self.d.get_selection_owner(self.atoms(f"_NET_WM_CM_S{self.d.get_default_screen()}"))
+        visual = next((v.visual_id for depth in screen.allowed_depths if depth.depth == 32
+                       for v in depth.visuals if v.visual_class == X.TrueColor), None)
+        # Without a compositor, alpha would turn into an opaque band over the desktop.
+        self._glow = bool(compositor and visual)
+        attributes = {}
+        if self._glow:
+            attributes = dict(visual=visual, colormap=self.root.create_colormap(visual, X.AllocNone))
+        edge = self.root.create_window(0, 0, w, h, 0, 32 if self._glow else screen.root_depth,
+                                       override_redirect=True, border_pixel=0, **attributes)
         edge.shape_rectangles(shape.SO.Set, shape.SK.Input, X.Unsorted, 0, 0, [])
         self._border = edge
         self._resize_border(w, h)
@@ -760,9 +769,27 @@ class X11:
         self._sync()
 
     def _resize_border(self, w: int, h: int) -> None:
+        width = min(24 if self._glow else 6, w // 2, h // 2)
+        # Draw once per size. X repaints exposed edges from the background pixmap.
+        pixels = self._border.create_pixmap(w, h, 32 if self._glow else self.d.screen().root_depth)
+        gc = pixels.create_gc()
+        for inset in range(width):
+            if self._glow:
+                alpha = min(1, (width - inset) / max(1, width - 3)) ** 2
+                # XRender expects premultiplied ARGB.
+                color = int.from_bytes(bytes(round(c * alpha) for c in (255, 37, 131, 255)), "big")
+            else:
+                color = (0x2583FF, 0x2583FF, 0x2583FF, 0x489AFF, 0x75B4FF, 0xA8D1FF)[inset]
+            gc.change(foreground=color)
+            pixels.rectangle(gc, inset, inset, w - 2 * inset - 1, h - 2 * inset - 1)
+        gc.free()
+        self._border.change_attributes(background_pixmap=pixels)
+        pixels.free()
         self._border.configure(width=w, height=h)
         self._border.shape_rectangles(shape.SO.Set, shape.SK.Bounding, X.Unsorted, 0, 0,
-                                      [(0, 0, w, 4), (0, h - 4, w, 4), (0, 0, 4, h), (w - 4, 0, 4, h)])
+                                      [(0, 0, w, width), (0, h - width, w, width),
+                                       (0, 0, width, h), (w - width, 0, width, h)])
+        self._border.clear_area()
         self._sync()
         self._border_size = (w, h)
 

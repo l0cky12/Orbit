@@ -20,20 +20,25 @@ class MonitorTest(unittest.TestCase):
             dialog = next(w for w in Gtk.Window.list_toplevels() if w.get_title() == "Computer Use")
             scope = next(w for w in descendants(dialog) if isinstance(w, Gtk.ComboBoxText))
             start = dialog.get_widget_for_response(Gtk.ResponseType.OK)
+            auto = dialog.get_widget_for_response(Gtk.ResponseType.APPLY)
             states.append(start.get_sensitive())
+            scope.set_active_id("tab")
+            states.append(auto.get_visible())
             scope.set_active_id("desktop")
             states.append(start.get_sensitive())
+            states.append(auto.get_visible() and auto.get_sensitive())
             dialog.response(Gtk.ResponseType.OK)
             return False
 
         states = []
         GLib.timeout_add(100, inspect)
-        goal, scope, target = setup("Find a track", {"provider": "ollama", "model": "vision"})
-        self.assertEqual((goal, scope, target), ("Find a track", "desktop", None))
-        self.assertEqual(states, [False, True])
+        result = setup("Find a track", {"provider": "ollama", "model": "vision"})
+        self.assertEqual(result, ("Find a track", "desktop", None, False))
+        self.assertEqual(states, [False, False, True, True])
         surface = Mock(spec=["interrupted", "reset", "show_desktop_border"])
         surface.interrupted.return_value = None
-        scoped = Monitor(surface, "window")
+        scoped = Monitor(surface, "window", hands_free=True)
+        self.assertFalse(scoped.hands_free)
         surface.show_desktop_border.assert_not_called()
         scoped.window.destroy()
         monitor = Monitor(surface, "desktop")
@@ -56,3 +61,30 @@ class MonitorTest(unittest.TestCase):
         with self.assertRaises(Stopped):
             monitor.checkpoint()
         monitor.window.destroy()
+
+    def test_hands_free_requires_desktop_and_keeps_interruption_checks(self):
+        from computer_use.session import GLib, Gtk, Monitor, Stopped, setup
+
+        def start():
+            dialog = next(w for w in Gtk.Window.list_toplevels() if w.get_title() == "Computer Use")
+            scope = next(w for w in dialog.get_content_area() if isinstance(w, Gtk.ComboBoxText))
+            scope.set_active_id("desktop")
+            dialog.get_widget_for_response(Gtk.ResponseType.APPLY).clicked()
+            return False
+
+        GLib.timeout_add(100, start)
+        _, scope, _, automatic = setup("Find a track", {"provider": "local", "model": "vision"})
+        self.assertTrue(automatic)
+        surface = Mock(spec=["interrupted", "reset"])
+        monitor = Monitor(surface, scope, hands_free=automatic)
+        self.addCleanup(monitor.window.destroy)
+        surface.interrupted.return_value = "pause"
+        monitor.approve(dict(kind="click", x=0.5, y=0.5), Image.new("RGB", (640, 480)))
+        surface.reset.assert_not_called()
+        monitor.tick()
+        self.assertEqual(monitor.state, "paused")
+        monitor.toggle.clicked()
+        self.assertEqual(monitor.state, "active")
+        surface.interrupted.return_value = "stop"
+        with self.assertRaises(Stopped):
+            monitor.checkpoint()

@@ -6,17 +6,25 @@
 
 1. Use a local Bot in the Linux app. Pick a model that accepts images and can locate controls. The tested model is Ollama `qwen2.5vl:3b`. Other configured providers use Skydocked's existing image adapters. An adapter accepting an image does not guarantee that the model understands it. Text-only models are unsuitable.
 2. Type a task in the draft, then open **Computer Use** in the composer menu. You can also open it in desktop settings. Skydocked leaves the draft unsent. The window shows the provider and model before the session starts.
-3. Close private material. Select one scope and press **Start session**. For a first test, use a disposable editor document and ask Skydocked to type a short word. Check the text yourself.
-4. Check the marked point, text or shortcut before pressing **Allow once**. Stop if Skydocked picked the wrong control. Keyboard actions go to the focused application on the desktop. Shortcuts can start applications, switch workspaces or trigger system actions. Do not approve a request for credentials or a security prompt.
+3. Close private material. Select one scope. For a tab or window, press **Start session**. For the desktop, choose **Start with review** or **Start hands-free**. For a first test, use a disposable editor document and ask Skydocked to type a short word. Check the text yourself.
+4. With review, check the marked point, text or shortcut before pressing **Allow once**. Stop if Skydocked picked the wrong control. Keyboard actions go to the focused application on the desktop. Shortcuts can start applications, switch workspaces or trigger system actions. Do not approve a request for credentials or a security prompt.
 5. Use **Pause**, **Resume** or **Stop** on the control strip. Desktop input pauses on detected human activity. Use Ctrl+Alt+Escape on X11 or the configured emergency shortcut on Hyprland. For a shared tab, use the page indicator to resume or Chrome's debugger bar to cancel. Start again to change scope.
+
+## Hands-free desktop control
+
+**Start hands-free** authorizes clicks, typing and shortcuts in any app for this session. The control strip says **Hands-free**. The bot can make changes without another prompt, including sending a message or changing an account. Stay nearby. Use **Start with review** for sensitive tasks.
+
+Moving the mouse or typing pauses control when detected. **Resume** continues the same session after a fresh observation. **Stop** ends permission. Each new session requires a new choice. Window and tab sessions always require review.
+
+[Watch a hands-free run in Chrome](directory/hands-free.mp4) or [see the blue edge and controls](directory/hands-free.png). The local test script chose hands-free once and proposed two clicks. No approval dialog appeared. After the emergency stop and reload, Alex Lin was enabled and Alex Lee remained disabled. This test used a disposable directory and scripted actions.
 
 ## Watch the pointer in Chrome
 
 Open Chrome and sign in yourself. For example, ask “Find Alex Lin (alex.lin@example.com) in the test directory and enable that account.” Choose **Entire desktop** to watch the system pointer move. Check the full address and proposed change before allowing the click, then verify the result in the directory.
 
-On X11 a blue outline marks the outer edge of the shared desktop, including while paused or waiting for approval. It uses X11 SHAPE and covers four pixels at the edges. A popup can cover part of the outline until the next screenshot. Window, tab and experimental Wayland sessions do not show this outline.
+On X11 a blue outline marks the outer edge of the shared desktop, including while paused or waiting for approval. On a composited X11 desktop, the blue edge fades to transparent within 24 pixels. Without transparency, it uses a six-pixel strip. Clicks pass through the outline. A popup can cover part of the outline until the next screenshot. Window, tab and experimental Wayland sessions do not show this outline.
 
-[Watch the 21-second Chromium test](directory/session.mp4) or inspect the [approval](directory/approval-2.png), [account change](directory/enabled.png) and [result after stopping and reloading](directory/reloaded.png).
+[Watch the earlier Chromium test with per-input review](directory/session.mp4) or inspect the [approval](directory/approval-2.png), [account change](directory/enabled.png) and [result after stopping and reloading](directory/reloaded.png).
 
 The recording starts at the local Python supervisor. A script supplied the goal, proposed two clicks and pressed **Allow once** for each. Skydocked moved the X11 pointer in Chrome for Testing on Xvfb. After Ctrl+Alt+Escape, the outline disappeared. Reloading the page confirmed that only Alex Lin was enabled. This exercise used no live service, model or chat client.
 
