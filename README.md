@@ -10,12 +10,12 @@ Three programs make up Skydocked:
 - `agentctl` is a command-line client for the daemon.
 
 > [!NOTE]
-> Version 1.0 is not released yet. Today you build Skydocked from this repository. The [changelog](CHANGELOG.md) lists what is done and what is still in progress.
+> Version 1.0 is not released yet. Testing builds are available for Windows 11 and Linux x86_64. The [changelog](CHANGELOG.md) lists what is done and what is still in progress.
 
 ## Install
 
 For the Windows 11 desktop preview, see [Build and run Skydocked on Windows](docs/windows.md).
-To try each day's changes in a separate app, see [Use nightly builds](docs/nightly.md).
+To test the latest changes, [choose Nightly for Windows or Linux, or an isolated Arch build](docs/nightly.md).
 
 These are the packages for v1.0 on 64-bit x86 Linux. Each one includes the daemon and its own copy of Node 24.
 

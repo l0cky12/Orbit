@@ -3,7 +3,7 @@ import { openDocument, type DocumentStorage, type StorageTrouble } from "../lib/
 import { createStore } from "../lib/store";
 import type { ReleaseChannel, Shell, UpdateOffer, UpdateProblem, UpdateProgress, UpdateTrouble } from "./bridge";
 
-export const RELEASE_CHANNELS = ["stable", "nightly", "preview"] as const satisfies readonly ReleaseChannel[];
+export const RELEASE_CHANNELS = ["stable", "nightly"] as const satisfies readonly ReleaseChannel[];
 
 export type UpdateStep =
   | { readonly step: "idle" | "checking" | "current" }
@@ -26,7 +26,7 @@ const TROUBLES = ["unconfigured", "unpublished", "offline", "signature", "change
 export function explain({ kind, message }: UpdateProblem, channel: ReleaseChannel): string {
   switch (kind) {
     case "unconfigured":
-      return "This build cannot check for updates, because it was made without the key that verifies them.";
+      return "This build cannot check for updates, because it was made without the key that verifies them. Install the official AppImage on Linux or the latest installer on Windows.";
     case "unpublished":
       return `No ${channel} release has been published yet.`;
     case "offline":
@@ -40,8 +40,10 @@ export function explain({ kind, message }: UpdateProblem, channel: ReleaseChanne
   }
 }
 
-export function createUpdates({ service, storage, onTrouble, troubleOf, preview = false }: {
-  preview?: boolean;
+export function createUpdates({ service, storage, onTrouble, troubleOf, staged = false, defaultChannel = "stable", fixedChannel = false }: {
+  staged?: boolean;
+  defaultChannel?: ReleaseChannel;
+  fixedChannel?: boolean;
   service: UpdateService;
   storage: () => DocumentStorage;
   onTrouble: (trouble: StorageTrouble) => void;
@@ -51,8 +53,8 @@ export function createUpdates({ service, storage, onTrouble, troubleOf, preview 
     const kind = typeof error === "object" && error !== null && "kind" in error ? error.kind : null;
     return { kind: TROUBLES.find((known) => known === kind) ?? "failed", message: troubleOf(error) };
   };
-  const saved = openDocument({ storage, key: "update_channel", version: 1, parse: oneOf(RELEASE_CHANNELS), onTrouble });
-  const store = createStore<Updates>({ channel: saved.read() ?? (preview ? "preview" : "stable"), version: null, step: { step: "idle" } });
+  const saved = openDocument({ storage, key: "update_channel", version: 1, parse: (value) => value === "preview" ? "nightly" : oneOf(RELEASE_CHANNELS)(value), onTrouble });
+  const store = createStore<Updates>({ channel: fixedChannel ? defaultChannel : saved.read() ?? defaultChannel, version: null, step: { step: "idle" } });
   /** An answer for a channel the user has since left must not show. */
   let latest = 0;
 
@@ -69,7 +71,7 @@ export function createUpdates({ service, storage, onTrouble, troubleOf, preview 
     store.set({ step: { step: "downloading", offer, progress: null } });
     const verified = await service.downloadUpdate(offer.version, (progress) => {
       if (request === latest && store.get().step.step === "downloading") store.set({ step: { step: "downloading", offer, progress } });
-    });
+    }, store.get().channel);
     if (request !== latest) return;
     pending = verified;
     store.set({ step: { step: "ready", offer: verified } });
@@ -81,7 +83,7 @@ export function createUpdates({ service, storage, onTrouble, troubleOf, preview 
       store.set({ version: await service.installedVersion().catch(() => null) });
     },
     choose(channel: ReleaseChannel) {
-      if (["installing", "downloading"].includes(store.get().step.step)) return;
+      if (fixedChannel || ["installing", "downloading"].includes(store.get().step.step)) return;
       latest++;
       restored = inFlight = false;
       pending = null;
@@ -90,13 +92,13 @@ export function createUpdates({ service, storage, onTrouble, troubleOf, preview 
     },
     async check(mode: "manual" | "auto" | "restore" = "manual") {
       const { channel, step } = store.get();
-      if (inFlight || step.step === "installing" || (mode !== "manual" && channel !== "preview")) return;
+      if (inFlight || step.step === "installing" || (mode === "restore" && (!staged || restored))) return;
       const request = ++latest;
       inFlight = true;
       if (!pending) store.set({ step: { step: "checking" } });
       try {
-        if (channel === "preview" && !restored) {
-          const cached = await service.cachedUpdate();
+        if (staged && !restored) {
+          const cached = await service.cachedUpdate(channel);
           if (request !== latest) return;
           restored = true;
           pending = cached;
@@ -108,7 +110,7 @@ export function createUpdates({ service, storage, onTrouble, troubleOf, preview 
         if (pending) {
           const newer = offer && offer.version !== pending.version ? offer : undefined;
           store.set({ step: { step: "ready", offer: pending, ...(newer && { newer }) } });
-        } else if (channel === "preview" && offer && mode === "auto") {
+        } else if (staged && offer && mode === "auto") {
           await stage(offer, request);
         } else {
           store.set({ step: offer ? { step: "available", offer } : { step: "current" } });
@@ -120,9 +122,9 @@ export function createUpdates({ service, storage, onTrouble, troubleOf, preview 
       }
     },
     async download() {
-      const { channel, step } = store.get();
+      const { step } = store.get();
       const offer = step.step === "available" ? step.offer : step.step === "ready" ? step.newer : null;
-      if (!offer || channel !== "preview") return;
+      if (!offer || !staged) return;
       const request = ++latest;
       inFlight = true;
       try {
@@ -137,7 +139,7 @@ export function createUpdates({ service, storage, onTrouble, troubleOf, preview 
     async install() {
       const { channel, step } = store.get();
       if (step.step !== "available" && step.step !== "ready") return;
-      if (channel === "preview" && step.step !== "ready") return;
+      if (staged && step.step !== "ready") return;
       inFlight = false;
       const { offer } = step;
       const request = ++latest;

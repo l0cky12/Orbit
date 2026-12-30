@@ -11,9 +11,13 @@ import { uiStorage, useView, useWorld, view } from "../../ui/session";
 import { Fact, PickRow, Row, Section, ToggleRow, type Choice } from "./setting-rows";
 import "./updates.css";
 
+const windows = import.meta.env.VITE_WINDOWS_CHANNEL;
+const staged = Boolean(build.revision || windows);
 const updates = createUpdates({
   service: shell,
-  preview: Boolean(build.revision),
+  staged,
+  fixedChannel: Boolean(windows),
+  defaultChannel: windows === "nightly" || (build.revision && import.meta.env.VITE_RELEASE_CHANNEL !== "stable") ? "nightly" : "stable",
   storage: uiStorage,
   onTrouble: (trouble) => trouble === "unsaved" && toast("The update channel is not being saved"),
   troubleOf,
@@ -24,14 +28,13 @@ export const openUpdates = () => openDialog({ className: "dialog-updates", title
 
 const CHANNEL_CHOICES: readonly Choice<ReleaseChannel>[] = [
   { value: "stable", label: "Stable" },
-  { value: "preview", label: "Preview" },
   { value: "nightly", label: "Nightly" },
 ];
 
 export function runUpdates() {
   const automatic = () => view.get().prefs.autoUpdate && !(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
   const poll = () => {
-    if (updates.get().channel === "preview") void updates.check(automatic() ? "auto" : "restore");
+    if (staged) void updates.check(automatic() ? "auto" : "restore");
   };
   let enabled = automatic();
   let channel = updates.get().channel;
@@ -88,14 +91,14 @@ function Status({ step, channel }: { step: UpdateStep; channel: ReleaseChannel }
         </Row>
         <div className="update-notes"><b>What’s new</b><pre>{step.offer.notes}</pre></div>
         {step.warning && <p className="update-trouble">{explain(step.warning, channel)}</p>}
-        {step.newer ? <Row label={`Newer Preview ${step.newer.version}`}><button className="pill is-quiet" onClick={() => void updates.download()}>Get latest</button></Row>
-          : <Row label="Look for a newer Preview">{check("Check now")}</Row>}
+        {step.newer ? <Row label={`Newer update ${step.newer.version}`}><button className="pill is-quiet" onClick={() => void updates.download()}>Get latest</button></Row>
+          : <Row label="Look for a newer update">{check("Check now")}</Row>}
       </>;
     case "available":
       return (
         <>
           <Row label={`Skydocked ${step.offer.version} is available`} note={step.offer.date ? `Released ${step.offer.date.slice(0, 10)}` : undefined}>
-            {channel === "preview" ? <button className="pill is-solid" onClick={() => void updates.download()}>Download</button> :
+            {staged ? <button className="pill is-solid" onClick={() => void updates.download()}>Download</button> :
             <button className="pill is-solid" data-action="install-update" disabled={busy} onClick={() => void updates.install()}>
               Update and restart
             </button>}
@@ -109,7 +112,7 @@ function Status({ step, channel }: { step: UpdateStep; channel: ReleaseChannel }
     case "downloading":
     case "installing": {
       const percent = step.progress && percentOf(step.progress);
-      if (channel === "preview" && step.step === "installing") return <Row label="Verifying and restarting…" />;
+      if (staged && step.step === "installing") return <Row label="Verifying and restarting…" />;
       const downloading = step.step === "downloading";
       return (
         <Row label={`${downloading ? "Downloading" : "Installing"} Skydocked ${step.offer.version}`} note={percent === null ? "Downloading" : downloading ? `Downloaded ${percent}%. You choose when to restart.` : `Downloaded ${percent}%. Skydocked restarts when it is done.`}>
@@ -136,11 +139,11 @@ export function Updates({ dialog = false }: { dialog?: boolean }) {
     <Section {...(!dialog && { title: "Updates" })}>
       <Fact label="Installed version" value={version ?? ""} />
       {build.revision && <Fact label="Revision" value={build.revision.slice(0, 8)} />}
-      <PickRow
-        label="Channel" name="update-channel" note="Preview offers a new Linux AppImage when changes pass testing. Early builds can have bugs." choices={CHANNEL_CHOICES} value={channel}
+      {windows ? <Fact label="Channel" value={channel === "stable" ? "Stable" : "Nightly"} /> : <PickRow
+        label="Channel" name="update-channel" note="Nightly includes early changes. Switching to Stable waits for a newer stable version." choices={CHANNEL_CHOICES} value={channel}
         onPick={(picked) => updates.choose(picked)}
-      />
-      {channel === "preview" && <ToggleRow label="Download updates automatically" name="autoUpdate" note="Checks every 15 minutes while open. You choose when to restart." />}
+      />}
+      {staged && <ToggleRow label="Download updates automatically" name="autoUpdate" note="Checks every 15 minutes while open. You choose when to restart." />}
       <Status step={step} channel={channel} />
       <UpdateGuide />
     </Section>

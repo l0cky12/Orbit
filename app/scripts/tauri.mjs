@@ -12,7 +12,15 @@ if (nightly) {
   args.unshift("--features", "nightly", "--config", "../src-tauri/nightly.json", "--config", JSON.stringify({ version: `${release}-nightly.${nightly}` }));
 }
 if (process.platform === "win32") {
-  if (command === "build" || command === "bundle") args.unshift("--config", "../src-tauri/windows-resources.json");
+  if (command === "build" || command === "bundle") {
+    args.unshift("--config", "../src-tauri/windows-resources.json");
+    const pubkey = process.env.SKYDOCKED_UPDATE_KEY;
+    if (pubkey) {
+      const index = args.indexOf("--");
+      args.splice(index < 0 ? args.length : index, 0, "--config", JSON.stringify({ plugins: { updater: { pubkey } } }));
+      process.env.VITE_WINDOWS_CHANNEL = nightly ? "nightly" : "stable";
+    }
+  }
   if (command === "dev") args.unshift("--no-dev-server");
 }
 const result = spawnSync(process.execPath, [cli, command, ...args], {
