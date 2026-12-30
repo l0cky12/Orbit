@@ -60,6 +60,33 @@ class ControllerTest(unittest.TestCase):
             return {"action": actions[len(self.requests)-1]}
         return run(self.surface, self.ui, "Make green", scope, plan, lambda _: [])
 
+    def test_input_that_was_never_sent_can_be_tried_again(self):
+        class Unsent(RuntimeError):
+            reason = "unsent"
+
+        perform, refusals = self.surface.perform, [Unsent("Another control has the keyboard now.")]
+
+        def refuse_once(action):
+            if refusals:
+                raise refusals.pop()
+            perform(action)
+
+        self.surface.perform = refuse_once
+        self.assertEqual(self.play(self.click, self.click, self.done), "Model report: Green")
+        self.assertEqual(self.surface.actions, [self.click])
+        self.assertIn("Nothing was sent. Another control", self.requests[1]["history"][-1])
+        self.requests.clear()
+        self.surface.perform = lambda action: (_ for _ in ()).throw(Unsent("Moved."))
+        with self.assertRaisesRegex(RuntimeError, "Moved"):
+            self.play(*[self.click] * 9)
+        self.assertEqual(len(self.requests), 5)
+
+    def test_a_playing_video_does_not_block_a_verified_tab(self):
+        frames = (Image.new("RGB", (500, 400), color) for color in ["white", "black"] * 40)
+        self.surface.capture = lambda: next(frames)
+        self.surface.steady = lambda action: action["kind"] == "done"
+        self.assertEqual(self.play(self.done), "Model report: Green")
+
     def test_desktop_review_maps_title_to_local_window(self):
         self.surface.apps = lambda: [(123, "Editor"), (456, "Notes")]
         self.surface.focus_app = self.surface.actions.append

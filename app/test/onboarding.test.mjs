@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { load } from "./vite.mjs";
 
 const { createFirstRun } = await load("/src/components/onboarding/first-run.ts");
-const { firstModelOf, lacksProvider, readinessOf, startingModel } = await load("/src/core/providers/readiness.ts");
+const { firstModelOf, lacksProvider, mayHaveSubscription, readinessOf, startingModel } = await load("/src/core/providers/readiness.ts");
 const { sampleOverview, signedOutOverview } = await load("/src/core/providers/sample.ts");
 
 const memory = () => {
@@ -135,6 +135,18 @@ test("a new Skydocked starts with the configured model when it can answer, or el
   const withGemini = overviewOf({ api: [apiOf("openai", noKey), apiOf("gemini", { models: listed })] });
   assert.equal(startsWith({ ...withGemini, cli: [signedIn] }), "claude-cli");
   assert.equal(startsWith({ ...withGemini, cli: [] }), "gemini");
+});
+
+test("a signed-in subscription comes before an API key that was only in the environment", () => {
+  const stray = { name: "ANTHROPIC_API_KEY", configured: true, source: "environment", shadowedBy: null };
+  const configured = { provider: "anthropic", model: "claude-opus-5-6", effort: "medium" };
+  const withKey = (key, cli) => overviewOf({ configured, cli, api: [apiOf("anthropic", { key })] });
+  const signedIn = [{ ...claude, signedIn: true }];
+  assert.equal(startingModel(withKey(stray, signedIn))?.provider, "claude-cli");
+  assert.equal(startingModel(withKey(stray, [{ ...claude, signedIn: false }]))?.provider, "anthropic");
+  assert.equal(startingModel(withKey({ ...stray, source: "secrets.json" }, signedIn))?.provider, "anthropic");
+  assert.equal(mayHaveSubscription(withKey(stray, [])), true);
+  assert.equal(mayHaveSubscription(withKey({ ...stray, source: "secrets.json" }, [])), false);
 });
 
 test("a new Skydocked starts with a model that is turned off only when no other one answers", () => {

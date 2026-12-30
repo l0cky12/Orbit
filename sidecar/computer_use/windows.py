@@ -12,11 +12,13 @@ import threading
 import time
 import unicodedata
 
+from pathlib import Path
+
 from PIL import Image, ImageDraw, ImageGrab
 
 from .controller import Stopped, run
 from . import windows_apps
-from .window_identity import selected_tab
+from .window_identity import focused_control, selected_tab
 
 user = c.WinDLL("user32", use_last_error=True)
 gdi = c.WinDLL("gdi32", use_last_error=True)
@@ -137,6 +139,11 @@ class Paused(RuntimeError):
     reason = "pause"
 
 
+class Unsent(RuntimeError):
+    """The screen moved on before any input. Looking again is safe."""
+    reason = "unsent"
+
+
 class Desktop:
     def __init__(self, hands_free):
         self.bound = None
@@ -147,11 +154,13 @@ class Desktop:
         self.editor = None
         self.typed = False
         self.fresh_tab = False
+        self.preparing = False
+        self.focused = None
         self.hands_free = hands_free
         self.paused = False
         self.reviewing = False
         self.interrupted = False
-        self.bounds = geometry()
+        self.bounds = self.view = geometry()
         left, top, width, height = self.bounds
         self.point = (left + width // 2, top + height // 2)
         self.replies = queue.SimpleQueue()
@@ -215,7 +224,7 @@ class Desktop:
         while user.PeekMessageW(c.byref(msg), None, 0, 0, 1):
             if msg.message in (0x312, 0x12):  # WM_HOTKEY, WM_QUIT
                 raise Stopped()
-            if msg.message == 0xff and not self.paused and human_input(msg.lParam, self.reviewing, msg.pt):
+            if msg.message == 0xff and not self.paused and not self.preparing and human_input(msg.lParam, self.reviewing, msg.pt):
                 self.set_paused(True)
             # BUTTON's default down handler takes focus even on WS_EX_NOACTIVATE.
             if msg.message == 0x201 and msg.hWnd in (self.allow, *self.buttons.values()):
@@ -269,11 +278,35 @@ class Desktop:
         if self.bound:
             self.verify_window()
         self.captured_focus = keyboard_target()
+        self.captured_control = focused_control() if self.bound else None
         self.captured_identity = self.identity() if self.chat else None
-        frame = ImageGrab.grab(all_screens=True)
-        if frame.size != self.bounds[2:]:
+        self.view = self.area()
+        left, top, width, height = self.view
+        frame = ImageGrab.grab((left, top, left + width, top + height), all_screens=True)
+        if frame.size != (width, height):
             raise RuntimeError("Display size changed.")
         return frame
+
+    def area(self):
+        """A task in one window shares only that window, not the other monitors."""
+        if not self.bound:
+            return self.bounds
+        rect = w.RECT()
+        # DWMWA_EXTENDED_FRAME_BOUNDS leaves out the invisible resize border.
+        if c.windll.dwmapi.DwmGetWindowAttribute(w.HWND(self.bound[0]), 9, c.byref(rect), c.sizeof(rect)):
+            raise RuntimeError("The selected window is unavailable.")
+        x, y, width, height = self.bounds
+        left, top = max(rect.left, x), max(rect.top, y)
+        right, bottom = min(rect.right, x + width), min(rect.bottom, y + height)
+        if right - left < 80 or bottom - top < 80:
+            raise RuntimeError("Too little of the window is on a screen.")
+        return left, top, right - left, bottom - top
+
+    def steady(self, action):
+        """The tab and the focused control are checked by identity, so moving pictures do not matter."""
+        if not self.bound:
+            return False
+        return action["kind"] in ("done", "scroll") or action["kind"] in ("key", "type") and self.focused is not None
 
     def apps(self, *, include_minimized=False):
         found = []
@@ -303,22 +336,70 @@ class Desktop:
             raise RuntimeError("The selected tab changed. No further input sent.")
         self.check()
 
-    def prepare(self, name, goal):
+    def reply(self):
+        while self.replies.empty():
+            self.wait(.02)
+        return json.loads(self.replies.get())
+
+    def browser_tabs(self, path):
+        """The selected tab of each window of this browser, front to back."""
+        found = {}
+        for identity, _ in self.apps(include_minimized=True):
+            if windows_apps.image_path(identity[1]) == path:
+                try:
+                    found[identity] = selected_tab(identity[0])
+                except (OSError, RuntimeError):
+                    continue  # A web app or a picture-in-picture window has no tabs.
+        return found
+
+    def open_tab(self, browser):
+        """Bind the window where the requested page appeared in a new tab. Other tabs stay as they are."""
+        path = Path(browser["path"])
+        before = self.browser_tabs(path)
+        if not browser["opens"]:
+            if not before:
+                raise RuntimeError(f"Open {browser['name']} first so I can use its visible controls.")
+            return next(iter(before))
+        emit("openPage")
+        self.reply()
+        seen = None
+        end = time.monotonic() + 20
+        while time.monotonic() < end:
+            self.wait(.15)
+            fresh = [identity for identity, tab in self.browser_tabs(path).items() if before.get(identity) != tab]
+            front = user.GetForegroundWindow()
+            target = next((identity for identity in fresh if identity[0] == front), fresh[0] if fresh else None)
+            if target and target == seen:  # A browser that is starting shows its old tabs first.
+                return target
+            seen = target
+        raise RuntimeError(f"Asked {browser['name']} for the page once but could not find its new tab. Check the browser.")
+
+    def prepare(self, name, goal, browser=None):
         self.chat = True
-        if not name:
+        if not name and not browser:
             return
-        self.bound = windows_apps.resolve(name, lambda: self.apps(include_minimized=True), self.check, self.wait, goal)
-        hwnd, process = self.bound
-        self.check()
-        if pid(hwnd) != process or protected(hwnd):
-            raise RuntimeError("The selected app changed.")
-        if user.IsIconic(hwnd):
-            user.ShowWindow(hwnd, 9)  # SW_RESTORE
-        self.focus_app(self.bound)
-        if name in windows_apps.BROWSERS:
+        # Nothing is typed or clicked while the app opens, so a moving mouse is no reason to pause.
+        self.preparing = True
+        try:
+            if browser:
+                bound = self.open_tab(browser)
+            else:
+                bound = windows_apps.resolve(name, lambda: self.apps(include_minimized=True), self.check, self.wait, goal)
+            hwnd, process = bound
+            self.check()
+            if pid(hwnd) != process or protected(hwnd):
+                raise RuntimeError("The selected app changed.")
+            if user.IsIconic(hwnd):
+                user.ShowWindow(hwnd, 9)  # SW_RESTORE
+            self.bound = bound
+            self.focus_app(bound)
+        finally:
+            self.preparing = False
+        if browser:
             self.tab = selected_tab(hwnd)
-            if re.search(r"\b(search|look up|find|go to|visit|navigate|browse|new tab)\b", goal, re.I):
-                # Keep the original tab untouched. Do not continue until a different one is selected.
+            self.fresh_tab = browser["opens"]
+            if not browser["opens"] and re.search(r"\b(search|look up|find|go to|visit|navigate|browse|new tab)\b", goal, re.I):
+                # Only the visible controls may be used. Do not continue until a different tab is selected.
                 before = self.tab
                 self.observed_focus = keyboard_target()
                 self.keyboard({"kind": "key", "keys": ["Control", "t"]})
@@ -365,8 +446,10 @@ class Desktop:
             return
         if self.bound:
             self.verify_window()
-        if self.observed != self.identity():
-            raise RuntimeError("The active window, title or focused control changed. No further input sent.")
+        if self.observed != self.identity() or self.view != self.area():
+            raise Unsent("The active window moved, changed or was renamed.")
+        if action["kind"] in ("key", "type") and self.bound and self.focused != focused_control():
+            raise Unsent("Another control has the keyboard now.")
         if not windows_apps.allowed(action):
             raise RuntimeError("That action is outside the supported GUI controls.")
         if self.expected_text is not None:
@@ -384,7 +467,8 @@ class Desktop:
 
     def identity(self):
         top, focus = keyboard_target()
-        return top, pid(top) if top else None, focus, title(top) if top else ""
+        # A page renames its tab at any time, for example to count messages. The tab ID covers that case.
+        return top, pid(top) if top else None, focus, title(top) if top and self.tab is None else ""
 
     def focus_app(self, identity):
         self.check()
@@ -411,7 +495,7 @@ class Desktop:
         child = user.WindowFromPoint(w.POINT(*point))
         top = user.GetAncestor(child, 2)
         if not top or protected(top) or not user.IsWindowEnabled(child):
-            raise RuntimeError("The pointer target is unavailable or protected.")
+            raise Unsent("That control is unavailable or protected.")
         local = w.POINT(*point)
         rect = w.RECT()
         require(user.ScreenToClient(child, c.byref(local)))
@@ -448,7 +532,7 @@ class Desktop:
         top = self.foreground()
         active, focus = self.observed_focus
         if top != active or keyboard_target() != self.observed_focus or user.GetAncestor(focus, 2) != top:
-            raise RuntimeError("Keyboard focus changed. Select a text field and try again.")
+            raise Unsent("Keyboard focus changed.")
         if action["kind"] == "type":
             text = action["text"]
             if not 1 <= len(text) <= 256 or any(unicodedata.category(ch) in ("Cc", "Cf") for ch in text):
@@ -475,7 +559,7 @@ class Desktop:
         kind = action["kind"]
         if kind in ("key", "type"):
             return self.keyboard(action)
-        left, top, width, height = self.bounds
+        left, top, width, height = self.view
 
         def point(a, b):
             return left + min(width-1, int(action[a]*width)), top + min(height-1, int(action[b]*height))
@@ -491,12 +575,12 @@ class Desktop:
         child, window = self.target(dest)
         identity = window, pid(window)
         if self.bound and identity != self.bound:
-            raise RuntimeError("Choose a control inside the approved window.")
+            raise Unsent("That point is outside the approved window.")
         self.move(dest)
         if self.chat:
             self.verify_action(action)
         if self.target(dest) != (child, window):
-            raise RuntimeError("The pointer target changed.")
+            raise Unsent("The control under the pointer changed.")
         if kind != "move":
             self.focus_app(identity)
         self.mouse(child, 0x200, 0)
@@ -553,15 +637,14 @@ class Desktop:
     def plan(self, observation):
         self.observed_focus = self.captured_focus
         self.observed = self.captured_identity
+        self.focused = self.captured_control
         if self.chat and self.observed != self.identity():
-            raise RuntimeError("Focus changed during capture.")
+            raise Unsent("Focus changed during capture.")
         if self.tab is not None:
-            state = "A new tab was already opened for this task. " if self.fresh_tab else ""
+            state = "This new tab was already opened for this task, on the requested page if the goal names one. " if self.fresh_tab else ""
             observation["controls"] = [state + "Use only this selected tab. Do not switch or create tabs."]
         emit("plan", observation=observation)
-        while self.replies.empty():
-            self.wait(.02)
-        return json.loads(self.replies.get())
+        return self.reply()
 
 
 def emit(event, **fields):
@@ -585,11 +668,11 @@ def main():
     desktop = Desktop(direct)
     if setup.get("chat"):
         try:
-            desktop.prepare(setup.get("target"), goal)
+            desktop.prepare(setup.get("target"), goal, setup.get("browser"))
         except BaseException:
             desktop.close()
             raise
-    return run(desktop, desktop, goal, "desktop", desktop.plan, lambda _: [])
+    return run(desktop, desktop, goal, "window" if desktop.bound else "desktop", desktop.plan, lambda _: [])
 
 
 if __name__ == "__main__":

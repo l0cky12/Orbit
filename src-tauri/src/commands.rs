@@ -246,6 +246,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         start_box,
         start_cloud_box,
         start_computer_use,
+        open_user_browser,
         start_connector_login,
         start_dictation,
         start_google_login,
@@ -830,6 +831,18 @@ async fn captured_region(shell: State<'_, Shell>) -> Answer<Option<Region>> {
 #[tauri::command]
 async fn captured_picture(shell: State<'_, Shell>) -> Answer<Response> {
     shell.point_and_chat.take_picture().map(Response::new)
+}
+
+/// Opens a page as a clicked link does. It reads nothing from the screen and sends no input.
+#[tauri::command]
+async fn open_user_browser(window: WebviewWindow, page: crate::user_browser::Page) -> Answer<String> {
+    let url = page.url.ok_or_else(|| ApiError::Refused("Name a page to open.".into()))?;
+    if window.label() != crate::windows::MAIN {
+        return Err(ApiError::Refused("Open pages from the main window.".into()));
+    }
+    let browser = crate::user_browser::find(page.name)?;
+    browser.open(&url)?;
+    Ok(browser.name)
 }
 
 #[tauri::command]

@@ -1,5 +1,5 @@
 import { adding, pending } from "../core/attachments/pending";
-import { desktopGoal, desktopTarget, routeIntent } from "../core/desktop-intent";
+import { desktopGoal, desktopRoute, type Page } from "../core/desktop-intent";
 import { desktopRequest, type DesktopRequest } from "../core/desktop-request";
 import { selectionOf } from "../core/providers/catalog";
 import { readinessOf } from "../core/providers/readiness";
@@ -20,29 +20,50 @@ const choice = (bot: Bot) => {
   const model = currentChoice(bot.selection);
   if (model) return selectionOf(model);
   if (bot.selection) return bot.selection;
-  // Ordinary chat can omit the configured default. Consent must display a concrete recipient.
+  // Ordinary chat can omit the configured default. A task keeps one model from start to end.
   const { overview, configured } = providers.get();
   const next = (overview ?? configured)?.configured;
   return next?.model ? { provider: next.provider, model: next.model } : undefined;
 };
 
-function report(botId: string, id: string, task: string, message: string) {
+function report(botId: string, id: string, task: string, answer: string) {
   const state = view.get();
   const reports = state.desktopReports?.[botId] ?? [];
-  const item = { id, task, after: itemsOf(botId).at(-1)?.id ?? "", answer: "**Computer Use** · " + message };
+  const item = { id, task, after: itemsOf(botId).at(-1)?.id ?? "", answer };
   view.set({ desktopReports: { ...state.desktopReports, [botId]: [...reports, item] } });
+}
+
+const reportUse = (botId: string, id: string, task: string, message: string) => report(botId, id, task, "**Computer Use** · " + message);
+
+/** A page opens as a clicked link does, so there is nothing to approve. */
+async function openPage(botId: string, text: string, page: Page) {
+  const setDraft = (draft: string) => view.set({ drafts: { ...view.get().drafts, [botId]: draft } });
+  const id = crypto.randomUUID();
+  setDraft(""); // A second Enter finds nothing to send.
+  try {
+    const browser = await shell.openUserBrowser(page);
+    report(botId, id, text, page.url === "about:blank" ? `Opened a new tab in ${browser}.` : `Opened ${page.url} in a new ${browser} tab.`);
+  } catch (error) {
+    if (!view.get().drafts[botId]) setDraft(text);
+    report(botId, id, text, "I couldn't open that. " + (error instanceof Error ? error.message : troubleOf(error)));
+  }
 }
 
 // Called before attachments, quotes and agent-generated content can be spliced into a draft.
 export function offerDesktop(bot: Bot, text: string) {
   if (!isNative || !isMainWindow || isInterviewing(bot.id)) return false;
-  const intent = routeIntent(text);
+  const route = desktopRoute(text);
+  if (route.kind === "chat") return false;
+  const botId = bot.id;
+  if (route.kind === "open") {
+    if (mode.kind !== "local" || bot.shared || !isWindows() || attached(botId) || view.get().replyTargets[botId]) return false;
+    void openPage(botId, text, route.page);
+    return true;
+  }
   if (desktopChat.get().request) {
     toast("Finish or cancel the pending Computer Use request first.");
     return true;
   }
-  if (intent === "chat") return false;
-  const botId = bot.id;
   if (mode.kind !== "local" || bot.shared || !isWindows()) {
     toast("Chat-based Computer Use needs a local Bot in the Windows app. Your draft is unchanged.");
     return true;
@@ -51,15 +72,12 @@ export function offerDesktop(bot: Bot, text: string) {
   const original = view.get();
   const reply = original.replyTargets[botId];
   const goal = desktopGoal(text);
-  const target = desktopTarget(goal);
   const unavailable = attached(botId) ? "Remove attachments before starting Computer Use."
     : goal.length > 2000 ? "Keep the task to 2,000 characters or fewer."
-    : intent !== "driver" && !target && /\b(?:open|launch|fire up|bring up|switch to|my browser)\b/i.test(goal)
-      ? "Which supported app should I use? Name Helium, Chrome, Edge, Firefox, Notepad, Calculator or Paint."
     : reply ? "Include the task in the draft and close the reply first. Quoted messages cannot direct Computer Use."
     : core.snapshot().status[botId] ? "Wait for this Bot to finish before starting Computer Use." : "";
   if (unavailable) {
-    report(botId, id, text.slice(0, 2000), unavailable);
+    reportUse(botId, id, text.slice(0, 2000), unavailable);
     return true;
   }
   let selected: Selection | undefined;
@@ -80,7 +98,7 @@ export function offerDesktop(bot: Bot, text: string) {
     return true;
   }
   const unsubscribers: (() => void)[] = [];
-  const request = desktopRequest({ id, botId, text, phase: intent === "driver" ? "driver" : "checking" }, {
+  const request = desktopRequest({ id, botId, text, route, phase: route.kind === "driver" ? "driver" : "checking" }, {
     current,
     show(next) {
       desktopChat.set({ request: next });
@@ -108,10 +126,12 @@ export function offerDesktop(bot: Bot, text: string) {
       return { selection: selected, sessionId: session.sessionId };
     },
     start: (selection, sessionId) => shell.startComputerUse(goal, selection, true,
-      { botId, requestId: id, sessionId, ...(target && { target }) }),
+      {
+        botId, requestId: id, sessionId, ...(route.program && { target: route.program }), ...(route.browser && { browser: route.browser }),
+      }),
     finish(message) {
       if (invalidated || !core.snapshot().bots.some(b => b.id === botId)) return;
-      report(botId, id, text, message);
+      reportUse(botId, id, text, message);
       if (/^(Model report:|Verified the exact requested text)/.test(message) && view.get().drafts[botId] === text) {
         view.set({ drafts: { ...view.get().drafts, [botId]: "" }, ...patchReply(botId) });
       }

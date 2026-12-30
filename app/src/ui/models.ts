@@ -1,7 +1,7 @@
 import { useStore } from "../lib/store";
 import { isNative, shell, troubleOf } from "../native/bridge";
 import { choose, type Model } from "../core/providers/catalog";
-import { firstModelOf, lacksProvider, startingModel } from "../core/providers/readiness";
+import { firstModelOf, lacksProvider, mayHaveSubscription, startingModel } from "../core/providers/readiness";
 import { createSampleProviders, sampleOverview, signedOutOverview } from "../core/providers/sample";
 import { createProviders } from "../core/providers/store";
 import type { Effort, ModelChoice, Overview, Selection } from "../core/providers/types";
@@ -44,6 +44,7 @@ export function needsProviders(own?: Selection): boolean {
   if (!prefs.picksModel) return false;
   if (overview) return lacksProvider(overview, own);
   if (!configured || lacksProvider(configured, own)) return true;
+  if (own === undefined && mayHaveSubscription(configured)) return true;
   // When the user turned off every model of this provider, another one has the model to pick.
   return own === undefined && !firstModelOf(configured.configured, configured, prefs.disabledModels);
 }

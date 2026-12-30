@@ -11,6 +11,7 @@ use tokio::{
 use crate::{
     agentd::{ApiError, Client},
     providers::Selection,
+    user_browser::{self, Browser, Page},
 };
 
 static ACTIVE: LazyLock<Mutex<HashSet<uuid::Uuid>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
@@ -22,6 +23,7 @@ pub(crate) struct ChatTask {
     session_id: String,
     request_id: uuid::Uuid,
     target: Option<String>,
+    browser: Option<Page>,
 }
 
 impl ChatTask {
@@ -36,6 +38,8 @@ impl ChatTask {
 #[derive(Deserialize)]
 #[serde(tag = "event", rename_all = "camelCase")]
 enum Event {
+    /// The controller has noted the open tabs and waits for the new one.
+    OpenPage,
     Plan { observation: Value },
     Finished { message: String },
     Failed { message: String },
@@ -57,10 +61,17 @@ pub async fn start(
     if let Some(task) = &chat {
         task.claim(&mut used, &client.session_of(&task.bot_id)?)?;
     }
+    let browser = match chat.as_ref().and_then(|task| task.browser.as_ref()) {
+        Some(page) => {
+            page.url.as_ref().map_or(Ok(()), user_browser::may_open)?;
+            Some(user_browser::find(page.name)?)
+        }
+        None => None,
+    };
     if direct_desktop || cfg!(windows) {
         window.hide().map_err(|error| ApiError::Refused(error.to_string()))?;
     }
-    let result = run(client, draft, selection, direct_desktop, chat).await;
+    let result = run(client, draft, selection, direct_desktop, chat, browser).await;
     if direct_desktop || cfg!(windows) {
         window.show().map_err(|error| ApiError::Refused(error.to_string()))?;
     }
@@ -95,6 +106,7 @@ async fn run(
     selection: Selection,
     direct_desktop: bool,
     chat: Option<ChatTask>,
+    browser: Option<Browser>,
 ) -> Result<String, ApiError> {
     if let Some(task) = &chat {
         if !client.box_placement().await?.runs_locally(&task.bot_id) {
@@ -127,14 +139,25 @@ async fn run(
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()?;
+    #[cfg(windows)]
+    child.id().map(user_browser::let_raise_windows);
     let mut input = child.stdin.take().expect("piped stdin");
     let mut events = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
+    let mut page_url = chat.as_ref().and_then(|task| task.browser.as_ref()?.url.clone());
     let setup = json!({ "draft": draft, "selection": selection, "direct_desktop": direct_desktop,
-        "chat": chat.is_some(), "target": chat.as_ref().and_then(|task| task.target.as_deref()) });
+        "chat": chat.is_some(), "target": chat.as_ref().and_then(|task| task.target.as_deref()),
+        "browser": browser.as_ref().map(|browser| json!({ "name": browser.name, "path": browser.path, "opens": page_url.is_some() })) });
     input.write_all(format!("{setup}\n").as_bytes()).await?;
     while let Some(line) = events.next_line().await? {
         let event = serde_json::from_str(&line).map_err(|_| ApiError::Refused("Invalid Computer Use event.".into()))?;
         match event {
+            Event::OpenPage => {
+                let (Some(browser), Some(url)) = (&browser, page_url.take()) else {
+                    return Err(ApiError::Refused("Computer Use asked for a page that this task does not have.".into()));
+                };
+                browser.open(&url)?;
+                input.write_all(b"{}\n").await?;
+            }
             Event::Plan { mut observation } => {
                 if let Some(task) = &chat {
                     if client.session_of(&task.bot_id)? != task.session_id {
@@ -173,7 +196,7 @@ mod tests {
     #[test]
     fn binds_request_to_one_chat_once() {
         let mut used = HashSet::new();
-        let task = ChatTask { bot_id: "bot".into(), session_id: "original".into(), request_id: uuid::Uuid::new_v4(), target: None };
+        let task = ChatTask { bot_id: "bot".into(), session_id: "original".into(), request_id: uuid::Uuid::new_v4(), target: None, browser: None };
         assert!(task.claim(&mut used, "different").is_err());
         assert!(task.claim(&mut used, "original").is_ok());
         assert!(task.claim(&mut used, "original").is_err());

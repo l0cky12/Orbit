@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
-import { desktopTarget } from "../../core/desktop-intent";
 import { decision, desktopChat, offerDesktop } from "../../ui/desktop-chat";
 import type { Bot } from "../../core/types";
 import { cloudNameOf } from "../../core/voice/config";
@@ -94,18 +93,14 @@ function DesktopDecision({ botId }: { botId: string }) {
     if (desktopChat.get().request?.botId === botId) decision?.cancel();
   }, [botId]);
   if (!request || request.botId !== botId) return null;
-  const { phase, selection } = request;
-  const target = desktopTarget(request.text);
+  const { phase, selection, route: { program, browser } } = request;
+  const page = browser && (browser.url === undefined ? "the open tab" : browser.url === "about:blank" ? "a new tab" : new URL(browser.url).host);
+  const where = program ?? (browser ? `${page} in ${browser.name ?? "your browser"}` : "your desktop");
   return <div className="chat-follow-ups" role="status">
     {phase === "driver" ? <>
       <p>This build cannot invoke $cua-driver. No action was taken.</p>
-      <button type="button" className="pill is-quiet" onClick={() => void decision?.prepare()}>Review native Computer Use instead</button>
-    </> : phase === "ready" && selection ? <>
-      <p>Native Computer Use · {target ?? "Desktop"} · One hands-free session for this draft.
-        {target && !/\b(gui|switch to|existing|graphical interface)\b/i.test(request.text) && " Skydocked may open the app if closed."} It can switch windows, click, type and use shortcuts.
-        {" "}{selection.provider} / {selection.model} receives screenshots of all monitors and up to 20 eligible window titles, including covered windows. Close private content first.</p>
-      <button type="button" className="pill is-quiet" onClick={() => void decision?.approve()}>Start once</button>
-    </> : <p>{phase === "running" ? "Computer Use is running. Stop with Ctrl+Alt+Escape." : "Checking this chat and its vision model…"}</p>}
+      <button type="button" className="pill is-quiet" onClick={() => void decision?.run()}>Use native Computer Use instead</button>
+    </> : <p>{phase === "running" ? `${selection?.model} is working in ${where}. Stop with Ctrl+Alt+Escape.` : `Starting Computer Use in ${where}…`}</p>}
     {phase !== "running" && <button type="button" className="pill is-bare" onClick={() => decision?.cancel()}>Cancel</button>}
   </div>;
 }

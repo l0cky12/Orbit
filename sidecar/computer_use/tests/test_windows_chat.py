@@ -10,7 +10,7 @@ if sys.platform == "win32":
 @unittest.skipUnless(sys.platform == "win32", "Windows controller")
 class WindowsChat(unittest.TestCase):
     def setUp(self):
-        self.path = apps.candidates("Helium")[0]
+        self.path = apps.program("Notepad")
         self.window = ((801, 77), "Disposable")
         self.check = Mock()
         self.wait = Mock()
@@ -20,16 +20,27 @@ class WindowsChat(unittest.TestCase):
         self.open = patch.object(apps.os, "startfile").start()
         self.addCleanup(patch.stopall)
 
-    def resolve(self, windows, goal="Open Helium"):
-        return apps.resolve("Helium", windows, self.check, self.wait, goal)
+    def resolve(self, windows, goal="Open Notepad"):
+        return apps.resolve("Notepad", windows, self.check, self.wait, goal)
+
+    def desktop(self, **fields):
+        desktop = windows.Desktop.__new__(windows.Desktop)
+        desktop.chat, desktop.bound, desktop.tab = True, self.window[0], (42, 801, 5)
+        desktop.expected_text, desktop.focused, desktop.view = None, (9,), (0, 0, 900, 700)
+        desktop.verify_window = Mock()
+        desktop.area = Mock(return_value=desktop.view)
+        desktop.identity = Mock(return_value="same")
+        desktop.observed = "same"
+        vars(desktop).update(fields)
+        return desktop
 
     def test_existing_window_is_not_launched(self):
         self.assertEqual(self.resolve(lambda: [self.window]), self.window[0])
         self.open.assert_not_called()
-        self.assertFalse(apps.matches("Chrome", self.path))
+        self.assertFalse(apps.matches("Paint", self.path))
 
     def test_closed_application_opens_fixed_exe_once(self):
-        with patch.object(apps, "candidates", return_value=[self.path]), patch.object(apps.Path, "is_file", return_value=True):
+        with patch.object(apps.Path, "is_file", return_value=True):
             self.assertEqual(self.resolve(Mock(side_effect=[[], [], [self.window]])), self.window[0])
         self.open.assert_called_once_with(self.path)
         self.check.assert_called()
@@ -38,13 +49,69 @@ class WindowsChat(unittest.TestCase):
         with patch.object(apps.Path, "is_file", return_value=False), self.assertRaisesRegex(RuntimeError, "installed"):
             self.resolve(lambda: [])
         with self.assertRaisesRegex(RuntimeError, "visible controls"):
-            self.resolve(lambda: [], "Open Helium using GUI only")
+            self.resolve(lambda: [], "Open Notepad using GUI only")
         self.open.assert_not_called()
 
-    def test_multiple_windows_ask_without_input(self):
-        with self.assertRaisesRegex(RuntimeError, "Which Helium window"):
-            self.resolve(lambda: [self.window, ((802, 77), "Other")])
+    def test_several_windows_use_the_front_one_without_a_question(self):
+        self.assertEqual(self.resolve(lambda: [self.window, ((802, 77), "Behind")]), self.window[0])
         self.open.assert_not_called()
+
+    def open_tab(self, *polls, opens=True, front=0):
+        """Each poll maps a window to the tab it shows. The first poll is before the page opens."""
+        desktop = self.desktop(browser_tabs=Mock(side_effect=polls), reply=Mock(), wait=Mock())
+        with patch.object(windows, "emit") as emit, patch.object(windows, "user") as user:
+            user.GetForegroundWindow.return_value = front
+            found = desktop.open_tab({"name": "Helium", "path": "C:/helium/chrome.exe", "opens": opens})
+        return found, [call.args for call in emit.call_args_list]
+
+    def test_new_tab_identifies_the_window_among_several(self):
+        a, b = (801, 77), (802, 77)
+        before = {a: (1,), b: (2,)}
+        after = {a: (1,), b: (3,)}
+        self.assertEqual(self.open_tab(before, before, after, after), (b, [("openPage",)]))
+
+    def test_new_window_and_starting_browser_settle_before_input(self):
+        a, b = (801, 77), (802, 77)
+        self.assertEqual(self.open_tab({a: (1,)}, {a: (1,), b: (2,)}, {a: (1,), b: (2,)})[0], b)
+        # A closed browser restores old windows first and shows the page in front.
+        self.assertEqual(self.open_tab({}, {a: (1,)}, {b: (2,), a: (1,)}, {b: (2,), a: (1,)}, front=802)[0], b)
+
+    def test_current_tab_opens_nothing(self):
+        self.assertEqual(self.open_tab({(801, 77): (1,), (802, 77): (2,)}, opens=False), ((801, 77), []))
+        with self.assertRaisesRegex(RuntimeError, "Open Helium first"):
+            self.open_tab({}, opens=False)
+
+    def test_page_that_never_appears_stops(self):
+        clock = iter(range(0, 1000, 5))
+        with patch.object(windows.time, "monotonic", side_effect=lambda: next(clock)):
+            with self.assertRaisesRegex(RuntimeError, "could not find its new tab"):
+                self.open_tab({}, {}, {}, {}, {}, {}, {})
+
+    def test_renamed_page_is_the_same_target_but_another_control_is_not(self):
+        desktop = self.desktop()
+        del desktop.identity
+        names = iter(["Home / X", "(1) Home / X"])
+        with patch.object(windows, "keyboard_target", return_value=(801, 5)), patch.object(windows, "pid", return_value=77), \
+                patch.object(windows, "title", side_effect=lambda _: next(names)):
+            self.assertEqual(desktop.identity(), desktop.identity())
+        desktop.identity = Mock(return_value="same")
+        for focus, refused in (((9,), False), ((10,), True)):
+            with patch.object(windows, "focused_control", return_value=focus):
+                desktop.verify_action({"kind": "click"})
+                if refused:
+                    with self.assertRaises(windows.Unsent):
+                        desktop.verify_action({"kind": "type", "text": "x"})
+                else:
+                    desktop.verify_action({"kind": "type", "text": "x"})
+
+    def test_moving_pictures_matter_only_without_a_known_target(self):
+        desktop = self.desktop()
+        self.assertTrue(desktop.steady({"kind": "done"}) and desktop.steady({"kind": "type"}))
+        self.assertFalse(desktop.steady({"kind": "click"}))
+        desktop.focused = None
+        self.assertFalse(desktop.steady({"kind": "type"}))
+        desktop.bound = None
+        self.assertFalse(desktop.steady({"kind": "done"}))
 
     def test_stale_focus_or_changed_tab(self):
         desktop = windows.Desktop.__new__(windows.Desktop)
@@ -64,14 +131,8 @@ class WindowsChat(unittest.TestCase):
         self.assertFalse(apps.allowed({"kind": "type", "text": "javascript:alert()"}))
 
     def test_blank_document_exact_text_recheck(self):
-        desktop = windows.Desktop.__new__(windows.Desktop)
-        desktop.chat = True
-        desktop.bound = self.window[0]
-        desktop.verify_window = Mock()
-        desktop.identity = Mock(return_value="same")
-        desktop.observed = "same"
-        desktop.typed = False
-        desktop.expected_text = "Sample"
+        desktop = self.desktop(typed=False, expected_text="Sample")
+        patch.object(windows, "focused_control", return_value=desktop.focused).start()
         desktop.document_text = Mock(return_value="")
         action = {"kind": "type", "text": "Sample"}
         desktop.verify_action(action)

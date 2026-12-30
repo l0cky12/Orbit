@@ -40,6 +40,7 @@ def run(backend, ui, goal, scope, plan, controls):
     history = []
     previous = None
     repeats = 0
+    unsent = 0
     try:
         for _ in range(32):
             try:
@@ -75,7 +76,14 @@ def run(backend, ui, goal, scope, plan, controls):
                     return "Stopped after two identical actions. Check the application."
                 if kind != "done":
                     ui.approve(action, frame)
-                if ui.checkpoint() or changed(frame, backend.capture(), action):
+                if ui.checkpoint():
+                    history.append("User took over. Check the new screen before continuing.")
+                    continue
+                now = backend.capture()
+                # A backend that can name the tab and the focused control does not need still pixels.
+                # A page with a video never has them.
+                steady = hasattr(backend, "steady") and backend.steady(action)
+                if not steady and changed(frame, now, action):
                     history.append("The screen changed. Nothing was sent. Find the target again.")
                     continue
                 if hasattr(backend, "verify_action"):
@@ -91,6 +99,7 @@ def run(backend, ui, goal, scope, plan, controls):
                     backend.focus_app(target[0])
                 else:
                     backend.perform(action)
+                unsent = 0
                 history.append(json.dumps(action, ensure_ascii=False)[:500])
                 ui.wait(0.35)
                 if hasattr(backend, "confirm_input"):
@@ -101,6 +110,13 @@ def run(backend, ui, goal, scope, plan, controls):
                 reason = getattr(error, "reason", None)
                 if reason == "stop":
                     raise Stopped() from error
+                if reason == "unsent" and unsent < 4:
+                    # Nothing reached the app, so the same step is not a repeat.
+                    previous = None
+                    unsent += 1
+                    history.append(f"Nothing was sent. {error} Look again.")
+                    ui.wait(0.25)
+                    continue
                 if reason not in ("pause", "stale"):
                     raise
                 history.append("Interrupted. Check what actually happened before continuing.")

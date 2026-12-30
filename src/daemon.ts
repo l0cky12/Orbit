@@ -24,6 +24,7 @@ import { CliRunner } from './cli-runner.js';
 import { vaultFormRoutes } from './cards/vault-form/routes.js';
 import { vaultFormTool } from './cards/vault-form/tool.js';
 import { isUnfinished, VaultForms } from './cards/vault-form/vault-forms.js';
+import { openInBrowser } from './open-in-browser.js';
 import { UsageHistory } from './usage.js';
 import { Vault } from './cards/vault-form/vault.js';
 import { addChatFollowUpRoutes, addLocalQueueRoutes } from './chat-follow-up-routes.js';
@@ -243,7 +244,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const homeRoute = override.managedAccountId ? startHomeRoute(config.home) : undefined;
   if (homeRoute) releases.push(() => homeRoute.close());
   const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills });
-  const tools = new ToolRegistry([...builtIn, ...commandTools({ config, workspace, secrets, isLocal: false }), webSearch(secrets, config.outputLimitBytes, homeRoute?.dial), weather(secrets, config.outputLimitBytes, homeRoute?.dial), askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
+  const tools = new ToolRegistry([...builtIn, ...commandTools({ config, workspace, secrets, isLocal: false }), webSearch(secrets, config.outputLimitBytes, homeRoute?.dial), openInBrowser(secrets, process.platform === 'win32' && !homeRoute), weather(secrets, config.outputLimitBytes, homeRoute?.dial), askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const stopping = new AbortController();
   releases.push(() => stopping.abort());
   const checkedCommandTools = async () => {

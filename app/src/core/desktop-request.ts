@@ -1,12 +1,14 @@
+import type { DesktopRoute } from "./desktop-intent";
 import type { Selection } from "./providers/types";
 
 export interface DesktopRequest {
   id: string;
   botId: string;
   text: string;
+  route: Extract<DesktopRoute, { kind: "desktop" | "driver" }>;
   selection?: Selection;
   sessionId?: string;
-  phase: "driver" | "checking" | "ready" | "running";
+  phase: "driver" | "checking" | "running";
 }
 
 interface Checks {
@@ -18,8 +20,8 @@ interface Checks {
   error(reason: unknown): string;
 }
 
-/** Only approve() can cross the native boundary, synchronously from a fresh button click.
- * Neither re-rendering a restored draft nor resolving a provider lookup can do so. */
+/** Sending the message is the consent, so the task starts once the checks pass. It starts at most once,
+ * and not after the chat, draft or model changed. */
 export function desktopRequest(initial: DesktopRequest, checks: Checks) {
   let request: DesktopRequest | null = initial;
   const show = (next: DesktopRequest | null) => checks.show(request = next);
@@ -28,34 +30,24 @@ export function desktopRequest(initial: DesktopRequest, checks: Checks) {
     show(null);
     checks.finish(message);
   }
-  async function prepare() {
+  async function run() {
     if (request !== initial) return;
     show({ ...initial, phase: "checking" });
     try {
       const binding = await checks.prepare();
       if (!request) return;
       if (!checks.current()) return finish("The chat, draft or model changed. Nothing started.");
-      show({ ...initial, ...binding, phase: "ready" });
+      show({ ...initial, ...binding, phase: "running" });
+      finish(await checks.start(binding.selection, binding.sessionId));
     } catch (error) {
       finish(checks.error(error));
     }
   }
   return {
-    begin: () => initial.phase === "driver" ? show(initial) : prepare(),
-    prepare,
+    begin: () => initial.phase === "driver" ? show(initial) : run(),
+    run,
     cancel: () => {
-      if (request?.phase !== "running") finish("Computer Use canceled before sharing. Your draft is unchanged.");
-    },
-    async approve() {
-      if (request?.phase !== "ready" || !request.selection || !request.sessionId) return;
-      if (!checks.current()) return finish("The chat, draft or model changed. Nothing started.");
-      const { selection, sessionId } = request;
-      show({ ...request, phase: "running" });
-      try {
-        finish(await checks.start(selection, sessionId));
-      } catch (error) {
-        finish(checks.error(error));
-      }
+      if (request?.phase !== "running") finish("Computer Use canceled before it started. Your draft is unchanged.");
     },
   };
 }

@@ -47,7 +47,7 @@ pub fn route(request: Request, url: &Url) -> Route {
     }
 }
 
-fn is_plain_web_link(url: &Url) -> bool {
+pub(crate) fn is_plain_web_link(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https")
         && url.username().is_empty()
         && url.password().is_none()

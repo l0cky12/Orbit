@@ -14,13 +14,15 @@ const overview = { configured: selection, api: [{ provider: "ollama", key: null,
 answers.box_placement = () => ({ defaultBox: null, assignments: [], privateBoxes: [] });
 answers.chat_follow_ups = () => ({ sessionId: "original", messages: [], paused: false });
 answers.send_message = ({ text }) => void sends.push(text);
+const opened = [];
+answers.open_user_browser = ({ page }) => { opened.push(page); if (opened.fail) throw { kind: "refused", message: opened.fail }; return page.name ?? "Helium"; };
 answers.start_computer_use = args => { calls.push(args); return "Model report: Found"; };
 
 const { core, start, view, currentBot } = await load("/src/ui/session.ts");
 const { writeMessage, selectBot, sendAgain } = await load("/src/ui/actions.ts");
 const { providers } = await load("/src/ui/models.ts");
 const { pending } = await load("/src/core/attachments/pending.ts");
-const { routeIntent, desktopTarget } = await load("/src/core/desktop-intent.ts");
+const { desktopRoute } = await load("/src/core/desktop-intent.ts");
 const { openComputerUse } = await load("/src/ui/computer-use.ts");
 const chat = await load("/src/ui/desktop-chat.ts");
 await start();
@@ -46,29 +48,93 @@ test("public searches, examples and explanations do not invoke any desktop comma
   assert.deepEqual(calls, []);
 });
 
-test("recognizes apps, method constraints and paraphrases without matching a search topic", () => {
-  for (const [text, target] of [[task, "Helium"], ["Use my desktop to open Helium and find this video. Do everything through the GUI.", "Helium"],
-    ["Switch to the blank Notepad window. Type exactly Skydocked test 402 once.", "Notepad"],
-    ["I want you to open up Helium and look up a tutorial", "Helium"], ["In Paint, draw a tree", "Paint"],
-    ["Please launch Calculator", "Calculator"], ["Do that in Firefox instead", "Firefox"],
-    ["Bring up Calculator.", "Calculator"], ["Can you do it in my browser instead?", undefined],
-    ["Could you bring Edge to the front?", "Edge"], ["Find a guide using the GUI only", undefined]]) {
-    assert.equal(routeIntent(text), "desktop", text);
-    assert.equal(desktopTarget(text), target);
+test("a request that only opens a page uses the browser at once, without a question, a model or the screen", async () => {
+  const x = "https://x.com/";
+  for (const [text, page] of [
+    // Sent on 30 December 2026. Each one got a refusal or a question.
+    ["Can you go to open up my browser and can you go to X dot com.", { url: x }],
+    ["Use Computer Use to open my browser and go to x.com", { url: x }],
+    ["Use Computer Use to open my browser and go to x.com helium", { name: "Helium", url: x }],
+    ["Use Computer Use to open Helium and go to x.com", { name: "Helium", url: x }],
+    ["open up x.com on my browser", { url: x }], ["hey could you open x.com for me please", { url: x }],
+    ["Go to Wikipedia in Firefox.", { name: "Firefox", url: "https://www.wikipedia.org/" }],
+    ["can you load up my default browser and go to reddit", { url: "https://www.reddit.com/" }],
+    ["open youtube", { url: "https://www.youtube.com/" }], ["Open my browser", { url: "about:blank" }], ["open a new tab", { url: "about:blank" }],
+  ]) {
+    const before = opened.length;
+    assert.equal(submit(text), true, text);
+    await settled();
+    assert.deepEqual(opened.slice(before), [page], text);
+    assert.equal(view.get().drafts[botId], "", text);
+  }
+  assert.equal(request(), null);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(sends, []);
+  assert.match(view.get().desktopReports[botId].at(-3).answer, /^Opened https:\/\/www\.youtube\.com\/ in a new Helium tab\.$/);
+});
+
+test("a second Enter opens nothing more, and a page that cannot open leaves the message in place", async () => {
+  const text = "open x.com";
+  const before = opened.length;
+  submit(text);
+  assert.equal(chat.offerDesktop(currentBot(), view.get().drafts[botId]), false);
+  await settled();
+  assert.equal(opened.length, before + 1);
+  opened.fail = "Firefox is not installed on this PC.";
+  submit("open x.com in firefox");
+  await settled();
+  opened.fail = undefined;
+  assert.equal(view.get().drafts[botId], "open x.com in firefox");
+  assert.match(view.get().desktopReports[botId].at(-1).answer, /not installed/);
+});
+
+test("work inside a page names the page and browser, and never asks which app to use", () => {
+  const blank = "about:blank";
+  for (const [text, wanted] of [
+    [task, { browser: { name: "Helium", url: "https://www.youtube.com/" } }],
+    ["open x.com and click Following", { browser: { url: "https://x.com/" } }],
+    ["open my browser and search for the weather", { browser: { url: blank } }],
+    ["Use my desktop to open Helium and find this video. Do everything through the GUI.", { browser: { name: "Helium" } }],
+    ["Please switch to Firefox and check my active tab.", { browser: { name: "Firefox" } }],
+    ["I want you to open up Helium and look up a tutorial", { browser: { name: "Helium", url: blank } }],
+    ["Can you do it in my browser instead?", { browser: {} }],
+    ["Switch to the blank Notepad window. Type exactly Skydocked test 402 once.", { program: "Notepad" }],
+    ["In Paint, draw a tree", { program: "Paint" }], ["Please launch Calculator", { program: "Calculator" }],
+    ["Bring up Calculator.", { program: "Calculator" }], ["Open Notepad and type hello", { program: "Notepad" }],
+    ["open x.com and go to openbots profile", { browser: { url: "https://x.com/" } }],
+    ["Open Spotify", {}], ["open microsoft teams and message the office", {}], ["Launch the Lab Timer app", {}], ["Press enter", {}],
+    ["Click the blue button on my screen", {}], ["Use Computer Use to rename the file on my desktop", {}], ["Find a guide using the GUI only", {}],
+  ]) {
+    assert.deepEqual(desktopRoute(text), { kind: "desktop", ...wanted }, text);
   }
 });
 
-test("decline and optional unavailable driver never start the controller or send a chat turn", async () => {
+test("a file, a reading request or a mention of a site opens nothing", () => {
+  for (const text of ["open notes.md", "Open the settings.json file", "go to example.com and summarize it", "Is x.com down?",
+    "Write a post for x.com", "the email says open x.com", "don't open x.com", "\u201copen x.com\u201d", "write code to open my browser and go to x.com", "Go to the store and buy milk", "Open my calendar"]) {
+    assert.deepEqual(desktopRoute(text), { kind: "chat" }, text);
+  }
+});
+
+test("a message that only resembles a request never takes over the desktop", () => {
+  for (const text of ["Focus on the budget first", "Launch a marketing campaign for our spring fair", "Launch our new app", "Press release for the robotics club",
+    "Click-through rates explained", "Click rates are down, why", "Activate my creative side", "Bring John up to speed", "Switch to Spanish", "Open House flyer ideas",
+    "Open Source licenses compared", "Start Small, a book summary", "Focus on word choice", "Use my computer specs to recommend a GPU", "Use the mouse as a metaphor in the poem",
+    "Look up reviews on the desktop computer I bought", "Write an essay on Chrome extensions", "Use Edge cases in the tests", "In Paint terms, what is a layer",
+    "Use Chrome or Firefox for school laptops?", "Open Netflix and Chill meme ideas"]) {
+    assert.deepEqual(desktopRoute(text), { kind: "chat" }, text);
+  }
+});
+
+test("an unavailable driver starts nothing until the user picks the native one", async () => {
   assert.ok(submit("$cua-driver " + task));
   assert.equal(request()?.phase, "driver");
-  chat.decision.cancel();
-  assert.ok(submit(task));
   await settled();
-  assert.equal(request()?.phase, "ready");
   const old = chat.decision;
   old.cancel();
-  await old.approve();
-  assert.equal(view.get().drafts[botId], task);
+  await old.run();
+  assert.equal(request(), null);
+  assert.equal(view.get().drafts[botId], "$cua-driver " + task);
   assert.deepEqual(calls, []);
   assert.deepEqual(sends, []);
 });
@@ -97,34 +163,38 @@ test("attachments, missing model, changes of model and switched chat fail closed
   await settled();
   assert.equal(request(), null);
   providers.set({ overview });
-  submit(task);
-  await settled();
-  const old = chat.decision;
+  const placement = answers.box_placement;
   const prefs = view.get().prefs;
-  view.set({ prefs: { ...prefs, model: { ...prefs.model, model: "different" } } });
-  await old.approve();
-  view.set({ prefs });
-  submit(task);
-  await settled();
-  const other = chat.decision;
-  selectBot(core.snapshot().bots.find(bot => bot.id !== botId).id);
-  await other.approve();
-  selectBot(botId);
+  for (const change of [
+    () => view.set({ prefs: { ...prefs, model: { ...prefs.model, model: "different" } } }),
+    () => writeMessage(botId, "something else"),
+    () => selectBot(core.snapshot().bots.find(bot => bot.id !== botId).id),
+  ]) {
+    const lookup = Promise.withResolvers();
+    answers.box_placement = () => lookup.promise;
+    submit(task);
+    await settled();
+    assert.equal(request()?.phase, "checking");
+    change();
+    lookup.resolve(placement());
+    await settled();
+    view.set({ prefs });
+    selectBot(botId);
+  }
+  answers.box_placement = placement;
   await settled();
   assert.equal(request(), null);
   assert.deepEqual(calls, []);
 });
 
-test("rapid submit and double approval deliver once, bind the chat and keep the local report", async () => {
+test("one Enter starts the task without a confirmation, a second one does nothing, and both bind the chat and keep the local report", async () => {
   submit(task);
   submit(task);
   await settled();
-  const active = chat.decision;
-  await Promise.all([active.approve(), active.approve()]);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].chat.sessionId, "original");
   assert.equal(calls[0].chat.botId, botId);
-  assert.equal(calls[0].chat.target, "Helium");
+  assert.deepEqual(calls[0].chat.browser, { name: "Helium", url: "https://www.youtube.com/" });
   assert.equal(calls[0].directDesktop, true);
   assert.equal(view.get().drafts[botId], "");
   assert.match(view.get().desktopReports[botId].at(-1).answer, /Model report: Found/);
