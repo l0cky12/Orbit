@@ -57,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        experiment: [warm-large, warm-empty, parts, empty-cache, fresh-copy, ai-tools, cpu, video-warm, video-cold]
+        experiment: [warm-large, warm-empty, empty-cache, fresh-copy, ai-tools, video-warm, video-cold]
     runs-on: windows-2025
     timeout-minutes: 75
     permissions:
@@ -83,7 +83,7 @@ jobs:
         with:
           name: app-after
           path: built
-      - run: ./tools/launch-lab/prepare.ps1 ${{ matrix.experiment }}
+      - run: ./tools/launch-lab/prepare.ps1
       - run: ./tools/launch-lab/experiments.ps1 ${{ matrix.experiment }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}

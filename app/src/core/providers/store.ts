@@ -39,6 +39,7 @@ const withKey = (overview: Overview, changed: ApiProvider): Overview => ({
 export function createProviders(service: ProviderService, troubleOf: (error: unknown) => string) {
   const store = createStore<Providers>({ overview: null, configured: null, checking: false, trouble: null });
   let loading: Promise<void> | null = null;
+  let loadingConfigured: Promise<void> | null = null;
   /* An overview takes seconds, so a sign-in or a key can change after agentd answered. What was seen since the request began wins. */
   let changes: ((overview: Overview) => Overview)[] = [];
 
@@ -75,9 +76,13 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
   }
 
   /** Without an answer the overview still comes, and it reports the trouble. */
-  async function loadConfigured() {
-    const configured = await service.providerOverview(true).catch(() => null);
-    if (configured) store.set({ configured });
+  function loadConfigured() {
+    loadingConfigured ??= service.providerOverview(true)
+      .then((configured) => store.set({ configured }), () => {})
+      .finally(() => {
+        loadingConfigured = null;
+      });
+    return loadingConfigured;
   }
 
   /** A sign-in changes what the CLI reports, so an overview that was already on its way is out of date. */

@@ -2,7 +2,7 @@ import { selectionOf } from "../core/providers/catalog";
 import { cleanupSetup, spokenText, type Cleanup } from "../core/voice/cleanup";
 import { correctWith, wordsIn } from "../core/voice/dictionary";
 import { isNative, shell, troubleOf } from "../native/bridge";
-import { currentChoice, findModel, needsProviders } from "./models";
+import { currentChoice, needsProviders, providers } from "./models";
 import { toast } from "./overlay-state";
 import { core, view } from "./session";
 import { sharedWords } from "./shared-words";
@@ -14,7 +14,7 @@ export const dropSpoken = () => void latest++;
 
 async function chatModelOf(botId: string) {
   const own = core.snapshot().bots.find(({ id }) => id === botId)?.selection;
-  if (needsProviders(own)) await findModel(own);
+  if (needsProviders(own)) await providers.load();
   const choice = currentChoice(own);
   return choice ? selectionOf(choice) : own;
 }

@@ -1,5 +1,5 @@
 # One controlled experiment per call, on a disposable Windows machine with administrator rights.
-param([Parameter(Mandatory)][string]$Name, [string[]]$Sides = $(if ($Name -eq 'parts') { 'before', 'bundle', 'helper', 'page', 'uncompiled', 'after' } else { 'before', 'after' }))
+param([Parameter(Mandatory)][string]$Name, [string[]]$Sides = @('before', 'after'))
 $ErrorActionPreference = 'Stop'
 $out = "artifacts/results"; New-Item -ItemType Directory -Force $out | Out-Null
 $apps = $Sides | ForEach-Object { '--app', "$_=artifacts/apps/$_" }
@@ -23,7 +23,6 @@ if ($LASTEXITCODE) { throw 'The benchmark cannot reach the page' }
 switch ($Name) {
   'warm-large' { Set-Defender $true; node @common --runs 20 }
   'warm-empty' { Set-Defender $true; node @common --runs 20 }
-  'parts' { Set-Defender $true; node @common --runs 7 }
   'empty-cache' { Set-Defender $true; node @common --runs 8 --before-each $empty }
   'fresh-copy' { Set-Defender $true; node @common --runs 6 --fresh-copy }
   'ai-tools' {
@@ -32,6 +31,7 @@ switch ($Name) {
     node @common --runs 8 --label none
     $env:PATH = "$env:RUNNER_TEMP/tools;$env:PATH"
     node @common --runs 8 --label installed
+    node @common --runs 8 --label installed-empty --profile empty
   }
   'cpu' { Set-Defender $true; node @common --runs 3 --cpu-prof; Copy-Item artifacts/launch/cpu $out -Recurse }
   { $_ -in 'video-warm', 'video-cold' } { Set-Defender $true; choco install ffmpeg -y --no-progress | Select-Object -Last 3; ./tools/launch-lab/video.ps1 $out ($_ -replace 'video-') $empty }
