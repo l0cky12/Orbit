@@ -6,6 +6,7 @@ import { openComputerUse } from "../../ui/computer-use";
 import { currentBot, useView, view } from "../../ui/session";
 import { withTelemetry } from "../../ui/state";
 import { Switch } from "../Switch";
+import { ComputerUseColor } from "./computer-use-color";
 import { Fact, PickRow, Row, Section, setPref, ToggleRow, type Choice } from "./setting-rows";
 
 const NOT_YET = "Not available yet";
@@ -106,6 +107,7 @@ export function DesktopSections() {
           : "Choose a Chrome tab, an application window or the desktop. Your model receives screenshots and, for X11 desktop control, open app titles."}>
           <button className="pill is-quiet" onClick={() => void openComputerUse("setup")}>Open Computer Use</button>
         </Row>
+        <ComputerUseColor />
       </Section>
       <Section title="Notifications">
         <ToggleRow

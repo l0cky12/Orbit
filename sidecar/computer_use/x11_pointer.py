@@ -8,6 +8,11 @@ from Xlib import X, display
 from Xlib.ext import xinput, xtest
 from Xlib.protocol import rq
 
+try:
+    from . import overlay
+except ImportError:
+    import overlay
+
 
 # python-xlib does not expose these requests from XI2proto.h.
 class AddMaster(rq.Request):
@@ -70,26 +75,29 @@ def _own_device(address, name):
             d.close()
 
 
-def _arrow(root):
-    def bitmap(points):
+def _arrow(root, color):
+    points = [(round(x), round(y)) for x, y in overlay.ARROW]
+
+    def bitmap(stroke):
         image = root.create_pixmap(32, 34, 1)
         gc = image.create_gc(foreground=0)
         image.fill_rectangle(gc, 0, 0, 32, 34)
-        gc.change(foreground=1)
+        gc.change(foreground=1, line_width=stroke, join_style=X.JoinRound, cap_style=X.CapRound)
         image.fill_poly(gc, X.Complex, X.CoordModeOrigin, points)
+        image.poly_line(gc, X.CoordModeOrigin, [*points, points[0]])
         gc.free()
         return image
 
-    mask = bitmap([(0, 0), (30, 18), (17, 20), (22, 30), (14, 34), (9, 23), (0, 32)])
-    fill = bitmap([(2, 4), (24, 17), (14, 18), (19, 29), (15, 31), (10, 20), (2, 27)])
-    cursor = fill.create_cursor(mask, (0x8282, 0x3434, 0xFFFF), (65535,) * 3, 0, 0)
+    mask, fill = bitmap(7), bitmap(3)
+    front, back = ([v * 257 for v in value] for value in (overlay.rgb(color), overlay.ink(color)))
+    cursor = fill.create_cursor(mask, front, back, 1, 1)
     fill.free()
     mask.free()
     return cursor
 
 
 class Pointer:
-    def __init__(self, address, on_error):
+    def __init__(self, address, on_error, color=overlay.DEFAULT_COLOR):
         self.d = display.Display(address)
         self.d.set_error_handler(on_error)
         self.root = self.d.screen().root
@@ -105,7 +113,7 @@ class Pointer:
                 raise RuntimeError("X11 could not create a separate Computer Use pointer.")
             self.device = int(line)
             SetClientPointer(**self.xi, device=self.device)
-            self.cursor = _arrow(self.root)
+            self.cursor = _arrow(self.root, color)
             self.style()
         except BaseException:
             self.close()

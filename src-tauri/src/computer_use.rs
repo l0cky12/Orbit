@@ -29,6 +29,7 @@ pub async fn start(
     draft: String,
     selection: Selection,
     direct_desktop: bool,
+    color: String,
 ) -> Result<String, ApiError> {
     let _active = ACTIVE.try_lock().map_err(|_| ApiError::Busy("Computer Use is already open.".into()))?;
     if client.sessions.is_home() {
@@ -37,7 +38,7 @@ pub async fn start(
     if direct_desktop || cfg!(windows) {
         window.hide().map_err(|error| ApiError::Refused(error.to_string()))?;
     }
-    let result = run(client, draft, selection, direct_desktop).await;
+    let result = run(client, draft, selection, direct_desktop, color).await;
     if direct_desktop || cfg!(windows) {
         window.show().map_err(|error| ApiError::Refused(error.to_string()))?;
     }
@@ -66,7 +67,13 @@ fn windows_python() -> Result<std::path::PathBuf, ApiError> {
     Err(ApiError::Refused("Computer Use needs 64-bit Python 3.11–3.14 from python.org and Pillow.".into()))
 }
 
-async fn run(client: &Client, draft: String, selection: Selection, direct_desktop: bool) -> Result<String, ApiError> {
+async fn run(
+    client: &Client,
+    draft: String,
+    selection: Selection,
+    direct_desktop: bool,
+    color: String,
+) -> Result<String, ApiError> {
     let folder = tempfile::tempdir()?;
     let package = folder.path().join("computer_use");
     std::fs::create_dir(&package)?;
@@ -89,7 +96,7 @@ async fn run(client: &Client, draft: String, selection: Selection, direct_deskto
         .spawn()?;
     let mut input = child.stdin.take().expect("piped stdin");
     let mut events = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
-    let setup = json!({ "draft": draft, "selection": selection, "direct_desktop": direct_desktop });
+    let setup = json!({ "draft": draft, "selection": selection, "direct_desktop": direct_desktop, "color": color });
     input.write_all(format!("{setup}\n").as_bytes()).await?;
     while let Some(line) = events.next_line().await? {
         let event = serde_json::from_str(&line).map_err(|_| ApiError::Refused("Invalid Computer Use event.".into()))?;
@@ -116,6 +123,7 @@ async fn run(client: &Client, draft: String, selection: Selection, direct_deskto
 
 const SOURCES: &[(&str, &str)] = &[
     ("controller.py", include_str!("../../sidecar/computer_use/controller.py")),
+    ("overlay.py", include_str!("../../sidecar/computer_use/overlay.py")),
     #[cfg(windows)]
     ("windows.py", include_str!("../../sidecar/computer_use/windows.py")),
     ("session.py", include_str!("../../sidecar/computer_use/session.py")),

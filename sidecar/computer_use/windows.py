@@ -11,8 +11,9 @@ import threading
 import time
 import unicodedata
 
-from PIL import Image, ImageDraw, ImageGrab
+from PIL import ImageGrab
 
+from . import overlay
 from .controller import Stopped, run
 
 user = c.WinDLL("user32", use_last_error=True)
@@ -33,7 +34,9 @@ user.UpdateLayeredWindow.argtypes = (w.HWND, w.HDC, c.POINTER(w.POINT), c.POINTE
 PROTECTED_PIDS = (os.getpid(), os.getppid())
 INPUT_TAG = int.from_bytes(os.urandom(4), "little") or 1
 PANEL = 0x08000088  # WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
-SPRITE = PANEL | 0x80000 | 0x20  # layered, mouse-transparent
+LAYERED = PANEL | 0x80000
+SPRITE = LAYERED | 0x20  # mouse-transparent
+RIPPLE_SECONDS = 0.5
 KEYS = {"control": 17, "ctrl": 17, "shift": 16, "alt": 18, "return": 13, "enter": 13,
         "space": 32, "tab": 9, "escape": 27, "backspace": 8, "delete": 46, "home": 36,
         "end": 35, "left": 37, "up": 38, "right": 39, "down": 40, "pageup": 33, "pagedown": 34}
@@ -70,11 +73,13 @@ def protected(hwnd):
                for h in (hwnd, owner))
 
 
-def sprite(image, x, y):
+def blend(opacity):
+    return (c.c_ubyte * 4)(0, 0, round(255 * opacity), 1)
+
+
+def paint(hwnd, image, x, y, opacity=1.0):
     # UpdateLayeredWindow consumes premultiplied BGRA in a top-down DIB.
     width, height = image.size
-    hwnd = require(user.CreateWindowExW(SPRITE, "STATIC", "", 0x80000000, x, y, width, height,
-                                        None, None, None, None))
     dc = require(gdi.CreateCompatibleDC(None))
     bits = c.c_void_p()
     header = (c.c_int32 * 10)(40, width, -height, 1 | (32 << 16))
@@ -82,14 +87,30 @@ def sprite(image, x, y):
     old = gdi.SelectObject(w.HDC(dc), w.HBITMAP(bitmap))
     try:
         c.memmove(bits, image.convert("RGBa").tobytes("raw", "BGRa"), width * height * 4)
-        blend = (c.c_ubyte * 4)(0, 0, 255, 1)
         require(user.UpdateLayeredWindow(hwnd, None, w.POINT(x, y), w.SIZE(width, height),
-                                         dc, w.POINT(), 0, blend, 2))
+                                         dc, w.POINT(), 0, blend(opacity), 2))
     finally:
         gdi.SelectObject(w.HDC(dc), w.HBITMAP(old))
         gdi.DeleteObject(w.HBITMAP(bitmap))
         gdi.DeleteDC(w.HDC(dc))
+
+
+def sprite(image, x, y, style=SPRITE, opacity=1.0):
+    # SS_NOTIFY lets a static window receive the mouse. SPRITE windows still pass it through.
+    hwnd = require(user.CreateWindowExW(style, "STATIC", "Skydocked Computer Use", 0x80000100, x, y, *image.size,
+                                        None, None, None, None))
+    paint(hwnd, image, x, y, opacity)
     return hwnd
+
+
+def fade(hwnd, opacity):
+    user.UpdateLayeredWindow(hwnd, None, None, None, None, None, 0, blend(opacity), 2)
+
+
+def animations():
+    on = w.BOOL(True)
+    user.SystemParametersInfoW(0x1042, 0, c.byref(on), 0)  # SPI_GETCLIENTAREAANIMATION
+    return bool(on.value)
 
 
 class ThreadInfo(c.Structure):
@@ -103,7 +124,7 @@ def keyboard_target():
     return info.active, info.focus
 
 
-def human_input(handle, reviewing, point):
+def human_input(handle, reviewing, hands_free, point):
     # Win64 RAWINPUTHEADER is 24 bytes. Check only activity and our shortcut tag.
     packet = (w.DWORD * 12)()
     size = w.UINT(c.sizeof(packet))
@@ -111,6 +132,9 @@ def human_input(handle, reviewing, point):
     if read == 40 and packet[0] == 1:  # RAWKEYBOARD.ExtraInformation
         return packet[9] != INPUT_TAG
     if read == 48 and packet[0] == 0:  # Ignore empty motion packets.
+        if hands_free:
+            # The bot has its own pointer. Only a button or the wheel can change an app.
+            return bool(packet[7]) and pid(user.WindowFromPoint(point)) != os.getpid()
         if reviewing:
             # Let the reviewer reach Allow once. Any activity outside the panel
             # that can change an app invalidates the pending proposal.
@@ -135,11 +159,13 @@ class Paused(RuntimeError):
 
 
 class Desktop:
-    def __init__(self, hands_free):
+    def __init__(self, hands_free, color=overlay.DEFAULT_COLOR):
         self.hands_free = hands_free
+        self.color = color
         self.paused = False
         self.reviewing = False
         self.interrupted = False
+        self.touched = 0.0  # Hands-free: when the user last clicked or typed.
         self.bounds = geometry()
         left, top, width, height = self.bounds
         self.point = (left + width // 2, top + height // 2)
@@ -148,36 +174,39 @@ class Desktop:
         threading.Thread(target=self.read_replies, daemon=True).start()
         if not user.RegisterHotKey(None, 1, 0x4003, 27):  # MOD_NOREPEAT | CTRL | ALT
             raise RuntimeError("Ctrl+Alt+Escape is unavailable. Close the conflicting shortcut.")
-        edge = Image.new("RGBA", (width, height))
-        draw = ImageDraw.Draw(edge)
-        for i in range(24):
-            draw.rectangle((i, i, width-1-i, height-1-i), outline=(37, 131, 255, round(255*(1-i/24)**2)))
-        self.edge = sprite(edge, left, top)
-        user.ShowWindow(self.edge, 4)
-        arrow = Image.new("RGBA", (32, 34))
-        ImageDraw.Draw(arrow).polygon([(1, 1), (28, 17), (16, 19), (21, 29), (14, 33),
-                                       (9, 22), (1, 30)], fill="#8234ff", outline="white", width=2)
-        self.cursor = sprite(arrow, *self.point)
-        x, y = user.GetSystemMetrics(0)//2 - 168, user.GetSystemMetrics(1) - 78
-        self.panel = require(user.CreateWindowExW(PANEL, "STATIC", "",
-                                                 0x80000000, x, y, 336, 46, None, None, None, None))
+        self.scale = max(1.0, user.GetDpiForSystem() / 96)
+        self.names = ("Stop",) if hands_free else ("Pause", "Resume", "Stop")
+        self.text = "Working" if hands_free else "Review"
+        self.hover = None
+        self.pressed = None
+        self.clicked_at = None
+        scale = self.scale
+        pill_width, pill_height = (round(v * scale) for v in overlay.PILL)
+        x = (user.GetSystemMetrics(0) - pill_width) // 2
+        y = user.GetSystemMetrics(1) - pill_height - round(58 * scale)
+        self.place = x, y
+        edge = overlay.border((width, height), color)
+        # The shadow belongs to the click-through border, so it never blocks a click.
+        margin = round(24 * scale)
+        edge.alpha_composite(overlay.pill_shadow(scale), (max(0, x - left - margin), max(0, y - top - margin)))
+        self.edge = sprite(edge, left, top, opacity=0)
+        self.ring = sprite(overlay.ripple(color, 1, scale), left, top)
+        arrow, self.hotspot = overlay.arrow(color, scale)
+        self.cursor = sprite(arrow, self.point[0] - self.hotspot[0], self.point[1] - self.hotspot[1])
+        self.image = self.draw()
+        self.panel = sprite(self.image, x, y, LAYERED, opacity=0)
         devices = (Device * 2)(Device(1, 2, 0x100, self.panel), Device(1, 6, 0x100, self.panel))
         require(user.RegisterRawInputDevices(devices, 2, c.sizeof(Device)))
-        self.buttons = {}
-        for i, label in enumerate(("Hands-free" if hands_free else "Review", "Pause", "Resume", "Stop")):
-            child = require(user.CreateWindowExW(0, "BUTTON" if i else "STATIC", label,
-                                                 0x50000000 if i else 0x50000201, 4+i*82, 5, 80, 36,
-                                                 self.panel, None, None, None))
-            self.buttons[label] = child
-        self.status = next(iter(self.buttons.values()))
         self.review = require(user.CreateWindowExW(PANEL, "STATIC", "", 0x80000000,
-                                                   x-132, y-182, 600, 176, None, None, None, None))
+                                                   user.GetSystemMetrics(0)//2 - 300, y-182, 600, 176, None, None, None, None))
         self.description = require(user.CreateWindowExW(0, "EDIT", "", 0x50200804, 12, 10, 576, 116,
                                                         self.review, None, None, None))
         self.allow = require(user.CreateWindowExW(0, "BUTTON", "Allow once", 0x50000000, 462, 132, 126, 36,
                                                  self.review, None, None, None))
-        user.ShowWindow(self.panel, 4)
-        self.set_paused(False)
+        for hwnd in (self.edge, self.panel):
+            user.ShowWindow(hwnd, 4)
+        self.animated = animations()
+        self.fade_to(1, 0.3 if self.animated else 0, self.edge, self.panel)
 
     def read_replies(self):
         try:
@@ -188,40 +217,129 @@ class Desktop:
             self.closed.set()
 
     def close(self):
-        for hwnd in (self.review, self.panel, self.cursor, self.edge):
+        for hwnd in (self.review, self.panel, self.cursor, self.ring, self.edge):
             user.DestroyWindow(hwnd)
         user.UnregisterHotKey(None, 1)
+
+    def draw(self, ended=False):
+        disabled = () if self.hands_free else ("Pause",) if self.paused else ("Resume",)
+        return overlay.pill(self.text, self.color, () if ended else self.names, done=self.text == "Done",
+                            hover=self.hover, disabled=disabled, scale=self.scale)
+
+    def repaint(self, ended=False):
+        self.image = self.draw(ended)
+        paint(self.panel, self.image, *self.place)
 
     def set_paused(self, value):
         self.paused = value
         self.interrupted |= value
-        user.SetWindowTextW(self.status, "Paused" if value else ("Hands-free" if self.hands_free else "Review"))
-        user.EnableWindow(self.buttons["Resume"], value)
-        user.EnableWindow(self.buttons["Pause"], not value)
+        self.text = "Paused" if value else "Review"
+        self.repaint()
+
+    def announce(self, action):
+        """Say in the pill what the bot does next."""
+        if self.hands_free:
+            text = overlay.caption(action, action["title"] if action["kind"] == "focus" else self.front())
+            if text != self.text:
+                self.text = text
+                self.repaint()
+
+    def front(self):
+        return title(user.GetForegroundWindow() or 0)
+
+    def fade_to(self, target, seconds, *windows):
+        start = time.monotonic()
+        t = 0
+        while t < 1:
+            t = min(1, (time.monotonic() - start) / seconds) if seconds else 1
+            for hwnd in windows:
+                fade(hwnd, overlay.ease(t) if target else 1 - overlay.ease(t))
+            self.drain()
+            time.sleep(1/60)
+
+    def finish(self, word):
+        """Show how the session ended, then leave the screen."""
+        hold = time.monotonic() + (1.4 if word == "Done" else 0.7)
+        self.text, self.hover = word, None
+        self.repaint(ended=True)
+        for hwnd in (self.cursor, self.ring, self.review):
+            user.ShowWindow(hwnd, 0)
+        self.fade_to(0, 0.5 if self.animated else 0, self.edge)
+        while time.monotonic() < hold:
+            self.drain()
+            time.sleep(1/60)
+        self.fade_to(0, overlay.FADE_SECONDS if self.animated else 0, self.panel)
+
+    def drain(self):
+        """Keep the windows responsive while nothing listens to them."""
+        msg = w.MSG()
+        while user.PeekMessageW(c.byref(msg), None, 0, 0, 1):
+            user.DispatchMessageW(c.byref(msg))
+
+    def button_at(self, point):
+        if user.WindowFromPoint(point) != self.panel:
+            return None
+        x, y = ((at - start) / self.scale for at, start in zip((point.x, point.y), self.place))
+        return next((name for name, (left, top, right, bottom) in overlay.button_boxes(self.names).items()
+                     if left <= x < right and top <= y < bottom), None)
+
+    def press(self, name):
+        if name == "Stop":
+            raise Stopped()
+        if name in ("Pause", "Resume"):
+            self.set_paused(name == "Pause")
+
+    def animate(self):
+        point = w.POINT()
+        hover = self.button_at(point) if user.GetCursorPos(c.byref(point)) else None
+        if hover != self.hover:
+            self.hover = hover
+            self.repaint()
+        if self.clicked_at is not None:
+            t = (time.monotonic() - self.clicked_at) / RIPPLE_SECONDS
+            if t >= 1:
+                self.clicked_at = None
+                user.ShowWindow(self.ring, 0)
+            else:
+                image = overlay.ripple(self.color, t, self.scale)
+                paint(self.ring, image, self.point[0] - image.width // 2, self.point[1] - image.height // 2)
+
+    def ripple(self):
+        if self.animated:
+            self.clicked_at = time.monotonic()
+            self.animate()
+            user.ShowWindow(self.ring, 4)
 
     def pump(self):
         msg = w.MSG()
         while user.PeekMessageW(c.byref(msg), None, 0, 0, 1):
             if msg.message in (0x312, 0x12):  # WM_HOTKEY, WM_QUIT
                 raise Stopped()
-            if msg.message == 0xff and not self.paused and human_input(msg.lParam, self.reviewing, msg.pt):
-                self.set_paused(True)
+            if msg.message == 0xff and not self.paused and human_input(msg.lParam, self.reviewing, self.hands_free,
+                                                                       msg.pt):
+                if self.hands_free:
+                    self.touched, self.interrupted = time.monotonic(), True
+                else:
+                    self.set_paused(True)
+            if msg.hWnd == self.panel and msg.message in (0x201, 0x202):
+                name = self.button_at(msg.pt)
+                if msg.message == 0x201:
+                    self.pressed = name
+                    user.SetCapture(self.panel)
+                else:
+                    pressed, self.pressed = self.pressed, None
+                    user.ReleaseCapture()
+                    if name and name == pressed:
+                        self.press(name)
+                continue
             # BUTTON's default down handler takes focus even on WS_EX_NOACTIVATE.
-            if msg.message == 0x201 and msg.hWnd in (self.allow, *self.buttons.values()):
+            if msg.message == 0x201 and msg.hWnd == self.allow:
                 user.SetCapture(msg.hWnd)
                 continue
-            if msg.message == 0x202 and user.GetCapture() == msg.hWnd:
+            if msg.message == 0x202 and msg.hWnd == self.allow and user.GetCapture() == msg.hWnd:
                 user.ReleaseCapture()
-                if user.WindowFromPoint(msg.pt) != msg.hWnd:
-                    continue
-                if msg.hWnd == self.buttons["Stop"]:
-                    raise Stopped()
-                if msg.hWnd == self.buttons["Resume"]:
-                    self.set_paused(False)
-                elif msg.hWnd == self.allow and self.reviewing:
+                if user.WindowFromPoint(msg.pt) == msg.hWnd and self.reviewing:
                     self.reviewing = False
-                elif msg.hWnd == self.buttons["Pause"]:
-                    self.set_paused(True)
                 continue
             user.TranslateMessage(c.byref(msg))
             user.DispatchMessageW(c.byref(msg))
@@ -229,19 +347,24 @@ class Desktop:
             raise RuntimeError("Display or controls changed. Restart Computer Use.")
         if self.closed.is_set():
             raise Stopped()
+        self.animate()
 
     def check(self):
         self.pump()
         if self.paused or self.interrupted:
             raise Paused()
-        rect = w.RECT()
-        require(user.GetWindowRect(self.buttons["Stop"], c.byref(rect)))
-        if user.WindowFromPoint(w.POINT(rect.left + 10, rect.top + 10)) != self.buttons["Stop"]:
+        left, top, right, bottom = overlay.button_boxes(self.names)["Stop"]
+        middle = w.POINT(self.place[0] + round((left + right) / 2 * self.scale),
+                         self.place[1] + round((top + bottom) / 2 * self.scale))
+        if user.WindowFromPoint(middle) != self.panel:
             raise RuntimeError("Computer Use controls are covered. Leave fullscreen and try again.")
 
     def checkpoint(self):
         self.pump()
         while self.paused:
+            self.wait(.02)
+        # Hands-free: let the user finish a click or a word. Nothing needs to be pressed.
+        while time.monotonic() - self.touched < overlay.QUIET_SECONDS:
             self.wait(.02)
         interrupted, self.interrupted = self.interrupted, False
         self.check()
@@ -259,6 +382,8 @@ class Desktop:
         frame = ImageGrab.grab(all_screens=True)
         if frame.size != self.bounds[2:]:
             raise RuntimeError("Display size changed.")
+        # A capture leaves layered windows out. Show the model where the controls are.
+        frame.paste(self.image, tuple(at - start for at, start in zip(self.place, self.bounds)), self.image)
         return frame
 
     def apps(self):
@@ -315,13 +440,19 @@ class Desktop:
     def move(self, point, drag=None):
         sx, sy = self.point
         x, y = point
+        left, top, width, height = self.bounds
         steps = max(2, min(30, round(5 + math.hypot(x-sx, y-sy)/42)))
         for i in range(1, steps + 1):
             self.check()
             t = i / steps
-            t = t*t*(3-2*t)
-            self.point = (round(sx + t*(x-sx)), round(sy + t*(y-sy)))
-            require(user.SetWindowPos(self.cursor, -1, *self.point, 0, 0, 0x51))
+            if drag:
+                t = overlay.ease(t)
+                self.point = (round(sx + t*(x-sx)), round(sy + t*(y-sy)))
+            else:
+                at = overlay.path((sx, sy), point, t)
+                self.point = (max(left, min(left+width-1, at[0])), max(top, min(top+height-1, at[1])))
+            require(user.SetWindowPos(self.cursor, -1, self.point[0] - self.hotspot[0],
+                                      self.point[1] - self.hotspot[1], 0, 0, 0x51))
             if drag:
                 self.mouse(drag, 0x200, 1)
             time.sleep(1/60)
@@ -393,6 +524,7 @@ class Desktop:
                 self.mouse(child, 0x20A, (-120 if action["dy"] > 0 else 120) << 16)
             return
         down, button = (0x204, 2) if kind == "rightClick" else (0x201, 1)
+        self.ripple()
         for i in range(2 if kind == "doubleClick" else 1):
             self.mouse(child, down + 2 if i else down, button)
             try:
@@ -433,7 +565,7 @@ class Desktop:
             user.ShowWindow(self.review, 0)
         self.wait(.1)
         # Some window managers activate a control overlay when the review closes.
-        if restore and user.GetForegroundWindow() in (self.panel, self.cursor, self.edge):
+        if restore and user.GetForegroundWindow() in (self.panel, self.cursor, self.ring, self.edge):
             self.focus_app(restore)
 
     def plan(self, observation):
@@ -462,7 +594,7 @@ def main():
         if user.MessageBoxW(None, f"Share all monitors and open app titles with {model['provider']} / {model['model']}?\n"
                             f"Review each input for this task:\n{goal}", "Skydocked Computer Use", 0x134) != 6:
             raise Stopped()
-    desktop = Desktop(direct)
+    desktop = Desktop(direct, overlay.parse_color(setup.get("color")))
     return run(desktop, desktop, goal, "desktop", desktop.plan, lambda _: [])
 
 

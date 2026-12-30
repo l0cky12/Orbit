@@ -4,6 +4,7 @@ import { isNative, isWindows, shell, troubleOf } from "../native/bridge";
 import { currentChoice, findModel, needsProviders } from "./models";
 import { toast } from "./overlay-state";
 import { core, currentBot, view } from "./session";
+import { COMPUTER_USE_COLOR } from "./state";
 
 export async function openComputerUse(mode: "desktop" | "setup", botId = currentBot()?.id) {
   if (!isNative) return toast("Computer Use needs the Windows or Linux desktop app.");
@@ -19,7 +20,7 @@ export async function openComputerUse(mode: "desktop" | "setup", botId = current
     const model = currentChoice(own);
     const selection = model ? selectionOf(model) : own;
     if (!selection) return toast("Choose a vision model in the chat first.");
-    toast(await shell.startComputerUse(draft, selection, mode === "desktop"));
+    toast(await shell.startComputerUse(draft, selection, mode === "desktop", view.get().prefs.computerUseColor ?? COMPUTER_USE_COLOR));
   } catch (error) {
     toast(troubleOf(error));
   }

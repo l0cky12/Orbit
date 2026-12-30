@@ -1,4 +1,5 @@
 import os
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -91,7 +92,7 @@ class MonitorTest(unittest.TestCase):
             monitor.checkpoint()
         monitor.window.destroy()
 
-    def test_hands_free_requires_desktop_and_keeps_interruption_checks(self):
+    def test_hands_free_requires_desktop_and_continues_after_the_user_steps_in(self):
         from computer_use.session import GLib, Gtk, Monitor, Stopped, setup
 
         def start():
@@ -104,18 +105,44 @@ class MonitorTest(unittest.TestCase):
         GLib.timeout_add(100, start)
         _, scope, _, automatic = setup("Find a track", {"provider": "local", "model": "vision"})
         self.assertTrue(automatic)
-        surface = Mock(spec=["interrupted", "reset"])
+        surface = Mock(spec=["interrupted", "reset", "front"])
+        surface.interrupted.return_value = None
+        surface.front.return_value = "Notes.txt - Notepad"
         monitor = Monitor(surface, scope, hands_free=automatic)
         self.addCleanup(monitor.window.destroy)
-        surface.interrupted.return_value = "pause"
+        self.assertTrue(surface.ignore_motion)
+        self.assertEqual([control.get_accessible().get_name() for control in monitor.buttons], ["Stop"])
+        monitor.wait(0.1)
+        size = monitor.window.get_size()
+        monitor.announce(dict(kind="type", text="secret"))
+        self.assertEqual(monitor.label.get_text(), "Typing in Notepad")
+        monitor.wait(0.1)
+        self.assertEqual(monitor.window.get_size(), size)
         monitor.approve(dict(kind="click", x=0.5, y=0.5), Image.new("RGB", (640, 480)))
-        surface.reset.assert_not_called()
-        monitor.tick()
-        self.assertEqual(monitor.state, "paused")
-        monitor.pause_button.clicked()
-        self.assertEqual(monitor.state, "paused")
-        monitor.resume_button.clicked()
-        self.assertEqual(monitor.state, "active")
+        self.assertFalse(monitor.checkpoint())
+        # The user clicks. The bot waits until the user is quiet, then looks again.
+        surface.interrupted.side_effect = iter(["pause"] + [None] * 1000)
+        start = time.monotonic()
+        self.assertTrue(monitor.checkpoint())
+        self.assertGreaterEqual(time.monotonic() - start, 0.95)
+        surface.reset.assert_called_once_with()
+        self.assertFalse(monitor.checkpoint())
+        surface.interrupted.side_effect = None
         surface.interrupted.return_value = "stop"
         with self.assertRaises(Stopped):
             monitor.checkpoint()
+
+    def test_finish_fades_the_border_and_then_hides_the_controls(self):
+        from computer_use.session import Monitor
+
+        surface = Mock(spec=["interrupted", "reset", "fade"])
+        monitor = Monitor(surface, "desktop", hands_free=True)
+        self.addCleanup(monitor.window.destroy)
+        start = time.monotonic()
+        monitor.finish("Done")
+        self.assertLess(time.monotonic() - start, 2.5)
+        levels = [call.args[0] for call in surface.fade.call_args_list]
+        self.assertEqual(levels, sorted(levels, reverse=True))
+        self.assertEqual(levels[-1], 0)
+        self.assertEqual(monitor.label.get_text(), "Done")
+        self.assertFalse(monitor.window.get_visible())

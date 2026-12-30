@@ -10,7 +10,7 @@ Closing the window normally puts Skydocked in the notification area. Right-click
 
 Experimental desktop control requires a registered 64-bit Python 3.11 through 3.14 installation from python.org. Install Pillow with `python -m pip install Pillow` in that interpreter. Skydocked checks your user installations before system installations and prefers the newest supported version in each group.
 
-Choose a local Bot and vision model, close sensitive content on every monitor and type a task. **+ → Start Computer Use** immediately shares desktop screenshots and eligible window titles and allows hands-free input. For per-input review use **Settings → Computer Use → Open Computer Use** with the draft in place. The Windows option shares the whole desktop. Use **Stop** or Ctrl+Alt+Escape to end it.
+Choose a local Bot and vision model, close sensitive content on every monitor and type a task. **+ → Start Computer Use** immediately shares desktop screenshots and eligible window titles and allows hands-free input. For per-input review use **Settings → Computer Use → Open Computer Use** with the draft in place. The Windows option shares the whole desktop. A hands-free session ends when the bot is done. Use **Stop** or Ctrl+Alt+Escape to end it early.
 
 [Watch the Win32 test under Wine](computer-use/desktop/windows.mp4). The test used Windows Python, Notepad and WordPad on Linux. Native Windows 11, the installer and modern Windows app frameworks still need validation. See [controls and limitations](computer-use/README.md#work-across-apps).
 

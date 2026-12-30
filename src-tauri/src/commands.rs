@@ -839,8 +839,9 @@ async fn start_computer_use(
     draft: String,
     selection: Selection,
     direct_desktop: bool,
+    color: String,
 ) -> Answer<String> {
-    crate::computer_use::start(&shell.client, &window, draft, selection, direct_desktop).await
+    crate::computer_use::start(&shell.client, &window, draft, selection, direct_desktop, color).await
 }
 
 #[tauri::command]

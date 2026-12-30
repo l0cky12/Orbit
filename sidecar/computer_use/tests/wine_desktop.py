@@ -15,7 +15,7 @@ import time
 from test_x11_support import Server
 
 
-def exercise(server, python):
+def exercise(server, python, stop):
     wine = os.getenv("WINELOADER", "wine")
     server.env.update(WINEPREFIX=str(server.dir / "wine"), WINEDLLOVERRIDES="mscoree,mshtml=")
     server.spawn("xcompmgr", "-n")
@@ -62,18 +62,25 @@ def exercise(server, python):
             assert "X=180\nY=510\n" in mouse("getmouselocation", "--shell")
         assert file.read_bytes() == b"Test\r\n" + message.encode()
 
+    # Moving the mouse does not interrupt.
     mouse("mousemove", "375", "440")
     time.sleep(.3)
+    send(action=dict(kind="wait"))
+    assert "User took over" not in receive()["history"][-1]
+    # A click makes the bot wait and look again. Nothing needs to be pressed.
+    mouse("click", "1")
     send(action=dict(kind="type", text="Discard this"))
-    assert not select.select([session.stdout], [], [], .8)[0]
-    mouse("mousemove", "680", "748", "click", "1")
+    assert not select.select([session.stdout], [], [], .5)[0]
     assert "User took over" in receive()["history"][-1]
-    mouse("key", "ctrl+alt+Escape")
+    if stop == "button":
+        mouse("mousemove", str(1280 // 2 + 85), str(800 - 58 - 19), "click", "1")
+    else:
+        mouse("key", "ctrl+alt+Escape")
     receive("finished")
     assert session.wait(timeout=5) == 0
 
 
 if __name__ == "__main__":
     with Server() as desktop:
-        exercise(desktop, Path(sys.argv[1]).resolve())
-    print("Verified both files, stationary mouse, pause, stale input rejection and stop.")
+        exercise(desktop, Path(sys.argv[1]).resolve(), "button" if "--button" in sys.argv else "shortcut")
+    print("Verified both files, stationary mouse, stale input rejection after a click, and stop.")

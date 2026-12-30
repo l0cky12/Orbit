@@ -74,8 +74,10 @@ from Xlib.ext import composite as xcomposite
 from Xlib.ext import shape, xinput, xtest
 
 if __package__:
+    from . import overlay
     from .x11_pointer import Pointer
 else:
+    import overlay
     from x11_pointer import Pointer
 
 __all__ = ["X11", "X11Error", "X11Interrupted", "windows"]
@@ -476,6 +478,10 @@ class X11:
         self._target = None
         self._pointer = None
         self._border = None
+        self.color = overlay.DEFAULT_COLOR
+        # Hands-free: the bot has its own pointer, so moving the user's mouse changes nothing.
+        self.ignore_motion = False
+        self.controls = None  # The window id of the pill, which stays above the border.
         self._fingerprint: Optional[tuple] = None
         self._expect_xy: Optional[tuple[int, int]] = None
         self._xtest_ids: set[int] = set()
@@ -599,7 +605,7 @@ class X11:
         if et == _RAW_MOTION:
             # Window scope never injects XTEST, so any motion there is foreign;
             # desktop scope sees its own XTEST motion and checks it by position.
-            if not injected or self._target is not None:
+            if not self.ignore_motion and (not injected or self._target is not None):
                 self._intervention("pointer")
         elif et == _RAW_BUTTON_PRESS:
             self._intervention("pointer")
@@ -653,11 +659,11 @@ class X11:
             return True
 
     def _check_pointer(self) -> None:
-        if self._target is not None or self._expect_xy is None:
+        if self._target is not None or self._expect_xy is None or (self.ignore_motion and not self._pointer):
             return
         p = self.root.query_pointer()
         if self._pointer:
-            if (p.root_x, p.root_y) != self._user_xy:
+            if not self.ignore_motion and (p.root_x, p.root_y) != self._user_xy:
                 self._pause = True
             p = self._pointer.root.query_pointer()
         ex, ey = self._expect_xy
@@ -766,7 +772,7 @@ class X11:
 
     def _start_pointer(self):
         if self._pointer is None:
-            self._pointer = Pointer(self.d.get_display_name(), self._on_error)
+            self._pointer = Pointer(self.d.get_display_name(), self._on_error, self.color)
             p = self._pointer.root.query_pointer()
             self._expect_xy = (p.root_x, p.root_y)
             self._sync()
@@ -793,30 +799,59 @@ class X11:
         edge.map()
         self._sync()
 
+    def stack_border(self) -> None:
+        """Keep the border over every app and under the pill, so its fade never tints the text."""
+        if self.controls is None:
+            self._border.raise_window()
+        else:
+            pill = self._top_of(self.d.create_resource_object("window", self.controls))
+            self._border.configure(sibling=pill, stack_mode=X.Below)
+        self._sync()
+
     def _resize_border(self, w: int, h: int) -> None:
-        width = min(24 if self._glow else 6, w // 2, h // 2)
+        width = min(overlay.border_reach((w, h)) if self._glow else 6, w // 2, h // 2)
+        bands = [(0, 0, w, width), (0, h - width, w, width), (0, 0, width, h), (w - width, 0, width, h)]
         # Draw once per size. X repaints exposed edges from the background pixmap.
         pixels = self._border.create_pixmap(w, h, 32 if self._glow else self.d.screen().root_depth)
         gc = pixels.create_gc()
-        for inset in range(width):
-            if self._glow:
-                alpha = min(1, (width - inset) / max(1, width - 3)) ** 2
-                # XRender expects premultiplied ARGB.
-                color = int.from_bytes(bytes(round(c * alpha) for c in (255, 37, 131, 255)), "big")
-            else:
-                color = (0x2583FF, 0x2583FF, 0x2583FF, 0x489AFF, 0x75B4FF, 0xA8D1FF)[inset]
-            gc.change(foreground=color)
-            pixels.rectangle(gc, inset, inset, w - 2 * inset - 1, h - 2 * inset - 1)
+        if self._glow:
+            # XRender expects premultiplied ARGB.
+            image = overlay.border((w, h), self.color).convert("RGBa")
+            for left, top, across, down in bands:
+                rows = max(1, 200_000 // (across * 4))  # Stay below the X request limit.
+                for y in range(top, top + down, rows):
+                    end = min(y + rows, top + down)
+                    data = image.crop((left, y, left + across, end)).tobytes("raw", "BGRa")
+                    pixels.put_image(gc, left, y, across, end - y, X.ZPixmap, 32, 0, data)
+        else:
+            solid = overlay.rgb(self.color)
+            for inset in range(width):
+                pale = max(0, inset - 2) * 0.2
+                gc.change(foreground=int.from_bytes(bytes(round(v + (255 - v) * pale) for v in solid), "big"))
+                pixels.rectangle(gc, inset, inset, w - 2 * inset - 1, h - 2 * inset - 1)
         gc.free()
         self._border.change_attributes(background_pixmap=pixels)
         pixels.free()
         self._border.configure(width=w, height=h)
-        self._border.shape_rectangles(shape.SO.Set, shape.SK.Bounding, X.Unsorted, 0, 0,
-                                      [(0, 0, w, width), (0, h - width, w, width),
-                                       (0, 0, width, h), (w - width, 0, width, h)])
+        self._border.shape_rectangles(shape.SO.Set, shape.SK.Bounding, X.Unsorted, 0, 0, bands)
         self._border.clear_area()
         self._sync()
         self._border_size = (w, h)
+
+    def fade(self, opacity: float) -> None:
+        """Fade the border and take the bot's pointer away. The session has ended."""
+        if self._pointer:
+            self._pointer.close()
+            self._pointer = None
+        if not self._border:
+            return
+        if self._glow and opacity > 0:
+            self._border.change_property(self.atoms("_NET_WM_WINDOW_OPACITY"), Xatom.CARDINAL, 32,
+                                         [round(0xFFFFFFFF * opacity)])
+        else:
+            self._border.destroy()
+            self._border = None
+        self.d.flush()
 
     def capture(self) -> Image.Image:
         self._require_open()
@@ -829,7 +864,7 @@ class X11:
                     self.show_desktop_border()
                 elif (w, h) != self._border_size:
                     self._resize_border(w, h)
-                self._border.raise_window()
+                self.stack_border()
             if self._pointer:
                 self._pointer.style()
             img = self._grab(self.root, w, h)
@@ -1054,6 +1089,13 @@ class X11:
                     raise X11Error("Window changed while focusing the pointer target.")
             break
 
+    def front(self) -> str:
+        """The title of the active window, for the pill."""
+        active = _prop(self.root, self.atoms("_NET_ACTIVE_WINDOW"), Xatom.WINDOW)
+        if not active:
+            return ""
+        return _title(self.d.create_resource_object("window", int(active[0])), self.atoms) or ""
+
     def _guard_focus(self) -> None:
         if self._target is not None:
             return
@@ -1089,6 +1131,7 @@ class X11:
         p = self._pointer.root.query_pointer()
         sx, sy = p.root_x, p.root_y
         self._check()
+        width, height = self._geometry()
         dist = math.hypot(x - sx, y - sy)
         steps = 1 if dist < 2 else max(2, int(min(0.5, 0.08 + dist / 2500) / STEP_SECONDS))
         for i in range(1, steps + 1):
@@ -1096,6 +1139,9 @@ class X11:
             t = i / steps
             e = t * t * (3 - 2 * t)
             nx, ny = round(sx + (x - sx) * e), round(sy + (y - sy) * e)
+            if not drag:
+                nx, ny = overlay.path((sx, sy), (x, y), t)
+                nx, ny = max(0, min(width - 1, nx)), max(0, min(height - 1, ny))
             self._xtest(X.MotionNotify, 0, nx, ny)
             self._expect_xy = (nx, ny)
             if steps > 1:

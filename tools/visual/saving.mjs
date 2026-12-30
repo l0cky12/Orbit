@@ -609,12 +609,15 @@ check("Computer Use starts the full desktop from a draft and keeps setup in sett
   equal(await t.evaluate("review.directDesktop"), true, "hands-free desktop");
   equal(await t.evaluate("review.draft"), "Open the editor", "unsent task");
   equal(await t.evaluate("review.selection.provider"), "claude-cli", "selected provider");
+  equal(await t.evaluate("review.color"), "#8a42ff", "the first color");
   equal(await t.evaluate("sent"), [], "messages");
   equal(await composer(t), "Open the editor", "unsent draft");
   await t.key(",", { ctrl: true });
   await t.see("dialog", "Open Computer Use");
+  await t.click(`${OPEN_DIALOG} [data-pick="computerUseColor"] [aria-label="Green"]`);
   await t.evaluate(`[...document.querySelectorAll("dialog button")].find(b => b.textContent === "Open Computer Use").click()`);
   await t.until("review.directDesktop === false");
+  equal(await t.evaluate("review.color"), "#22b455", "the chosen color");
 });
 check("Computer Use refuses a draft with attachments", async (t) => {
   await openDesktop(t, keepSaved);
