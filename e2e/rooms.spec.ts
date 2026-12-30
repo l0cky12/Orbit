@@ -159,3 +159,68 @@ test("room drafts survive reload, duplicate Bot names have separate mentions and
   await evening.click();
   await expect(find).toBeHidden();
 });
+
+async function openReviewRoom(page: import("@playwright/test").Page, names: string[]) {
+  const members = names.map((name, index) => ({ id: "bot-" + index, name, sessionId: String(index), status: "idle" }));
+  const messages = [{ id: "one", kind: "user", text: "@Alex May I get the report?" }];
+  const room = { id: "review", title: "Review", members, messages, replyMode: "everyone", speakerId: null, lastMessage: null, approvals: [], subagents: [] };
+  await page.route("**/v1/rooms", (route) => route.fulfill({ json: { rooms: [room] } }));
+  await page.route("**/v1/rooms/review", (route) => route.fulfill({ json: { room } }));
+  await page.route("**/v1/rooms/review/messages", (route) => route.fulfill({ json: { result: "posted" } }));
+  await openApp(page, "/?demo&agentd");
+  await page.locator('[data-room="review"]').click();
+  return room;
+}
+
+test("a selected Alex stays selected even before the word May", async ({ page }) => {
+  await openReviewRoom(page, ["Alex", "Alex May"]);
+  const input = page.locator("#composer-input");
+  await input.fill("@Al");
+  await page.locator("#mention-bot-0").click();
+  await input.pressSequentially("May I get the report?");
+  const sent = page.waitForRequest("**/v1/rooms/review/messages");
+  await input.press("Enter");
+  expect((await sent).postDataJSON().text).toBe("@bot-0 May I get the report?");
+});
+
+test("the speaker menu distinguishes bots with identical names", async ({ page }) => {
+  await openReviewRoom(page, ["Atlas", "Atlas"]);
+  await page.getByRole("button", { name: "Room menu, Review" }).click();
+  await page.getByRole("menuitem", { name: "Who replies" }).hover();
+  await page.getByRole("menuitem", { name: "Speaker" }).hover();
+  for (const id of ["bot-0", "bot-1"]) await expect(page.getByRole("menuitemradio", { name: new RegExp("Atlas.*" + id) })).toBeVisible();
+});
+
+test("room Find spans an inline mention and highlights the whole phrase", async ({ page }) => {
+  await openReviewRoom(page, ["Alex", "Alex May"]);
+  await page.locator("#composer-input").press("Control+f");
+  const query = "@Alex May I get the report?";
+  await page.locator("#find-input").fill(query);
+  await expect(page.locator("#find-count")).toHaveText("1/1");
+  expect(await page.evaluate(() => String(Array.from(CSS.highlights.get("find-current")!)[0]))).toBe(query);
+});
+
+test("a removed mention stops sending after reload and leaves the draft editable", async ({ page }) => {
+  const room = await openReviewRoom(page, ["Alex", "Sara", "June"]);
+  const input = page.locator("#composer-input");
+  const sent: string[] = [];
+  page.on("request", (req) => {
+    if (req.url().endsWith("/review/messages")) sent.push(req.postDataJSON().text);
+  });
+  await input.fill("@Al");
+  await page.locator("#mention-bot-0").click();
+  await input.pressSequentially("please review");
+  room.members.shift();
+  await page.reload();
+  await page.locator('[data-room="review"]').click();
+  await expect(input).toHaveValue("@Alex please review");
+  await input.press("Enter");
+  await expect(page.getByText(/no longer in this room/).first()).toBeVisible();
+  await expect(input).toHaveValue("@Alex please review");
+  expect(sent).toEqual([]);
+  await input.fill("@Sa");
+  await page.locator("#mention-bot-1").click();
+  await input.pressSequentially("please review");
+  await input.press("Enter");
+  await expect.poll(() => sent).toEqual(["@bot-1 please review"]);
+});

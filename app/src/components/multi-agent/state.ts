@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { createStore, useStore } from "../../lib/store";
 import { troubleOf } from "../../native/bridge";
 import { view } from "../../ui/session";
+import type { RoomPick } from "../../ui/state";
 import { toast } from "../../ui/overlay-state";
 import type { NoteItem, TextItem } from "../../core/types";
 import { client, isMissing, type RoomChange, type RoomMember, type RoomMessage, type RoomSummary, type RoomView, type Subagent } from "./client";
@@ -38,6 +39,7 @@ team.subscribe(() => {
   previousOutgoing = outgoing;
   view.set({
     roomDrafts: Object.fromEntries(drafts),
+    roomPicks: Object.fromEntries(Object.entries(view.get().roomPicks ?? {}).filter(([id]) => drafts.has(id))),
     roomOutbox: outgoing.map(({ roomId, id, text }) => ({ roomId, id, text })),
   });
 });
@@ -91,6 +93,12 @@ export const findMembers = <T extends { readonly name: string }>(members: readon
   return members.filter(({ name }) => name.toLowerCase().split(/\s+/).some((word) => word.startsWith(wanted)) || name.toLowerCase().startsWith(wanted));
 };
 
+export function memberLabel(member: RoomMember, members: readonly RoomMember[]) {
+  const name = member.name.trim().toLowerCase();
+  return members.some((other) => other.id !== member.id && other.name.trim().toLowerCase() === name)
+    ? `${member.name} (@${member.id})` : member.name;
+}
+
 let newestRooms = 0;
 export async function refreshRooms() {
   if (!client) return;
@@ -142,7 +150,30 @@ function withRoomDraft(roomId: string, text: string) {
   return drafts;
 }
 
-export function writeRoomDraft(roomId: string, text: string) {
+// Shift picks past an edit and drop a binding if the user edits the mention itself.
+function editedPicks(before: string, after: string, picks: readonly RoomPick[]) {
+  let left = 0;
+  while (left < before.length && before[left] === after[left]) left++;
+  let right = before.length;
+  const delta = after.length - before.length;
+  while (right > left && right + delta > left && before[right - 1] === after[right + delta - 1]) right--;
+  return picks.flatMap((pick) => {
+    const start = pick.start >= right ? pick.start + delta : pick.start + pick.token.length <= left ? pick.start : -1;
+    if (start < 0 || /[\p{L}\p{N}_.@]/u.test(after[start - 1] ?? "") || /[\p{L}\p{N}_]/u.test(after[start + pick.token.length] ?? "")) return [];
+    return [{ ...pick, start }];
+  });
+}
+
+export function writeRoomDraft(roomId: string, text: string, picked?: RoomPick) {
+  const roomPicks = { ...view.get().roomPicks };
+  const previous = roomPicks[roomId] ?? [];
+  if (picked || previous.length) {
+    const picks = editedPicks(team.get().drafts.get(roomId) ?? "", text, previous);
+    if (picked) picks.push(picked);
+    if (picks.length) roomPicks[roomId] = picks;
+    else delete roomPicks[roomId];
+    view.set({ roomPicks });
+  }
   team.set({ drafts: withRoomDraft(roomId, text) });
 }
 
@@ -156,10 +187,25 @@ export async function postMessage(roomId: string, text: string, retryId?: string
   const id = retryId ?? crypto.randomUUID();
   const { outgoing, drafts } = team.get();
   if (outgoing.some((post) => post.id === id && post.error === undefined)) return;
+  const draft = drafts.get(roomId);
+  const fromDraft = retryId === undefined && draft?.trim() === text;
+  if (fromDraft && draft) {
+    const room = team.get().room;
+    const picks = view.get().roomPicks?.[roomId] ?? [];
+    let addressed = draft;
+    for (const { start, token, id: botId } of [...picks].sort((a, b) => b.start - a.start)) {
+      if (room?.id !== roomId || !room.members.some((member) => member.id === botId)) {
+        return toast(`${token} is no longer in this room. Remove the mention or choose another Bot.`);
+      }
+      if (!addressed.startsWith(token, start)) return toast("Review the selected Bots before sending.");
+      addressed = addressed.slice(0, start) + "@" + botId + addressed.slice(start + token.length);
+    }
+    text = addressed.trim();
+  }
   const sending = { roomId, id, text };
   team.set({
     outgoing: [...outgoing.filter((post) => post.id !== id), sending],
-    ...(retryId === undefined && drafts.get(roomId)?.trim() === text && { drafts: withRoomDraft(roomId, "") }),
+    ...(fromDraft && { drafts: withRoomDraft(roomId, "") }),
   });
   try {
     await client.post(roomId, text, id);

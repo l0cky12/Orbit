@@ -17,6 +17,11 @@ test("a quoted reply stays with its Bot until cancelled", async ({ page }) => {
   await expect(bar).toBeVisible();
   await expect(bar).toHaveText(quote);
   await expect(page.locator("#composer-input")).toHaveValue("Reply draft");
+  await page.reload();
+  await expect(page.locator("#composer-input")).toHaveValue("Reply draft");
+  await expect(bar).toHaveText(quote);
   await page.getByRole("button", { name: "Cancel reply" }).click();
+  await page.reload();
+  await expect(page.locator("#composer-input")).toHaveValue("Reply draft");
   await expect(bar).toBeHidden();
 });

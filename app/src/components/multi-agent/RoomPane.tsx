@@ -17,7 +17,7 @@ import { useMatches } from "../chat/use-matches";
 import { SCROLLER_ID, useScrolling } from "../chat/scrolling";
 import { openRoomMenu } from "../sidebar/menus";
 import { client, type Approval, type RoomGather, type RoomMember, type RoomView } from "./client";
-import { dismissPost, postMessage, findMembers, itemOf, mentionAt, refreshRoom, setSpeaker, tell, useTeam, usePolling, withMention, workingLine, writeRoomDraft, joined, type Mention } from "./state";
+import { dismissPost, postMessage, findMembers, itemOf, memberLabel, mentionAt, refreshRoom, setSpeaker, tell, useTeam, usePolling, withMention, workingLine, writeRoomDraft, joined, type Mention } from "./state";
 import { VaultApproval, vaultFormOf, WaitingCardView } from "./WaitingCards";
 import { WorkerPills } from "./Workers";
 
@@ -33,7 +33,7 @@ function Speaker({ room }: { room: RoomView }) {
   if (!speaker) return null;
   return (
     <div className="room-speaker" role="status">
-      <span className="worker-title">{`Only ${speaker.name} replies`}</span>
+      <span className="worker-title">{`Only ${memberLabel(speaker, room.members)} replies`}</span>
       <button data-action="clear-speaker" aria-label="Let every Bot reply" data-tip="Let every Bot reply" onClick={() => void setSpeaker(room.id, null).catch(tell)}>
         <Icon name="close" size={13} />
       </button>
@@ -295,7 +295,7 @@ function RoomComposer({ room }: { room: RoomView }) {
   const pick = (member: RoomMember) => {
     if (!mention) return;
     const next = withMention(text, mention, mentionName(member, room.members));
-    setText(next.text);
+    writeRoomDraft(room.id, next.text, { start: mention.start, token: next.text.slice(mention.start, next.caret - 1), id: member.id });
     setMention(null);
     requestAnimationFrame(() => {
       input.current?.focus();

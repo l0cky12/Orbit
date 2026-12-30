@@ -102,6 +102,12 @@ export const home = ownsProfile ? createHomeSync(shell, (bots, replaced) => {
     }),
     apps: core.snapshot().apps,
   }, replaced);
+  // Message IDs belong to the original session, even if its replacement has the same Bot ID.
+  if (replaced.length) {
+    const replyTargets = { ...view.get().replyTargets };
+    for (const id of replaced) delete replyTargets[id];
+    view.set({ replyTargets });
+  }
   const bot = currentBot();
   if (bot) {
     if (bot.id !== view.get().selected || replaced.includes(bot.id)) view.set({ ...freshChat, selected: bot.id });
@@ -221,7 +227,7 @@ export const view = createStore<View>({
   ...savedView,
   ...freshChat,
   ...NO_CALL,
-  replyTargets: {},
+  replyTargets: savedView.replyTargets ?? {},
   theme: THEMES.find((theme) => theme === params.theme) ?? savedView.theme,
   // Without a choice, the main window of the desktop app starts on the default Bot, once the Bots are known.
   selected: params.bot ?? (isNative && isMainWindow && params.point === null ? "" : savedView.selected),

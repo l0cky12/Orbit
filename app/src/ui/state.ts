@@ -88,6 +88,12 @@ export interface Prefs {
 
 export type Toggle = { [K in keyof Prefs]-?: Prefs[K] extends boolean ? K : never }[keyof Prefs];
 
+export interface RoomPick {
+  readonly start: number;
+  readonly token: string;
+  readonly id: string;
+}
+
 export interface SavedView {
   readonly theme: Theme;
   readonly compact: boolean;
@@ -96,6 +102,8 @@ export interface SavedView {
   readonly tab: Tab;
   readonly sort: Sort;
   readonly drafts: Readonly<Record<string, string>>;
+  readonly replyTargets?: Readonly<Record<string, string>>;
+  readonly roomPicks?: Readonly<Record<string, readonly RoomPick[]>>;
   readonly roomDrafts?: Readonly<Record<string, string>>;
   readonly roomOutbox?: readonly { roomId: string; id: string; text: string }[];
   readonly followUpAttempts?: Readonly<Record<string, { id: string; sessionId: string; text: string }>>;
@@ -163,10 +171,12 @@ export const freshChat = {
 } satisfies Partial<View>;
 
 export const savedPart = ({
-  theme, compact, details, selected, tab, sort, drafts, roomDrafts, roomOutbox, followUpAttempts, hiddenSuggestions, sidebar, appliedChanges, prefs,
+  theme, compact, details, selected, tab, sort, drafts, replyTargets, roomPicks, roomDrafts, roomOutbox, followUpAttempts, hiddenSuggestions, sidebar, appliedChanges, prefs,
 }: View): SavedView => ({
   theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs,
   ...(sidebar && { sidebar }), ...(appliedChanges && { appliedChanges }), ...(followUpAttempts && { followUpAttempts }),
+  ...(Object.keys(replyTargets).length && { replyTargets }),
+  ...(roomPicks && Object.keys(roomPicks).length && { roomPicks }),
   ...(roomDrafts && Object.keys(roomDrafts).length && { roomDrafts }),
   ...(roomOutbox?.length && { roomOutbox }),
 });
@@ -214,6 +224,8 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     rooms: list(object<RoomPlace>({ id: text, section: text, after: (input, path) => (input === null ? null : text(input, path)) }, {})),
   }, {}),
   appliedChanges: list(text),
+  replyTargets: record(text),
+  roomPicks: record(list(object<RoomPick>({ start: number, token: text, id: text }, {}))),
   roomDrafts: record(text),
   roomOutbox: list(object({ roomId: text, id: text, text }, {})),
   followUpAttempts: record(object({ id: text, sessionId: text, text }, {})),

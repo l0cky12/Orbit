@@ -42,10 +42,21 @@ describe.concurrent('a group room', () => {
     })) });
     await expect(say(api, room, '@Pip hello')).rejects.toThrow(/More than one Bot/);
     await expect(say(api, room, 'only @pip respond')).rejects.toThrow(/More than one Bot/);
+    await expect(say(api, room, 'Only Pip respond')).rejects.toThrow(/More than one Bot/);
     await say(api, room, '@bot-quill hello');
     const result = await quietRoom(api, room.id);
     expect(result.messages.map(({ authorId }) => authorId)).toEqual([null, 'bot-quill']);
     expect(mentioned('@bot-pip @bot-quill', result.members).map(({ id }) => id)).toEqual(['bot-pip', 'bot-quill']);
+  });
+
+  it('refuses a removed recipient instead of asking everyone left in the room', async ({ expect }) => {
+    const { api, room } = await openRoom(new Cast(() => 'Here'));
+    await api.call('PATCH', `/v1/rooms/${room.id}`, { members: ['bot-quill', 'bot-marlow'], replyMode: 'everyone' });
+    const before = await readRoom(api, room.id);
+    for (const text of ['@Pip please review', '@bot-pip hello', '@Quill and @Pip please review']) {
+      await expect(say(api, room, text)).rejects.toThrow(/not in this room/);
+    }
+    expect((await readRoom(api, room.id)).messages).toEqual(before.messages);
   });
 
   it('lists current seats, last messages and request IDs in room order', async ({ expect }) => {
