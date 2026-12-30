@@ -24,7 +24,7 @@ export type Call = {
   finished: boolean;
   status?: ToolStatus;
 };
-export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope; origin: SessionOrigin; isAsking: boolean; voiceCall: VoiceCall | undefined; request: string; /** The user wrote the message that started it. */ byUser: boolean; /** The conversation holds text that neither the user nor Skydocked wrote. */ readOutside: boolean };
+export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope; origin: SessionOrigin; isAsking: boolean; voiceCall: VoiceCall | undefined; request: string; /** The user wrote the message that started it. */ byUser: boolean; isRemote: boolean; /** The conversation holds text that neither the user nor Skydocked wrote. */ readOutside: boolean };
 export type LastTurn = { turnId: string; status: TurnStatus; reason: string };
 
 export type SessionState = {
@@ -54,8 +54,8 @@ export type Step =
   | { kind: 'record_interruption'; call: Call };
 
 /* The user or Skydocked wrote everything that these tools answer. Text from any other tool can carry instructions of a stranger. */
-const OWN_ANSWERS = new Set(['read_settings', 'change_setting', 'request_setting_change', 'vault_list', 'request_secret_form', 'ask_question', 'list_teammates', 'create_bot', 'list_computers', 'connect_cloud', 'create_cloud_computer', 'memory_write', 'memory_forget', 'remember']);
-const ATTACHED_FILE = /^Attached file: attachments\//m;
+const OWN_ANSWERS = new Set(['read_settings', 'change_setting', 'request_setting_change', 'vault_list', 'request_secret_form', 'ask_question', 'list_teammates', 'create_bot', 'list_computers', 'connect_cloud', 'create_cloud_computer', 'use_cloud_computer', 'memory_write', 'memory_forget', 'remember']);
+export const ATTACHED_FILE = /^Attached file: attachments\//m;
 
 export function fold(events: AgentEvent[]): SessionState {
   const state: SessionState = { title: '', origin: { kind: 'chat' }, selection: null, turn: null, lastTurn: null, segmentTools: null, offlineSegment: false, contextTokens: 0, memory: null, persona: null, readOutside: false };
@@ -94,6 +94,7 @@ export function fold(events: AgentEvent[]): SessionState {
           scope: state.persona?.id ?? null,
           origin: state.origin,
           readOutside: state.readOutside,
+          isRemote: event.isRemote === true,
           byUser: event.userStarted === true && !event.from,
         };
         break;

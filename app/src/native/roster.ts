@@ -24,6 +24,7 @@ const resetsNow = () => native?.resets() ?? 0;
 export type TeamAction =
   | { readonly kind: "syncAgents"; readonly bots: readonly RosterBot[] }
   | { readonly kind: "syncSettings"; readonly shown: ShownSettings; readonly done: readonly SettledChange[] }
+  | { readonly kind: "bringBack"; readonly bot: string }
   | { readonly kind: "listRooms" }
   | { readonly kind: "readRoom"; readonly room: string }
   | { readonly kind: "createRoom"; readonly title: string; readonly members: readonly string[] }

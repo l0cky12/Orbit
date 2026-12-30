@@ -38,6 +38,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Search results that open the conversation at the message ([#22])
 - Tell a Bot "make this my primary Bot" or "use the dark theme", and it changes the setting and offers **Undo**. A Bot can change the primary Bot, pins, the look, the send key and the sound. It asks first to change notifications or a Bot's name, or when its chat read something from outside. It cannot change permissions
 - Tell a Bot "connect my Hetzner account" or "create a cloud computer". Skydocked shows its own masked form for the key and checks it, and the Bot learns only whether it works. A card always shows the price before anything is created
+- Tell a Bot "use my cloud computer dev", and its chat moves there and goes on while your computer is off. A masked form asks for the API key of the model there. **Bring back** in the menu of the Bot undoes it
 - **Make primary** in the menu of a Bot. The app opens on the primary Bot, and uses it for a routine that has no Bot
 - Masked forms in the chat for a password, an API key, or a sign-in that a Bot needs, which save it in the keychain and tell the Bot only its name
 - The Ctrl K palette opens skills in Connect apps or in Settings, and routines in the Routines window ([#65])

@@ -79,6 +79,7 @@ interface Link {
   readonly deciding: Set<string>;
   readonly creating: Set<string>;
   readonly changing: Set<string>;
+  readonly moving: Set<string>;
 }
 
 const LOADING = { phase: "loading" } as const;
@@ -224,6 +225,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
         link.deciding.clear();
         link.creating.clear();
         link.changing.clear();
+        link.moving.clear();
         break;
       case "events": {
         for (const event of update.events) {
@@ -231,6 +233,9 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
           if (event.kind === "tool_call" && event.tool === "create_bot") link.creating.add(event.callId);
           if (event.kind === "tool_result" && link.creating.delete(event.callId) && event.status === "ok") onBotCreated?.();
           if (event.kind === "tool_call" && (event.tool === "change_setting" || event.tool === "request_setting_change")) link.changing.add(event.callId);
+          // The Bot is on its new computer only when the call is over.
+          if (event.kind === "tool_call" && event.tool === "use_cloud_computer") link.moving.add(event.callId);
+          if (event.kind === "tool_result" && link.moving.delete(event.callId)) onSettingRequested?.();
           if (event.kind === "tool_started" && link.changing.delete(event.callId)) onSettingRequested?.();
         }
         link.chat = addEvents(link.chat, update.events);
@@ -264,7 +269,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
 
   function follow(id: string, start: Shell["follow"]) {
     if (links.has(id)) return;
-    const link: Link = { chat: emptyChat, history: { lastSeq: null }, deciding: new Set(), creating: new Set(), changing: new Set() };
+    const link: Link = { chat: emptyChat, history: { lastSeq: null }, deciding: new Set(), creating: new Set(), changing: new Set(), moving: new Set() };
     links.set(id, link);
     start(id, (update) => onUpdate(id, link, update)).catch(onTrouble);
   }

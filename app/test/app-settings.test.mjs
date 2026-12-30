@@ -79,3 +79,24 @@ test("does not say that a change is done when the file could not be saved", asyn
   assert.deepEqual(syncs.find(({ done }) => done.length)?.done, [{ id: "e", problem: null }]);
   assert.equal(view.get().prefs.density, "compact");
 });
+
+test("shows where a Bot lives after the move is over, and brings it back", async () => {
+  const { botComputers } = await load("/src/ui/session.ts");
+  const { bringBack } = await load("/src/native/app-settings.ts");
+  const place = { cloud: "fly", box: "dev" };
+  const asked = [];
+  answers.multi_agent = ({ action }) => {
+    asked.push(action.kind);
+    if (action.kind === "bringBack") return { computers: {} };
+    return action.kind === "syncSettings" ? { changes: [], computers: { mail: place } } : { rooms: [] };
+  };
+  refreshSettings();
+  await settled();
+  assert.deepEqual(botComputers.get().places, { mail: place });
+  await bringBack("mail");
+  assert.ok(asked.includes("bringBack"));
+  assert.deepEqual(botComputers.get().places, {});
+  answers.multi_agent = ({ action }) => { if (action.kind === "bringBack") throw { kind: "conflict", message: "Mail is still working. Stop it first." }; return {}; };
+  await bringBack("mail");
+  assert.match(overlays.get().toast.text, /still working/);
+});

@@ -213,6 +213,9 @@ export class HetznerProvider implements ByoBoxProvider {
     return boxOf(await this.#server(name));
   }
 
+  /** A server never sleeps. */
+  async setAlwaysOn(): Promise<void> {}
+
   async connectUrl(name: string): Promise<BoxConnection> {
     const server = await this.#server(name);
     const { state } = boxOf(server);

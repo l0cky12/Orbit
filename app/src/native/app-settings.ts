@@ -2,7 +2,7 @@ import { setPref } from "../components/dialogs/setting-rows";
 import { isMissing } from "../components/multi-agent/client";
 import type { Store } from "../lib/store";
 import { toast } from "../ui/overlay-state";
-import { chatChange, core, saveNow, settingRequests, view } from "../ui/session";
+import { botComputers, chatChange, core, saveNow, settingRequests, view, type Place } from "../ui/session";
 import { ACCENTS, DENSITIES, THEMES } from "../ui/state";
 import { shell, troubleOf, type DesktopStatus } from "./bridge";
 
@@ -130,6 +130,17 @@ function applyOnce(change: SettingChange): string | null {
   return null;
 }
 
+/** The chat stays, and the next message runs on this computer. */
+export async function bringBack(botId: string) {
+  try {
+    const { computers } = await shell.multiAgent<{ computers: Record<string, Place> }>({ kind: "bringBack", bot: botId });
+    botComputers.set({ places: computers });
+    toast(`${core.snapshot().bots.find(({ id }) => id === botId)?.name ?? "The Bot"} is back on this computer`);
+  } catch (error) {
+    toast(troubleOf(error));
+  }
+}
+
 /** Tells agentd what the settings are, and applies the changes that Bots asked for. */
 export function watchAppSettings({ get, subscribe }: Pick<Store<{ readonly status: DesktopStatus | null }>, "get" | "subscribe">) {
   let sent = "";
@@ -142,9 +153,10 @@ export function watchAppSettings({ get, subscribe }: Pick<Store<{ readonly statu
       const text = JSON.stringify({ shown, asked: settingRequests.get().revision });
       if (text === sent && !done.length) return;
       try {
-        const reply = await shell.multiAgent<{ changes?: SettingChange[] }>({ kind: "syncSettings", shown, done });
+        const reply = await shell.multiAgent<{ changes?: SettingChange[]; computers?: Record<string, Place> }>({ kind: "syncSettings", shown, done });
         sent = text;
         done = [];
+        if (reply?.computers && JSON.stringify(reply.computers) !== JSON.stringify(botComputers.get().places)) botComputers.set({ places: reply.computers });
         if (!reply?.changes?.length) return;
         const settled = reply.changes.map((change) => ({ id: change.id, problem: applyOnce(change) }));
         // agentd delivers a change again until it hears that the file holds it.

@@ -86,6 +86,12 @@ export class FakeClouds {
     if (id === undefined) return method === 'GET' ? this.#machines(app) : this.#createMachine(app, body);
     const machine = app.machines.find((each) => each.id === id);
     if (!machine) return answer(404, { error: 'machine not found' });
+    if (action === undefined) {
+      if (method === 'GET') return answer(200, machine);
+      if (!Array.isArray((body.config as Json | undefined)?.mounts)) return answer(400, { error: 'a partial config would drop the volume' });
+      machine.config = body.config as Json;
+      return answer(200, machine);
+    }
     if (machine.state !== (action === 'start' ? 'stopped' : 'started')) return answer(412, { error: `unable to ${action} machine from current state: '${machine.state}'` });
     machine.state = action === 'start' ? 'starting' : 'stopping';
     return answer(200, {});

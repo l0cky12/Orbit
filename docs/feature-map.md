@@ -348,6 +348,7 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 |---|---|---|
 | Ask a Bot to change an app setting, with a card for a risky change or after it read text from outside | `read_settings`, `change_setting`, `request_setting_change`, `POST /v1/desktop/settings` | `npx vitest run test/app-settings.test.ts`, `node --test app/test/app-settings.test.mjs` |
 | Ask a Bot to connect a cloud account or create a computer in it, with the key typed in a form of Skydocked | `list_computers`, `connect_cloud`, `create_cloud_computer`, `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/cloud-from-chat.test.ts`, `node --test app/test/app-forms.test.mjs` |
+| Move a Bot to a cloud computer, which works while this computer is off, and bring it back | `use_cloud_computer`, Bot menu, `DELETE /v1/desktop/bots/:id/computer` | `npx vitest run test/moved-bots.test.ts`, `npx vitest run test/moved-bots-live.test.ts`, with `ORBIT_BOX_TEST_IMAGES` set to a box image |
 | Ask a Bot to create a new Bot with its own chat | `create_bot`, bot list | `npx vitest run test/create-bot.test.ts`, `node --test app/test/created-bots.test.mjs` |
 | A Bot messages another Bot and wakes it | `send_to_agent`, `list_teammates` | `npx vitest run test/teammates.test.ts -t "wakes the other Bot at once with priority"` |
 | A message without priority waits for the next turn | `send_to_agent` | `npx vitest run test/teammates.test.ts -t "holds a message without priority until the next turn"` |

@@ -43,6 +43,8 @@ export type PostResult = 'started' | 'duplicate' | 'busy' | 'unknown_session' | 
 export type DecideResult = 'decided' | 'already_decided' | 'conflict' | 'turn_stopped' | 'unknown_call' | 'calendar_review';
 export type StopResult = 'stopped' | 'not_running';
 
+export type RemoteTurns = { isMoved(sessionId: string): boolean; run(sessionId: string, turn: Turn, signal: AbortSignal): Promise<void> };
+
 /** What another module adds to a turn. `open` and `interject` run in the transaction that writes their answer to the log. */
 export type TurnHooks = {
   /** Tools that this conversation must offer, also when it started before they existed. */
@@ -148,6 +150,7 @@ export class Engine {
   readonly #google: GoogleApps | undefined;
   readonly #calendar = new Map<string, CalendarReview>();
   readonly #attachments: Attachments;
+  #remote: RemoteTurns | undefined;
   readonly #limits: Limits;
   readonly #logger: Logger;
   readonly #ready: () => Promise<void>;
@@ -286,7 +289,7 @@ export class Engine {
       const newPersona = persona !== undefined && !isDeepStrictEqual(persona, state.persona);
       const { context = [], from } = (offline ? undefined : this.#hooks?.open(sessionId, turnId, card?.askedInTurn)) ?? {};
       this.#log.append(sessionId, [
-        { kind: 'turn_started', turnId, text, context: [`Current time: ${new Date().toString()}`, ...notes, ...context, ...(clarified ? ['The user clarified that this earlier request applies here: ' + clarified] : [])].join('\n\n'), selection: card ? inherited : selection, ...(from && { from }), ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}), ...(card && { card: card.settlement }), ...(voiceCall && { voiceCall }), ...(source === 'user' && { userStarted: true as const }), ...(context.length > 0 && { assisted: true as const }) },
+        { kind: 'turn_started', turnId, text, context: [`Current time: ${new Date().toString()}`, ...notes, ...context, ...(clarified ? ['The user clarified that this earlier request applies here: ' + clarified] : [])].join('\n\n'), selection: card ? inherited : selection, ...(from && { from }), ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}), ...(card && { card: card.settlement }), ...(voiceCall && { voiceCall }), ...(source === 'user' && { userStarted: true as const }), ...(context.length > 0 && { assisted: true as const }), ...(this.#remote?.isMoved(sessionId) && { isRemote: true as const }) },
       ]);
       if (pickedSkill !== undefined && !offline) this.#log.append(sessionId, this.#loadPicked(sessionId, pickedSkill));
       return 'started';
@@ -398,7 +401,13 @@ export class Engine {
     this.#running.set(sessionId, { controller, done: Promise.resolve().then(() => this.#advance(sessionId, controller.signal)) });
   }
 
+  /** Names who runs the turns of the Bots that live on a cloud computer. */
+  useRemote(remote: RemoteTurns): void {
+    this.#remote = remote;
+  }
+
   async #advance(sessionId: string, signal: AbortSignal): Promise<void> {
+    let remoteTurn: string | undefined;
     let read: ReadEvidence | undefined;
     const readEvents = this.#log.stepReader(sessionId);
     try {
@@ -407,6 +416,11 @@ export class Engine {
         const events = readEvents();
         const state = fold(events);
         const step = this.#nextStep(sessionId, state);
+        if (state.turn?.isRemote) {
+          remoteTurn = state.turn.turnId;
+          await this.#remote?.run(sessionId, state.turn, signal);
+          break;
+        }
         if (!state.turn || step.kind === 'idle' || step.kind === 'wait_for_approval') break;
         const { turn } = state;
         if (step.kind === 'call_model' && !isRestricted(turn.origin) && turn.voiceCall !== 'offline' && this.#interject(sessionId, turn.turnId)) continue;
@@ -441,7 +455,9 @@ export class Engine {
       if (!signal.aborted) this.#logger.error('session stopped; it resumes when the daemon restarts', { sessionId, error: errorMessage(error) });
     }
     this.#running.delete(sessionId);
-    if (signal.aborted) this.#kick(sessionId);
+    // A remote turn ends inside its run, so the next message can come before this line and find the session busy.
+    const next = remoteTurn === undefined ? undefined : fold(this.#log.read(sessionId)).turn?.turnId;
+    if (signal.aborted || (next !== undefined && next !== remoteTurn)) this.#kick(sessionId);
   }
 
   #interject(sessionId: string, turnId: string): boolean {
