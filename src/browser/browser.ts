@@ -9,7 +9,8 @@ import { RULES, type PersonAction } from './person.js';
 /** Cookies and storage belong to `profile`, one for each Bot. */
 export type Owner = { profile: string; chat: string };
 export const profileOf = (bot: string) => `bot:${bot}`;
-export type BrowserOptions = ChromiumOptions & { idleMs: number; secrets: Pick<Secrets, 'redact'> };
+/** `program` is asked before each start, because a browser can be installed or updated in between. */
+export type BrowserOptions = Omit<ChromiumOptions, 'program'> & { program(): string | null; idleMs: number; secrets: Pick<Secrets, 'redact'> };
 /** `missing` means that this computer has no Chromium. */
 export type BrowserView = { kind: 'missing' } | { kind: 'closed' } | ({ kind: 'page' } & Frame);
 type Act = (page: Page, signal: AbortSignal) => Promise<void>;
@@ -20,6 +21,7 @@ type Tab = { profile: string; chat: string | null; contextId: string; pages: Pag
 type Watcher = { profile: string; emit(view: BrowserView): void; page: Page | null | undefined; stop(): void };
 type Attached = { sessionId: string; targetInfo: { type: string; targetId: string; browserContextId?: string; openerId?: string } };
 
+const NO_BROWSER = 'there is no browser on this computer yet. Ask the user to choose Set up browser in the Browser tab next to this chat, then try again.';
 const MAX_TABS = 6;
 const MAX_PAGES = 4;
 const ACTION_MS = 45_000;
@@ -65,8 +67,18 @@ export class Browser {
     };
   }
 
+  /** Tells who watches without a page whether there is a browser now. */
+  recheck(): void {
+    for (const watcher of this.#watchers) {
+      if (watcher.page !== null) continue;
+      watcher.page = undefined;
+      this.#follow(watcher);
+    }
+  }
+
   /** `seen` is the page that the person saw, or null when none was open. */
   async perform(profile: string, seen: string | null, action: PersonAction, signal: AbortSignal): Promise<void> {
+    if (this.#options.program() === null) throw new Error('there is no Chromium on this computer');
     const { limitMs, isInput } = RULES[action.kind];
     const deadline = AbortSignal.timeout(limitMs);
     const both = AbortSignal.any([signal, deadline]);
@@ -184,7 +196,7 @@ export class Browser {
     watcher.page = page;
     const { redact } = this.#options.secrets;
     watcher.stop = page?.watch((frame) => watcher.emit({ kind: 'page', ...frame, url: redact(frame.url), title: redact(frame.title) })) ?? (() => {});
-    if (!page) watcher.emit({ kind: 'closed' });
+    if (!page) watcher.emit({ kind: this.#options.program() === null ? 'missing' : 'closed' });
   }
 
   #inTurn<Result>(step: () => Promise<Result>): Promise<Result> {
@@ -228,7 +240,9 @@ export class Browser {
 
   async #start(): Promise<Chromium> {
     const { logger } = this.#options;
-    const chromium = await launchChromium(this.#options);
+    const program = this.#options.program();
+    if (program === null) throw new Error(NO_BROWSER);
+    const chromium = await launchChromium({ ...this.#options, program });
     this.#chromium = chromium;
     chromium.onEvent((event) => this.#receive(chromium, event));
     void chromium.exited.then(() => {

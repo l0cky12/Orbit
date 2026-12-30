@@ -113,16 +113,25 @@ export function createCall(audio: CallAudio, permission: () => Promise<boolean>,
           return;
         }
         turn = chat.sendSpoken(text);
-        store.set({ status: 'Waiting for reply' });
+        store.set({ status: 'Waiting for reply', notice: null });
       });
       const unsubscribe = chat.store.subscribe(() => {
         if (!current() || !turn) return;
         const { transcript, outgoing } = chat.store.get();
         if (outgoing?.turnId === turn && outgoing.problem) return end(outgoing.problem);
-        const reply = transcript.entries.find(entry => entry.kind === 'assistant' && entry.turnId === turn);
-        if (reply?.kind !== 'assistant') return;
+        const outcome = transcript.outcomes.get(turn);
+        if (!outcome) return;
+        const finished = turn;
         turn = null;
-        speak(reply.text);
+        if (outcome === 'completed') {
+          // A message before a tool call may just be a preamble.
+          for (let i = transcript.entries.length - 1; i >= 0; i--) {
+            const entry = transcript.entries[i];
+            if (entry?.kind === 'assistant' && entry.turnId === finished) return speak(entry.text);
+          }
+        }
+        const notice = outcome === 'failed' ? 'The request failed.' : outcome === 'cancelled' ? 'The request was cancelled.' : 'The request finished without a spoken reply.';
+        store.set({ status: 'Listening', notice });
       });
       disconnect = () => { input.remove(); unsubscribe(); };
       const result = await audio.start();

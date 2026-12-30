@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::time::sleep;
 
 use crate::{
@@ -74,6 +74,12 @@ impl Client {
     pub async fn act_in_browser(&self, bot: &str, page: Option<&str>, action: &BrowserAction) -> Result<(), ApiError> {
         let path = path_of(&["browser", "bots", bot, "actions"]);
         self.call_within(ACTION_WITHIN, Method::POST, &path, Some(json!({ "page": page, "action": action }))).await.map(drop)
+    }
+
+    /// How far the browser of the Bots is, after starting its installation if `install` asks for it.
+    pub async fn browser_setup(&self, install: bool) -> Result<Value, ApiError> {
+        let (method, body) = if install { (Method::POST, Some(json!({}))) } else { (Method::GET, None) };
+        self.call(method, "/v1/browser/setup", body).await
     }
 
     pub async fn site_logins(&self) -> Result<SiteLogins, ApiError> {

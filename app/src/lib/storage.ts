@@ -22,9 +22,9 @@ export function openDocument<T>({ storage, key, version, parse, onTrouble, seria
 }) {
   const envelope = object<{ version: number; value: unknown }>({ version: number, value: (input) => input }, {});
 
-  const store = (name: string, content: string): boolean => {
+  const store = (name: string | (() => string), content: string): boolean => {
     try {
-      storage().setItem(name, content);
+      storage().setItem(typeof name === "string" ? name : name(), content);
       return true;
     } catch {
       onTrouble("unsaved");
@@ -65,7 +65,7 @@ export function openDocument<T>({ storage, key, version, parse, onTrouble, seria
         return parse(saved.value, key);
       } catch (error) {
         console.warn("Skydocked found saved data that it cannot read.", error);
-        if (store(freeCopyName(), raw)) {
+        if (store(freeCopyName, raw)) {
           storage().removeItem(key);
           onTrouble("unreadable");
         } else {

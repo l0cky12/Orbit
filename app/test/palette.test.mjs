@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { load } from "./vite.mjs";
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://orbit.test/?freeze");
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 globalThis.requestAnimationFrame = () => 0;
 const { search } = await load("/src/components/dialogs/palette.tsx");
@@ -135,4 +137,96 @@ test("a message found by agentd has the id of that message in its conversation",
   const found = hits({ botId: "pip", seq: 4, snippet: ["", "tide", ""] }, { botId: "pip", seq: 6, snippet: ["", "tide", ""] });
   const results = search("tide", { bots: [bot("pip", "Pip")], skills: [], conversations: {}, library: {}, found });
   assert.deepEqual(messagesIn(results).map(({ key }) => key), items.filter(({ kind }) => kind === "text").map(({ id }) => `message pip ${id}`));
+});
+
+test("matched characters and their surrounding punctuation survive local and daemon search", () => {
+  const source = "Check customer_id | C# > *";
+  const world = { bots: [bot("pip", "Pip")], skills: [], library: {}, conversations: { pip: { phase: "ready", items: [says("t4", source)] } } };
+  const snippet = ["Check ", "customer_id", " | ", "C", "# > *"];
+  const found = hits({ botId: "pip", seq: 4, snippet });
+  assert.deepEqual(messagesIn(search("customer_id C#", { ...world, found }))[0].parts, snippet);
+  for (const query of ["customer_id", "C#"]) {
+    const [row] = messagesIn(search(query, world));
+    assert.equal(row.label, source);
+    assert.equal(row.parts[1], query);
+  }
+});
+
+test("a queued search result jumps once to the pending bubble, and stale waits end", async t => {
+  const { core, view } = await load("/src/ui/session.ts");
+  const { addEvents, emptyChat } = await load("/src/native/events.ts");
+  const at = "2026-07-01T09:00:00Z";
+  const pending = addEvents(emptyChat, [{ kind: "chat_pending", seq: 4, turnId: "a", text: "Follow up", at }]);
+  const started = addEvents(pending, [{ kind: "turn_started", seq: 8, turnId: "a", text: "Follow up", at }]);
+  const [bubble] = started.items.filter(item => item.kind === "text");
+  assert.equal(bubble.id, "t4");
+  const { Messages } = await load("/src/components/chat/Messages.tsx");
+  const html = renderToStaticMarkup(createElement(Messages, { botId: "pip", items: started.items }));
+  assert.equal(started.searchTargets.get("t8"), bubble.id);
+  assert.match(html, /data-key="t4"/);
+  const bots = [bot("pip", "Pip")];
+  const world = { bots, skills: [], conversations: { pip: { phase: "ready", items: started.items, searchTargets: started.searchTargets } }, library: {} };
+  const found = hits({ botId: "pip", seq: 8, snippet: ["", "Follow", " up"] });
+  const result = search("Follow", { ...world, found }).find(row => row.group === "Messages");
+  const listeners = new Set();
+  t.mock.method(core, "snapshot", () => world);
+  t.mock.method(core, "subscribe", listener => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const message = { dataset: {}, getBoundingClientRect: () => ({ top: 400, height: 40 }) };
+  let rendered = false;
+  const scroller = {
+    clientHeight: 800, scrollBy: t.mock.fn(),
+    querySelector: selector => rendered && selector === `[data-key="${bubble.id}"]` ? message : null,
+  };
+  globalThis.document = { getElementById: () => scroller };
+  globalThis.CSS = { escape: id => id };
+  globalThis.cancelAnimationFrame = clearTimeout;
+  t.mock.method(globalThis, "requestAnimationFrame", fn => setTimeout(fn, 16));
+  const notify = () => listeners.forEach(listener => listener());
+  result.run();
+  t.mock.timers.tick(16);
+  assert.equal(listeners.size, 1);
+  rendered = true;
+  notify();
+  notify();
+  t.mock.timers.tick(16);
+  assert.equal(scroller.scrollBy.mock.callCount(), 1);
+  assert.equal(message.dataset.jumped, "");
+  assert.equal(listeners.size, 0);
+  t.mock.timers.tick(2000);
+  assert.equal(message.dataset.jumped, undefined);
+  rendered = false;
+  result.run();
+  notify();
+  view.set({ selected: "other" });
+  assert.equal(listeners.size, 0);
+  rendered = true;
+  t.mock.timers.tick(16);
+  assert.equal(scroller.scrollBy.mock.callCount(), 1);
+  rendered = false;
+  result.run();
+  assert.equal(listeners.size, 1);
+  t.mock.timers.tick(10_000);
+  assert.equal(listeners.size, 0);
+});
+
+test("IME arrows and Enter leave selection, execution and default behavior to the input method", async t => {
+  const { paletteKeyDown } = await load("/src/components/dialogs/palette.tsx");
+  const choose = t.mock.fn();
+  const run = t.mock.fn();
+  const close = t.mock.fn();
+  const preventDefault = t.mock.fn();
+  globalThis.document = { querySelectorAll: () => [{ close }], getElementById: () => null };
+  const press = (key, isComposing) => paletteKeyDown({ key, nativeEvent: { isComposing }, preventDefault }, [{ key: "one", run }, { key: "two", run }], 0, choose);
+  for (const key of ["ArrowDown", "ArrowUp", "Enter"]) press(key, true);
+  for (const action of [choose, run, close, preventDefault]) assert.equal(action.mock.callCount(), 0);
+  press("ArrowDown", false);
+  assert.deepEqual(choose.mock.calls[0].arguments, ["two"]);
+  press("Enter", false);
+  assert.equal(close.mock.callCount(), 1);
+  assert.equal(run.mock.callCount(), 1);
+  assert.equal(preventDefault.mock.callCount(), 2);
 });

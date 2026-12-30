@@ -5,6 +5,7 @@ import { describe, it, onTestFinished, vi } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
 import { FakeProvider } from '../src/fake.js';
+import type { Provider } from '../src/provider.js';
 import { GoogleAccounts } from '../src/google/accounts.js';
 import type { GoogleApps } from '../src/google/apps.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, GoogleOAuth } from '../src/google/oauth.js';
@@ -19,18 +20,22 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 const CREDENTIALS = { [CLIENT_ID_NAME]: CLIENT.id, [CLIENT_SECRET_NAME]: CLIENT.secret };
 
-async function boot(home: Home, google: MockGoogle, vault: Keychain = new EncryptedFileKeychain(home.path)) {
+async function boot(home: Home, google: MockGoogle, vault: Keychain = new EncryptedFileKeychain(home.path), verdict?: string) {
   const provider = new FakeProvider();
-  const daemon = await startDaemon(home.path, { provider, google: { urls: google.urls }, openVault: async () => vault });
+  const reviewed: Provider = { complete: async (request, signal) => {
+    const reply = await provider.complete(request, signal);
+    return verdict === undefined || request.allowTools ? reply : { ...reply, content: [{ type: 'text', text: verdict }] };
+  } };
+  const daemon = await startDaemon(home.path, { provider: reviewed, google: { urls: google.urls }, openVault: async () => vault });
   onFileFinished(() => daemon.stop().catch(() => {}));
   return { daemon, provider, api: new ApiClient(daemon.url, daemon.token) };
 }
 
-async function start(config: Record<string, unknown> = {}) {
+async function start(config: Record<string, unknown> = {}, verdict?: string) {
   const google = await MockGoogle.start();
   const home = makeHome(config, CREDENTIALS);
   const vault = new EncryptedFileKeychain(home.path);
-  return { google, home, vault, ...(await boot(home, google, vault)) };
+  return { google, home, vault, ...(await boot(home, google, vault, verdict)) };
 }
 
 const overview = (api: ApiClient) => api.call<Overview>('GET', '/v1/google');
@@ -798,6 +803,35 @@ describe('checking and confirming a Calendar change', () => {
     await session.settled();
     expect(google.requests.every(r => r.method === 'GET')).toBe(true);
     expect(await session.results()).toMatchObject([{ status: 'denied', output: expect.stringContaining('Nothing was saved') }]);
+  });
+
+  describe('an event of the user alone, in Auto-review', () => {
+    async function add(input: object, items: object[] = []) {
+      const { google, api } = await start({}, JSON.stringify({ match: 'none', risk: 'ordinary', reason: 'unknown' }));
+      await connect(api, 'calendar');
+      google.answers[`GET ${path}`] = { ...page, items };
+      google.answers[`POST ${path}`] = { id: 'created' };
+      const session = await Session.create(api);
+      const view = await session.send(call(create, { account: ANA.email, title: 'Focus time', ...slot, ...input }));
+      return { google, session, approvals: view.approvals, posts: () => google.requests.filter((request) => request.method === 'POST') };
+    }
+
+    it('is saved without a question when the time is free', async ({ expect }) => {
+      const { approvals, posts, session } = await add({});
+      expect(approvals).toEqual([]);
+      expect(posts()).toHaveLength(1);
+      expect(await session.results()).toMatchObject([{ status: 'ok' }]);
+    });
+
+    it.for([
+      ['the time is taken', {}, [busy]],
+      ['it has a guest', { attendees: [BO.email] }, []],
+      ['it goes into another calendar', { calendarId: 'family' }, []],
+    ] as const)('still asks when %s', async ([, input, items], { expect }) => {
+      const { approvals, posts } = await add(input, [...items]);
+      expect(approvals).toMatchObject([{ tool: create }]);
+      expect(posts()).toEqual([]);
+    });
   });
 
   it('can keep an overlap once and rechecks the selected calendar before notifying guests', async ({ expect }) => {

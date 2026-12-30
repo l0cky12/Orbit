@@ -28,6 +28,8 @@
 .draft-send-check { overflow-wrap: anywhere; }
 .draft-send-check label:has(input[type="datetime-local"]) { flex-wrap: wrap; }
 .draft-send-check input[type="datetime-local"] { min-width: 0; max-width: 100%; }
+.draft-send-conflict pre { margin: 4px 0 8px; white-space: pre-wrap; user-select: text; color: var(--text); }
+.draft-send-check .card-actions { flex-wrap: wrap; }
 .gmail-notices { display: grid; max-height: 15vh; overflow-y: auto; }
 .gmail-notices:empty { display: none; }
 .gmail-notices .link-button { padding: 6px; text-align: left; overflow-wrap: anywhere; }

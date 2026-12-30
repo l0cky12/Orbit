@@ -50,14 +50,13 @@ test("applies a change of a Bot once, saves its id with it, and undoes it", asyn
   assert.equal(told.shown.primaryBot, other);
   const bots = () => core.snapshot().bots;
   assert.deepEqual(bots().filter(({ primary }) => primary).map(({ id }) => id), [other]);
-  assert.equal(bots().find(({ id }) => id === chief).pinned, true);
   const withId = files.filter(({ view: saved }) => saved.appliedChanges?.includes("a"));
   assert.ok(withId.length > 0);
   for (const file of files) assert.equal(file.world.bots.find(({ id }) => id === other)?.primary === true, file.view.appliedChanges?.includes("a") === true);
 
   overlays.get().toast.undo();
   assert.equal(view.get().theme, "dark");
-  core.makePrimary(chief);
+  core.setDefaultBot(chief);
   await ask({ id: "a", setting: "primary_bot", bot: other });
   assert.equal(bots().find(({ primary }) => primary).id, chief, "a repeated change undid a newer choice of the user");
 });

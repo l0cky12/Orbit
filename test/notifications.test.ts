@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomUUID, verify } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type RequestListener } from 'node:http';
 import { createServer as createHttp2Server, type IncomingHttpHeaders } from 'node:http2';
 import type { AddressInfo } from 'node:net';
@@ -72,12 +72,12 @@ async function fakeApns(answer: { status: number; reason?: string } = { status: 
   return { pushed, publicKey, apns: new Apns(credentials, `http://127.0.0.1:${(server.address() as AddressInfo).port}`) };
 }
 
-function openNotifications(apns: Apns | null) {
+function openNotifications(apns: Apns | null, logger = quietLogger) {
   const home = makeHome();
   const secrets = new Secrets({});
   const db = closeLater(openDatabase(join(home.path, 'agentd.sqlite')));
   const log = new EventLog(db, secrets);
-  const notifications = new Notifications({ home: home.path, db, log, secrets, logger: quietLogger, apns });
+  const notifications = new Notifications({ home: home.path, db, log, secrets, logger, apns });
   const say = (sessionId: string, text = 'hello') =>
     log.append(sessionId, [
       { kind: 'turn_started', turnId: `${sessionId}-${text}`, text: 'hi', context: '' },
@@ -210,10 +210,79 @@ describe.concurrent('quiet hours', () => {
     await until('the message', () => notifications.collect(awake.id)?.length);
     expect(notifications.collect(quiet.id)).toEqual([]);
   });
+
+  const approval = (log: EventLog, sessionId: string) =>
+    log.append(sessionId, [
+      { kind: 'turn_started', turnId: 'ask', text: '', context: '' },
+      { kind: 'tool_call', turnId: 'ask', callId: 'one', tool: 'write_file', input: {}, access: 'needs_approval' },
+      { kind: 'waiting_approval', turnId: 'ask', callId: 'one', reason: 'writes a file' },
+    ]);
+
+  it('holds everything back and gives it as one message when they end, also after a restart', async ({ expect }) => {
+    const ntfy = await fakeNtfy();
+    const { home, db, secrets, notifications, log, say, create, register } = openNotifications(null);
+    const { id } = register({ webhook: ntfy.topic, showPreview: true, quietHours: quietNow() });
+    const garden = create('Garden');
+    approval(log, garden);
+    say(create('Mail'));
+    const broken = create('Backup');
+    log.append(broken, [{ kind: 'turn_started', turnId: 'b', text: '', context: '' }, { kind: 'turn_ended', turnId: 'b', status: 'failed', reason: 'disk full' }]);
+    await until('the held alerts', () => JSON.parse(readFileSync(join(home.path, 'notifications.json'), 'utf8')).devices[0].waiting.length === 3);
+    notifications.tick();
+    expect(notifications.collect(id)).toEqual([]);
+    expect(ntfy.published).toEqual([]);
+    notifications.close();
+
+    const next = new Notifications({ home: home.path, db, log: new EventLog(db, secrets), secrets, logger: quietLogger, apns: null });
+    next.register(id, Registration.parse({ webhook: ntfy.topic, showPreview: true }));
+    next.tick();
+    next.tick();
+    await until('the summary', () => ntfy.published.length > 0);
+    await sleep(50);
+    expect(ntfy.published).toMatchObject([{ message: 'During quiet hours: 1 waiting for approval (Garden), 1 could not finish (Backup), 1 replied (Mail).', click: `orbit://card/${garden}.one` }]);
+    expect(next.collect(id)).toEqual([]);
+  });
+
+  it('gives a single held alert as it is, and none for an approval that was decided or a Bot that was muted meanwhile', async ({ expect }) => {
+    const { notifications, log, say, create, register } = openNotifications(null);
+    const [garden, mail, loud] = [create('Garden'), create('Mail'), create('Loud')];
+    const { id } = register({ quietHours: quietNow() });
+    approval(log, garden);
+    say(mail);
+    say(loud);
+    await sleep(50);
+    log.append(garden, [{ kind: 'approval_decided', turnId: 'ask', callId: 'one', decision: 'approve', note: '' }]);
+    register({ mutedBots: [loud] }, id);
+    notifications.tick();
+    const waiting = await until('the reply', () => (notifications.collect(id)?.length ? notifications.collect(id) : null));
+    expect(waiting).toMatchObject([{ message: { kind: 'reply', sessionId: mail } }]);
+  });
+});
+
+describe.concurrent('a scheduled run', () => {
+  it.for([
+    ['says nothing when it has nothing to report', 'cron', 'ok', 'Nothing to report.', 0],
+    ['speaks when a step failed, whatever it says', 'cron', 'error', 'Nothing to report.', 1],
+    ['speaks when it reports more', 'cron', 'ok', 'Nothing to report. But the disk is full.', 1],
+    ['does not silence a chat', 'chat', 'ok', 'Nothing to report.', 1],
+  ] as const)('%s', async ([, kind, status, text, alerts], { expect }) => {
+    const { notifications, log, create, register } = openNotifications(null);
+    const { id } = register({});
+    const run = create('Routine: Inbox', kind === 'cron' ? { kind, jobId: 'inbox', scheduledFor: '' } : { kind });
+    log.append(run, [
+      { kind: 'turn_started', turnId: 'a', text: '', context: '' },
+      { kind: 'tool_result', turnId: 'a', callId: 'one', status, output: '' },
+      { kind: 'tool_result', turnId: 'a', callId: 'two', status: 'ok', output: '' },
+      { kind: 'assistant_message', turnId: 'a', content: [{ type: 'text', text }], stopReason: 'end_turn', usage, model: 'fake' },
+      { kind: 'turn_ended', turnId: 'a', status: 'completed', reason: '' },
+    ]);
+    await sleep(50);
+    expect(notifications.collect(id)).toHaveLength(alerts);
+  });
 });
 
 describe.concurrent('dispatch', () => {
-  it('sends a reply, a routine wake and an approval to the webhook, with links and without content', async ({ expect }) => {
+  it('sends a reply and an approval to the webhook, but not the start of a routine, with links and without content', async ({ expect }) => {
     const ntfy = await fakeNtfy();
     const { api } = await startInProcess(makeHome());
     expect((await put(api, randomUUID(), { webhook: ntfy.topic })).device.channel).toBe('webhook');
@@ -225,10 +294,9 @@ describe.concurrent('dispatch', () => {
 
     const routine = await api.call<{ id: string }>('POST', '/v1/routines', { title: 'Water the plants', prompt: call('write_file', { path: 'a.md', content: 'a' }), schedule: { kind: 'interval', everySeconds: 3_600 } });
     const run = await api.call<{ sessionId: string }>('POST', `/v1/routines/${routine.id}/run`, {});
-    await until('the wake and the approval', () => ntfy.published.length === 3);
+    await until('the approval', () => ntfy.published.length === 2);
     const card = `${run.sessionId}.${(await new Session(api, run.sessionId).settled()).approvals[0]?.callId}`;
     expect(ntfy.published.slice(1)).toEqual([
-      { topic: TOPIC, title: 'Skydocked', message: 'A routine started', click: `orbit://chat/${run.sessionId}`, priority: 3 },
       { topic: TOPIC, title: 'Skydocked', message: 'A Bot needs your approval', click: `orbit://card/${card}`, priority: 4 },
     ]);
     expect(await api.call('GET', `/v1/notifications/cards/${card}`)).toEqual({ sessionId: run.sessionId });
@@ -407,6 +475,20 @@ describe.concurrent('dispatch', () => {
     expect(await collectFrom(api, id, waiting.map(({ entry }) => entry))).toMatchObject([{ message: { body: 'OK', link: `orbit://chat/${sessionId}` } }]);
   });
 
+  it('announces the same failure of a routine once, and again after it worked or failed in another way', async ({ expect }) => {
+    const provider = new CheckReplies();
+    const { api } = await startInProcess(makeHome(), provider);
+    const id = randomUUID();
+    await put(api, id, { showPreview: true });
+    const routine = await makeCheck(api, false);
+    const sessions: string[] = [];
+    for (const value of ['failed', 'failed', 'failed', 'OK', 'failed']) {
+      provider.value = value;
+      sessions.push((await check(api, routine)).sessionId);
+    }
+    expect((await collectFrom(api, id)).map(({ message }) => message.link)).toEqual([0, 3, 4].map((index) => `orbit://chat/${sessions[index]}`));
+  });
+
   it('persists the comparison across restart and keeps destinations and quiet hours independent', async ({ expect }) => {
     const home = makeHome();
     const provider = new CheckReplies();
@@ -427,7 +509,8 @@ describe.concurrent('dispatch', () => {
     await put(api, other, { showPreview: true });
     await check(api, routine);
     expect(await collectFrom(api, id)).toEqual([]);
-    expect(await collectFrom(api, other)).toMatchObject([{ message: { body: 'OK' } }]);
+    const held = await until('the result from the quiet hours', async () => { const waiting = await collectFrom(api, other); return waiting.length > 0 && waiting; });
+    expect(held).toMatchObject([{ message: { body: 'OK' } }]);
     await api.call('PATCH', `/v1/routines/${routine.id}`, { changeAlerts: false });
     await check(api, routine);
     await check(api, routine);
@@ -567,14 +650,21 @@ describe.concurrent('dispatch', () => {
     const ntfy = await fakeNtfy();
     let breakDisk = () => {};
     const { apns, pushed } = await fakeApns({ status: 200 }, () => breakDisk());
-    const { home, say, create, register } = openNotifications(apns);
+    const error = vi.fn();
+    const { home, say, create, register } = openNotifications(apns, { ...quietLogger, error });
     register({ apnsToken: APNS_TOKEN, webhook: ntfy.topic });
-    breakDisk = () => chmodSync(home.path, 0o500);
-    say(create('Chat'));
-    await until('the push', () => pushed.length === 1);
-    await sleep(100);
-    chmodSync(home.path, 0o700);
-    expect(ntfy.published).toEqual([]);
+    // A directory cannot be removed as a stale draft file, even by a privileged test runner.
+    const draft = join(home.path, 'notifications.json.new');
+    breakDisk = () => mkdirSync(draft);
+    try {
+      say(create('Chat'));
+      await until('the post-send save error', () => error.mock.calls.length > 0);
+      expect(error).toHaveBeenCalledExactlyOnceWith('a notification could not be saved', { error: expect.stringContaining(draft) });
+      expect(pushed).toHaveLength(1);
+      expect(ntfy.published).toEqual([]);
+    } finally {
+      rmSync(draft, { recursive: true, force: true });
+    }
   });
 
   it('keeps a message that was on its way when the daemon stopped', async ({ expect }) => {
@@ -809,15 +899,15 @@ describe.concurrent('dispatch', () => {
       expect(reads()).toBe(2);
     });
 
-    it('keeps no list that holds a value it cannot size, such as a number as a routine id', ({ expect }) => {
+    it.for([['77', 1], [77, 2]] as const)('reads the source for routine ID %j according to whether it can size the ID', ([jobId, expectedReads], { expect }) => {
       const { db, notifications, create, reads } = watched();
       const chat = create('Chat');
       db.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)')
-        .run('imported', 'session_created', JSON.stringify({ kind: 'session_created', title: 'x'.repeat(100_000), origin: { kind: 'cron', jobId: 77, scheduledFor: '' } }), new Date().toISOString());
+        .run('imported', 'session_created', JSON.stringify({ kind: 'session_created', title: 'Small', origin: { kind: 'cron', jobId, scheduledFor: '' } }), new Date().toISOString());
       const first = notifications.bots();
-      expect(first.map(({ id, name, sessionId }) => [id, name.length, sessionId])).toEqual([[77, 100_000, 'imported'], [chat, 4, chat]]);
+      expect(first).toEqual([{ id: jobId, name: 'Small', sessionId: 'imported' }, { id: chat, name: 'Chat', sessionId: chat }]);
       expect(notifications.bots()).toEqual(first);
-      expect(reads()).toBe(2);
+      expect(reads()).toBe(expectedReads);
     });
 
     it('lists the newest 200 Bots and keeps that limit on reuse', ({ expect }) => {
@@ -842,9 +932,10 @@ describe.concurrent('dispatch', () => {
   });
 
   it('treats a run that an event started as a run of its routine', async ({ expect }) => {
-    const { notifications, create, register } = openNotifications(null);
+    const { notifications, say, create, register } = openNotifications(null);
     const [loud, muted] = [register({}), register({ mutedBots: ['plants'] })];
     const runs = ['first', 'second'].map(() => create('Routine: Plants', { kind: 'trigger', jobId: 'plants', source: 'webhook', receivedAt: '' }));
+    for (const run of runs) say(run);
     expect(await until('both alerts', () => notifications.collect(loud.id)?.length)).toBe(2);
     expect(notifications.collect(muted.id)).toEqual([]);
     expect(notifications.bots()).toEqual([{ id: 'plants', name: 'Plants', sessionId: runs[1] }]);

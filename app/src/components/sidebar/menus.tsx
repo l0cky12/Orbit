@@ -1,6 +1,8 @@
 import type { Entry } from "../../core/arrangement";
 import { exportConversation, type ExportFormat } from "../../core/export";
 import type { Bot, BotPatch } from "../../core/types";
+import { MAX_COPIES_MB } from "../../ui/imports";
+import { saveTransfer } from "../dialogs/export-parts";
 import { copyText } from "../../ui/actions";
 import { canStep, moveTo, sectionNames, sectionOf, step, stepSection, UNGROUPED } from "../../ui/arrange";
 import { build } from "../../ui/build";
@@ -55,15 +57,9 @@ function roomEntries(bot: Bot): MenuEntry[] {
 }
 
 function download(botId: string, format: ExportFormat) {
-  const file = exportConversation(core.snapshot(), botId, format);
+  const file = exportConversation(core.snapshot(), botId, format, new Date(), MAX_COPIES_MB);
   if (!file) return toast("This conversation is still loading");
-  const url = URL.createObjectURL(new Blob([file.text], { type: file.type }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = file.name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  toast(`Downloading ${file.name}`);
+  saveTransfer(file);
 }
 
 export function openBotMenu(anchor: Anchor, bot: Bot) {
@@ -74,7 +70,7 @@ export function openBotMenu(anchor: Anchor, bot: Bot) {
   openMenu(
     anchor,
     [
-      { label: "Make primary", icon: "star", disabled: primary, run: () => core.makePrimary(bot.id) },
+      { label: "Make default bot", icon: "star", disabled: primary, run: () => core.setDefaultBot(bot.id) },
       { label: bot.pinned ? "Unpin" : "Pin", icon: "pin", disabled: primary, run: update(bot.pinned ? { pinned: false } : { pinned: true, hidden: false }) },
       sectionEntry(botEntry(bot), primary),
       ...stepEntries(botEntry(bot)),

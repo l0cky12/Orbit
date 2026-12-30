@@ -1,6 +1,6 @@
 import type { Connector, ServerView } from "../../core/connectors/types";
 import { isSimulated, troubleOf } from "../../native/bridge";
-import { closeDialog, openDialog, toast } from "../../ui/overlay-state";
+import { openDialog, toast, topDialog } from "../../ui/overlay-state";
 import { ask, Field, textIn } from "../dialogs/form";
 import { Row, Section } from "../dialogs/setting-rows";
 import { EnableSwitch } from "./EnableSwitch";
@@ -30,15 +30,21 @@ function keysOf(server: AddressedServer): string {
   }
 }
 
-const confirmDisconnect = (name: string) =>
+function confirmDisconnect(name: string) {
+  const dialog = topDialog();
+  const title = titleFor(name);
   ask({
-    title: `Disconnect ${titleFor(name)}?`,
+    title: `Disconnect ${title}?`,
     text: "Its keys are deleted from this computer. Bots lose its tools.",
     confirm: "Disconnect",
     danger: true,
     onSubmit: () =>
-      void change((client) => client.remove(name)).then(closeDialog, (error: unknown) => toast(troubleOf(error))),
+      void change((client) => client.remove(name)).then(
+        () => dialog && dialog === topDialog() ? dialog.close() : toast(`Disconnected ${title}`),
+        (error: unknown) => toast(troubleOf(error)),
+      ),
   });
+}
 
 export function openGitHubPage() {
   if (!isSimulated) window.open("https://github.com/login/device", "_blank", "noopener,noreferrer");

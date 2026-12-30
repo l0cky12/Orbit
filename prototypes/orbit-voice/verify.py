@@ -1,6 +1,10 @@
 """Recompute the report's key checks directly from the retained evidence."""
 
-from voices import json, np, out, sf
+from voices import json, np, sf, lines
+from replay import options
+
+args = options()
+out = args.out
 
 
 def rows(name, n):
@@ -12,6 +16,69 @@ def rows(name, n):
 def times(data, key):
     return "/".join(f"{v:.3f}" for v in np.percentile([r[key] for r in data], [50, 95]))
 
+
+for name in args.voices:
+    a = rows(name, 6 if name.startswith("qwen") else 21)
+    assert all(r["engine"] == name and r["i"] == i for i, r in enumerate(a))
+    print(
+        name,
+        "render",
+        times(a[1:], "render"),
+        "ratio",
+        round(np.median([r["render"] / r["audio"] for r in a[1:]]), 3),
+    )
+audit = rows("audit", len(lines) * len(args.voices))
+assert [(r["engine"], r["line"]) for r in audit] == [
+    (name, i) for i in range(len(lines)) for name in args.voices
+]
+display = out.parent / "listen"
+clips = [display / f"{letter}.wav" for letter, _ in zip("ABC", args.voices)] if args.cpu_only else sorted(display.glob("*.ogg"))
+assert len(clips) == (len(args.voices) if args.cpu_only else 11)
+for path in clips:
+    x, sr = sf.read(path)
+    assert sr in (24000, 48000) and x.ndim == 1 and np.isfinite(x).all() and 0.01 < np.max(abs(x)) <= 1.1
+    print(path.name, "duration", round(len(x) / sr, 2))
+tests = rows("resident", 11 * len(args.profiles))
+for profile in args.profiles:
+    runs = [r for r in tests if r["profile"] == profile]
+    assert [r["trial"] for r in runs] == list(range(11))
+    cold = runs[:-1]
+    for r in cold:
+        assert len(r["turns"]) == 1
+        r["first"] = r["load"] + r["turns"][0]["onset"]
+        r["rss"] = r["turns"][0]["rss"]
+    print(
+        profile,
+        "load",
+        times(cold, "load"),
+        "cold first",
+        times(cold, "first"),
+        "worker RSS",
+        times(cold, "rss"),
+        "server RSS",
+        times(cold, "server_rss"),
+    )
+    turns = runs[-1]["turns"]
+    assert len(turns) == 20 and all(r["heard"] and r["reply"] for r in turns)
+    print(
+        profile,
+        "warm",
+        times(turns[1:], "onset"),
+        "max",
+        round(max(r["onset"] for r in turns), 3),
+        "late",
+        times(turns[10:], "onset"),
+        "recall",
+        sum("pepper" in r["reply"].lower() for r in turns[1::4]),
+        "stalls",
+        sum(r["stall"] > 0 for r in turns),
+        "peak MiB",
+        round(turns[-1]["rss"]),
+        round(runs[-1]["server_rss"]),
+    )
+if args.cpu_only:
+    print("CPU replay verified", out)
+    raise SystemExit(0)
 
 for name in ("moon", "tiny", "parakeet", "orbit-parakeet"):
     a = rows(name, 41)
@@ -27,15 +94,6 @@ for name in ("moon", "tiny", "parakeet", "orbit-parakeet"):
             "clip WER",
             times([dict(wer=100 * r["errors"] / r["words"]) for r in g], "wer"),
         )
-for name in ("kokoro", "piper", "qwen3-tts-0.6b"):
-    a = rows(name, 6 if name.startswith("qwen") else 21)
-    print(
-        name,
-        "render",
-        times(a[1:], "render"),
-        "ratio",
-        round(np.median([r["render"] / r["audio"] for r in a[1:]]), 3),
-    )
 for profile in (
     "small",
     "small-tuned",
@@ -76,11 +134,6 @@ for profile in ("-compact", "", "-rtx", "-brief"):
         sum(bool(r["heard"]) for r in a),
     )
     assert all(r["heard"] and r["reply"] and r["queue_gaps"] for r in a)
-for path in sorted((out.parent / "listen").glob("*.ogg")):
-    x, sr = sf.read(path)
-    assert sr in (24000, 48000) and x.ndim == 1 and np.isfinite(x).all() and 0.01 < np.max(abs(x)) <= 1.1
-    print(path.name, "duration", round(len(x) / sr, 2))
-assert len(list((out.parent / "listen").glob("*.ogg"))) == 11
 for brief in (False, True):
     paired = [r for r in rows("paired", 40) if r["brief"] == brief]
     assert len(paired) == 20
@@ -111,48 +164,9 @@ for hold in (256, 576):
     p = [r for r in v if r["hold_ms"] == hold and r["kind"] == "pause"]
     assert sum(r["regions"] > 1 for r in p) == (20 if hold == 256 else 0)
     print("silence ms", hold, "false splits", sum(r["regions"] > 1 for r in p))
-assert len(rows("audit", 15)) == 15
 for case in ("silence", "noise"):
     samples = [r for r in v if r["kind"] == case and r["hold_ms"] == 576]
     print(case, "detections", sum(r["regions"] > 0 for r in samples), "of", len(samples))
-tests = rows("resident", 33)
-for profile in ("compact", "medium", "rtx"):
-    runs = [r for r in tests if r["profile"] == profile]
-    assert [r["trial"] for r in runs] == list(range(11))
-    cold = runs[:-1]
-    for r in cold:
-        assert len(r["turns"]) == 1
-        r["first"] = r["load"] + r["turns"][0]["onset"]
-        r["rss"] = r["turns"][0]["rss"]
-    print(
-        profile,
-        "load",
-        times(cold, "load"),
-        "cold first",
-        times(cold, "first"),
-        "worker RSS",
-        times(cold, "rss"),
-        "server RSS",
-        times(cold, "server_rss"),
-    )
-    turns = runs[-1]["turns"]
-    assert len(turns) == 20 and all(r["heard"] and r["reply"] for r in turns)
-    print(
-        profile,
-        "warm",
-        times(turns[1:], "onset"),
-        "max",
-        round(max(r["onset"] for r in turns), 3),
-        "late",
-        times(turns[10:], "onset"),
-        "recall",
-        sum("pepper" in r["reply"].lower() for r in turns[1::4]),
-        "stalls",
-        sum(r["stall"] > 0 for r in turns),
-        "peak MiB",
-        round(turns[-1]["rss"]),
-        round(runs[-1]["server_rss"]),
-    )
 d = rows("daemon", 4)
 assert all(r["reply"] and r["heard"] for r in d) and "pepper" in d[1]["reply"].lower()
 print("daemon, n=4, bot only", times(d, "bot"))

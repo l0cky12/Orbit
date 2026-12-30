@@ -13,6 +13,7 @@ import type { Attachments } from './attachments.js';
 import { CloudToken, type ByoBoxes } from './boxes/byo-boxes.js';
 import { ByoBoxSpec, ByoError, CloudId, type ByoProblem } from './boxes/byo-types.js';
 import { profileOf, type Browser, type BrowserView } from './browser/browser.js';
+import type { ManagedChrome } from './browser/managed-chrome.js';
 import { LoginSite, SaveLogin, type SiteLogins } from './browser/logins.js';
 import { PersonAction } from './browser/person.js';
 import type { BoxHosts } from './boxes/hosts.js';
@@ -147,7 +148,8 @@ export type ApiDeps = {
   skillAccess: SkillAccess;
   library: Library;
   attachments: Attachments;
-  browser: Browser | null;
+  browser: Browser;
+  chrome: ManagedChrome;
   siteLogins: Pick<SiteLogins, 'list' | 'save' | 'remove'>;
   /** Rejects while the saved secrets cannot be read, because a message that repeats one would be stored as it is. */
   ready?: () => Promise<void>;
@@ -291,7 +293,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, skills, availableSkills, pulledSkills, skillAccess, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
+function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, skills, availableSkills, pulledSkills, skillAccess, library, attachments, browser, chrome, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -392,7 +394,10 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
         return ok(engine.view(engine.createSession(created.title, { kind: 'chat' }, created.selection)), 201);
       },
     ],
-    ['GET', '/v1/sessions/:id', (request) => ok(tasks.view(session(request)))],
+    ['GET', '/v1/sessions/:id', (request) => {
+      const view = session(request);
+      return ok(request.url.searchParams.get('single') === '1' ? view : tasks.view(view));
+    }],
     [
       'POST',
       '/v1/sessions/:id/messages',
@@ -595,9 +600,19 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       '/v1/browser/bots/:bot/actions',
       async (request) => {
         const { page, action } = await request.body(BrowserAction);
-        if (!browser) throw new HttpError(409, 'there is no Chromium on this computer');
         await orRefuse(browser.perform(profileOf(param(request, 'bot')), page, action, request.signal));
         return ok({ done: true });
+      },
+    ],
+    ['GET', '/v1/browser/setup', () => ok(chrome.view())],
+    [
+      'POST',
+      '/v1/browser/setup',
+      () => {
+        const setup = chrome.install();
+        // The user can have installed a browser in the meantime.
+        if (setup.state === 'ready') browser.recheck();
+        return ok(setup, 202);
       },
     ],
     ['GET', '/v1/browser/logins', async () => ok(await orRefuse(siteLogins.list()))],
@@ -1035,11 +1050,11 @@ async function* newEvents(log: EventLog, tasks: ApiDeps['tasks'], sessionId: str
 }
 
 /** A reader that is slow misses views in between, never the newest one. */
-async function* newViews(browser: Browser | null, profile: string, closed: AbortSignal): AsyncGenerator<string> {
+async function* newViews(browser: Browser, profile: string, closed: AbortSignal): AsyncGenerator<string> {
   let wake = () => {};
-  let newest: BrowserView | null = browser ? null : { kind: 'missing' };
+  let newest: BrowserView | null = null;
   closed.addEventListener('abort', () => wake());
-  const stop = browser?.watch(profile, (view) => {
+  const stop = browser.watch(profile, (view) => {
     newest = view;
     wake();
   });
@@ -1054,7 +1069,7 @@ async function* newViews(browser: Browser | null, profile: string, closed: Abort
         });
     }
   } finally {
-    stop?.();
+    stop();
   }
 }
 

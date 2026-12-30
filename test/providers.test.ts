@@ -97,6 +97,21 @@ describe.concurrent('OpenAI-compatible adapter', () => {
     expect((await openai(server.url).complete(ask(), never)).content).toEqual([{ type: 'text', text: 'naïve 🦊' }]);
   });
 
+  it('joins multiple data fields in a single SSE event before decoding JSON', async ({ expect }) => {
+    const event = { ...delta({ content: 'hello' }), usage: { prompt_tokens: 12, completion_tokens: 3 } };
+    const stop = delta({}, 'stop');
+    const server = await startServer(sse(event, stop), async (response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      const split = JSON.stringify(event).replace(',"usage"', ',\r\n: keep-alive\r\ndata: "usage"');
+      const bytes = Buffer.from(`data: ${split}\r\n\r\ndata: ${JSON.stringify(stop)}`);
+      for (const byte of bytes) await new Promise((written) => response.write(Buffer.of(byte), written));
+      response.end();
+    });
+    const provider = openai(server.url);
+    const expected = await provider.complete(ask(), never);
+    expect(await provider.complete(ask(), never)).toEqual(expected);
+  });
+
   it('assembles parallel tool calls from interleaved fragments', async ({ expect }) => {
     const server = await startServer(
       sse(callPart(0, 'call_a', 'read_file', ''), callPart(1, 'call_b', 'read_file', '{"path"'), callPart(0, undefined, undefined, '{"path":"a"}'), callPart(1, undefined, undefined, ':"b"}'), delta({}, 'tool_calls')),

@@ -222,8 +222,9 @@ it.each([false, true])('recovers a hidden queue after restart (reachable queue: 
   await expect(api.call('POST', recovery + '/cancel', { position: hidden.position, revision: hidden.revision })).rejects.toThrow(/404/);
   await expect(source.api.call('GET', queue(old))).rejects.toThrow(/404/);
   if (reachable) {
-    expect(await source.api.call('GET', queue(current.id))).toMatchObject({ paused: true });
-    await source.api.call('PATCH', queue(current.id) + '/same', { text: 'Edited message' });
+    const visible = await source.api.call<{ messages: { revision: string }[] }>('GET', queue(current.id));
+    expect(visible).toMatchObject({ paused: true });
+    await source.api.call('PATCH', queue(current.id) + '/same', { text: 'Edited message', revision: visible.messages[0]!.revision });
     await expect(cancel(messages[1]!)).rejects.toThrow(/409/);
   }
   await cancel(hidden);
@@ -364,7 +365,7 @@ it('keeps local work live when a move is refused, including a destination with d
 it.skipIf(process.platform === 'win32')('does not freeze the controls of a Bot that is joining Google Meet', async ({ expect }) => {
   const source = await startInProcess(makeHome(), undefined, { meetBrowser: {
     available: true, canSignIn: false, hasProfile: () => false, disconnect: () => {}, signIn: async () => {},
-    open: async () => ({ read: async () => ({ state: 'waiting' }), reply: async () => false, close: async () => {} }),
+    open: async () => ({ read: async () => ({ state: 'waiting' }), reply: async () => false, outline: async () => [], close: async () => {} }),
   } });
   const shared = await host();
   const { credentials } = await device(shared.server);

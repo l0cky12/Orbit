@@ -74,6 +74,7 @@ export interface CreatedBot extends BotDesign {
 }
 
 interface Link {
+  cancel?: () => Promise<void>;
   chat: Chat;
   history: { readonly lastSeq: number | null; turns?: "reported" | "pending" } | null;
   readonly deciding: Set<string>;
@@ -271,11 +272,15 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
     if (links.has(id)) return;
     const link: Link = { chat: emptyChat, history: { lastSeq: null }, deciding: new Set(), creating: new Set(), changing: new Set(), moving: new Set() };
     links.set(id, link);
-    start(id, (update) => onUpdate(id, link, update)).catch(onTrouble);
+    start(id, (update) => onUpdate(id, link, update)).then((cancel) => {
+      if (links.get(id) !== link) return cancel?.();
+      link.cancel = cancel;
+    }).catch(onTrouble);
   }
 
   function unfollow(id: string) {
     routineSuggestions?.invalidate(id);
+    links.get(id)?.cancel?.().catch(onTrouble);
     links.delete(id);
   }
 
@@ -338,7 +343,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, onR
         routineSuggestions?.invalidate();
         undelivered.clear();
         refused.clear();
-        links.clear();
+        for (const id of links.keys()) unfollow(id);
         resets++;
         deleted.clear();
         listing = listing && withRoutines(listing, ({ botId }) => botId === null);

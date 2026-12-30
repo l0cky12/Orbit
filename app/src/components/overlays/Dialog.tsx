@@ -5,7 +5,7 @@ import { Icon } from "../Icon";
 
 const CLOSING_MS = 160;
 
-export function Dialog({ id, className, title, icon, label, body, onClose, children }: PropsWithChildren<OpenDialog>) {
+export function Dialog({ id, className, title, icon, label, body, onClose, staysOpen, children }: PropsWithChildren<OpenDialog>) {
   const ref = useRef<HTMLDialogElement>(null);
   const pressed = useRef<EventTarget | null>(null);
   const [closing, setClosing] = useState(false);
@@ -19,6 +19,7 @@ export function Dialog({ id, className, title, icon, label, body, onClose, child
       ref={ref}
       className={`dialog ${className ?? ""}${closing ? " is-closing" : ""}`}
       aria-label={label ?? title}
+      data-stays-open={staysOpen || undefined}
       onPointerDown={({ target }) => {
         pressed.current = target;
       }}

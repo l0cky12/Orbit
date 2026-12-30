@@ -1,6 +1,7 @@
 """Makes the caller's recordings with the app's own offline voice worker: said.py <app binary> <voice pack folder>."""
 import os, struct, subprocess, sys, wave
 from pathlib import Path
+from phrases import TURNS
 
 out = Path(os.environ.get("LAB", Path.home() / ".cache/orbit-call-lab")) / "said"
 out.mkdir(parents=True, exist_ok=True)
@@ -30,7 +31,7 @@ def save(name, pcm):
 
 quiet = lambda ms: bytes(2 * (RATE * ms // 1000))
 WHOLE = {
-    "hear": "Can you hear me?", "stop": "Wait, stop there please.", "sister": "My sister's name is Marisol.", "code": "The gate code is forty seven nineteen.",
+    **TURNS, "stop": "Wait, stop there please.", "sister": "My sister's name is Marisol.", "code": "The gate code is forty seven nineteen.",
     "thursday": "Let's hold the party on Thursday.", "friday": "Actually, make that Friday instead.", "cake": "We still have to order the cake.", "phrase": "The secret phrase is purple walrus lantern.",
 }
 HALVES = [("I want to book a table", "for Friday night."), ("Send a note to my sister", "about the birthday party."), ("Can you check", "what time the store opens?"), ("My favorite color is", "probably dark green."),

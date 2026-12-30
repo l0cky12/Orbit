@@ -4,6 +4,8 @@ import { appendFileSync, createWriteStream, mkdirSync, mkdtempSync, readFileSync
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { finished } from 'node:stream/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -46,6 +48,48 @@ function start(file, args, env, options = {}) {
   return { child, closed };
 }
 
+// Both test servers announce their address on stdout before accepting requests.
+export async function readyHelper(child, timeoutMs = 20_000) {
+  const closed = new Promise(resolve => child.once('close', resolve));
+  const lines = createInterface({ input: child.stdout });
+  const close = async () => {
+    const force = setTimeout(() => child.kill('SIGKILL'), 2_000);
+    try {
+      if (child.stdin) child.stdin.end();
+      else child.kill();
+      await closed;
+    } finally {
+      clearTimeout(force);
+    }
+  };
+  const { promise, resolve, reject } = Promise.withResolvers();
+  const fail = reason => reject(new Error(`helper did not announce an address: ${reason}`));
+  const eof = () => fail('stdout closed');
+  const exit = (code, signal) => fail(signal ?? code);
+  const line = value => value.trim() ? resolve(value) : fail('empty line');
+  const timer = setTimeout(() => fail('startup timed out'), timeoutMs);
+  child.once('error', reject);
+  child.once('exit', exit);
+  lines.once('error', reject);
+  lines.once('close', eof);
+  lines.once('line', line);
+  try {
+    return { address: await promise, close };
+  } catch (error) {
+    child.kill('SIGKILL');
+    await closed;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    child.off('error', reject);
+    child.off('exit', exit);
+    lines.off('error', reject);
+    lines.off('close', eof);
+    lines.off('line', line);
+    lines.close();
+  }
+}
+
 export class Agent {
   #daemon = null;
   #entry;
@@ -70,7 +114,6 @@ export class Agent {
   async boot() {
     const { ApiClient } = await import('../../dist/client.js');
     const { child, closed } = start(this.#entry, [], this.#env);
-    this.#daemon = { child, closed };
     let output = '';
     const file = createWriteStream(join(this.#folder, 'daemon.log'), { flags: 'a' });
     for (const stream of [child.stdout, child.stderr]) {
@@ -79,7 +122,10 @@ export class Agent {
         file.write(chunk);
       });
     }
-    closed.then(() => file.end());
+    // Observe write errors immediately, even when shutdown is still minutes away.
+    const written = finished(file, { cleanup: true }).catch(error => error);
+    child.once('close', () => file.end());
+    this.#daemon = { child, closed, written };
     await until('the daemon to start', () => {
       if (child.exitCode !== null || child.signalCode !== null) throw new Error(`the daemon exited (${child.signalCode ?? child.exitCode}): ${output.slice(-600)}`);
       return output.includes('"daemon started"');
@@ -91,14 +137,24 @@ export class Agent {
 
   async shutDown() {
     if (!this.#daemon) return;
-    const { child, closed } = this.#daemon;
+    const { child, closed, written } = this.#daemon;
     this.#daemon = null;
     const force = setTimeout(() => killGroup(child), 10_000);
     child.kill('SIGTERM');
-    const [code, signal] = await closed;
-    clearTimeout(force);
+    const [code, signal] = await closed.finally(() => clearTimeout(force));
+    const error = await written;
+    if (error) throw error;
     this.#log(`# agentd stopped (${signal ?? code})`);
     if (code !== 0) throw new Error(`agentd did not shut down cleanly (${signal ?? code})`);
+  }
+
+  /** Ends agentd as a power cut would. */
+  async crash() {
+    const { child, closed } = this.#daemon;
+    this.#daemon = null;
+    killGroup(child);
+    await closed;
+    this.#log('# agentd killed');
   }
 
   async runCli(...args) {

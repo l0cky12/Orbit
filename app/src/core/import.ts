@@ -1,9 +1,8 @@
 import { list, object, text, type Parse } from "../lib/parse";
 import { CONVERSATION_FORMAT, EXPORT_VERSION, loadedItems, WORKSPACE_FORMAT } from "./export";
+import { MAX_IMPORT_CONVERSATIONS, MB } from "./transfer";
 import { item } from "./saved";
 import type { Bot, Item, World } from "./types";
-
-export const MAX_IMPORT_CONVERSATIONS = 1000;
 
 export interface ImportedConversation {
   readonly bot: Pick<Bot, "id" | "name">;
@@ -77,8 +76,6 @@ function parseImport(content: string): ImportResult {
     return refused(`This file is damaged: ${error instanceof Error ? error.message : String(error)}.`);
   }
 }
-
-export const MB = 1024 * 1024;
 
 export async function readImport(file: Pick<Blob, "size" | "arrayBuffer">, maxMb: number): Promise<ImportResult> {
   if (file.size > maxMb * MB) return refused(`This file is larger than ${maxMb} MB.`);

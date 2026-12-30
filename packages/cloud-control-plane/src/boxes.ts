@@ -20,6 +20,8 @@ export interface BoxView {
   readonly createdAt: string;
   /** Only on the private box that Skydocked itself keeps for the account. */
   readonly isHome?: true;
+  /** A failed creation cannot be retried until the account has paid. */
+  readonly paymentDue?: true;
 }
 
 const HOME_NAME = 'Skydocked Home';
@@ -41,6 +43,10 @@ function shownStatus({ box: { status }, allowed }: Placed): BoxStatus {
   if (status === 'deleting') return status;
   if (!allowed) return 'suspended';
   return status === 'suspended' || status === 'stopping' ? 'restarting' : status;
+}
+
+function paymentDue({ box, allowed, mayCreate }: Placed): boolean {
+  return allowed && box.status === 'failed' && box.url === null && !mayCreate;
 }
 
 interface BoxesOptions {
@@ -78,10 +84,10 @@ export class Boxes {
     return placed;
   }
 
-  #findAllowed(accountId: string, id: string): Box {
-    const { box, allowed } = this.#find(accountId, id);
-    if (!allowed) throw new ApiError(402, 'box_suspended', 'Your plan does not cover this box now. Its files are kept.');
-    return box;
+  #findAllowed(accountId: string, id: string): Placed {
+    const placed = this.#find(accountId, id);
+    if (!placed.allowed) throw new ApiError(402, 'box_suspended', 'Your plan does not cover this box now. Its files are kept.');
+    return placed;
   }
 
   list(accountId: string): BoxView[] {
@@ -91,6 +97,7 @@ export class Boxes {
       status: shownStatus(placed),
       createdAt: new Date(placed.box.createdAt).toISOString(),
       ...(placed.box.home && { isHome: true as const }),
+      ...(paymentDue(placed) && { paymentDue: true as const }),
     }));
   }
 
@@ -145,7 +152,9 @@ export class Boxes {
   }
 
   restart(accountId: string, id: string): void {
-    const { status } = this.#findAllowed(accountId, id);
+    const placed = this.#findAllowed(accountId, id);
+    if (paymentDue(placed)) throw new ApiError(402, 'payment_due', 'Your last payment failed. Update it under Manage billing before retrying this box.');
+    const { status } = placed.box;
     if (status !== 'running' && status !== 'failed') throw new ApiError(409, 'box_busy', 'The box is still changing. Try again when it is ready.');
     if (this.#isOver(accountId)) throw new ApiError(409, 'box_busy', 'Another box is still stopping. Try again when it is off.');
     this.#options.store.setBox(id, 'restarting');
@@ -162,7 +171,7 @@ export class Boxes {
 
   async connect(accountId: string, id: string): Promise<ConnectToken & { url: string }> {
     if (this.#find(accountId, id).box.home) throw new ApiError(403, 'home_box', 'This box is your private Skydocked home. It cannot be opened from a browser.');
-    const { status, url } = this.#findAllowed(accountId, id);
+    const { status, url } = this.#findAllowed(accountId, id).box;
     if (status !== 'running' || url === null) throw new ApiError(409, 'box_not_ready', 'The box is not ready yet.');
     return { url, ...(await this.#options.tokens.sign(accountId, id)) };
   }
@@ -205,7 +214,11 @@ export class Boxes {
       });
     const run = (steps: readonly Step[]) => Promise.all(wanted(steps).map(({ step, box }) => this.#take(step, box)));
     await run(['stop', 'destroy']);
-    if (!this.#isOver(accountId)) await run(['restart']);
+    if (wanted(['restart']).length > 0 && !this.#isOver(accountId)) {
+      // The request may have waited behind a slow host call. Recheck before taking a working box offline.
+      await this.#options.confirm(accountId);
+      if (!this.#isOver(accountId)) await run(['restart']);
+    }
     const on: readonly Step[] = ['create', 'start'];
     if (wanted(on).length === 0) return;
     // The plan can have ended while a box took minutes to stop, and the event of that can be late or lost.

@@ -25,7 +25,7 @@ const rows = read('docs/feature-map.md').split('\n').filter((line) => /^\| (?!Fe
 const listed = new Set(rows.flatMap(([, reachedThrough]) => spans(reachedThrough)));
 const flows = [...daemonFlows, ...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, homeFlow, pagesFlow, tailscaleFlow, questionCardsFlow, slackFlow, usageFlow, vaultFlow].map(({ name }) => name);
 
-const testExists = (file, name) => matches(read(file), /\b(?:describe(?:\.concurrent)?|it(?:\.for[^'\n]*\))?)\('(.+?)',/g).some((title) => title.includes(name));
+const testExists = (file, name) => matches(read(file), /\b(?:describe(?:\.concurrent)?|it(?:\.sequential|\.for\([^)]*\))?)\('(.+?)',/g).some((title) => title.includes(name));
 const checksExist = (file, names) => {
   const titles = matches(read(file), /\bcheck\(["`](.+?)["`],/g);
   return matches(names, /"([^"]+)"/g).every((name) => titles.some((title) => title.includes(name)));
@@ -33,6 +33,7 @@ const checksExist = (file, names) => {
 const commands = [
   { form: /^npm --prefix e2e test -- ([\w-]+\.spec\.ts)$/, exists: (file) => existsSync(join(root, 'e2e', file)) },
   { form: /^npm run verify:live -- (\S+)$/, exists: (flow) => flows.includes(flow) },
+  { form: /^npm run (verify:browser)$/, exists: (script) => script in JSON.parse(read('package.json')).scripts },
   { form: /^node --test (app\/test\/[\w-]+\.test\.mjs)$/, exists: (file) => existsSync(join(root, file)) },
   { form: /^npm --prefix e2e test -- ([\w-]+\.spec\.ts)$/, exists: (file) => existsSync(join(root, 'e2e', file)) },
   { form: /^npx vitest run (test\/\S+\.test\.ts)$/, exists: (file) => existsSync(join(root, file)) },

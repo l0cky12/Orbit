@@ -23,15 +23,27 @@ export async function launch() {
   const child = spawn(findChromium(), ["--headless", ...(process.platform === "win32" ? [] : ["--no-sandbox"]), "--hide-scrollbars", "--font-render-hinting=none", "--remote-debugging-pipe", "--host-resolver-rules=MAP orbit.test 127.0.0.1", `--user-data-dir=${profile}`], {
     stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
   });
+  return connect(child, () => rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
+}
+
+export function connect(child, cleanup) {
   const waiting = new Map();
   const listeners = new Set();
   let serial = 0;
   let buffer = "";
   const gone = new Promise((resolve) => child.once("close", resolve));
-  gone.then(() => {
-    for (const { reject } of waiting.values()) reject(new Error("Chromium exited"));
+  let closed;
+  function disconnect(error) {
+    if (closed) return;
+    closed = error;
+    for (const { reject } of waiting.values()) reject(error);
     waiting.clear();
-  });
+    for (const listener of listeners) listener(null, error);
+  }
+  child.once("close", () => disconnect(new Error("Chromium exited")));
+  child.once("error", disconnect);
+  for (const pipe of [child.stdio[3], child.stdio[4]]) pipe.on("error", disconnect);
+  for (const event of ["end", "close"]) child.stdio[4].once(event, () => disconnect(new Error("Chromium disconnected")));
   child.stdio[4].setEncoding("utf8");
   child.stdio[4].on("data", (chunk) => {
     buffer += chunk;
@@ -43,6 +55,7 @@ export async function launch() {
         for (const listener of listeners) listener(message);
         continue;
       }
+      if (!waiting.has(message.id)) continue;
       const { resolve, reject } = waiting.get(message.id);
       waiting.delete(message.id);
       if (message.error) reject(new Error(message.error.message));
@@ -51,30 +64,67 @@ export async function launch() {
   });
   const send = (method, params = {}, sessionId) =>
     new Promise((resolve, reject) => {
+      if (closed) return reject(closed);
       const id = ++serial;
-      waiting.set(id, { resolve, reject });
+      waiting.set(id, { resolve, reject, sessionId });
       child.stdio[3].write(`${JSON.stringify({ id, method, params, sessionId })}\0`);
     });
 
   async function page({ width, height, scale = 1, mobile = false }) {
     const { browserContextId } = await send("Target.createBrowserContext");
-    const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
-    const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
-    const call = (method, params) => send(method, params, sessionId);
+    const dispose = () => send("Target.disposeBrowserContext", { browserContextId });
     const errors = [];
-    const events = new Map();
-    listeners.add((message) => {
+    const events = new Set();
+    let targetId, sessionId, detached;
+    const call = (method, params) => detached ? Promise.reject(detached) : send(method, params, sessionId);
+    const resize = (w, h, s = scale) => call("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: s, mobile });
+
+    function detach(error) {
+      if (detached) return;
+      detached = error;
+      listeners.delete(listen);
+      for (const event of events) event.reject(error);
+      for (const [id, pending] of waiting) {
+        if (!sessionId || pending.sessionId !== sessionId) continue;
+        waiting.delete(id);
+        pending.reject(error);
+      }
+    }
+    function listen(message, error) {
+      if (error) return detach(error);
+      if ((message.method === "Target.detachedFromTarget" && message.params.sessionId === sessionId) ||
+          (["Target.targetCrashed", "Target.targetDestroyed"].includes(message.method) && message.params.targetId === targetId)) {
+        return detach(new Error(message.method));
+      }
       if (message.sessionId !== sessionId) return;
+      if (message.method === "Inspector.detached" || message.method === "Inspector.targetCrashed") return detach(new Error(message.method));
       if (message.method === "Runtime.exceptionThrown") errors.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text);
       if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") errors.push(message.params.args.map((a) => a.value ?? a.description).join(" "));
-      events.get(message.method)?.(message.params);
-      events.delete(message.method);
+      for (const event of events) if (event.name === message.method) event.resolve(message.params);
+    }
+    const once = (name, ms = 15000) => new Promise((resolve, reject) => {
+      if (detached) return reject(detached);
+      const finish = (settle) => (value) => {
+        clearTimeout(timer);
+        events.delete(event);
+        settle(value);
+      };
+      const event = { name, resolve: finish(resolve), reject: finish(reject) };
+      const timer = setTimeout(() => event.reject(new Error(`Timed out waiting for ${name}`)), ms);
+      events.add(event);
     });
-    const once = (name) => new Promise((resolve) => events.set(name, resolve));
-    await call("Page.enable");
-    await call("Runtime.enable");
-    const resize = (w, h, s = scale) => call("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: s, mobile });
-    await resize(width, height);
+    try {
+      ({ targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId }));
+      ({ sessionId } = await send("Target.attachToTarget", { targetId, flatten: true }));
+      listeners.add(listen);
+      await call("Page.enable");
+      await call("Runtime.enable");
+      await resize(width, height);
+    } catch (error) {
+      detach(error);
+      await dispose().catch(() => {});
+      throw error;
+    }
 
     const evaluate = async (expression) => {
       const { result, exceptionDetails } = await call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true });
@@ -84,9 +134,12 @@ export async function launch() {
     return {
       errors, evaluate, resize, call, once,
       async open(url) {
-        const loaded = once("Page.loadEventFired");
-        await call("Page.navigate", { url });
-        await loaded;
+        await Promise.all([
+          once("Page.loadEventFired"),
+          call("Page.navigate", { url }).then(({ errorText }) => {
+            if (errorText) throw new Error(`Navigation failed: ${errorText}`);
+          }),
+        ]);
         await evaluate("document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))");
       },
       settle: () => evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))"),
@@ -131,14 +184,20 @@ export async function launch() {
         const modifiers = (alt ? 1 : 0) | (ctrl ? 2 : 0) | (shift ? 8 : 0);
         const text = key === "Enter" ? "\r" : undefined;
         const code = key.length === 1 ? key.toUpperCase().charCodeAt(0) : { Backspace: 8, Enter: 13, Escape: 27, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Tab: 9 }[key];
-        const loaded = navigates && once("Page.loadEventFired");
-        await call("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", key, modifiers, text, windowsVirtualKeyCode: code });
-        await call("Input.dispatchKeyEvent", { type: "keyUp", key, modifiers, windowsVirtualKeyCode: code });
-        if (!loaded) return this.settle();
-        const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error(`No navigation after ${key}`)), 5000).unref());
-        await Promise.race([loaded, timeout]);
+        const press = async () => {
+          await call("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", key, modifiers, text, windowsVirtualKeyCode: code });
+          await call("Input.dispatchKeyEvent", { type: "keyUp", key, modifiers, windowsVirtualKeyCode: code });
+        };
+        if (navigates) await Promise.all([once("Page.loadEventFired", 5000), press()]);
+        else {
+          await press();
+          await this.settle();
+        }
       },
-      close: () => send("Target.disposeBrowserContext", { browserContextId }),
+      close() {
+        detach(new Error("Page closed"));
+        return dispose();
+      },
     };
   }
 
@@ -148,7 +207,7 @@ export async function launch() {
       /* Chromium may exit before it answers, so the exit itself is what ends the wait. */
       send("Browser.close").catch(() => child.kill());
       await gone;
-      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      cleanup();
     },
   };
 }

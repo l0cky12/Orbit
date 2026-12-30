@@ -72,7 +72,7 @@ function above(bots: readonly Placed[], members: readonly Placed[], after: strin
   return bots.slice(0, at + 1).findLast(({ id }) => members.some((member) => member.id === id))?.id ?? null;
 }
 
-/** Call it before a Bot is deleted. Afterwards nothing says where the Bot was, and the rooms under it would lose their place. */
+/** Use the Bot order from before deletion and the latest room layout, including moves made while waiting. */
 export function withoutBot(bots: readonly Bot[], layout: SidebarLayout, botId: string): SidebarLayout {
   const bot = bots.find(({ id }) => id === botId);
   const members = bots.filter((other) => other.id !== botId && !other.hidden && !isPinned(other) && (other.section ?? "") === (bot?.section ?? ""));
@@ -120,17 +120,6 @@ export function placesIn(groups: readonly Group[], layout: SidebarLayout) {
 }
 
 /** Gives the listed Bots their new sections and order. Every other Bot stays where it is. */
-export const primaryOf = <T extends Pick<Bot, "primary">>(bots: readonly T[]): T | undefined => bots.find((bot) => bot.primary) ?? bots[0];
-
-export function withPrimary(bots: readonly Bot[], botId: string): readonly Bot[] {
-  if (!bots.some(({ id, primary }) => id === botId && !primary)) return bots;
-  return bots.map((bot) => {
-    if (bot.id === botId) return { ...bot, primary: true, hidden: false };
-    const { primary, ...rest } = bot;
-    return primary ? { ...rest, pinned: true } : bot;
-  });
-}
-
 export function arranged(bots: readonly Bot[], order: readonly { readonly id: string; readonly section: string }[]): Bot[] {
   const byId = new Map(bots.map((bot) => [bot.id, bot]));
   const wanted = order.flatMap(({ id, section }) => {

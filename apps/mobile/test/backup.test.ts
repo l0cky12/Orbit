@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
+import { DaemonError, problemText } from '../src/api/client';
 import type { AgentEvent, Session } from '../src/api/schema';
 import { readConversation, readConversations } from '../src/backup/conversations';
 import { CopyError, createCopies, type CopyFiles } from '../src/backup/copies';
@@ -107,10 +108,20 @@ describe('the desktop format', () => {
     const wire = chat.map((event) => (event.kind === 'other' ? { ...event, kind: 'compacted' } : event));
     const shown = events.addEvents?.(events.emptyChat, wire) as { items: Item[] };
     expect(itemsOf(chat)).toEqual(shown.items);
+    const waiting = stamped([
+      { kind: 'chat_pending', turnId, text: 'queued' }, asked('queued'),
+      { kind: 'chat_pending', turnId: 'clarify', text: 'unclear', notice: 'Which one?' },
+      { kind: 'chat_pending', turnId: 'stopped', text: 'cancel me' }, { kind: 'chat_cancel', turnId: 'stopped' },
+    ]);
+    const desktopWaiting = events.addEvents?.(events.emptyChat, waiting) as { items: Item[] };
+    expect(itemsOf(waiting)).toEqual(desktopWaiting.items);
+    const queued = conversation(desktopWaiting.items, 'b');
+    const desktopFile = exports.exportWorkspace?.({ bots: [queued.bot], conversations: { b: { phase: 'ready', ...desktopWaiting } } }, now) as { text: string };
+    expect(await imported(desktopFile.text)).toEqual([{ ...queued, exportedAt: now.toISOString() }]);
 
-    const file = backupFile([conversation(itemsOf(chat))], now);
+    const file = backupFile([conversation(itemsOf(chat)), conversation(itemsOf(waiting), 'b')], now);
     const read = await imports.readImport?.(new Blob([file.text]), MAX_IMPORT_MB);
-    expect(read).toEqual({ ok: true, conversations: [{ ...conversation(shown.items), exportedAt: now.toISOString() }] });
+    expect(read).toEqual({ ok: true, conversations: [conversation(shown.items), queued].map((entry) => ({ ...entry, exportedAt: now.toISOString() })) });
     expect(exports.fileTime?.(now)).toBe('2026-06-10-090807');
   });
 
@@ -135,11 +146,21 @@ describe('reading chats', () => {
     expect(events.mock.calls.map(([, after]) => after)).toEqual([0, 5, 10, 15]);
   });
 
-  test('stops if the daemon sends no more, or the same page again', async () => {
+  test('rejects a repeated or empty page before the advertised end without counting the chat', async () => {
     const same = vi.fn(async () => chat.slice(0, 2));
-    await readConversation({ events: same }, session('a', 99));
+    await expect(readConversation({ events: same }, session('a', 99))).rejects.toThrow(/incomplete history/i);
     expect(same).toHaveBeenCalledTimes(2);
-    expect(await readConversation({ events: async () => [] }, session('a', 9, ''))).toEqual({ bot: { id: 'a', name: 'Untitled chat' }, items: [] });
+    const onRead = vi.fn();
+    const incomplete = readConversations({ events: async () => [] }, [session('a', 9)], onRead);
+    await expect(incomplete).rejects.toBeInstanceOf(DaemonError);
+    await expect(incomplete.catch(problemText)).resolves.toMatch(/incomplete history.*Plan.*0 before 9/i);
+    expect(onRead).not.toHaveBeenCalled();
+  });
+
+  test('exports a truly empty chat without requesting events', async () => {
+    const events = vi.fn(async () => []);
+    expect(await readConversation({ events }, session('a', 0, ''))).toEqual({ bot: { id: 'a', name: 'Untitled chat' }, items: [] });
+    expect(events).not.toHaveBeenCalled();
   });
 
   test('reports progress, and fails as a whole if one chat cannot be read', async () => {

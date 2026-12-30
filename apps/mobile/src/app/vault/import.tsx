@@ -20,9 +20,9 @@ import { useVault } from '../../vault/use-vault';
 const ROWS = 100;
 const STATES = { new: ['New', 'good'], changed: ['Changed', 'warn'], duplicate: ['Saved', 'quiet'], skipped: ['Skipped', 'quiet'] } as const;
 
-function PreviewRow({ row, isPicked, onPick }: { row: ImportRow; isPicked: boolean; onPick: () => void }) {
+function PreviewRow({ row, isPicked, isBusy, onPick }: { row: ImportRow; isPicked: boolean; isBusy: boolean; onPick: () => void }) {
   const theme = useTheme();
-  const isOpen = canSave(row);
+  const isOpen = canSave(row) && !isBusy;
   const [state, tone] = STATES[row.status];
   return (
     <Pressable
@@ -138,7 +138,7 @@ export default function ImportScreen() {
             </Label>
             {open.length > 1 && <Button label={hasAll ? 'Select none' : 'Select all'} kind="soft" feel="tap" disabled={isBusy} onPress={() => setPicked(new Set(hasAll ? [] : open.map(({ index }) => index)))} style={styles.small} />}
             <Capped items={chosen.preview.rows} step={ROWS}>
-              {(shown) => shown.map((row) => <PreviewRow key={row.index} row={row} isPicked={picked.has(row.index)} onPick={() => toggle(row.index)} />)}
+              {(shown) => shown.map((row) => <PreviewRow key={row.index} row={row} isBusy={isBusy} isPicked={picked.has(row.index)} onPick={() => toggle(row.index)} />)}
             </Capped>
           </Card>
           {trouble}

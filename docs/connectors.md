@@ -245,6 +245,17 @@ A tailnet that records [network flow logs](https://tailscale.com/kb/1219/network
 
 Earlier versions used an API access token or the Tailscale program. Such a connector asks you to connect an account. You can then revoke the old token in the admin console.
 
+## Your own server
+
+1. Select **Add a custom app** at the end of **Apps**.
+2. Enter a name with letters, digits and hyphens.
+3. For a server at a web address, keep the type **Remote HTTPS** and enter its URL. For a program on this computer, choose **Local command** and enter the command.
+4. If the server needs a key, enter the HTTP header and its value. For `Authorization`, Skydocked sends a Bearer token.
+5. Select **Add plugin**. If the server asks for a browser sign-in, Skydocked starts it.
+
+Leave **Client ID** empty unless the server gave you one. When you select that field, Skydocked shows the redirect address for the client, and fields for its secret and scope.
+A server that needs a key or a sign-in must use `https`, unless it runs on this computer.
+
 ## When a connector stops working
 
 For Slack, select **Manage**, then **Replace tokens** if the page says that Slack refused one. **Waiting for Slack** means that no event has reached the Events API since `agentd` started or since you changed the signing secret.

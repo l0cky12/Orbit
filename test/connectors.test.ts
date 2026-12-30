@@ -161,6 +161,17 @@ describe.concurrent('connecting', () => {
     expect(view).toMatchObject({ status: 'needs_sign_in', toolCount: null, error: expect.stringContaining('refused the token') });
   });
 
+  it('finds out by itself that a server needs a sign-in, and connects after it', async ({ expect }) => {
+    const mock = await MockHttpMcp.start({ wanted: 'oauth' });
+    const home = makeHome();
+    const { api } = await startInProcess(home);
+    const view = await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
+    expect(view).toMatchObject({ status: 'needs_sign_in', error: expect.stringContaining('sign in'), server: { url: mock.url, auth: { type: 'oauth', hasClient: false, signedIn: false } } });
+    expect(mock.registrations).toBe(0);
+    expect(saved(home)).toContain('"oauth"');
+    expect(await signIn(api, 'notes')).toMatchObject({ status: 'connected', toolCount: 3, server: { auth: { signedIn: true } } });
+  });
+
   it('reports a server that it cannot reach or start, and keeps running', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const [remote, local] = await Promise.all([
@@ -328,23 +339,47 @@ describe.concurrent('connecting', () => {
     expect(line).toContain('was not ready within 3500 ms');
   });
 
-  it('does not report a tool list that arrives after the time limit', async ({ expect }) => {
+  it.sequential('does not report a tool list that arrives after the time limit', async ({ expect, onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => void vi.useRealTimers());
     const remote = new McpServer({ name: 'late', version: '1.0.0' }, { capabilities: { tools: {} } });
-    let answer = () => {};
-    remote.server.setRequestHandler(ListToolsRequestSchema, () => new Promise((resolve) => (answer = () => resolve({ tools: [] }))));
+    let answer: (() => void) | undefined;
+    remote.server.setRequestHandler(ListToolsRequestSchema, () => new Promise((resolve) => {
+      answer = () => resolve({ tools: [] });
+    }));
     const [near, far] = InMemoryTransport.createLinkedPair();
     await remote.connect(far);
-    const start = near.start.bind(near);
-    near.start = () => sleep(600).then(start);
+    // The remote has already committed to answering, even if the client cancels.
+    const send = near.send.bind(near);
+    near.send = async (message, options) => {
+      if ('method' in message && message.method === 'notifications/cancelled') return;
+      await send(message, options);
+    };
 
     const reports: string[] = [];
     const servers = new McpServers({ config: { mcpServers: {} } as Config, secrets: new Secrets({}), log: { info() {}, error() {} }, wasApproved: () => false });
-    servers.put('late', { timeoutMs: 1_000, connectTimeoutMs: 1_000, isSafe: () => false, open: () => near, listed: () => reports.push('listed'), failed: () => reports.push('failed') });
-    expect(await servers.list('late')).toEqual([]);
-    answer();
-    await sleep(100);
-    expect(reports).toEqual(['failed']);
-    await servers.close();
+    onTestFinished(() => servers.close());
+    servers.put('late', {
+      timeoutMs: 1_000, connectTimeoutMs: 1_000, isSafe: () => false,
+      open: () => {
+        // The shared deadline must expire before the SDK's separate request timeout.
+        vi.advanceTimersByTime(600);
+        return near;
+      },
+      listed: () => reports.push('listed'),
+      failed: (error) => reports.push(String(error)),
+    });
+    const listing = servers.list('late');
+    const reply = await until('the tools/list request', () => answer, 2_000);
+    const sent = vi.spyOn(far, 'send');
+    onTestFinished(() => sent.mockRestore());
+    vi.advanceTimersByTime(400);
+    expect(await listing).toEqual([]);
+    expect(reports).toEqual([expect.stringContaining('not ready within 1000 ms')]);
+    reply();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(sent.mock.calls.map(([message]) => message)).toMatchObject([{ result: { tools: [] } }]);
+    expect(reports).toEqual([expect.stringContaining('not ready within 1000 ms')]);
   });
 
   it('skips an output schema that takes too long to check', async ({ expect }) => {

@@ -1,5 +1,6 @@
 import { setPref } from "../components/dialogs/setting-rows";
 import { isMissing } from "../components/multi-agent/client";
+import { defaultBot } from "../core/default-bot";
 import type { Store } from "../lib/store";
 import { toast } from "../ui/overlay-state";
 import { botComputers, chatChange, core, saveNow, settingRequests, view, type Place } from "../ui/session";
@@ -35,7 +36,7 @@ export function shownSettings(): ShownSettings {
   const { bots } = core.snapshot();
   const { theme, prefs } = view.get();
   return {
-    primaryBot: bots.find(({ primary }) => primary)?.id ?? null,
+    primaryBot: defaultBot(bots)?.id ?? null,
     pinnedBots: bots.flatMap(({ id, pinned }) => (pinned ? id : [])),
     theme,
     accent: prefs.accent,
@@ -63,17 +64,17 @@ function apply({ setting, bot: botId, value }: SettingChange): Applied | string 
   switch (setting) {
     case "primary_bot": {
       if (!bot) return BOT_IS_GONE;
-      const before = bots.find(({ primary }) => primary);
-      core.makePrimary(bot.id);
-      return { text: `${bot.name} is now your primary Bot`, undo: () => {
+      const before = defaultBot(bots);
+      core.setDefaultBot(bot.id);
+      return { text: `${bot.name} is now your default Bot`, undo: () => {
         if (!before) return;
-        core.makePrimary(before.id);
+        core.setDefaultBot(before.id);
         core.updateBot({ botId: bot.id, patch: { pinned: bot.pinned ?? false, hidden: bot.hidden ?? false } });
       } };
     }
     case "bot_pinned": {
       if (!bot) return BOT_IS_GONE;
-      if (bot.primary) return "the primary Bot is always pinned";
+      if (bot.primary) return "the default Bot is always pinned";
       const { pinned = false, hidden = false } = bot;
       core.updateBot({ botId: bot.id, patch: value === true ? { pinned: true, hidden: false } : { pinned: false } });
       return { text: `${bot.name} is ${value === true ? "pinned" : "not pinned"}`, undo: () => core.updateBot({ botId: bot.id, patch: { pinned, hidden } }) };

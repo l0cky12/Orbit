@@ -9,7 +9,7 @@ const Setting = <Name extends string, Shape extends z.ZodRawShape>(name: Name, a
 
 /** Changes that only alter how the app looks, sounds or lists Bots. */
 export const Look = z.discriminatedUnion('setting', [
-  Setting('primary_bot', 'Make a Bot the primary Bot, which has the star. It opens first, and the app uses it when no Bot was chosen', { bot: Bot }),
+  Setting('primary_bot', 'Make a Bot the default Bot, also called the primary Bot, which has the star. The app opens on it, and uses it when no Bot was chosen', { bot: Bot }),
   Setting('bot_pinned', 'Pin a Bot at the top of the sidebar, or unpin it', { bot: Bot, value: On }),
   Setting('theme', 'The app theme', { value: z.enum(['system', 'light', 'dark']) }),
   Setting('accent', 'The accent color', { value: z.enum(['Bot color', 'Red', 'Orange', 'Amber', 'Green', 'Teal', 'Blue', 'Purple', 'Pink']) }),
@@ -30,7 +30,7 @@ export type SettingName = Change['setting'];
 export type DesktopChange = { id: string; setting: SettingName; bot?: string; value?: string | boolean };
 
 const LABEL: Record<SettingName, string> = {
-  primary_bot: 'the primary Bot',
+  primary_bot: 'the default Bot',
   bot_pinned: 'the pin',
   theme: 'the theme',
   accent: 'the accent color',

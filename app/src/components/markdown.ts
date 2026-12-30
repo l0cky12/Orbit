@@ -58,22 +58,30 @@ function codeBlock(lang: string, code: string, controls: boolean) {
     <pre><code>${highlight(code)}</code></pre></figure>`;
 }
 
+const cells = (row: string) => row.trimEnd().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+
+function startsTable(head: string, next: string) {
+  if (!next.startsWith("|")) return false;
+  const markers = cells(next);
+  return markers.length === cells(head).length && markers.every((marker) => /^:?-+:?$/.test(marker));
+}
+
 function table(rows: readonly string[]) {
-  const cells = (row: string) => row.replace(/^\||\|$/g, "").split("|").map((c) => inline(c.trim()));
   const [head = "", , ...body] = rows;
-  const line = (row: string, tag: "th" | "td") => `<tr>${cells(row).map((c) => `<${tag}>${c}</${tag}>`).join("")}</tr>`;
+  const line = (row: string, tag: "th" | "td") => `<tr>${cells(row).map((c) => `<${tag}>${inline(c)}</${tag}>`).join("")}</tr>`;
   return `<div class="table-wrap"><table><thead>${line(head, "th")}</thead><tbody>${body.map((r) => line(r, "td")).join("")}</tbody></table></div>`;
 }
 
 interface Block {
   readonly test: RegExp;
   readonly singleLine?: boolean;
+  readonly starts?: (line: string, next: string) => boolean;
   readonly html: (lines: readonly string[]) => string;
 }
 
 const BLOCKS: readonly Block[] = [
   { test: /^#{1,3} /, singleLine: true, html: ([l = ""]) => `<h4>${inline(l.replace(/^#+ /, ""))}</h4>` },
-  { test: /^\|/, html: table },
+  { test: /^\|/, starts: startsTable, html: table },
   { test: /^> /, html: (ls) => `<blockquote>${ls.map((l) => inline(l.slice(2))).join("<br>")}</blockquote>` },
   { test: /^- \[[ x]\] /, html: (ls) =>
     `<ul class="tasks">${ls.map((l) => `<li data-done="${l[3] === "x"}">${inline(l.slice(6))}</li>`).join("")}</ul>` },
@@ -87,6 +95,7 @@ export function markdown(source: string, { controls = true } = {}): string {
   const out: string[] = [];
   let i = 0;
   const at = (n: number) => lines[n] ?? "";
+  const blockAt = (n: number) => BLOCKS.find((b) => b.test.test(at(n)) && (!b.starts || b.starts(at(n), at(n + 1))));
   while (i < lines.length) {
     const line = at(i);
     if (!line.trim()) {
@@ -101,14 +110,14 @@ export function markdown(source: string, { controls = true } = {}): string {
       continue;
     }
     const start = i;
-    const block = BLOCKS.find((b) => b.test.test(line));
+    const block = blockAt(i);
     if (block) {
       i++;
       while (!block.singleLine && i < lines.length && block.test.test(at(i))) i++;
       out.push(block.html(lines.slice(start, i)));
       continue;
     }
-    while (i < lines.length && at(i).trim() && !at(i).startsWith("```") && !BLOCKS.some((b) => b.test.test(at(i)))) i++;
+    while (i < lines.length && at(i).trim() && !at(i).startsWith("```") && !blockAt(i)) i++;
     out.push(`<p>${lines.slice(start, i).map(inline).join("<br>")}</p>`);
   }
   return out.join("");

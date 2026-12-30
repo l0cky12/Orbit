@@ -56,42 +56,56 @@ export class FakeClouds {
   #fly({ method, url, authorization, body }: Asked): Answer {
     const token = authorization?.replace('FlyV1 ', '');
     if (token !== FLY_TOKEN && token !== FLY_DEPLOY_TOKEN) return answer(401, { error: `the token ${token} is not valid` });
-    const [, , root, name, part, id, action] = url.pathname.split('/');
-    if (root === 'tokens') return answer(200, { tokens: [{ org_slug: 'personal', ...(token === FLY_DEPLOY_TOKEN && { apps: ['web'] }) }] });
-    if (name === undefined) {
+    const unknown = () => answer(404, { error: 'unknown Fly operation' });
+    const path = url.pathname;
+    if (method === 'GET' && path === '/v1/tokens/current') return answer(200, { tokens: [{ org_slug: 'personal', ...(token === FLY_DEPLOY_TOKEN && { apps: ['web'] }) }] });
+    if (path === '/v1/apps') {
       if (method === 'GET') return answer(200, { apps: [{ name: 'my-website', network: 'default' }, ...this.apps.map(({ name, network }) => ({ name, network }))] });
+      if (method !== 'POST') return unknown();
       this.apps.push({ name: String(body.name), network: body.network, secrets: {}, ips: [], volumes: [], machines: [] });
       return answer(201, { id: body.name, created_at: 0 });
     }
+    const [, , , name, , id, action] = path.split('/');
+    if (!name) return unknown();
+    const route = `/v1/apps/${name}`;
     const app = this.apps.find((each) => each.name === name);
     if (!app) return answer(404, { error: 'app not found' });
-    if (part === undefined) {
+    if (path === route) {
+      if (method === 'GET') return answer(200, { name: app.name, network: app.network });
+      if (method !== 'DELETE') return unknown();
       if (url.searchParams.get('force') !== 'true' && app.machines.length > 0) return answer(412, { error: 'the app still has machines' });
       this.apps.splice(this.apps.indexOf(app), 1);
       return answer(202);
     }
-    if (part === 'secrets') {
+    if (method === 'POST' && path === `${route}/secrets`) {
       Object.assign(app.secrets, body.values);
       return answer(200, { version: 7 });
     }
-    if (part === 'ip_assignments') {
+    if (method === 'POST' && path === `${route}/ip_assignments`) {
       app.ips.push(body.type);
       return answer(200, {});
     }
-    if (part === 'volumes') {
+    if (method === 'POST' && path === `${route}/volumes`) {
       const volume = { id: `vol_${this.#ids++}`, region: body.region };
       app.volumes.push(volume);
       return answer(200, volume);
     }
-    if (id === undefined) return method === 'GET' ? this.#machines(app) : this.#createMachine(app, body);
+    if (path === `${route}/machines`) {
+      if (method === 'GET') return this.#machines(app);
+      return method === 'POST' ? this.#createMachine(app, body) : unknown();
+    }
+    if (!id) return unknown();
+    const machinePath = `${route}/machines/${id}`;
     const machine = app.machines.find((each) => each.id === id);
     if (!machine) return answer(404, { error: 'machine not found' });
-    if (action === undefined) {
+    if (path === machinePath) {
       if (method === 'GET') return answer(200, machine);
+      if (method !== 'POST') return unknown();
       if (!Array.isArray((body.config as Json | undefined)?.mounts)) return answer(400, { error: 'a partial config would drop the volume' });
       machine.config = body.config as Json;
       return answer(200, machine);
     }
+    if (method !== 'POST' || (action !== 'start' && action !== 'stop') || path !== `${machinePath}/${action}`) return unknown();
     if (machine.state !== (action === 'start' ? 'stopped' : 'started')) return answer(412, { error: `unable to ${action} machine from current state: '${machine.state}'` });
     machine.state = action === 'start' ? 'starting' : 'stopping';
     return answer(200, {});
@@ -115,19 +129,35 @@ export class FakeClouds {
   #hetzner({ method, url, authorization, body }: Asked): Answer {
     const refuse = (status: number, code: string, message: string) => answer(status, { error: { code, message } });
     if (authorization !== `Bearer ${HETZNER_TOKEN}`) return refuse(401, 'unauthorized', 'unable to authenticate');
-    const [, , root, id, , action] = url.pathname.split('/');
-    if (root === 'firewalls') {
+    const unknown = () => refuse(404, 'not_found', 'unknown Hetzner operation');
+    const path = url.pathname;
+    if (path === '/v1/firewalls') {
       if (method === 'GET') return answer(200, { firewalls: this.firewalls.filter(({ name }) => name === url.searchParams.get('name')) });
+      if (method !== 'POST') return unknown();
       const firewall = { id: this.#ids++, name: body.name, rules: body.rules };
       this.firewalls.push(firewall);
       return answer(201, { firewall });
     }
-    if (id === undefined) return method === 'GET' ? this.#serversWith(url.searchParams.get('label_selector') ?? '') : this.#createServer(body);
+    if (path === '/v1/servers') {
+      if (method === 'GET') return this.#serversWith(url.searchParams.get('label_selector') ?? '');
+      return method === 'POST' ? this.#createServer(body) : unknown();
+    }
+    const [, , , id] = path.split('/');
+    const route = `/v1/servers/${id}`;
     const server = this.servers.find((each) => String(each.id) === id);
     if (!server) return refuse(404, 'not_found', 'server not found');
-    if (method === 'DELETE') this.servers.splice(this.servers.indexOf(server), 1);
-    else server.status = action === 'poweron' ? 'starting' : 'stopping';
-    return answer(action === undefined ? 200 : 201, { action: { status: 'running' } });
+    if (method === 'GET' && path === route) {
+      const { userData: _, firewalls: __, ...shown } = server;
+      return answer(200, { server: shown });
+    }
+    if (method === 'DELETE' && path === route) {
+      this.servers.splice(this.servers.indexOf(server), 1);
+      return answer(200, { action: { status: 'running' } });
+    }
+    if (method === 'POST' && path === `${route}/actions/poweron`) server.status = 'starting';
+    else if (method === 'POST' && path === `${route}/actions/shutdown`) server.status = 'stopping';
+    else return unknown();
+    return answer(201, { action: { status: 'running' } });
   }
 
   #serversWith(selector: string): Answer {

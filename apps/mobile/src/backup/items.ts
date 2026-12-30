@@ -11,7 +11,7 @@ const from = z.enum(['bot', 'user']);
 
 const Step = z.object({ label: text, detail: text.optional(), active: flag, done: flag });
 const TimeItem = z.object({ id, kind: z.literal('time'), label: text, at });
-const TextItem = z.object({ id, kind: z.literal('text'), from, md: text, reaction: text.optional(), replyTo: text.optional(), author: text.optional() });
+const TextItem = z.object({ id, kind: z.literal('text'), from, md: text, reaction: text.optional(), replyTo: text.optional(), author: text.optional(), turnId: text.optional(), replyable: flag });
 const QuestionItem = z.object({
   id,
   kind: z.literal('question'),

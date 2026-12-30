@@ -65,24 +65,56 @@ impl Autostart {
     pub fn follow_update(&self) -> io::Result<()> {
         let text = self.read()?;
         let entry = fields(&text);
-        let moved = entry.get("TryExec").is_some_and(|program| Path::new(program) != self.program.file);
-        if wanted(&entry) && moved { self.register() } else { Ok(()) }
+        let Some(old) = entry.get("TryExec").map(Path::new) else { return Ok(()) };
+        if !wanted(&entry) || old == self.program.file {
+            return Ok(());
+        }
+        let Ok(old_quoted) = quoted(old) else { return Ok(()) };
+        if !["", "--appimage-extract-and-run "].iter().any(|flags| entry["Exec"] == format!("\"{old_quoted}\" {flags}{AT_LOGIN}")) {
+            return Ok(());
+        }
+
+        let generated = self.entry_text()?;
+        let replacement = fields(&generated);
+        let mut main = false;
+        let mut updated = String::with_capacity(text.len());
+        for line in text.split_inclusive('\n') {
+            if line.trim_start().starts_with('[') {
+                main = line.trim() == "[Desktop Entry]";
+            }
+            if main
+                && let Some((key, _)) = line.split_once('=')
+                && matches!(key.trim(), "Exec" | "TryExec")
+            {
+                updated.push_str(key);
+                updated.push('=');
+                updated.push_str(replacement[key.trim()]);
+                updated.push_str(&line[line.trim_end_matches(['\r', '\n']).len()..]);
+            } else {
+                updated.push_str(line);
+            }
+        }
+        replace_file(&self.entry, &updated).map_err(|error| self.explain("write", &error))
     }
 
     fn read(&self) -> io::Result<String> {
-        match fs::read(&self.entry) {
-            Ok(text) => Ok(String::from_utf8_lossy(&text).into_owned()),
+        match fs::read_to_string(&self.entry) {
+            Ok(text) => Ok(text),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
             Err(error) => Err(self.explain("read", &error)),
         }
     }
 
-    fn register(&self) -> io::Result<()> {
+    fn entry_text(&self) -> io::Result<String> {
         if !can_run(&self.program.file) {
             let gone = format!("Skydocked is no longer at {}. Quit Skydocked and start it again first.", self.program.file.display());
             return Err(io::Error::new(io::ErrorKind::NotFound, gone));
         }
-        let text = entry(&self.app_id, &self.program)?;
+        entry(&self.app_id, &self.program)
+    }
+
+    fn register(&self) -> io::Result<()> {
+        let text = self.entry_text()?;
         self.entry
             .parent()
             .map_or(Ok(()), fs::create_dir_all)
@@ -146,7 +178,7 @@ fn fields(entry: &str) -> HashMap<&str, &str> {
         .lines()
         .skip_while(|line| line.trim() != "[Desktop Entry]")
         .skip(1)
-        .take_while(|line| !line.starts_with('['))
+        .take_while(|line| !line.trim_start().starts_with('['))
         .filter_map(|line| line.split_once('='))
         .map(|(key, value)| (key.trim(), value.trim()))
         .collect()
@@ -345,5 +377,21 @@ mod tests {
         assert_eq!(exec("/home/me/My Apps/Orbit.AppImage", ""), r#""/home/me/My Apps/Orbit.AppImage" %u"#);
         assert_eq!(exec("/home/me/Orbit.AppImage", "--appimage-extract-and-run "), "/home/me/Orbit.AppImage --appimage-extract-and-run %u");
         assert!(Program { file: "/home/me/100%/Skydocked".into(), flags: "" }.link_entry("orbit-bot").is_err());
+    }
+
+    #[test]
+    fn moving_only_updates_generated_commands_in_the_main_group() {
+        let (home, old) = installed();
+        old.set(true).unwrap();
+        let new = started_from(&home, "new orbit");
+        let written = fs::read_to_string(&old.entry).unwrap();
+        let extra = "# keep\nX-GNOME-Autostart-Delay=5\n[Desktop Action other]\nExec=other\nTryExec=also-other";
+        fs::write(&old.entry, format!("{written}{extra}")).unwrap();
+        new.follow_update().unwrap();
+        assert_eq!(fs::read_to_string(&old.entry).unwrap(), format!("{}{extra}", entry(APP_ID, &new.program).unwrap()));
+        let custom = written.replace("--at-login", "--custom --at-login");
+        fs::write(&old.entry, &custom).unwrap();
+        new.follow_update().unwrap();
+        assert_eq!(fs::read_to_string(&old.entry).unwrap(), custom);
     }
 }

@@ -5,7 +5,8 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, StyleSheet, Switch, View } from 'react-native';
 import { problemText, type DaemonClient } from '../api/client';
 import { localZone } from '../lib/when';
-import { notificationsApi, type Bot, type Channel, type Device, type NotificationSettings } from '../notifications/api';
+import type { RegisteredDevice } from '../notifications/alerts';
+import { notificationsApi, type Bot, type Channel, type NotificationSettings } from '../notifications/api';
 import { alerts } from '../notifications/phone';
 import { DEFAULT_SERVER, isTime, newWebhook, topicOf } from '../notifications/settings';
 import { connection } from '../state/app';
@@ -55,7 +56,7 @@ function Settings({ client, token }: { client: DaemonClient; token: string }) {
       setBusy(false);
     }
   };
-  const show = (device: Device | null) => data && replace({ ...data, device });
+  const show = (device: RegisteredDevice | null) => data && replace({ ...data, device });
   const turnOn = () =>
     run(async () => {
       const device = await alerts.turnOn({ url, token, account });
@@ -81,15 +82,25 @@ function Settings({ client, token }: { client: DaemonClient; token: string }) {
     <Screen title="Notifications" lead={<BackButton fallback="/settings" />}>
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : !data && <ActivityIndicator />}
       {data && !data.device && (
-        <Notice icon="bell" title="Know when Skydocked needs you" text="Get a notification when a Bot replies, a routine starts, or a card needs your approval.">
+        <Notice icon="bell" title="Know when Skydocked needs you" text="Get a notification when a Bot replies, a routine finishes, or a card needs your approval.">
           <Button label="Turn on notifications" isBusy={isBusy} onPress={() => void turnOn()} />
         </Notice>
       )}
       {data?.device && (
         <>
           <Card style={styles.card}>
-            <Label variant="heading">Notifications are on</Label>
-            <Label color="textSoft">{ROUTES[data.device.channel]}</Label>
+            {data.device.backgroundUnavailable ? (
+              <>
+                <Label variant="heading">Background checks unavailable</Label>
+                <Label color="warn" accessibilityRole="alert">{data.device.channel === 'local' ? 'Skydocked can only check for notifications while the app is open.' : 'Push notifications are on, but Skydocked cannot check for missed messages in the background.'}</Label>
+                <Button label="Retry background setup" kind="soft" disabled={isBusy} onPress={() => void run(reload)} />
+              </>
+            ) : (
+              <>
+                <Label variant="heading">Notifications are on</Label>
+                <Label color="textSoft">{ROUTES[data.device.channel]}</Label>
+              </>
+            )}
             <Toggle
               label="Show what the message says"
               detail="Off, a notification says only that something happened. On, the text can show on the locked screen and passes through the service that delivers it."

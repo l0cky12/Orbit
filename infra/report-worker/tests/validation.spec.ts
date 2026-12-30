@@ -13,7 +13,6 @@ describe('valid reports', () => {
     ['a description only', {}],
     ['empty diagnostics', { diagnostics: {} }],
     ['full diagnostics', { diagnostics }],
-    ['an upper case id', { id: freshId().toUpperCase() }],
     ['a description with surrounding space', { description: '  \n spaced \t\r\n' }],
     ['a description of 4000 characters', { description: 'a'.repeat(4000) }],
     ['a description with emoji and a joiner', { description: 'crash 👩‍💻 日本語 ñ' }],
@@ -25,6 +24,18 @@ describe('valid reports', () => {
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual({ number: 100 });
     expect(github.issues).toHaveLength(1);
+  });
+
+  it('files an upper case id using its lower case form', async () => {
+    const github = fakeGitHub();
+    const id = freshId();
+    const upper = id.toUpperCase();
+    expect(upper).not.toBe(id);
+    const response = await send(withId(upper));
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ number: 100 });
+    expect(github.issues).toHaveLength(1);
+    expect(github.issues[0]?.body).toContain(id);
   });
 
   it('accepts a content type with a charset', async () => {

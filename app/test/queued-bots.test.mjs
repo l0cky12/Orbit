@@ -107,6 +107,35 @@ for (const reset of [false, true]) {
   });
 }
 
+test("room anchors change only after deletion succeeds and preserve intervening moves", async () => {
+  const { groupsOf } = await load("/src/core/arrangement.ts");
+  const b = core.createBot({ name: "B", color: "blue", shape: "crest" });
+  const a = core.createBot({ name: "A", color: "blue", shape: "crest" });
+  const room = { id: "room", section: "", after: b };
+  const sidebar = { sections: [], collapsed: [], rooms: [room] };
+  view.set({ sidebar });
+  const orderOnDisk = async () => {
+    assert.equal(await saveNow(), true);
+    const { world, view } = JSON.parse(saved).value;
+    return groupsOf(world.bots, ["room"], view.sidebar).flatMap(({ entries }) => entries.map(({ id }) => id)).filter((id) => [a, b, "room"].includes(id));
+  };
+  answers.forget_bot = () => { throw { kind: "queued", message: b }; };
+  await deleteBot(b);
+  assert.deepEqual(await orderOnDisk(), [a, b, "room"]);
+  overlays.set({ dialogs: [] });
+  const gate = Promise.withResolvers();
+  answers.forget_bot = () => gate.promise;
+  view.set({ sidebar: { ...sidebar, rooms: [room, { ...room, id: "other" }] } });
+  const deletion = deleteBot(b);
+  assert.equal(view.get().sidebar.rooms[0].after, b);
+  const moved = { id: "other", section: "Work", after: null };
+  view.set({ sidebar: { sections: ["Work"], collapsed: ["Work"], rooms: [room, moved] } });
+  gate.resolve();
+  await deletion;
+  assert.deepEqual(await orderOnDisk(), [a, "room"]);
+  assert.deepEqual(view.get().sidebar, { sections: ["Work"], collapsed: ["Work"], rooms: [{ ...room, after: a }, moved] });
+});
+
 test("a Bot cannot be created and immediately lost while Start over is pending", async (t) => {
   const gate = Promise.withResolvers();
   const reset = answers.reset_conversations;

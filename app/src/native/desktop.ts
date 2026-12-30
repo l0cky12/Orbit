@@ -1,10 +1,13 @@
+import { flushSync } from "react-dom";
+import { closeArtifact } from "../components/chat/ArtifactPanel";
 import { openSettings } from "../components/dialogs/settings";
+import { closePage } from "../components/pages/state";
 import { runRoutineSuggestions } from "../components/routines/suggestions/scope";
 import { openRoutines } from "../components/routines/Routines";
 import { createStore, useStore } from "../lib/store";
-import { cancelDictation, selectBot } from "../ui/actions";
+import { cancelDictation, focusComposer, returnToDefaultBot, selectBot } from "../ui/actions";
 import { hangUp } from "../ui/call";
-import { closeDialog, toast, topDialog } from "../ui/overlay-state";
+import { closeDialog, closeOverlays, toast, topDialog } from "../ui/overlay-state";
 import { core, currentBot, home, mode, native, onNews, view } from "../ui/session";
 import { isNative, shell, troubleOf, type Desktop, type DesktopStatus } from "./bridge";
 import type { News } from "./core";
@@ -112,6 +115,25 @@ function trackUnread() {
     if (missed !== null && missed === currentBot()?.id) mark(missed, false);
     missed = null;
   });
+  /** Skydocked chose this Bot, not the user, so it is read once somebody sees it. */
+  return (isSeen: boolean) => {
+    const bot = currentBot();
+    if (!bot?.unread) return;
+    if (isSeen) mark(bot.id, false);
+    else missed = bot.id;
+  };
+}
+
+/** The window only hides in the tray, and it has to come back as a new launch would show it. The shell stops the microphone by itself. */
+function leaveChat() {
+  hangUp();
+  cancelDictation();
+  closeOverlays();
+  closePage();
+  closeArtifact();
+  flushSync(returnToDefaultBot);
+  view.set({ reading: null });
+  focusComposer();
 }
 
 const TITLE = {
@@ -137,7 +159,7 @@ function showProviderSettings() {
   if (!topDialog()?.querySelector('[data-page="providers"][aria-current="page"]')) openSettings("providers");
 }
 
-export async function runMainWindow() {
+export async function runMainWindow(started = Promise.resolve()) {
   syncDesktop();
   if (mode.kind === "local") {
     watchRoster(desktop);
@@ -162,7 +184,8 @@ export async function runMainWindow() {
       connected = online;
     });
   }
-  trackUnread();
+  const readWhenSeen = trackUnread();
+  void started.then(() => readWhenSeen(document.hasFocus()));
   runRoutineSuggestions(desktop);
   native?.followRoutines();
   let failed = false;
@@ -196,10 +219,9 @@ export async function runMainWindow() {
   await shell.onBotOpened(openThread);
   await shell.onProviderSettingsOpened(showProviderSettings);
   await shell.onMainHidden(() => {
-    // Closing to the tray stops the microphone in the shell.
-    hangUp();
-    cancelDictation();
-    view.set({ reading: null });
+    leaveChat();
+    // The window can still have the focus here.
+    readWhenSeen(false);
   });
   await watchStatus();
 }

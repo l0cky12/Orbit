@@ -31,3 +31,15 @@ test('keeps a Send next attempt through a lost response and waits for an explici
   ]);
   expect(reopened.store.get().byChat[host.sessionId]).toBeUndefined();
 });
+
+test('sends the revision seen when the edit began and surfaces a conflicting save', async () => {
+  const message = { id: 'item', text: 'before', revision: 'first' };
+  const { fetch, sent } = fakeFetch(({ method }) => method === 'GET'
+    ? json({ sessionId: 'chat', paused: true, messages: [message] })
+    : json({ error: 'This message changed.' }, 409));
+  const client = new DaemonClient({ url: 'https://orbit.example.net', token: 'test-token', fetch, randomBytes });
+  const [seen] = (await client.followUps('chat')).messages;
+  expect(seen).toEqual(message);
+  await expect(client.editFollowUp('chat', seen!.id, 'my edit', seen!.revision!)).rejects.toMatchObject({ status: 409 });
+  expect(sent[1]).toMatchObject({ method: 'PATCH', body: { text: 'my edit', revision: 'first' } });
+});

@@ -238,20 +238,26 @@ it('rejects malformed or untrusted selections as a whole and recovers with a dir
 it('expires a stalled provider, releases capacity and ignores its eventual decision', async ({ expect, onTestFinished }) => {
   const release = gate();
   const { api, room, model } = await setup(async (scene) => {
+    if (input(scene).message !== question) return select(scene, 'Editor');
     await release.opened;
     return select(scene, 'Weather');
   }, makeHome({ chatConcurrency: 1 }));
   const deadline = new AbortController();
   const timeout = AbortSignal.timeout;
   const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => ms === 15_000 ? deadline.signal : timeout(ms));
-  onTestFinished(() => spy.mockRestore());
+  onTestFinished(() => {
+    spy.mockRestore();
+    release.open();
+  });
   await post(api, room, question);
   await until('selector', () => routes(model).length === 1);
   deadline.abort();
+  spy.mockRestore();
   expect((await quietRoom(api, room.id)).lastMessage?.kind).toBe('note');
   expect(routes(model)[0]?.signal.aborted).toBe(true);
-  await post(api, room, '@Editor next');
+  await post(api, room, 'Please edit this draft');
   expect(authors(await quietRoom(api, room.id))).toEqual(['Editor']);
+  expect(routes(model).map((scene) => input(scene).message)).toEqual([question, 'Please edit this draft']);
   release.open();
   await post(api, room, '@Writer final');
   expect(authors(await quietRoom(api, room.id))).toEqual(['Editor', 'Writer']);

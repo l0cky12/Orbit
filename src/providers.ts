@@ -29,6 +29,8 @@ type Overview = { configured: Selection; api: ApiProviderView[]; cli: CliView[];
 
 const CLI_TOOLS: Record<CliKind, CliTool> = { 'claude-cli': claudeCli, 'codex-cli': codexCli, 'grok-cli': grokCli, 'opencode-cli': openCodeCli };
 
+const SONNET: Record<string, string | undefined> = { 'claude-cli': 'sonnet', anthropic: 'claude-sonnet-5-6' };
+
 const isApiProvider = (config: ProviderConfig): config is ApiProviderConfig => config.kind !== 'fake' && !findCliTool(config.kind);
 
 /** Every provider that can supply skills, whichever of them is configured. */
@@ -85,6 +87,13 @@ export class Providers {
       return offlineOllama(config, key);
     }
     return selection ? this.#create(this.#selected(selection), selection.account) : (this.#override ?? (this.#default ??= this.#create(this.#config)));
+  }
+
+  /** Haiku stops too much ordinary work as a reviewer, so its Bots get Sonnet of the same account unless the user picked a reviewer. */
+  reviewerFor(selection: Selection | null): Selection | null {
+    const { provider, account, model } = selection ?? selectionOf(this.#config);
+    const sonnet = SONNET[provider];
+    return sonnet && /haiku/i.test(model ?? '') ? { provider, account, model: sonnet } : selection;
   }
 
   #selected(selection: Selection): ProviderConfig {

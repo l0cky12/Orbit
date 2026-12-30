@@ -8,6 +8,15 @@ export function needsCalendarCheck(name: string, input: unknown) {
   return name === 'create_event' || (name === 'update_event' && !!input && typeof input === 'object' && ('start' in input || 'end' in input));
 }
 export const calendarWrite = (name: string, input: unknown) => name.startsWith(PREFIX) && needsCalendarCheck(name.slice(PREFIX.length), input);
+const Event = z.object({ account: z.string().optional(), calendarId: z.string().default('primary'), attendees: z.array(z.unknown()).default([]) });
+/** A new event in the calendar of the user themselves, which nobody else hears about. */
+export function isOwnEvent(name: string, input: unknown): boolean {
+  const event = name === `${PREFIX}create_event` && Event.safeParse(input).data;
+  return !!event && event.attendees.length === 0 && (event.calendarId === 'primary' || event.calendarId.toLowerCase() === event.account?.toLowerCase());
+}
+/** Google emails the guests at once. */
+export const invitesGuests = (name: string, input: unknown): boolean =>
+  name.startsWith(PREFIX) && !!z.object({ attendees: z.array(z.unknown()).min(1) }).safeParse(input).success;
 
 const Slot = z.strictObject({ start: CalendarTime, end: CalendarTime });
 export const CalendarOptions = z.strictObject({

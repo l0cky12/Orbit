@@ -51,7 +51,8 @@ Settings > Permissions applies to every bot. The daemon checks saved blocks firs
 |---|---|---|
 | A saved block or Never allow matches | Block | Block |
 | A secret form needs your input | Show form | Show form |
-| Create a Google Calendar event or change its time | Confirm availability and guest updates | Confirm availability and guest updates |
+| Create a Google Calendar event with guests or in another calendar, or change the time of an event | Confirm availability and guest updates | Confirm availability and guest updates |
+| A routine creates a Bot | Ask | Ask |
 | Ask first matches or a rule check fails | Ask | Ask |
 | A Bot moves to a cloud computer, connects a cloud account or creates a computer | Ask, with a form for the key | Ask, with a form for the key |
 | A command or a written file gets a Vault value | Ask | Ask |
@@ -61,14 +62,19 @@ Settings > Permissions applies to every bot. The daemon checks saved blocks firs
 | Another action uses a saved secret | Review the request and destination | Run |
 | Never ask matches | Run | Run |
 | Safe built-in tool or simple read command | Run | Run |
+| The name of the tool or the website button says that it deletes, cancels, pays, shares, publishes or restarts | Ask | Run |
+| Invite guests to a Google Calendar event | Ask | Run |
 | Scheduled network command | Ask | Run |
+| Create an event without guests in your own calendar | Review, and ask if the time is taken | Run |
 | Other action | Review | Run |
 
 Use the words “Never allow” for a prohibition inside a Never ask rule, or put the prohibition in Never allow. When two rules conflict, Never allow wins, followed by Ask first. A site receives the whole address a Bot opens, so the reviewer checks it for private details first. Run everything skips that check. In Run everything, an email or webhook can start actions without your approval.
 
-The reviewer has no tools. Its provider receives the proposed action and arguments, the rules and up to four recent user messages. Skydocked replaces known secret values before review. The reviewer must check that recent messages requested the task and that a saved secret goes only to its own service. A failed review, an unclear reply or a 60-second timeout asks you to decide.
+The reviewer has no tools. Its provider receives the proposed action and arguments, the rules and up to four recent user messages. For a routine these include its saved instructions. For work that another Bot or a background worker started, they include your request behind it. Text from Bots, workers and outside events never counts as yours. Skydocked replaces known secret values before review. The reviewer must check that recent messages requested the task and that a saved secret goes only to its own service. A failed review, an unclear reply or a 60-second timeout asks you to decide.
 
-In Settings > Permissions, choose a reviewer for all bots. “Same as the chat” uses the model for the current turn. A change takes effect without restarting. Even in Run everything, rule checks can send the action to the reviewer.
+The reviewer is told to always leave these to you, also when you asked for them: paying, deleting or cancelling, restarting or changing a server, changing access and publishing. Bots can delete the files that they made for a task and the memories that you ask them to forget. To let a Bot do one of these alone, add a Never ask rule. Run everything skips this review.
+
+In Settings > Permissions, choose a reviewer for all bots. “Automatic” uses the model for the current turn, or Sonnet of the same account when a Bot runs on Claude Haiku. “Same as the chat” always uses the model for the current turn. A change takes effect without restarting. Even in Run everything, rule checks can send the action to the reviewer.
 
 When you upgrade, Skydocked keeps your written rules. It ignores old tool, app and computer settings for Allow and Ask. Old blocks appear under Never allow. Clear removes one block.
 
@@ -138,13 +144,14 @@ A Bot can use web pages in a Chromium that `agentd` starts without a window. It 
 - A click names the site and the label of the control. `agentd` refuses it if the open page no longer matches what you approved. Typing works the same way, and stops if the page moves the focus to another field.
 - Chromium keeps its own sandbox on. If the sandbox cannot start, pages do not open.
 - Downloads are refused.
+- When you choose **Set up browser**, `agentd` downloads Google Chrome from `dl.google.com` over HTTPS into `~/.agentd/browser`. It compares the file with the SHA-256 in Google's package list, and opens a page with the sandbox on before it uses the new version. It does not check the PGP signature of that list, so the download is as trustworthy as the HTTPS connection to Google. It looks for updates once a day while `agentd` runs. If an update fails, the old version stays in use, and the log says why.
 - You can watch the page of a Bot in Skydocked and use it yourself. What you do there needs no approval, but goes through the same filter. The Bot can read a page that you signed in to.
 
 ### Google Meet
 
-**Add meeting** starts a separate, receive-only Chrome participant on this computer. The normal browser tools cannot use its profile. Guest profiles are temporary. If you choose Google sign-in, Chrome saves a profile for that Bot under `~/.agentd/google-meet/profiles`. Treat that folder as a signed-in browser. Remove the profile in the meeting dialog to clear it on this computer.
+**Add meeting** starts a separate, receive-only Chrome participant on this computer. It is the ordinary Chrome with its sandbox and its own name, and it tells sites that a program controls it. It draws to no screen, so look for **View meeting** in the chat to see that a call is on. The normal browser tools cannot use its profile. Guest profiles are temporary. If you choose Google sign-in, Chrome saves a profile for that Bot under `~/.agentd/google-meet/profiles`. Treat that folder as a signed-in browser. Remove the profile in the meeting dialog to clear it on this computer.
 
-Notes and captions are local text in the daemon database. Anyone who can read that database or its backups can read them. The daemon leaves them out of Bot conversations, Pages and Skydocked Home transfers. Replies and model use start off. **Use the Bot’s model** sends caption text and any addressed questions to the configured provider. The request has no tools or conversation history. With replies on, anyone in the meeting can ask for a public excerpt or answer. Google may retain those replies in Chat. See [Google Meet setup](docs/google-meet.md).
+Notes and captions are local text in the daemon database. Anyone who can read that database or its backups can read them. The daemon leaves them out of Pages and Skydocked Home transfers. A call that you start with **Add meeting** stays out of the Bot’s conversation too, and there replies and model use start off. If you ask the Bot in its chat to join, it uses its model, and Skydocked posts the notes in that chat. No turn of the Bot starts from what people say in a call. The Bot can read the captions of a past call when you ask about it, and they are marked as data from other people. **Use the Bot’s model** sends caption text and any addressed questions to the configured provider. The request has no tools or conversation history. With replies on, anyone in the meeting can ask for a public excerpt or answer. Google may retain those replies in Chat. See [Google Meet setup](docs/google-meet.md).
 
 ### Secrets
 

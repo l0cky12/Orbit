@@ -282,6 +282,10 @@ The example is in Lua when the user has a `hyprland.lua`, and in the older synta
 
 The tray icon uses the StatusNotifier interface through the `ksni` library, so it needs no appindicator library. The `.deb` still depends on `libayatana-appindicator3-1`, and the AppImage contains it. The Tauri CLI adds it, because it reads the `tray-icon` feature of the Windows dependencies on Linux too.
 Closing the main window keeps Skydocked in the tray, and quits when no bar shows the tray.
+Either way, Skydocked opens again on the default Bot, without the Page, file preview, room, Settings or other dialog that was open. Drafts stay.
+The hidden window resets as it hides. A notification or a link that opens it can then choose another Bot.
+The setup wizard and a move to Skydocked Home stay open.
+The default Bot is the one with `primary`. Without one, it is the Chief of Staff, then the first Bot. **Settings > Bot** changes it, and Skydocked Home shares it between devices.
 Notifications use the Freedesktop interface, with one notification for each Bot.
 
 ### Point & Chat
@@ -325,7 +329,8 @@ The shell does the work in `src-tauri/src/voice.rs`, because WebKitGTK has no sp
 **Use** downloads a missing model, and sherpa-onnx with the first one. The shell checks each file against its SHA-256 before it moves the file into place. The model files come from a fixed commit on Hugging Face.
 The user can also name the folder of a model that another app downloaded. The shell checks its files in the same way and links to them.
 
-`detect_hardware` reads `/proc`, and the answer stays on the computer.
+`detect_hardware` reads `/proc` on Linux and uses Windows system APIs and the processor registry key on Windows.
+The answer stays on the computer and includes whether the offline voice runtime supports this platform.
 `recommend.ts` picks the most accurate model that is not slow on this hardware and knows the language of the user. A model may use half of the memory.
 The speed and memory numbers are estimates.
 

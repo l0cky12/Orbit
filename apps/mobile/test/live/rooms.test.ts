@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { teardown } from './teardown';
 import { createRelay } from '../../relay/orbit-relay.mjs';
 import { DaemonClient } from '../../src/api/client';
 import { createRoomSend } from '../../src/rooms/send';
@@ -16,7 +17,7 @@ const entry = fileURLToPath(new URL('../../../../dist/main.js', import.meta.url)
 const home = mkdtempSync(join(tmpdir(), 'orbit-mobile-rooms-'));
 const relay = createRelay({ home });
 const wait = { timeout: 15_000, interval: 25 };
-let daemon: ReturnType<typeof spawn>;
+let daemon: ReturnType<typeof spawn> | undefined;
 let client: DaemonClient;
 const call = (tool: string, input: unknown) => `call ${tool} ${JSON.stringify(input)}`;
 
@@ -34,13 +35,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  relay.closeAllConnections();
-  relay.close();
-  if (daemon.exitCode === null) {
-    daemon.kill();
-    await once(daemon, 'exit');
-  }
-  rmSync(home, { recursive: true, force: true });
+  await teardown(home, relay, daemon);
 });
 
 test('a room of two Bots answers, and a worker of a Bot waits for approval and ends', async () => {

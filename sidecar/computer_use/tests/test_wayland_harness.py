@@ -58,6 +58,14 @@ def find_sway() -> tuple[str, str | None] | None:
 class Sway:
     def __init__(self, exe: str, libs: str | None):
         self.dir = tempfile.mkdtemp(prefix="wltest-")
+        self.proc = None
+        try:
+            self._start(exe, libs)
+        except BaseException:
+            self.stop()
+            raise
+
+    def _start(self, exe: str, libs: str | None) -> None:
         os.chmod(self.dir, 0o700)
         conf = os.path.join(self.dir, "sway.conf")
         Path(conf).write_text(SWAY_CONF)
@@ -74,14 +82,14 @@ class Sway:
             env["LD_LIBRARY_PATH"] = libs
         self.env = env
         self.exe = exe
-        self.log = open(os.path.join(self.dir, "sway.log"), "w")
-        self.proc = subprocess.Popen(
-            [exe, "-c", conf, "--unsupported-gpu"], env=env, stdout=self.log, stderr=self.log,
-        )
+        with open(os.path.join(self.dir, "sway.log"), "w") as log:
+            self.proc = subprocess.Popen(
+                [exe, "-c", conf, "--unsupported-gpu"], env=env, stdout=log, stderr=log,
+            )
         self.socket = os.path.join(self.dir, "wayland-1")
-        deadline = time.time() + 10
+        deadline = time.monotonic() + 10
         while not os.path.exists(self.socket):
-            if self.proc.poll() is not None or time.time() > deadline:
+            if self.proc.poll() is not None or time.monotonic() > deadline:
                 raise RuntimeError("sway did not start:\n" + Path(self.dir, "sway.log").read_text())
             time.sleep(0.05)
         time.sleep(0.3)
@@ -96,12 +104,13 @@ class Sway:
         return Connection(self.socket)
 
     def stop(self) -> None:
-        self.proc.terminate()
-        try:
-            self.proc.wait(5)
-        except subprocess.TimeoutExpired:
-            self.proc.kill()
-        self.log.close()
+        if self.proc is not None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
         shutil.rmtree(self.dir, ignore_errors=True)
 
 
@@ -291,15 +300,20 @@ def _shared() -> tuple[Sway, list[Probe]]:
             sway = Sway(*found)
         except RuntimeError as e:
             raise unittest.SkipTest(f"sway could not start headless: {e}") from e
-        xkb()  # Resolve the shared library once before either probe handles a keymap.
-        probes = [Probe(sway, 0, (255, 0, 0)), Probe(sway, 1, (0, 0, 255))]
+        probes = []
         _SHARED.update(sway=sway, probes=probes)
+        try:
+            xkb()  # Resolve the shared library once before either probe handles a keymap.
+            probes.append(Probe(sway, 0, (255, 0, 0)))
+            probes.append(Probe(sway, 1, (0, 0, 255)))
+            for p in probes:
+                if not p.mapped.wait(10):
+                    raise RuntimeError(f"probe {p.index} never mapped: {p.error!r}")
+            time.sleep(0.3)
+        except BaseException:
+            _shutdown()
+            raise
         atexit.register(_shutdown)
-        for p in probes:
-            if not p.mapped.wait(10):
-                _shutdown()
-                raise RuntimeError(f"probe {p.index} never mapped: {p.error!r}")
-        time.sleep(0.3)
     return _SHARED["sway"], _SHARED["probes"]
 
 

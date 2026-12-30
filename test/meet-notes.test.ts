@@ -1,5 +1,5 @@
 import { describe, it } from 'vitest';
-import { forChat, MeetingNotes, questionFor } from '../src/meet/notes.js';
+import { asksToLeave, forChat, MeetingNotes, questionFor, spokenQuestions } from '../src/meet/notes.js';
 import { Cast } from './cast.js';
 
 const notes = () => new MeetingNotes({ redact: (text) => text });
@@ -12,7 +12,7 @@ describe('local Google Meet notes', () => {
     meeting.add([caption(12, 'Alder starts on March 14.')]);
     const provider = new Cast(() => 'March 14.');
     for (const q of ['When does Alder start?', 'Who owns Alder?']) {
-      await meeting.ask(provider, q, new AbortController().signal);
+      await meeting.ask(provider, { name: 'Sam', question: q }, new AbortController().signal);
       expect(JSON.parse(provider.scenes.at(-1)!.heard).captions).toBe(meeting.transcript());
     }
   });
@@ -27,7 +27,7 @@ describe('local Google Meet notes', () => {
     meeting.add(lines);
     const provider = new Cast(() => 'March 19.');
     const ask = async (question: string | null) => {
-      await meeting.ask(provider, question, new AbortController().signal);
+      await meeting.ask(provider, { name: 'Sam', question }, new AbortController().signal);
       return provider.scenes.at(-1)!.heard;
     };
     const focused = await ask('What date did we agree on for Alder?');
@@ -49,6 +49,25 @@ describe('local Google Meet notes', () => {
     }
     expect(forChat(' @Jo, try https://example.com/abc and\nwww.example.com ')).toBe('＠Jo, try [link] and [link]');
     expect(forChat('ab'.repeat(300))).toHaveLength(450);
+  });
+
+  it('hears a question for the Bot, but not talk about it', ({ expect }) => {
+    const asked = (text: string) => spokenQuestions('Chief of Staff', text);
+    expect(asked('Chief of Staff, what did we decide?')).toEqual(['what did we decide?']);
+    expect(asked('We agree to release. Um. Friday. Hey, chief of staff. What did we decide?')).toEqual(['What did we decide?']);
+    expect(asked('Okay chief-of-staff can you give a recap')).toEqual(['can you give a recap']);
+    expect(asked('Chief of Staff, who is here? Chief of Staff, any tasks?')).toEqual(['who is here?', 'any tasks?']);
+    for (const text of [
+      'Chief of Staff', 'The chief of staff will send it.', 'Chief of staff will send it.', 'I asked the chief of staff, and it knew.',
+      'Chief of Staffing, what now?', 'Thanks, Chief of Staff.', '',
+    ]) expect(asked(text), text).toEqual([]);
+    expect(spokenQuestions('C++ (x)', 'C++ (x), hello')).toEqual(['hello']);
+  });
+
+  it('takes only a plain request as one to leave', ({ expect }) => {
+    for (const text of ['leave', 'Leave the call.', 'please leave the meeting now', 'can you leave this call, please?', 'stop taking notes']) expect(asksToLeave(text), text).toBe(true);
+    for (const text of ['who has to leave the meeting early?', 'leave the budget as it is', 'when did Jo leave the call?', 'recap']) expect(asksToLeave(text), text).toBe(false);
+    expect(spokenQuestions('Sam', 'Sam leave the call.')).toEqual(['leave the call.']);
   });
 
   it('replaces a corrected caption, finds a specific answer, and declines questions without evidence', ({ expect }) => {
@@ -75,7 +94,7 @@ describe('local Google Meet notes', () => {
     const meeting = notes();
     meeting.add([caption(1, 'I will send it by noon. Can Sam review it?')]);
     const provider = new Cast(() => 'Summary');
-    await meeting.ask(provider, null, new AbortController().signal);
+    await meeting.ask(provider, { name: 'Sam', question: null }, new AbortController().signal);
     expect(JSON.parse(provider.scenes[0]!.heard).captions).toBe('Jo: I will send it by noon.\nJo: Can Sam review it?');
     expect(meeting.transcript()).toBe('Jo: I will send it by noon. Can Sam review it?');
   });
@@ -86,7 +105,7 @@ describe('local Google Meet notes', () => {
     meeting.add(lines);
     expect(meeting.excerpts()).toContain('option 98.');
     const provider = new Cast(() => 'Summary');
-    await meeting.ask(provider, null, new AbortController().signal);
+    await meeting.ask(provider, { name: 'Sam', question: null }, new AbortController().signal);
     const { captions } = JSON.parse(provider.scenes[0]!.heard);
     expect(captions.length).toBeLessThanOrEqual(32_000);
     expect(captions).toContain('option 0.');

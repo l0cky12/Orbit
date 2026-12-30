@@ -1,4 +1,4 @@
-import { arranged, withPrimary } from "./arrangement";
+import { arranged } from "./arrangement";
 import { forgetFiles } from "./attachments/store";
 import { sampleWithRuns } from "./sample";
 import { activeRun, isActive, isWaiting, runScript } from "./routines";
@@ -168,7 +168,7 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
     setStatus(id, null);
   }
 
-  async function run(id: string, script: Script) {
+  async function run(id: string, script: Script, turnId?: string) {
     interrupt(id);
     const control = new AbortController();
     const { signal } = control;
@@ -180,7 +180,7 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
       status: (state, label) => setStatus(id, { state, label }),
       push: (item) => push(id, item),
       say: (md) => {
-        push(id, { kind: "text", from: "bot", md });
+        push(id, { kind: "text", from: "bot", md, ...(turnId && { turnId }) });
       },
       async think(ms = 1500, label = "Thinking") {
         turn.status("thinking", label);
@@ -304,8 +304,9 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
         items.map((item) => (item.kind === "question" && item.state === "open" ? { ...item, state: "skipped" } : item)));
       stamp(botId);
       const quoted = itemsOf(botId).find((item) => item.id === quotedId);
-      push(botId, { kind: "text", from: "user", md, ...(quoted && { replyTo: firstLine(quoted) }) });
-      void run(botId, replyTo(md));
+      const turnId = nextId();
+      push(botId, { kind: "text", from: "user", md, turnId, ...(quoted && { replyTo: firstLine(quoted) }) });
+      void run(botId, replyTo(md), turnId);
     },
     stop,
     chooseOption({ option, ...ref }) {
@@ -373,7 +374,10 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
       return id;
     },
     updateBot: ({ botId, patch }) => editBot(botId, (bot) => ({ ...bot, ...patch })),
-    makePrimary: (botId) => update({ bots: withPrimary(world.bots, botId) }),
+    setDefaultBot(botId) {
+      if (!botOf(botId)) return;
+      update({ bots: world.bots.map(({ primary: _, ...bot }) => (bot.id === botId ? { ...bot, primary: true, hidden: false } : bot)) });
+    },
     arrangeBots: (order) => update({ bots: arranged(world.bots, order) }),
     deleteBot(botId) {
       interrupt(botId);

@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { load } from "./vite.mjs";
 
 const { exportConversation, exportWorkspace } = await load("/src/core/export.ts");
-const { MAX_IMPORT_CONVERSATIONS, MB, parseCopies, previewImport, readImport } = await load("/src/core/import.ts");
+const { MAX_IMPORT_CONVERSATIONS, MB } = await load("/src/core/transfer.ts");
+const { parseCopies, previewImport, readImport } = await load("/src/core/import.ts");
 const { conversationHtml, exportHtml } = await load("/src/components/conversation-html.ts");
 const { markdown } = await load("/src/components/markdown.ts");
 const { sample } = await load("/src/core/sample.ts");
@@ -312,4 +313,63 @@ test("a preview changes no conversation and no copy", () => {
   const file = freeze([{ bot: { id: "pip", name: "PIP" }, exportedAt: now.toISOString(), items: ready(said("Two")).items }]);
   assert.deepEqual(states(file, world, file), ["imported"]);
   assert.deepEqual(states(file, world), ["new"]);
+});
+
+test("workspace backups split at the conversation limit and every part imports in order", async () => {
+  const world = (count) => worldOf(Object.fromEntries(Array.from({ length: count }, (_, i) => [`bot-${i}`, ready(said(`話 ${i}`))])));
+  const whole = exportWorkspace(world(1000), now);
+  assert.equal(whole.warning, undefined);
+  assert.equal((await imported(whole.text)).length, 1000);
+  const source = world(1001);
+  const file = exportWorkspace(source, now);
+  assert.match(file.warning, /1000 conversations/);
+  assert.equal(file.parts.length, 2);
+  assert.notEqual(file.parts[0].name, file.parts[1].name);
+  const restored = [];
+  for (const part of file.parts) {
+    assert.equal(part.warning, undefined);
+    const read = await readImport(new Blob([part.text]), 2);
+    assert.equal(read.ok, true);
+    assert.ok(previewImport(read.conversations, worldOf({}), restored).every(({ state }) => state === "new"));
+    restored.push(...read.conversations);
+  }
+  assert.deepEqual(restored.map(({ bot }) => bot), source.bots);
+});
+
+test("byte limits include UTF-8 text and copy metadata, and never drop an oversized item", async () => {
+  const world = (md) => worldOf({ pip: ready(said(md), said("last")) });
+  const size = (file) => new Blob([file.text]).size;
+  const room = 2 * MB - size(exportWorkspace(world(""), now));
+  const message = "界".repeat(Math.floor(room / 3)) + "x".repeat(room % 3);
+  const exact = exportWorkspace(world(message), now);
+  assert.equal(size(exact), 2 * MB);
+  assert.equal(exact.warning, undefined);
+  assert.equal((await readImport(new Blob([exact.text]), 2)).ok, true);
+
+  const over = exportWorkspace(world(message + "x"), now);
+  assert.equal(size(over), 2 * MB + 1);
+  assert.match(over.warning, /2 MiB/);
+  const restored = [];
+  for (const part of over.parts) {
+    assert.equal(part.warning, undefined);
+    const read = await readImport(new Blob([part.text]), 2);
+    assert.equal(read.ok, true);
+    restored.push(...read.conversations[0].items);
+  }
+  assert.deepEqual(restored, world(message + "x").conversations.pip.items);
+  const archive = exportConversation(world("界".repeat(MB)), "pip", "json", now, 2);
+  assert.match(archive.warning, /shared 2 MiB/);
+  assert.match(archive.parts[0].warning, /2 MiB/);
+  assert.equal(archive.parts[1].warning, undefined);
+  assert.equal((await imported(archive.parts[1].text))[0].items[0].md, "last");
+  assert.equal(exportConversation(world("界".repeat(MB)), "pip", "json", now, 50).warning, undefined);
+});
+
+test("splitting one conversation also budgets the extra copy metadata", () => {
+  const world = (md) => worldOf({ pip: ready(said(md), said("second")) });
+  const room = 2 * MB - new Blob([exportWorkspace(world(""), now).text]).size;
+  const file = exportWorkspace(world("x".repeat(room + 50)), now);
+  assert.equal(file.parts.length, 2);
+  assert.ok(file.parts.every((part) => !part.warning));
+  assert.match(file.warning, /shared 2 MiB limit/);
 });

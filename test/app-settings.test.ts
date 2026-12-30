@@ -53,14 +53,14 @@ async function open(mode: 'auto' | 'run' = 'auto', provider = new FakeProvider()
   return { home, api, daemon, desktop, provider, pip: Pip!, quill: Quill! };
 }
 
-it('makes the Bot that is asked the primary Bot, without a card, and says the old and the new one', async ({ expect }) => {
+it('makes the Bot that is asked the default Bot, without a card, and says the old and the new one', async ({ expect }) => {
   const { desktop, pip } = await open();
   const running = desktop.run();
   const view = await pip.send(call('change_setting', { change: { setting: 'primary_bot' } }));
   desktop.stop();
   await running;
   expect(view.approvals).toEqual([]);
-  expect(await pip.results()).toEqual([{ status: 'ok', output: 'Changed the primary Bot from Quill to Pip. The user can undo it in the app.' }]);
+  expect(await pip.results()).toEqual([{ status: 'ok', output: 'Changed the default Bot from Quill to Pip. The user can undo it in the app.' }]);
   expect(desktop.applied).toMatchObject([{ setting: 'primary_bot', bot: 'bot-pip' }]);
 });
 

@@ -1,7 +1,7 @@
 import { forgetPlace } from "./arrange";
 import { flushSync } from "react-dom";
-import { primaryOf } from "../core/arrangement";
 import { dropPending } from "../core/attachments/pending";
+import { defaultBot } from "../core/default-bot";
 import type { ExportFile } from "../core/export";
 import { skillIn } from "../core/skills/pick";
 import type { BotDraft, Routine, Send } from "../core/types";
@@ -19,7 +19,7 @@ import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
 import { currentChoice, hasNoProvider, needsProviders, NO_PROVIDER, providers } from "./models";
 import { params } from "./params";
-import { changingChat, chatChange, core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, startView, view, withTextBack, type ChatChange } from "./session";
+import { changingChat, chatChange, core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, restoreMessage, startView, view, type ChatChange } from "./session";
 import { dropSpoken, prepareCleanup, prepareSpoken, tidySpoken } from "./spoken";
 import { freshChat, type View } from "./state";
 import { Visits } from "./visits";
@@ -43,11 +43,24 @@ export function revisit(by: -1 | 1) {
 }
 
 function openBot(botId: string) {
+  showBot(botId);
+  core.updateBot({ botId, patch: { unread: false } });
+}
+
+function showBot(botId: string) {
   closeRoom();
   cancelDictation();
   view.set({ ...freshChat, selected: botId });
-  core.updateBot({ botId, patch: { unread: false } });
   core.open(botId);
+}
+
+/** Nobody has seen the chat yet, so the Bot stays unread. */
+export function returnToDefaultBot() {
+  const current = currentBot();
+  const bot = defaultBot(core.snapshot().bots);
+  if (!bot) return;
+  if (current && current.id !== bot.id) visits.leave(current.id);
+  showBot(bot.id);
 }
 
 export function createBot(look: BotDraft) {
@@ -85,12 +98,12 @@ async function changeChats(pending: ChatChange, change: () => void | Promise<voi
   if (chatChange.get().pending) return toast(checkingChats);
   chatChange.set({ pending });
   try {
-    if (pending === "reset") loadingSends.clear();
-    else loadingSends.delete(pending.botId);
     if (pending === "reset") waitingActs.clear();
     else waitingActs.delete(pending.botId);
     const result = change();
     if (result) await result;
+    if (pending === "reset") loadingSends.clear();
+    else loadingSends.delete(pending.botId);
   } catch (error) {
     return explainRefusal(error);
   } finally {
@@ -104,12 +117,11 @@ export function deleteBot(botId: string) {
   if (home && core.snapshot().bots.find((bot) => bot.id === botId)?.routines.length) {
     return toast("Remove this bot's routines before deleting it.");
   }
-  const remove = () => {
-    forgetPlace(botId);
-    return core.deleteBot(botId);
-  };
+  const before = core.snapshot().bots;
+  const remove = () => core.deleteBot(botId);
   return changeChats({ botId }, () => home?.knows(botId) ? home.removeBot(botId, remove) : remove(), () => {
-    const next = primaryOf(core.snapshot().bots);
+    forgetPlace(botId, before);
+    const next = defaultBot(core.snapshot().bots);
     if (next && view.get().selected === botId) selectBot(next.id);
     const { [botId]: _draft, ...drafts } = view.get().drafts;
     const { [botId]: _attempt, ...followUpAttempts } = view.get().followUpAttempts ?? {};
@@ -167,6 +179,16 @@ function onceModelIsKnown(botId: string, act: () => void) {
   });
 }
 
+// If the lookup wins the race, wait for the shell to accept or refuse the change.
+function afterChatChange(botId: string, resume: () => void) {
+  if (!changingChat(botId)) return resume();
+  const stop = chatChange.subscribe(() => {
+    if (changingChat(botId)) return;
+    stop();
+    resume();
+  });
+}
+
 // Capture each send independently, including those made during the first provider lookup.
 export function sendMessage(text: string, attached?: {
   readonly isUnchanged: () => boolean;
@@ -188,17 +210,17 @@ export function sendMessage(text: string, attached?: {
   const pending = loadingSends.get(bot.id) ?? new Set<() => void>();
   loadingSends.set(bot.id, pending);
   pending.add(deliver);
-  void providers.load().then(() => {
+  void providers.load().then(() => afterChatChange(bot.id, () => {
     if (loadingSends.get(bot.id) !== pending || !pending.delete(deliver)) return;
     if (!pending.size) loadingSends.delete(bot.id);
     if (!isReady(bot.id) || hasNoProvider(ownModelOf(bot.id))) {
       const draft = attached ? attached.restoreDraft() : text;
-      if (draft) view.set(withTextBack(bot.id, draft));
+      restoreMessage(bot.id, draft, replyTo);
       if (hasNoProvider(ownModelOf(bot.id))) toast(NO_PROVIDER);
       return;
     }
     deliver();
-  });
+  }));
 }
 
 export function canSendAgain(botId: string) {

@@ -1,15 +1,14 @@
 """Standalone voice benchmark. Pass the engine name, then optional number of warm cycles."""
 
-import os, sys, json, resource, time, wave, io
+import sys, json, resource, wave, io
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from time import perf_counter as clock
 import numpy as np
 import soundfile as sf
 
-cache = Path.home() / ".cache"
-lab = Path(os.environ.get("ORBIT_LAB", cache / "orbit-call-lab"))
-out = Path(__file__).resolve().parent / "results"
-out.mkdir(exist_ok=True)
+from replay import cache, lab, out, options
+
 lines = [
     "Sure. What do you have in mind?",
     "Oh, that's a relief! I was starting to worry we'd missed the train.",
@@ -61,13 +60,12 @@ def engine(name):
     raise ValueError(name)
 
 
-if __name__ == "__main__":
-    name = sys.argv[1]
+def benchmark(name, cycles, directory):
     begin = clock()
     synth = engine(name)
     load = clock() - begin
-    with (out / f"{name}.jsonl").open("w") as log:
-        for i in range(1 + len(lines) * int(sys.argv[2])):
+    with (directory / f"{name}.jsonl").open("w") as log:
+        for i in range(1 + len(lines) * cycles):
             j = max(0, i - 1) % len(lines)
             start = clock()
             samples, sr = synth(lines[j])
@@ -88,6 +86,18 @@ if __name__ == "__main__":
                 row["cuda_allocated_mib"] = torch.cuda.max_memory_allocated() / 2**20
             print(json.dumps(row), file=log, flush=True)
             if 1 <= i <= len(lines):
-                sf.write(out / f"{name}-{j}.wav", samples, sr)
+                sf.write(directory / f"{name}-{j}.wav", samples, sr)
             if i <= 1:
                 print(row, flush=True)
+
+
+if __name__ == "__main__":
+    args = options(benchmark=True)
+    args.out.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=args.out) as temp:
+        staged = Path(temp)
+        benchmark(args.engine, args.cycles, staged)
+        for clip in staged.glob("*.wav"):
+            clip.replace(args.out / clip.name)
+        log = staged / f"{args.engine}.jsonl"
+        log.replace(args.out / log.name)
