@@ -71,6 +71,7 @@ function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" 
       return { title: `Check the weather in ${oneLine(fieldOf(input, "city"))}`, app: "globe" };
     case "web_search":
       return { title: "Search the public web", app: "globe" };
+    case "open_in_browser":
     case "browser_open":
       return { title: `Open ${oneLine(fieldOf(input, "url"))}`, app: "globe" };
     case "browser_read":
