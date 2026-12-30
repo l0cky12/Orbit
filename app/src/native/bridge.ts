@@ -306,11 +306,11 @@ function waitForFile(id: number): Promise<DroppedFile> {
   return new Promise((resolve) => arriving.set(id, { resolve, chunks: [] }));
 }
 
-function decodeChunk(data: string) {
+export function decodeChunk(data: string, type = "") {
   const binary = atob(data);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return new Blob([bytes]);
+  return new Blob([bytes], { type });
 }
 
 /** It keeps listening when the chat changes, because a file can arrive after that. Quick Chat stays out, because Tauri runs an event in each window that listens for its name. */
@@ -362,6 +362,7 @@ export const shell = {
   homeLogin: (details: LoginDetails) => invoke<void>("home_login", { ...details }),
   homeLogout: () => invoke<void>("home_logout", {}),
   homeRestart: () => invoke<void>("home_restart", {}),
+  generateAvatar: (prompt: string) => invoke<{ image: string }>("generate_avatar", { prompt }),
   homeProfile: () => invoke<Profile>("home_profile", {}),
   homeRevision: () => invoke<number>("home_revision", {}),
   saveHomeProfile: (revision: number, bots: readonly ProfileBot[]) => invoke<Profile>("save_home_profile", { revision, bots }),

@@ -144,6 +144,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_run,
         unfollow,
         forget_bot,
+        generate_avatar,
         google_overview,
         hide_quick_chat,
         home_login,
@@ -326,6 +327,11 @@ async fn home_logout(connection: State<'_, Arc<Connection>>) -> Result<(), Strin
 #[tauri::command]
 fn home_restart(app: AppHandle) {
     app.request_restart();
+}
+
+#[tauri::command]
+async fn generate_avatar(shell: State<'_, Shell>, prompt: String) -> Answer<Value> {
+    shell.client.call_within(std::time::Duration::from_secs(130), reqwest::Method::POST, "/v1/home/avatar", Some(json!({ "prompt": prompt }))).await
 }
 
 #[tauri::command]

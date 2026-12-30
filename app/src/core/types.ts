@@ -84,6 +84,7 @@ export interface Voice {
 export interface Look {
   readonly name: string;
   readonly shape: Shape;
+  readonly photo?: string;
   readonly color: Color;
 }
 
@@ -120,7 +121,7 @@ export interface Bot extends Look {
 export type BotDraft = Look & Partial<Pick<Bot, "instructions" | "about" | "templateId" | "suggestions" | "voice">>;
 
 export type BotPatch = Partial<
-  Pick<Bot, "name" | "shape" | "color" | "about" | "instructions" | "selection" | "voice" | "language" | "apps" | "pinned" | "hidden" | "unread">
+  Pick<Bot, "name" | "photo" | "shape" | "color" | "about" | "instructions" | "selection" | "voice" | "language" | "apps" | "pinned" | "hidden" | "unread">
 >;
 
 export type Sender = "bot" | "user";

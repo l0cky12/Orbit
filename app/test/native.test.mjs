@@ -626,13 +626,15 @@ test("instructions that leave no room for the name are sent whole, because agent
 
 test("a Bot keeps its instructions, model and avatar after a restart", async () => {
   const { core, bot, other, written } = await openCore();
+  const photo = "data:image/jpeg;base64,/9j/AA==";
   const sonnet = { provider: "claude-cli", model: "sonnet", effort: "low" };
-  core.updateBot({ botId: bot, patch: { instructions: "Answer like a ship pilot.", selection: sonnet, shape: "drift", color: "green" } });
+  core.updateBot({ botId: bot, patch: { photo, instructions: "Answer like a ship pilot.", selection: sonnet, shape: "drift", color: "green" } });
   core.updateBot({ botId: other, patch: { instructions: "Answer in rhyme.", shape: "petal", color: "purple" } });
   await settled();
   const saved = parseWorld(JSON.parse(JSON.stringify(written.at(-1))));
 
   const reopened = await openCore({ saved });
+  assert.equal(reopened.core.snapshot().bots.find((each) => each.id === bot).photo, photo);
   const persona = (id) => {
     const { instructions, selection, shape, color } = reopened.core.snapshot().bots.find((each) => each.id === id);
     return { instructions, selection, shape, color };

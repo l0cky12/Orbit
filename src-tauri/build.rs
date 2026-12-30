@@ -85,6 +85,7 @@ const COMMANDS: &[&str] = &[
     "follow_run",
     "unfollow",
     "forget_bot",
+    "generate_avatar",
     "get_permissions",
     "google_overview",
     "hide_quick_chat",

@@ -131,3 +131,4 @@
   .avatar[data-state="thinking"] .avatar-body { opacity: 0; }
   .avatar[data-state="thinking"] .avatar-dots { opacity: 1; }
 }
+.avatar > img { display: block; width: 100%; height: 100%; border-radius: 50%; }
