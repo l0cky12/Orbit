@@ -41,7 +41,7 @@ const appFlow = {
       await shoot('1-opened');
     });
     await step('a new Bot is created and asks its first question', async () => {
-      await tab.click('[data-action="create-bot"]');
+      await tab.key('n', { ctrl: true });
       await tab.click('dialog[open] input[name="name"]');
       await tab.type('Beacon');
       await tab.click('dialog[open] [type="submit"]');
@@ -87,6 +87,7 @@ const routinesFlow = {
       await tab.open(page);
       await becomes('Orbit.messages().length > 0');
       await tab.click('#sidebar [data-bot="pip"]');
+      await tab.click('#details .disclose:has([data-key="routines"]) > summary');
       await tab.click('[data-action="open-routines"]');
       await becomes('document.querySelectorAll(".dialog-routines [data-page]").length === Orbit.current().routines.length');
       await shoot('1-routines-list');
@@ -145,6 +146,7 @@ const routinesFlow = {
       await tab.open(page);
       await becomes('Orbit.messages().length > 0');
       await tab.click('#sidebar [data-bot="pip"]');
+      await tab.click('#details .disclose:has([data-key="routines"]) > summary');
       await tab.click('[data-action="open-routines"]');
       await tab.click('.dialog-routines [data-page]:nth-last-of-type(2)');
       await outcomes(['stopped', 'completed', 'completed']);
@@ -193,6 +195,7 @@ const triggersFlow = {
       await tab.open(page);
       await becomes('Orbit.messages().length > 0');
       await tab.click('#sidebar [data-bot="pip"]');
+      await tab.click('#details .disclose:has([data-key="routines"]) > summary');
       await tab.click('[data-action="open-routines"]');
       await becomes('document.querySelectorAll(".dialog-routines [data-page]").length === Orbit.current().routines.length');
       await newEventRoutine('Deploy alerts');

@@ -40,8 +40,6 @@
 .share { position: absolute; top: var(--header-inset); right: var(--share-inset, 12px); width: var(--share-width); font-size: var(--label-size); letter-spacing: 0.02em; }
 .menu-button { position: absolute; top: var(--header-inset); left: var(--header-inset); display: none; }
 
-/* useScrolling restores each Bot's position. Native anchoring would add the previous transcript's offset. */
-.bot-chat .chat-scroll { overflow-anchor: none; }
 .chat-scroll { position: absolute; inset: 0; overflow: hidden auto; scrollbar-gutter: stable both-edges; scrollbar-width: thin; scrollbar-color: transparent transparent; outline: none; }
 .chat-scroll:hover { scrollbar-color: var(--menu-separator) transparent; }
 .chat-column {

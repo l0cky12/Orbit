@@ -24,6 +24,13 @@ export function jumpBy(el: Element, top: number) {
   pinned = isNearEnd(el);
 }
 
+/** Native anchoring would add the previous transcript's offset. Find in chat needs it back once the messages are laid out. */
+function restore(el: HTMLElement, position: number) {
+  el.style.overflowAnchor = "none";
+  el.scrollTop = position;
+  requestAnimationFrame(() => requestAnimationFrame(() => { el.style.overflowAnchor = ""; }));
+}
+
 interface Shown {
   botId: string;
   items: readonly Item[];
@@ -53,7 +60,7 @@ export function useScrolling({ botId, items, ready, status, dockKey, rememberPos
       const position = ready && rememberPosition ? positions.current.get(botId) : undefined;
       pinned = position === undefined;
       if (position === undefined) return toEnd(el, "instant");
-      el.scrollTop = position;
+      restore(el, position);
       return;
     }
     const known = new Set(before.items.map(({ id }) => id));

@@ -67,7 +67,7 @@ test("the Skydive shelf wraps pins without clipping avatars or hiding the roster
   await openApp(page);
   const sidebar = page.locator("#sidebar");
   await expect(sidebar.locator(".sidebar-brand")).toHaveText("Skydive");
-  await expect(sidebar.locator(".sidebar-top button:visible")).toHaveCount(2);
+  await expect(sidebar.locator(".sidebar-top button:visible")).toHaveCount(1);
   await expect(sidebar.locator(".unread, .unread-count")).toHaveCount(0);
   await page.evaluate(() => {
     const { data } = window.Orbit!;

@@ -126,7 +126,8 @@ test("Send stays available during an approval and legacy queued messages can sti
 for (const reset of [false, true]) {
   test(`${reset ? "Start over" : "Delete Bot"} keeps the original chat available until its queue is cleared`, async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Create Bot" }).click();
+    await page.locator("#composer-input").click();
+    await page.keyboard.press("Control+n");
     const create = page.getByRole("dialog", { name: "Create new Bot" });
     await create.getByLabel("Name", { exact: true }).fill("Sam");
     await create.getByRole("button", { name: "Create", exact: true }).click();
@@ -174,8 +175,7 @@ for (const reset of [false, true]) {
 
 test("a new Bot keeps its name while Start over checks the queue", async ({ page }) => {
   await page.goto("/");
-  const add = page.getByRole("button", { name: "Create Bot" });
-  await expect(add).toBeVisible();
+  await expect(page.locator("#composer-input")).toBeVisible();
   await page.evaluate(() => {
     localStorage.setItem("fixture-hold-reset", "yes");
     localStorage.setItem("fixture-owner", "chief-of-staff");
@@ -189,7 +189,7 @@ test("a new Bot keeps its name while Start over checks the queue", async ({ page
   await confirm.getByRole("button", { name: "Reset", exact: true }).click();
   await expect(confirm).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await add.click();
+  await page.keyboard.press("Control+n");
   const create = page.getByRole("dialog", { name: "Create new Bot" });
   const name = create.getByLabel("Name", { exact: true });
   await name.fill("Perry");

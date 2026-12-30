@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { focusedDescriptor, openApp, openSettingsPage, SAMPLE_BOT } from "./helpers";
+import { expandDetails, focusedDescriptor, openApp, openSettingsPage, SAMPLE_BOT } from "./helpers";
 
 test.describe("Skydocked keyboard navigation", () => {
   test("Tab and Shift+Tab walk the same controls in opposite orders with a visible focus ring", async ({ page }) => {
@@ -173,6 +173,7 @@ test.describe("Skydocked keyboard navigation", () => {
 
   test("arrow keys move through the routines of a Bot, and Enter opens one", async ({ page }) => {
     await openApp(page, "/?demo&bot=pip");
+    await expandDetails(page, "Routines");
     await page.locator('[data-action="open-routines"]').click();
     const dialog = page.getByRole("dialog", { name: "Routines" });
     const routines = dialog.getByRole("navigation", { name: "Routines" }).locator("[data-page]");

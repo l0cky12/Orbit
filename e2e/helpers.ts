@@ -8,6 +8,10 @@ export async function openApp(page: Page, path = "/?demo") {
   await expect(page.locator("#sidebar")).toBeVisible();
 }
 
+/** Opens a group that starts closed in the Activity tab. */
+export const expandDetails = (page: Page, group: "Routines" | "More details") =>
+  page.locator("#details summary").filter({ hasText: group }).click();
+
 export async function openOnboarding(page: Page) {
   await page.goto("/?onboarding");
   await expect(page.getByRole("dialog", { name: "Set up Skydocked" })).toBeVisible();
