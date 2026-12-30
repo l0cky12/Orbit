@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { openApp } from "./helpers";
 
 test("room sends overlap and a failed send can be retried without losing the next draft", async ({ page }) => {
@@ -160,9 +160,9 @@ test("room drafts survive reload, duplicate Bot names have separate mentions and
   await expect(find).toBeHidden();
 });
 
-async function openReviewRoom(page: import("@playwright/test").Page, names: string[]) {
+async function openReviewRoom(page: Page, names: string[]) {
   const members = names.map((name, index) => ({ id: "bot-" + index, name, sessionId: String(index), status: "idle" }));
-  const messages = [{ id: "one", kind: "user", text: "@Alex May I get the report?" }];
+  const messages = [{ id: "one", kind: "user", text: "@bot-0 May I get the report?" }];
   const room = { id: "review", title: "Review", members, messages, replyMode: "everyone", speakerId: null, lastMessage: null, approvals: [], subagents: [] };
   await page.route("**/v1/rooms", (route) => route.fulfill({ json: { rooms: [room] } }));
   await page.route("**/v1/rooms/review", (route) => route.fulfill({ json: { room } }));
@@ -195,6 +195,7 @@ test("room Find spans an inline mention and highlights the whole phrase", async 
   await openReviewRoom(page, ["Alex", "Alex May"]);
   await page.locator("#composer-input").press("Control+f");
   const query = "@Alex May I get the report?";
+  await expect(page.locator(".from-user .bubble")).toHaveText(query);
   await page.locator("#find-input").fill(query);
   await expect(page.locator("#find-count")).toHaveText("1/1");
   expect(await page.evaluate(() => String(Array.from(CSS.highlights.get("find-current")!)[0]))).toBe(query);
@@ -223,4 +224,23 @@ test("a removed mention stops sending after reload and leaves the draft editable
   await input.pressSequentially("please review");
   await input.press("Enter");
   await expect.poll(() => sent).toEqual(["@bot-1 please review"]);
+});
+
+test("editing before two picks keeps both IDs, editing a name removes its binding", async ({ page }) => {
+  await openReviewRoom(page, ["Alex", "Sara", "June"]);
+  const input = page.locator("#composer-input");
+  await input.fill("@Al");
+  await page.locator("#mention-bot-0").click();
+  await input.pressSequentially("and @Sa");
+  await page.locator("#mention-bot-1").click();
+  await input.press("Home");
+  await input.pressSequentially("Hello ");
+  await expect(input).toHaveValue("Hello @Alex and @Sara ");
+  await page.reload();
+  await page.locator('[data-room="review"]').click();
+  await expect(input).toHaveValue("Hello @Alex and @Sara ");
+  await input.fill("Hello @June and @Sara ");
+  const sent = page.waitForRequest("**/v1/rooms/review/messages");
+  await input.press("Enter");
+  expect((await sent).postDataJSON().text).toBe("Hello @June and @bot-1");
 });

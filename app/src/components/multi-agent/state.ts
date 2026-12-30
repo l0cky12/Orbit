@@ -169,7 +169,11 @@ export function writeRoomDraft(roomId: string, text: string, picked?: RoomPick) 
   const previous = roomPicks[roomId] ?? [];
   if (picked || previous.length) {
     const picks = editedPicks(team.get().drafts.get(roomId) ?? "", text, previous);
-    if (picked) picks.push(picked);
+    if (picked) {
+      const index = picks.findIndex((pick) => pick.start === picked.start);
+      if (index < 0) picks.push(picked);
+      else picks[index] = picked;
+    }
     if (picks.length) roomPicks[roomId] = picks;
     else delete roomPicks[roomId];
     view.set({ roomPicks });
@@ -194,10 +198,13 @@ export async function postMessage(roomId: string, text: string, retryId?: string
     const picks = view.get().roomPicks?.[roomId] ?? [];
     let addressed = draft;
     for (const { start, token, id: botId } of [...picks].sort((a, b) => b.start - a.start)) {
-      if (room?.id !== roomId || !room.members.some((member) => member.id === botId)) {
+      const member = room?.id === roomId && room.members.find((candidate) => candidate.id === botId);
+      if (!member) {
         return toast(`${token} is no longer in this room. Remove the mention or choose another Bot.`);
       }
-      if (!addressed.startsWith(token, start)) return toast("Review the selected Bots before sending.");
+      if (!addressed.startsWith(token, start) || (token !== "@" + member.name.trim() && token !== "@" + botId)) {
+        return toast("The mention changed. Choose the Bot again before sending.");
+      }
       addressed = addressed.slice(0, start) + "@" + botId + addressed.slice(start + token.length);
     }
     text = addressed.trim();

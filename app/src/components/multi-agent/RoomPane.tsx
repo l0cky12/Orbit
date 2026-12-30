@@ -92,7 +92,7 @@ const Entry = memo(function Entry({ item, gap, botId }: { item: TextItem | NoteI
       </div>
     </article>
   );
-}, (before, now) => before.item.id === now.item.id && before.gap === now.gap && before.item.kind === "text" && now.item.kind === "text" && before.item.replyTo === now.item.replyTo);
+}, (before, now) => before.item.id === now.item.id && before.gap === now.gap && before.item.kind === "text" && now.item.kind === "text" && before.item.md === now.item.md && before.item.replyTo === now.item.replyTo);
 
 /** What the other Bots sent to the one that replies, folded under the message that they worked on. */
 function Gather({ gather, room }: { gather: RoomGather; room: RoomView }) {
@@ -279,10 +279,19 @@ function RoomComposer({ room }: { room: RoomView }) {
   const [mention, setMention] = useState<(Mention & { dismissed: boolean }) | null>(null);
   const [chosen, setChosen] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
+  const pickedCaret = useRef<number | null>(null);
   useSelection(text, setText);
   const spelling = useView((v) => v.prefs.spelling);
   const wordWrap = useView((v) => v.prefs.wordWrap);
   useLayoutEffect(fitComposer);
+  // Restore the caret as soon as the picked text is committed, before the next keystroke.
+  useLayoutEffect(() => {
+    const caret = pickedCaret.current;
+    if (caret === null) return;
+    pickedCaret.current = null;
+    input.current?.focus();
+    input.current?.setSelectionRange(caret, caret);
+  });
 
   const found = mention && !mention.dismissed ? findMembers(room.members, mention.query) : [];
   const at = Math.min(chosen, found.length - 1);
@@ -295,12 +304,9 @@ function RoomComposer({ room }: { room: RoomView }) {
   const pick = (member: RoomMember) => {
     if (!mention) return;
     const next = withMention(text, mention, mentionName(member, room.members));
+    pickedCaret.current = next.caret;
     writeRoomDraft(room.id, next.text, { start: mention.start, token: next.text.slice(mention.start, next.caret - 1), id: member.id });
     setMention(null);
-    requestAnimationFrame(() => {
-      input.current?.focus();
-      input.current?.setSelectionRange(next.caret, next.caret);
-    });
   };
   const send = () => {
     const message = text.trim();
@@ -331,7 +337,7 @@ function RoomComposer({ room }: { room: RoomView }) {
     event.preventDefault();
     send();
   };
-  const speaker = room.members.find(({ id }) => id === room.speakerId)?.name;
+  const speaker = room.members.find(({ id }) => id === room.speakerId);
   return (
     <form className={cx("composer", text.trim() && "has-text")} id="composer" data-mode="idle" onSubmit={onSubmit}>
       <textarea
@@ -341,7 +347,7 @@ function RoomComposer({ room }: { room: RoomView }) {
         spellCheck={spelling}
         wrap={wordWrap ? "soft" : "off"}
         aria-label="Message the room"
-        placeholder={speaker ? `Message ${speaker}, or @ another Bot` : room.replyMode !== "auto" && room.speakerId === null ? "Message every Bot, or @ one" : "Message the room or @ a Bot"}
+        placeholder={speaker ? `Message ${memberLabel(speaker, room.members)}, or @ another Bot` : room.replyMode !== "auto" && room.speakerId === null ? "Message every Bot, or @ one" : "Message the room or @ a Bot"}
         value={text}
         aria-autocomplete="list"
         aria-haspopup="listbox"
@@ -371,7 +377,13 @@ export function RoomPane({ bot }: { bot: Bot }) {
   usePolling(refreshRoom, POLL_MS);
   const room = useTeam((team) => team.room);
   const items = useMemo(() => {
-    const messages = room?.messages ?? [];
+    // Render selected IDs as the same readable names the composer shows, including in reply excerpts.
+    const members = room?.members ?? [];
+    const labels = new Map(members.map((member) => [member.id, mentionName(member, members)]));
+    const messages = (room?.messages ?? []).map((message) => message.kind !== "user" ? message : {
+      ...message,
+      text: message.text.replace(/(?<![\p{L}\p{N}_.@])@([\w-]+)(?![\p{L}\p{N}_])/gu, (token, id: string) => labels.has(id) ? "@" + labels.get(id) : token),
+    });
     const requests = new Map(messages.filter(({ kind }) => kind === "user").map(({ id, text }) => [id, text]));
     return messages.map((message) => {
       const item = itemOf(message);
@@ -380,7 +392,7 @@ export function RoomPane({ bot }: { bot: Bot }) {
       const excerpt = request.length > 160 ? request.slice(0, 159) + "…" : request;
       return item.kind === "note" ? { ...item, label: `${item.label} (${excerpt})` } : { ...item, replyTo: excerpt };
     });
-  }, [room?.messages]);
+  }, [room?.messages, room?.members]);
   const matches = useMatches(items);
   const working = room ? workingLine(room.members) : "";
   useScrolling({ botId: room?.id ?? "", items, ready: room !== null, status: undefined, dockKey: `${room?.routing ?? false} ${working} ${room?.approvals.length ?? 0} ${room?.cards?.length ?? 0} ${room?.subagents.length ?? 0} ${room?.gathers?.length ?? 0}` });

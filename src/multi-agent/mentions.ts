@@ -12,11 +12,14 @@ export function mentioned<T extends Named>(text: string, bots: readonly T[], inv
   if (!text.includes('@')) return [];
   const words = [...new Set(roster.flatMap(({ id, name }) => [id, name.trim()]))].filter(Boolean).sort((one, other) => other.length - one.length);
   if (words.length === 0) return [];
-  const pattern = new RegExp(String.raw`(?<![\p{L}\p{N}_.@])@(${words.map(escaped).join('|')})(?![\p{L}\p{N}_])`, 'giu');
+  // A retried post may still name a desktop Bot that has since left the entire roster.
+  const pattern = new RegExp(String.raw`(?<![\p{L}\p{N}_.@])@(bot-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|${words.map(escaped).join('|')})(?![\p{L}\p{N}_])`, 'giu');
   const found = new Set([...text.matchAll(pattern)].map((match) => (match[1] ?? '').toLowerCase()));
   const selected = new Set<T>();
   for (const word of found) {
-    const matches = matchingBots(word, bots);
+    const matches = roster.some((bot) => bot.id.toLowerCase() === word)
+      ? bots.filter((bot) => bot.id.toLowerCase() === word)
+      : matchingBots(word, bots);
     if (matches.length > 1) invalid?.(word, 'ambiguous');
     else if (matches[0]) selected.add(matches[0]);
     else invalid?.(word, 'absent');

@@ -53,10 +53,19 @@ describe.concurrent('a group room', () => {
     const { api, room } = await openRoom(new Cast(() => 'Here'));
     await api.call('PATCH', `/v1/rooms/${room.id}`, { members: ['bot-quill', 'bot-marlow'], replyMode: 'everyone' });
     const before = await readRoom(api, room.id);
-    for (const text of ['@Pip please review', '@bot-pip hello', '@Quill and @Pip please review']) {
+    for (const text of ['@Pip please review', '@bot-pip hello', '@Quill and @Pip please review', '@bot-00000000-0000-4000-8000-000000000001 hello']) {
       await expect(say(api, room, text)).rejects.toThrow(/not in this room/);
     }
     expect((await readRoom(api, room.id)).messages).toEqual(before.messages);
+  });
+
+  it('keeps the selected ID when the next word completes another name', async ({ expect }) => {
+    const { api, room, bots } = await openRoom(new Cast(() => 'Here'));
+    await api.call('PUT', '/v1/agents', { agents: Object.entries(bots).map(([name, { id }]) => ({
+      id: `bot-${name.toLowerCase()}`, name: name === 'Quill' ? 'Pip May' : name, instructions: 'Respond', sessionId: id,
+    })) });
+    await say(api, room, '@bot-pip May I get the report?');
+    expect((await quietRoom(api, room.id)).messages.map(({ authorId }) => authorId)).toEqual([null, 'bot-pip']);
   });
 
   it('lists current seats, last messages and request IDs in room order', async ({ expect }) => {

@@ -23,8 +23,8 @@ function search(root: Element, query: string): Range[] {
     const text = nodes.map((node) => node.data).join("");
     let index = 0;
     let offset = 0;
-    const point = (position: number): [Text, number] => {
-      while (index + 1 < nodes.length && position >= offset + nodes[index]!.length) {
+    const point = (position: number, end = false): [Text, number] => {
+      while (index + 1 < nodes.length && (end ? position - 1 : position) >= offset + nodes[index]!.length) {
         offset += nodes[index++]!.length;
       }
       return [nodes[index]!, position - offset];
@@ -32,7 +32,7 @@ function search(root: Element, query: string): Range[] {
     for (const match of plainI(text).matchAll(literal)) {
       const range = new Range();
       range.setStart(...point(match.index));
-      range.setEnd(...point(match.index + match[0].length));
+      range.setEnd(...point(match.index + match[0].length, true));
       ranges.push(range);
     }
   }
