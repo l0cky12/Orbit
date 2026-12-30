@@ -85,8 +85,6 @@ test("room and page layout rules follow the active pane", async ({ page }) => {
   // Native room and page services are unavailable in the browser preview.
   const chat = page.locator("#chat");
   const details = page.locator("#details");
-  const selected = page.locator("#sidebar .row[aria-current]");
-  const transparent = "rgba(0, 0, 0, 0)";
   // Descendants of the transcript must not select the surrounding app.
   await page.locator("#messages").evaluate((el) => {
     const nested = document.createElement("div");
@@ -98,7 +96,6 @@ test("room and page layout rules follow the active pane", async ({ page }) => {
   await page.locator("#messages .page-panel").evaluate((el) => el.remove());
   await chat.evaluate((el) => el.classList.add("room-pane"));
   await expect(details).toHaveCSS("display", "none");
-  await expect(selected).toHaveCSS("background-color", transparent);
   await chat.evaluate((el) => {
     el.classList.remove("room-pane");
     const panel = document.createElement("aside");
@@ -106,7 +103,6 @@ test("room and page layout rules follow the active pane", async ({ page }) => {
     el.after(panel);
   });
   await expect(details).not.toHaveCSS("display", "none");
-  await expect(selected).not.toHaveCSS("background-color", transparent);
   // Pages cover the window, with the composer floating over them.
   await expect(chat).toBeHidden();
   await expect(details).toBeHidden();

@@ -103,6 +103,7 @@ test.describe("with room for every card", () => {
     await name.fill("Trip");
     await popup.getByRole("button", { name: "Create new room" }).click();
     await expect(page.locator(".room-pane .identity-name")).toHaveText("Trip");
+    await expect(page.locator("#sidebar [aria-current]")).toHaveAttribute("data-room", "made-1");
     expect(calls).toEqual([{ method: "POST", path: "/v1/rooms", body: { title: "Trip", members: [one, two] } }]);
     expect((await order(page)).slice(0, 3)).toEqual([one, "#made-1", two]);
 
@@ -110,6 +111,12 @@ test.describe("with room for every card", () => {
     await popup.getByRole("button", { name: "Open existing room" }).click();
     await expect(popup).toHaveCount(0);
     expect(calls).toHaveLength(1);
+
+    const pin = page.locator("#pinned .pin").first();
+    await pin.click();
+    await expect(pin).toHaveAttribute("aria-current", "true");
+    await roomCard(page, "made-1").click();
+    await expect(page.locator("#sidebar [aria-current]")).toHaveAttribute("data-room", "made-1");
   });
 
   test("a Bot dropped on a room asks first, then joins it and keeps its own chat", async ({ page }) => {

@@ -143,11 +143,12 @@ function Bots() {
   const bots = useWorld((world) => world.bots);
   const visible = bots.filter((bot) => !bot.hidden);
   const archived = bots.filter((bot) => bot.hidden);
-  const selected = useCurrentBot()?.id;
+  const currentBot = useCurrentBot();
   const { compact } = useLayout();
   const pinned = visible.filter(isPinned);
   const rooms = useTeam((value) => value.rooms);
   const openRoom = useTeam((value) => value.open);
+  const selected = openRoom ? undefined : currentBot?.id;
   const layout = useView((v) => v.sidebar) ?? emptyLayout;
   const groups = groupsOf(bots, rooms.map(({ id }) => id), layout);
   useEffect(keepSections, [bots]);
