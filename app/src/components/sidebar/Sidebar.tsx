@@ -123,9 +123,9 @@ function Archived({ bots, selected, compact }: { bots: readonly Bot[]; selected:
   const [open, setOpen] = useState(false);
   return (
     <details className="archived" id="archived" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary title={compact ? "Archived" : undefined}>
+      <summary title={compact ? `Archived (${bots.length})` : undefined}>
         <Icon name="chevronRight" size={14} />
-        <span>{`Archived (${bots.length})`}</span>
+        <span>{compact ? "Archived" : `Archived (${bots.length})`}</span>
       </summary>
       {/* The keyboard shortcuts step through every row on the page, so closed rows must not be on it. */}
       {open && (
@@ -255,7 +255,7 @@ export const Sidebar = () => (
         onClick={(event) => openAccountMenu(event.currentTarget)}
       >
         <span className="skydocked-mark" aria-hidden="true" />
-        <span className="account-name">{mode.kind === "home" ? mode.account.email : account.name}</span>
+        <span className="sidebar-account-name">{mode.kind === "home" ? mode.account.email : account.name}</span>
       </button>
       <div className="only-full">
         <button className="pill connect" data-action="open-apps" onClick={openApps}>

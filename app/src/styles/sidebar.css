@@ -42,7 +42,10 @@
 .sidebar .only-compact { display: none; }
 .sidebar-toggle { position: absolute; top: 10px; right: var(--gutter); z-index: 3; border-radius: 8px; }
 .sidebar-toggle::after { left: auto; right: 0; transform: translateY(-3px); }
-.sidebar-toggle:is(:hover, :focus-visible)::after { transform: none; }
+.sidebar-toggle:is(:hover, :focus-visible)::after, .sidebar [data-tip-end]:focus-visible::after { transform: none; }
+.sidebar-foot [data-tip]::after { top: auto; bottom: calc(100% + 7px); }
+.is-compact .sidebar-toggle::after { left: 0; right: auto; }
+.is-compact .sidebar-foot [data-tip]::after { top: 3px; bottom: auto; left: calc(100% + 8px); right: auto; }
 .sidebar-top { flex: none; padding: 14px var(--gutter) 11px; }
 .sidebar-brand { display: flex; align-items: center; gap: 8px; height: 28px; font-size: 20px; letter-spacing: -.9px; font-weight: 670; }
 .sidebar-brand .skydocked-mark { width: 26px; }
@@ -139,14 +142,14 @@
 [data-theme="dark"] .row[aria-current] .row-preview { color: #c3d8fa; }
 .sidebar-foot { flex: none; display: flex; align-items: center; gap: 4px; height: 62px; padding: 0 12px 0 var(--gutter); border-top: 1px solid var(--divider); }
 .account { display: flex; align-items: center; gap: 8px; min-width: 0; margin-right: auto; border-radius: 8px; height: 36px; }
-.account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 550; }
+.sidebar-account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 550; }
 .account:hover, .rail-button:hover { background: var(--row-hover); }
 .connect { padding: 0 10px; font-size: 13px; border-radius: 8px; }
 .update { background: var(--signal); color: var(--inverse); }
 .rail-button { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--text-soft); }
 
 .is-compact .sidebar { width: var(--sidebar-width-compact); --row-avatar: 32px; --pin-size: 34px; }
-.is-compact .sidebar :is(.only-full, .sidebar-brand, .pin-heading, .pin-name, .account-name, .roster-section, .roster-empty) { display: none; }
+.is-compact .sidebar :is(.only-full, .sidebar-brand, .pin-heading, .pin-name, .sidebar-account-name, .roster-section, .roster-empty) { display: none; }
 .is-compact .sidebar-toggle { right: calc(50% - 18px); }
 .is-compact .sidebar-top { padding: 52px 0 4px; }
 .is-compact .sidebar-top .only-compact { display: flex; margin: auto; }
@@ -154,7 +157,7 @@
 .is-compact .pin { height: 44px; }
 .is-compact .row { height: 40px; justify-content: center; padding: 0; border-radius: 9px; }
 .is-compact .row:not([aria-current]) { box-shadow: none; }
-.is-compact .row-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.is-compact .row-text { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
 .is-compact .archived summary { margin: auto; padding: 0; font-size: 10px; }
 .is-compact .sidebar-foot { display: grid; grid-template-columns: repeat(2, 36px); justify-content: center; justify-items: center; gap: 0; height: 94px; padding: 8px 0; }
 .is-compact .sidebar-foot .only-compact { display: contents; }
