@@ -6,11 +6,16 @@ import select
 import sys
 import time
 
+WAYLAND = bool(os.getenv("WAYLAND_DISPLAY"))
+if WAYLAND:
+    os.environ["GDK_BACKEND"] = "wayland"  # An AppImage asks for X11, where the controls cannot stay on top.
+
 import gi
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Pango", "1.0")
-from gi.repository import GdkPixbuf, GLib, Gtk, Pango
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 from PIL import ImageDraw
 
 from . import overlay
@@ -23,11 +28,7 @@ def emit(event, **fields):
 
 
 def setup(draft, selection, direct_desktop=False):
-    wayland = bool(os.getenv("WAYLAND_DISPLAY"))
     if direct_desktop is True:
-        if wayland:
-            raise RuntimeError("Hands-free control requires a separate pointer on X11. "
-                               "On Wayland, open Computer Use in Settings for reviewed input.")
         if not draft.strip() or len(draft) > 2000:
             raise ValueError("Type a task of up to 2,000 characters in the chat first.")
         return draft.strip(), "desktop", None, True
@@ -66,7 +67,7 @@ def setup(draft, selection, direct_desktop=False):
     hint.set_line_wrap(True)
     content.add(hint)
     label(f"Screenshots go to {selection['provider']} / {selection['model']}. "
-          "X11 desktop sharing includes open app titles. The provider may retain this data. Close private content first.")
+          "Desktop sharing includes open app titles. The provider may retain this data. Close private content first.")
     label("Skydocked keeps the pictures out of chat history.")
 
     def ready(*_):
@@ -77,13 +78,13 @@ def setup(draft, selection, direct_desktop=False):
 
     def choose(*_):
         chosen = scope.get_active_id()
-        hands_free.set_visible(chosen == "desktop" and not wayland)
+        hands_free.set_visible(chosen == "desktop")
         start.set_label("Start with review" if chosen == "desktop" else "Start session")
         target.remove_all()
         target.set_visible(chosen == "window")
         if chosen == "window":
             try:
-                if wayland:
+                if WAYLAND:
                     raise RuntimeError("Window isolation is unavailable on Wayland.")
                 from .x11 import windows
                 for window in windows():
@@ -93,8 +94,11 @@ def setup(draft, selection, direct_desktop=False):
                 hint.set_text(str(problem))
         elif chosen == "tab":
             hint.set_text("Click the extension in the intended tab before starting. Tab input leaves your mouse in place.")
-        elif wayland:
-            hint.set_text("On Wayland, desktop control moves your mouse. You approve each input.")
+        elif WAYLAND:
+            hint.set_text("On Wayland, Skydocked shares your mouse. With review, you approve each input. "
+                          "Hands-free lets Skydocked click and type in any app without asking again this session. "
+                          "It waits while you use the mouse or keyboard. "
+                          "Stay nearby. Ctrl+Alt+Escape stops control.")
         else:
             hint.set_text("Skydocked uses its own pointer. With review, you approve each input. "
                           "Hands-free lets Skydocked click and type "
@@ -110,7 +114,7 @@ def setup(draft, selection, direct_desktop=False):
     hands_free.hide()
     ready()
     response = dialog.run()
-    automatic = not wayland and response == Gtk.ResponseType.APPLY and scope.get_active_id() == "desktop"
+    automatic = response == Gtk.ResponseType.APPLY and scope.get_active_id() == "desktop"
     if not automatic and response != Gtk.ResponseType.OK:
         raise Stopped()
     result = goal.get_text().strip(), scope.get_active_id(), target.get_active_id(), automatic
@@ -151,6 +155,7 @@ def describe(action):
 
 
 STRIP_STYLE = b"""
+#strip { background: transparent; }
 #controls { background: #17181c; border: 1px solid #3a3c43; }
 #controls.round { border-radius: 19px; }
 #controls label { color: #f5f6f8; font: 600 13px "Inter", "Cantarell", "Noto Sans", sans-serif; }
@@ -179,6 +184,89 @@ def control_button(box, name, action):
     return widget
 
 
+def layer_shell():
+    """Wayland windows cannot place themselves or stay on top. Layer surfaces can, and they never take focus."""
+    try:
+        import cairo  # noqa: F401  The border needs it to let clicks through.
+        gi.require_version("GtkLayerShell", "0.1")
+        from gi.repository import GtkLayerShell
+    except (ImportError, ValueError):
+        raise RuntimeError("Computer Use on Wayland needs two packages. Install gtk-layer-shell and python-cairo on Arch, "
+                           "or gir1.2-gtklayershell-0.1 and python3-gi-cairo on Debian and Ubuntu.") from None
+    if not GtkLayerShell.is_supported():
+        raise RuntimeError("This Wayland desktop cannot keep the Computer Use controls on top. "
+                           "Use Hyprland or Sway, or log in to an X11 session.")
+    return GtkLayerShell
+
+
+def float_above(window, *edges, margin=0):
+    shell = layer_shell()
+    shell.init_for_window(window)
+    shell.set_namespace(window, "skydocked-computer-use")
+    shell.set_layer(window, shell.Layer.OVERLAY)
+    shell.set_keyboard_mode(window, shell.KeyboardMode.NONE)
+    for edge in edges:
+        shell.set_anchor(window, getattr(shell.Edge, edge), True)
+        shell.set_margin(window, getattr(shell.Edge, edge), margin)
+    return shell
+
+
+class WaylandBorder:
+    """The colored edge on every monitor. Clicks pass through it."""
+
+    def __init__(self, color):
+        layer_shell()
+        self.color = color
+        self.opacity = 1.0
+        self.images = {}
+        self.windows = []
+        self.display = Gdk.Display.get_default()
+        self.handlers = [self.display.connect(change, lambda *_: self.show())
+                         for change in ("monitor-added", "monitor-removed")]
+        self.show()
+
+    def show(self):
+        import cairo
+        self.clear()
+        for index in range(self.display.get_n_monitors()):
+            window = Gtk.Window(app_paintable=True)
+            window.set_visual(window.get_screen().get_rgba_visual())
+            shell = float_above(window, "TOP", "BOTTOM", "LEFT", "RIGHT")
+            shell.set_monitor(window, self.display.get_monitor(index))
+            shell.set_exclusive_zone(window, -1)
+            # A child widget would reset this and block every click on the desktop.
+            window.input_shape_combine_region(cairo.Region())
+            window.connect("draw", self.paint)
+            window.show()
+            self.windows.append(window)
+
+    def paint(self, window, canvas):
+        size = window.get_allocated_width(), window.get_allocated_height()
+        if size not in self.images:
+            self.images[size] = picture(overlay.border(size, self.color))
+        Gdk.cairo_set_source_pixbuf(canvas, self.images[size], 0, 0)
+        canvas.paint_with_alpha(self.opacity)
+        return True
+
+    def fade(self, opacity):
+        self.opacity = opacity
+        for window in self.windows:
+            window.queue_draw()
+        if opacity == 0:
+            self.close()
+
+    def clear(self):
+        for window in self.windows:
+            window.destroy()
+        self.windows = []
+
+    def close(self):
+        for handler in self.handlers:
+            self.display.disconnect(handler)
+        self.handlers = []
+        self.clear()
+
+
 class Monitor:
     def __init__(self, backend, scope, *, hands_free=False, color=overlay.DEFAULT_COLOR):
         self.backend = backend
@@ -193,23 +281,30 @@ class Monitor:
         if scope == "desktop" and hasattr(backend, "show_desktop_border"):
             backend.color = color
             backend.show_desktop_border()
+        self.fade = getattr(backend, "fade", None)
+        if WAYLAND and scope == "desktop":
+            self.fade = WaylandBorder(color).fade
         self.window = Gtk.Window(title="Skydocked Computer Use")
         self.window.set_keep_above(True)
         self.window.set_accept_focus(False)
+        # Some window managers, such as awesome, give other kinds of window the keyboard focus.
+        self.window.set_type_hint(Gdk.WindowTypeHint.SPLASHSCREEN)
         self.window.set_resizable(False)
         self.window.set_decorated(False)
-        self.window.set_name("controls")
+        self.window.set_name("strip")
         screen = self.window.get_screen()
         visual = screen.get_rgba_visual()
         if visual and screen.is_composited():
             self.window.set_visual(visual)
-            self.window.get_style_context().add_class("round")
         style = Gtk.CssProvider()
         style.load_from_data(STRIP_STYLE)
         Gtk.StyleContext.add_provider_for_screen(screen, style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.window.connect("destroy", lambda *_: Gtk.StyleContext.remove_provider_for_screen(screen, style))
         self.window.connect("delete-event", lambda *_: self.set_state("stop"))
-        box = Gtk.Box()
+        # GTK treats a window with a solid background as opaque, corners included. Style the box instead.
+        box = Gtk.Box(name="controls")
+        if visual and screen.is_composited():
+            box.get_style_context().add_class("round")
         self.mark = Gtk.Image.new_from_pixbuf(picture(overlay.mark(color)))
         self.mark.set_margin_start(12)
         box.pack_start(self.mark, False, False, 0)
@@ -244,7 +339,12 @@ class Monitor:
             size = box.get_preferred_size().natural_size
             self.window.move(area.x + (area.width - size.width) // 2, area.y + area.height - size.height - 20)
 
-        place(screen)
+        if WAYLAND and scope == "desktop":
+            float_above(self.window, "BOTTOM", margin=20)
+        else:
+            place(screen)
+            # Some window managers move a new window. Put it back once.
+            GLib.timeout_add(100, lambda: place(screen))
         handler = screen.connect("monitors-changed", place)
         self.window.connect("destroy", lambda *_: screen.disconnect(handler))
         self.window.show()
@@ -271,9 +371,9 @@ class Monitor:
         start = time.monotonic()
         faded = False
         while (passed := time.monotonic() - start) < hold + overlay.FADE_SECONDS:
-            if not faded and hasattr(self.backend, "fade"):
+            if not faded and self.fade:
                 left = 1 - overlay.ease(passed / overlay.BORDER_FADE_SECONDS) if animate else 0
-                self.backend.fade(left)
+                self.fade(left)
                 faded = left == 0
             if animate and passed > hold:
                 Gtk.Widget.set_opacity(self.window, 1 - overlay.ease((passed - hold) / overlay.FADE_SECONDS))
@@ -366,6 +466,8 @@ class Monitor:
         window.set_keep_above(True)
         window.set_accept_focus(False)
         window.set_position(Gtk.WindowPosition.CENTER)
+        if WAYLAND and not isinstance(self.backend, Tab):
+            float_above(window)
         window.connect("delete-event", lambda *_: self.set_state("stop"))
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, border_width=16)
         preview = frame.copy()
@@ -412,7 +514,7 @@ def connect(scope, target):
         return Tab()
     if scope == "window" and not target:
         raise RuntimeError("Select an application window first.")
-    if os.getenv("WAYLAND_DISPLAY"):
+    if WAYLAND:
         from .wayland import Wayland
         return Wayland(target)
     from .x11 import X11
@@ -431,7 +533,7 @@ def main():
     except BaseException:
         backend.close()
         raise
-    controls = visible_controls if scope == "desktop" and not os.getenv("WAYLAND_DISPLAY") else lambda _: []
+    controls = visible_controls if scope == "desktop" and not WAYLAND else lambda _: []
     return run(backend, ui, goal, scope, ui.plan, controls)
 
 
