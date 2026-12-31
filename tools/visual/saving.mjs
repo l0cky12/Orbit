@@ -587,11 +587,15 @@ check("Computer Use starts the full desktop from a draft and keeps setup in sett
   await openDesktop(t, function computerUse() {
     const { invoke } = globalThis.__TAURI_INTERNALS__;
     globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "box_placement") return { defaultBox: null, assignments: [], privateBoxes: [] };
+      if (command === "chat_follow_ups") return { sessionId: "desktop-test", messages: [], paused: false };
       if (command !== "start_computer_use") return invoke(command, args);
       globalThis.review = args;
       return "Computer Use stopped.";
     };
   });
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
   await openPicker(t);
   await press(t, '[data-shelf="anthropic"]');
   await press(t, model("claude-cli:sonnet"));
@@ -599,13 +603,13 @@ check("Computer Use starts the full desktop from a draft and keeps setup in sett
   await t.see(".composer-menu", "claude-cli / sonnet");
   await t.see(".composer-menu", "screenshots of all monitors and open app titles");
   await t.pick("Start Computer Use");
-  await seesToast(t, "Type a task in the chat first.");
+  await t.see(".setup-mode", "Computer Use · Full desktop");
   equal(await t.evaluate("!!globalThis.review"), false, "no empty session");
   await t.click("#composer-input");
   await t.type("Open the editor");
-  await t.act("composer-menu");
-  await t.pick("Start Computer Use");
-  await seesToast(t, "Computer Use stopped.");
+  await t.key("Enter");
+  await t.see(".msg", "Computer Use stopped.");
+  equal(await t.evaluate("review.chat.sessionId"), "desktop-test", "bound to the local chat");
   equal(await t.evaluate("review.directDesktop"), true, "hands-free desktop");
   equal(await t.evaluate("review.draft"), "Open the editor", "unsent task");
   equal(await t.evaluate("review.selection.provider"), "claude-cli", "selected provider");
@@ -621,6 +625,8 @@ check("Computer Use starts the full desktop from a draft and keeps setup in sett
 });
 check("Computer Use refuses a draft with attachments", async (t) => {
   await openDesktop(t, keepSaved);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
   await attachInDesktop(t);
   await t.click("#composer-input");
   await t.type("Read the file");
