@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type ComponentType } from "react
 import { defaultBot } from "../../core/default-bot";
 import { account } from "../../core/sample";
 import type { IconName } from "../../lib/icon-paths";
-import { openDialog } from "../../ui/overlay-state";
+import { closeDialog, openDialog } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
 import { core, mode, routineSuggestions, useView, useWorld, view } from "../../ui/session";
 import { ACCENTS, type Accent, type Density, type Theme } from "../../ui/state";
@@ -11,6 +11,7 @@ import { BoxesPage } from "../boxes/BoxesPage";
 import { ByoCloudPage } from "../byo-boxes/ByoCloudPage";
 import { CloudPage } from "../cloud-subscription/CloudPage";
 import { Icon } from "../Icon";
+import { openOnboarding } from "../onboarding/Onboarding";
 import { RoutineSuggestionSettings } from "../routines/suggestions/Settings";
 import { SkillsPage } from "../skills/SkillsPage";
 import { VaultPage } from "../vault/VaultPage";
@@ -74,6 +75,11 @@ const LaterSections = () => (
   </>
 );
 
+function setUpAgain() {
+  closeDialog();
+  openOnboarding();
+}
+
 function General() {
   const theme = useView((v) => v.theme);
   const accent = useView((v) => v.prefs.accent);
@@ -103,6 +109,13 @@ function General() {
       <Section title="Conversations">
         <Row label="Backup and import" note="Save conversations as files, or read a file back in">
           <button className="pill is-quiet" data-action="backup" onClick={openBackup}>
+            Open
+          </button>
+        </Row>
+      </Section>
+      <Section title="Setup">
+        <Row label="Set up Skydocked" note="Connect an AI account and check that your Bots can answer">
+          <button className="pill is-quiet" data-action="open-onboarding" onClick={setUpAgain}>
             Open
           </button>
         </Row>

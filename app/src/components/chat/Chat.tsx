@@ -15,6 +15,7 @@ import { RoomPane } from "../multi-agent/RoomPane";
 import { useTeam } from "../multi-agent/state";
 import { Workers } from "../multi-agent/Workers";
 import { SetupBars, useSetup } from "../onboarding/SetupBars";
+import { Starters } from "../onboarding/Starters";
 import { RoutineSetup } from "../routines/RoutineSetup";
 import { RoutineHealthNotice } from "../routines/Routines";
 import { RoutineSuggestion, useChatRoutineOffer } from "../routines/suggestions/Suggestion";
@@ -116,6 +117,7 @@ function BotChat({ bot }: { bot: Bot }) {
         <Workers botId={bot.id} />
         <StatusLine bot={bot} />
         <SetupBars {...setup} />
+        <Starters bot={bot} noProvider={setup.noProvider} />
         <div className="reply-bar" id="reply-bar" hidden={!target}>
           {target && (
             <>

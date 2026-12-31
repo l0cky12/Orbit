@@ -20,6 +20,7 @@ pub mod home;
 mod home_route;
 #[cfg(not(windows))]
 mod hyprland;
+pub mod journal;
 pub mod kokoro;
 pub mod library;
 pub mod link_preview;
@@ -54,6 +55,7 @@ mod template_links;
 mod tray;
 pub mod triggers;
 pub mod updater;
+mod user_browser;
 pub mod vault_form;
 pub mod voice;
 pub mod voice_calls;
@@ -169,6 +171,7 @@ pub fn run() {
                 && let Some(supervisor) = app.try_state::<Supervisor>()
             {
                 supervisor.finish();
+                journal::write(journal::Level::Info, "desktop app stopped", serde_json::json!({}));
             }
         });
 }
@@ -187,6 +190,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     #[cfg(windows)]
     let data = env::var_os("ORBIT_DATA_DIR").map(PathBuf::from).unwrap_or(data);
     let connection = Arc::new(home::Connection::open(data.clone(), agentd::home())?);
+    journal::open(connection.logs(), &app.package_info().version.to_string());
     if connection.data != data {
         app.manage(windows::WebviewData(connection.data.join("webview")));
     }
@@ -202,14 +206,14 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
             let (program, data) = (program.clone(), app.path().data_dir()?);
             async_runtime::spawn_blocking(move || {
                 if let Err(error) = template_links::register(&program, &data) {
-                    eprintln!("orbit: could not register bot template links: {error}");
+                    journal::error("bot template links could not be registered", &error);
                 }
             });
         }
         Autostart::new(&app.path().config_dir()?, &app_id, program)
     };
     if let Err(error) = autostart.follow_update() {
-        eprintln!("orbit: {error}");
+        journal::error("open at login could not follow an update", &error);
     }
     #[cfg(not(windows))]
     let hyprland = hyprland::Hyprland::detect();
@@ -320,7 +324,7 @@ async fn act(app: AppHandle, mut asked: mpsc::UnboundedReceiver<Action>, mut des
             }
         };
         if let Err(error) = done {
-            eprintln!("orbit: {error}");
+            journal::error("a window could not open", &error);
         }
     }
 }
@@ -332,7 +336,7 @@ async fn stay_in_tray(app: AppHandle) {
         return;
     }
     if let Err(error) = windows::show_minimized(&app) {
-        eprintln!("orbit: {error}");
+        journal::error("the main window could not open at login", &error);
     }
 }
 
@@ -365,7 +369,7 @@ async fn quit_on_signal(app: AppHandle) {
 #[cfg(not(windows))]
 async fn quit_on_signal(app: AppHandle) {
     use tokio::signal::unix::{SignalKind, signal};
-    let listen = |kind| signal(kind).inspect_err(|error| eprintln!("orbit: cannot listen for a signal: {error}"));
+    let listen = |kind| signal(kind).inspect_err(|error| journal::error("the desktop app cannot listen for a signal", error));
     let (Ok(mut terminate), Ok(mut interrupt)) = (listen(SignalKind::terminate()), listen(SignalKind::interrupt())) else {
         return;
     };

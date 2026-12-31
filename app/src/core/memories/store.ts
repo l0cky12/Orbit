@@ -1,10 +1,12 @@
 import { createStore } from "../../lib/store";
-import type { Memory, MemoryService, NewMemory } from "./types";
+import { NO_TRACE } from "./trace";
+import type { Memory, MemoryService, NewMemory, Trace } from "./types";
 
 interface Memories {
   /** Null until agentd has answered once. */
   readonly found: readonly Memory[] | null;
   readonly query: string;
+  readonly trace: Trace;
   readonly trouble: string | null;
 }
 
@@ -30,7 +32,7 @@ export function troubleIn({ done, failed }: Outcome<Fact>, verb: string): string
 export const doneIn = ({ done }: Outcome<Fact>, verb: string) => `${verb} ${factCount(done)}`;
 
 export function createMemories(service: MemoryService, troubleOf: (error: unknown) => string) {
-  const store = createStore<Memories>({ found: null, query: "", trouble: null });
+  const store = createStore<Memories>({ found: null, query: "", trace: NO_TRACE, trouble: null });
   let latest = 0;
 
   /** A slow answer to an earlier search must not replace the answer to a later one. */
@@ -38,8 +40,8 @@ export function createMemories(service: MemoryService, troubleOf: (error: unknow
     const request = ++latest;
     store.set({ query });
     try {
-      const found = await service.listMemories(query.trim());
-      if (request === latest) store.set({ found, trouble: null });
+      const [found, trace] = await Promise.all([service.listMemories(query.trim()), service.traceMemories().catch(() => null)]);
+      if (request === latest) store.set({ found, trace: trace ?? NO_TRACE, trouble: null });
     } catch (error) {
       if (request === latest) store.set({ trouble: troubleOf(error) });
     }
@@ -73,7 +75,11 @@ export function createMemories(service: MemoryService, troubleOf: (error: unknow
       await service.deleteMemory(memoryId);
       await refresh();
     },
-    addMany: (facts: readonly NewMemory[]) => each(facts, (fact) => service.addMemory(fact)),
+    async makePrivate(memoryId: number) {
+      await service.makeMemoryPrivate(memoryId);
+      await refresh();
+    },
+    addMany: (facts: readonly NewMemory[]) => each(facts, (fact) => service.addMemory(fact, true)),
     removeMany: (doomed: readonly Memory[]) => each(doomed, ({ id }) => service.deleteMemory(id)),
   };
 }

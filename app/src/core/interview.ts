@@ -11,16 +11,20 @@ interface Answers {
 
 interface Question {
   readonly ask: string;
+  /** Shown in the empty composer, because everything typed there is the answer. */
+  readonly hint: string;
   readonly save: (answer: string, to: Answers) => Promise<unknown>;
 }
 
 export const QUESTIONS: readonly Question[] = [
   {
     ask: "What's your name?",
+    hint: "Type your name",
     save: (text, { memory }) => memory.addMemory({ category: "user_profile", subject: "Name", text }),
   },
   {
     ask: "What would you like to call me?",
+    hint: "Type a name for your Bot",
     async save(answer, { nameBot }) {
       const name = answer.replace(/\s+/g, " ");
       if (name.length > BOT_NAME_LIMIT) throw new Error(`A name can have at most ${BOT_NAME_LIMIT} characters`);
@@ -168,6 +172,23 @@ export function createInterview({ storage, written, memory, nameBot, onSaid, onS
     /** Greets the user of a new Skydocked. An interview that began before is left to `resume`. */
     start() {
       if (!isAsking() && !progress.read()) goTo(0, [line("bot", GREETING)]);
+    },
+    /** Setup already asked both questions, so the Bot only says hello. An interview that began before goes on instead. */
+    welcome(text: string) {
+      if (isAsking() || progress.read()) return;
+      ended = true;
+      advanceTo(QUESTIONS.length);
+      store.set({ items: [line("bot", text)] });
+      onSaid(text);
+    },
+    /** Takes back words of the Bot that turned out to be wrong. The same words can come earlier in the name of the user, which stays. */
+    correct(wrong: string, right: string) {
+      store.set({
+        items: store.get().items.map((item) => {
+          const at = item.kind === "text" && item.from === "bot" ? item.md.lastIndexOf(wrong) : -1;
+          return item.kind === "text" && at >= 0 ? { ...item, md: item.md.slice(0, at) + right + item.md.slice(at + wrong.length) } : item;
+        }),
+      });
     },
     /** Goes on with an interview that was cut off, and first saves the answer that was on its way. */
     async resume() {

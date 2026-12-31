@@ -31,6 +31,7 @@ const KnownEvent = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('chat_cancel'), ...turn }),
   z.object({ kind: z.literal('turn_started'), ...turn, text: z.string(), selection: optional(Choice), card: SettledCard.optional().catch(undefined), from: z.unknown().transform(sourceOf).optional() }),
   z.object({ kind: z.literal('review_started'), ...turn }),
+  z.object({ kind: z.literal('limit_reached'), ...turn, limit: z.object({ kind: z.enum(['bot', 'routine']) }), model: z.string() }),
   z.object({ kind: z.literal('assistant_message'), ...turn, content: z.array(Block), model: z.string() }),
   z.object({ kind: z.literal('tool_call'), ...call, sessionId: z.string().optional(), tool: z.string(), input: z.unknown(), access: z.enum(['safe', 'needs_approval', 'rejected']) }),
   z.object({ kind: z.literal('waiting_approval'), ...call, reason: z.string() }),
@@ -63,7 +64,7 @@ export const Sessions = z.object({ sessions: z.array(Session) });
 const CliModel = z.object({ id: z.string(), name: z.string(), efforts: z.array(z.string()).transform((all) => all.filter(isEffort)), defaultEffort: KnownEffort.optional() });
 const CliProvider = z.object({ provider: z.string(), name: z.string(), path: z.string().nullable(), signedIn: z.boolean().nullable(), models: z.array(CliModel) });
 const ApiProvider = z.object({ ...Choice.shape, key: z.object({ configured: z.boolean() }).nullable(), problem: z.string().nullable() });
-export const Overview = z.object({ configured: Choice, api: z.array(ApiProvider).default([]), cli: z.array(CliProvider).default([]) });
+export const Overview = z.object({ configured: Choice, api: z.array(ApiProvider).default([]), cli: z.array(CliProvider).default([]), connected: z.array(z.string()).optional() });
 export type Overview = z.infer<typeof Overview>;
 
 const Schedule = z.discriminatedUnion('kind', [
@@ -101,9 +102,20 @@ export const Run = z.object({
 export type Run = z.infer<typeof Run>;
 export const Runs = z.object({ runs: z.array(Run) });
 
-export const Memory = z.object({ id: z.number(), text: z.string(), createdAt: z.string(), category: z.string().optional(), subject: optional(z.string()) });
+export const Memory = z.object({
+  id: z.number(), text: z.string(), createdAt: z.string(), category: z.string().optional(), subject: optional(z.string()),
+  // An older daemon sends none of these.
+  scope: z.string().nullable().optional(), applies: z.string().optional(), kind: z.string().optional(), endsOn: z.string().optional(), disagreesWith: z.number().optional(),
+});
 export type Memory = z.infer<typeof Memory>;
 export const Memories = z.object({ memories: z.array(Memory) });
+export const MemorySource = z.object({
+  memoryId: z.number(), savedBy: z.string().nullable(), createdAt: z.string(), kind: z.string().optional(), saidAt: z.string().optional(), place: z.string().optional(),
+  typed: z.boolean().optional(), from: z.string().optional(),
+  open: z.union([z.object({ kind: z.literal('chat'), botId: z.string(), itemId: z.string() }), z.object({ kind: z.literal('room'), roomId: z.string() })]).optional(),
+});
+export type MemorySource = z.infer<typeof MemorySource>;
+export const MemoryTrace = z.object({ sources: z.array(MemorySource) });
 
 export const SkillSummary = z.object({ slug: z.string(), name: z.string(), description: z.string(), provider: z.string().optional() });
 export type SkillSummary = z.infer<typeof SkillSummary>;

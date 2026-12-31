@@ -1,5 +1,6 @@
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { ApiKeys, savedKeyName } from './api-keys.js';
 import { AppSettings } from './app-settings/app-settings.js';
 import { addAppSettingsRoutes } from './app-settings/routes.js';
@@ -24,7 +25,9 @@ import { CliRunner } from './cli-runner.js';
 import { vaultFormRoutes } from './cards/vault-form/routes.js';
 import { vaultFormTool } from './cards/vault-form/tool.js';
 import { isUnfinished, VaultForms } from './cards/vault-form/vault-forms.js';
+import { openInBrowser } from './open-in-browser.js';
 import { UsageHistory } from './usage.js';
+import { UsageLimits } from './usage-limits.js';
 import { Vault } from './cards/vault-form/vault.js';
 import { addChatFollowUpRoutes, addLocalQueueRoutes } from './chat-follow-up-routes.js';
 import { ChatTasks } from './chat-tasks.js';
@@ -44,7 +47,7 @@ import { startHomeGateway } from './home/gateway.js';
 import { Moves } from './home/move.js';
 import { addImportRoutes } from './home/snapshot.js';
 import { addProfileRoutes, HomeProfile } from './home/profile.js';
-import { addRoutes, createApi, HttpError, listen } from './http.js';
+import { addRoutes, createApi, HttpError, listen, ok } from './http.js';
 import { sharedKeychain, type Keychain, type KeychainKind } from './keychain.js';
 import { Library } from './library.js';
 import { LinkPreviews } from './link-preview.js';
@@ -54,7 +57,8 @@ import { addCallRoutes } from './live-call/routes.js';
 import { VoiceCalls } from './voice-calls/calls.js';
 import { addVoiceCallRoutes } from './voice-calls/routes.js';
 import { CallWords } from './voice-calls/words.js';
-import { createLogger, errorMessage } from './logger.js';
+import { createLogger } from './logger.js';
+import { describeError } from './log-fields.js';
 import { loadApns } from './notifications/apns.js';
 import { Notifications } from './notifications/notifications.js';
 import { addNotificationRoutes } from './notifications/routes.js';
@@ -70,6 +74,9 @@ import { Meetings } from './meet/meetings.js';
 import { meetingTools } from './meet/tools.js';
 import { addMeetRoutes } from './meet/routes.js';
 import { MemoryStore } from './memory.js';
+import { SourceLinks } from './memories/links.js';
+import { addMemoryRoutes } from './memories/routes.js';
+import { memorySourceTool } from './memories/tool.js';
 import { relayUrl } from './pages/relay.js';
 import { PageRenderer } from './pages/render.js';
 import { addPageRoutes } from './pages/routes.js';
@@ -88,6 +95,7 @@ import { Reminders, addReminderRoutes } from './reminders/reminders.js';
 import { Sources } from './reminders/sources.js';
 import { Routines } from './routines/routines.js';
 import { MessageSearch } from './search.js';
+import { SavedKeys } from './saved-keys.js';
 import { Secrets } from './secrets.js';
 import { fold } from './session.js';
 import { MarketCatalogs } from './skills/market-catalog.js';
@@ -118,8 +126,11 @@ import { decisionIndex } from './decision-index.js';
 import { pendingCards } from './pending-cards.js';
 import { draftCardRoutes } from './cards/draft-send/routes.js';
 import { draftTool } from './cards/draft-send/tool.js';
+import { endedCleanly, logFolder, openJournal } from './journal.js';
+import { ownVersion } from './version.js';
 
 const CRON_TICK_MS = 1_000;
+const KEYS_WAIT_MS = 2_000;
 
 export type Daemon = { url: string; homeUrl: string | null; token: string; config: Config; stop(): Promise<void> };
 
@@ -157,6 +168,8 @@ export async function startDaemon(home: string, override: Override = {}): Promis
   }
 }
 
+const PRUNE_LOG_MS = 3_600_000;
+
 type Cleanup = () => void | Promise<void>;
 
 async function release(releases: Cleanup[]): Promise<void> {
@@ -174,18 +187,24 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const googleClient = findClient(stored, override.google?.desktopClientFile);
   const injectable = Object.fromEntries(Object.entries(stored).filter(([name]) => !keyNames.includes(name)));
   const secrets = new Secrets(injectable, { DAEMON_TOKEN: token, ...(googleClient && { [CLIENT_SECRET_NAME]: googleClient.secret }) });
-  const keys = new ApiKeys(config.home, stored, secrets, keyOwners);
-  const logger = createLogger(secrets.redactDeep);
+  const journal = openJournal(logFolder(config.home));
+  releases.unshift(() => journal.close());
+  const logger = createLogger(secrets.redactDeep, journal);
+  if (!endedCleanly(logFolder(config.home))) logger.error('the last run of agentd did not stop in order');
   const orphans = killOwned(config.home);
   if (orphans > 0) logger.info('killed processes left by an earlier run', { count: orphans });
+  const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
+  const savedKeys = new SavedKeys({ home: config.home, names: keyOwners.flatMap((owner) => savedKeyName(owner) ?? []), openKeychain: openVault, secrets, logger });
+  const keys = new ApiKeys(savedKeys, secrets, keyOwners);
+  const opensKeys = savedKeys.ready().catch((error: unknown) => logger.error('no Bot can answer until the saved API keys open', describeError(error)));
 
   const db = openDatabase(join(config.home, 'agentd.sqlite'));
   releases.push(() => void db.close());
   const owner = bindAccount(config.home, db, override.managedAccountId);
+  const privateHomeCli = !!owner && process.env.ORBIT_PRIVATE_HOME_CLI === '1';
   const accountId = override.managedAccountId ?? owner?.account.id;
   const words = new CallWords(db, join(config.home, 'call-words.sqlite'));
   const log = new EventLog(db, secrets, words);
-  const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
   const skills = new SkillStore(config.home, secrets);
   const skillAccess = new SkillAccess(db);
@@ -213,7 +232,8 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
       log.sessionsWithOpenTurn().some((id) => callsOf(id).some(({ finished, tool }) => !finished && tool.startsWith(`mcp__${name}__`) && tool !== `mcp__${name}__${except}`)),
   });
   const isTaken = (server: string) => Object.hasOwn(config.mcpServers, server) || connectorStore.get(server) !== undefined;
-  const providers = new Providers(config.provider, configs, keys, cliRunner, new ProviderAccounts(config.home, secrets), override.provider);
+  const providers = new Providers(config.provider, configs, keys, cliRunner, new ProviderAccounts(config.home, savedKeys), config.home, override.provider);
+  void providers.settleAll().catch((error: unknown) => logger.error('could not check the provider accounts', describeError(error)));
   const google = new GoogleApps({
     config,
     mcp,
@@ -227,9 +247,11 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const vaultStore = new VaultStore({ home: config.home, openKeychain: openVault, secrets, logger, fetch: override.vaultFetch, isUnfinished: (savedBy) => isUnfinished(log, savedBy) });
   secrets.attach(vaultStore);
   const vault = new Vault(vaultStore, secrets);
-  const ready = vaultStore.ready;
-  const readsVault = vaultStore.migrate(Object.keys(injectable)).catch((error: unknown) => logger.error('secrets.json was not moved to the Vault', { error: errorMessage(error) })).then(vaultStore.ready);
-  readsVault.catch((error: unknown) => logger.error('no Bot can answer until the Vault opens', { error: errorMessage(error) }));
+  const ready = async () => {
+    await Promise.all([vaultStore.ready(), savedKeys.ready()]);
+  };
+  const readsVault = vaultStore.migrate(Object.keys(injectable)).catch((error: unknown) => logger.error('secrets.json was not moved to the Vault', describeError(error))).then(vaultStore.ready);
+  readsVault.catch((error: unknown) => logger.error('no Bot can answer until the Vault opens', describeError(error)));
   const workspace = new Workspace(config.workspace);
   const policy = new ToolPolicy(config.home);
   const pages = { pages: new PageStore(db, secrets), renderer: new PageRenderer(secrets), findRelay: () => relayUrl(token) };
@@ -243,7 +265,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const homeRoute = override.managedAccountId ? startHomeRoute(config.home) : undefined;
   if (homeRoute) releases.push(() => homeRoute.close());
   const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills });
-  const tools = new ToolRegistry([...builtIn, ...commandTools({ config, workspace, secrets, isLocal: false }), webSearch(secrets, config.outputLimitBytes, homeRoute?.dial), weather(secrets, config.outputLimitBytes, homeRoute?.dial), askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
+  const tools = new ToolRegistry([...builtIn, memorySourceTool({ memory, log }), ...commandTools({ config, workspace, secrets, isLocal: false }), webSearch(secrets, config.outputLimitBytes, homeRoute?.dial), openInBrowser(secrets, process.platform === 'win32' && !homeRoute), weather(secrets, config.outputLimitBytes, homeRoute?.dial), askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const stopping = new AbortController();
   releases.push(() => stopping.abort());
   const checkedCommandTools = async () => {
@@ -263,7 +285,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   };
   // The check starts processes, which takes a while on Windows. agentd already answers, but no Bot takes a step before the check ends.
   const localCommands = checkedCommandTools().catch((error: unknown) => {
-    logger.error('run_command is off, because its proxy cannot start', { reason: errorMessage(error) });
+    logger.error('run_command is off, because its proxy cannot start', describeError(error));
     return [];
   });
   tools.addLater(localCommands);
@@ -282,12 +304,12 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
     canInstall: !accountId && process.platform === 'linux' && process.arch === 'x64',
   });
   const hasTools = chrome.canInstall || chrome.find() !== null;
-  if (!hasTools) logger.info('the browser tools are off, because there is no Chromium', { path: config.browser.path ?? 'PATH' });
+  if (!hasTools) logger.info('the browser tools are off, because there is no Chromium', { configured: config.browser.path !== undefined });
   const browser = new Browser({ ...(homeRoute && { route: homeRoute.dial }), program: () => chrome.find(), args: override.browserArgs ?? [], home: config.home, idleMs: config.browser.idleMs, logger, secrets, isAllowed: override.isBrowsable ?? isBrowsable });
   const attachments = new Attachments(workspace);
   const botBrowsers = !isOpenBox() ? null : new BotBrowsers({ program: () => chrome.find(true), args: override.browserArgs ?? [], home: config.home, idleMs: config.browser.idleMs, logger, secrets, isAllowed: override.isBrowsable ?? isBrowsable });
   reloadBrowserTrust = () => {
-    void browser.reloadTrust().catch((error: unknown) => logger.error('browser trust could not reload', { error: errorMessage(error) }));
+    void browser.reloadTrust().catch((error: unknown) => logger.error('browser trust could not reload', describeError(error)));
   };
   const siteLogins = new SiteLogins(openVault, secrets);
   chrome.onInstalled(() => browser.recheck());
@@ -305,7 +327,9 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const boxHosts = new BoxHosts({ home: config.home, source: { image: config.byoBoxImage, repository: config.boxSource }, secrets, openKeychain: openVault, hasBot: (id) => !!team.roster.get(id) });
   releases.push(() => boxHosts.close());
   const botComputers = new BotComputers({ hosts: boxHosts, workspace, attachments, logins: siteLogins });
-  const engine = new Engine({ google, workspace, computers: botComputers, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready: readyForBots, holdFollowUps: (id) => followUps.setPaused(id, true) });
+  const usage = new UsageHistory(db, secrets);
+  const usageLimits = new UsageLimits(db, usage, (selection) => providers.isFree(selection));
+  const engine = new Engine({ google, workspace, usageLimits, computers: botComputers, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready: readyForBots, holdFollowUps: (id) => followUps.setPaused(id, true) });
   // Nobody has checked the sign-in window or the profile's permissions on Windows.
   const meetings = accountId || process.platform === 'win32' ? null : new Meetings({
     db, providers, secrets, logger,
@@ -356,19 +380,21 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   tools.add([draftTool(draftCards.create.bind(draftCards), secrets, (wanted) => google.draftAddress(wanted))]);
 
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
-  const tasks = new ChatTasks(db, log, engine, team.roster, secrets);
+  const tasks = new ChatTasks(db, log, engine, team.roster, secrets, logger);
   const profile = new HomeProfile({ db, team, engine, tasks, secrets, selection: providers.selection });
   const storage = { db, profile, log, secrets };
   const moves = new Moves(db, followUps);
   const reminders = new Reminders({
     db, owner: accountId ?? 'local', secrets, meetings, sources: new Sources(google, tools),
     owns: (bot, session) => team.roster.get(bot)?.sessionId === session,
-    active: () => !moves.frozen, failed: () => logger.error('Could not check a private reminder'),
+    active: () => !moves.frozen, failed: (error) => logger.error('Could not check a private reminder', describeError(error)),
+    unavailable: (error) => logger.error('the source of a reminder could not be read', describeError(error)),
+    due: (kind) => logger.info('a reminder is due', { kind }),
   });
   const index = decisionIndex(db, secrets);
   const cards = pendingCards({ index, drafts: draftCards, log, secrets });
   const voiceCalls = new VoiceCalls({ db, log, words, engine, secrets, logger, hasWorker: (sessionId) => team.hasWorker(sessionId), ...override.calls });
-  const server = createApi({ tasks, placeOf: (id) => moved?.placeOf(id) ?? null, home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage: new UsageHistory(db, secrets), skills, availableSkills, pulledSkills, skillAccess, library: new Library(workspace), attachments, browser, chrome, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, config.home, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms, moved ?? undefined), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
+  const server = createApi({ tasks, placeOf: (id) => moved?.placeOf(id) ?? null, home: !!accountId, privateHomeCli, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage, usageLimits, skills, availableSkills, pulledSkills, skillAccess, library: new Library(workspace), attachments, browser, chrome, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, config.home, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms, moved ?? undefined), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
   const dispatch = followUps.connect({ engine, log, ready, logger, active: () => !moves.frozen });
   releases.push(dispatch.close);
@@ -380,10 +406,13 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   addReminderRoutes(server, reminders);
   addSuggestionRoutes(server, suggestions, routines);
   addNotificationRoutes(server, notifications);
+  addMemoryRoutes(server, { memory, links: new SourceLinks(db, (id) => team.roster.list().find((bot) => bot.sessionId === id)?.id ?? null) });
   addMarketRoutes(server, packs, (id) => !!team.roster.get(id));
   addSlackRoutes(server, slack);
   addVoiceCallRoutes(server, { calls: voiceCalls, selection: providers.selection });
   if (isOpenBox()) addRoutes(server, botToolRoutes({ tools: [...builtIn, ...await localCommands], browsers: botBrowsers, workspace, config, secrets }));
+  // The app asks this before it restarts for an update.
+  addRoutes(server, [['GET', '/v1/working', () => ok({ working: engine.isWorking || voiceCalls.hasLiveCall || meetings?.isInCall === true })]]);
   addVaultRoutes(server, vaultStore);
   addPageRoutes(server, pages);
   const calls = new Calls(loopback);
@@ -391,8 +420,10 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   if (meetings) addMeetRoutes(server, meetings, team.roster);
   addProfileRoutes(server, profile, keys);
   homeRoute?.attach(server, token);
+  // An open keyring answers at once, so the first requests find the keys. A locked one must not hold back the start.
+  await Promise.race([opensKeys, sleep(KEYS_WAIT_MS, undefined, { ref: false })]);
   const url = await listen(server, config.port);
-  const gateway = await startHomeGateway(owner, { url, token });
+  const gateway = await startHomeGateway(owner, { url, token }, logger, privateHomeCli);
   let started = false;
   const resume = () => {
     if (!started) {
@@ -433,13 +464,16 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
       try {
         scheduler.tick();
       } catch (error) {
-        logger.error(`${name} tick failed`, { error: errorMessage(error) });
+        logger.error('a scheduler failed', { service: name, ...describeError(error) });
       }
     }
   };
   tick();
   const timer = setInterval(tick, CRON_TICK_MS);
-  logger.info('daemon started', { url, workspace: config.workspace, ...(gateway && { homeUrl: gateway.url }) });
+  void providers.localAi.resume().catch((error: unknown) => logger.error('Ollama did not start', describeError(error)));
+  journal.prune();
+  const pruning = setInterval(journal.prune, PRUNE_LOG_MS).unref();
+  logger.info('daemon started', { version: ownVersion(), provider: config.provider.kind, url, homeUrl: gateway?.url });
 
   return {
     url,
@@ -448,6 +482,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
     config,
     async stop() {
       clearInterval(timer);
+      clearInterval(pruning);
       dispatch.close();
       stopping.abort();
       await moves.close();
@@ -456,12 +491,13 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
       await voiceCalls.close();
       server.close();
       server.closeAllConnections();
-      await Promise.all([tools.settled, reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser.close(), botBrowsers?.close(), chrome.close(), meetings?.close()]);
+      await Promise.all([tools.settled, reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), providers.localAi.close(), mcp.close(), browser.close(), botBrowsers?.close(), chrome.close(), meetings?.close()]);
       await Promise.all([connectors.close(), google.close()]);
       await cliRunner.close();
       killOwned(config.home);
       await release(releases);
       logger.info('daemon stopped');
+      journal.close();
     },
   };
 }

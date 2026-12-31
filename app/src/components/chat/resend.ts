@@ -16,6 +16,12 @@ export interface Resend {
   readonly text: string;
 }
 
+/** The message of the user that started this turn, unless there was more than one. */
+export function askedIn(items: readonly Item[], turnId: string): string | null {
+  const [question, ...others] = items.filter((item) => item.kind === "text" && item.from === "user" && item.turnId === turnId);
+  return others.length ? null : markdownOf(question);
+}
+
 export function resendOf(items: readonly Item[], itemId: string): Resend | null {
   const at = items.findIndex(({ id }) => id === itemId);
   const item = items[at];

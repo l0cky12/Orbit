@@ -164,6 +164,25 @@ test("a saved download survives offline launch and failed replacement", async ()
   assert.equal(updates.get().step.offer.version, OFFER.version);
 });
 
+test("a Bot that starts working after the click keeps the download ready for another try", async () => {
+  let busy = true;
+  const installs = [];
+  const updates = open({
+    cachedUpdate: async () => OFFER,
+    installUpdate: async (_, version) => {
+      if (busy) throw { kind: "busy", message: "A Bot is working" };
+      installs.push(version);
+    },
+  });
+  updates.choose("nightly");
+  await updates.check("restore");
+  await updates.install();
+  assert.deepEqual(updates.get().step, { step: "ready", offer: OFFER, warning: { kind: "busy", message: "A Bot is working" } });
+  busy = false;
+  await updates.install();
+  assert.deepEqual(installs, [OFFER.version]);
+});
+
 test("manual Nightly checks and cache restoration never start a download or install", async () => {
   const calls = [];
   const updates = open({

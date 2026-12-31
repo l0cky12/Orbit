@@ -7,6 +7,8 @@ export type Env = {
   PUBLIC_ORIGIN: string;
   STATE_SIGNING_KEY: string;
   RATE_LIMITER: RateLimit;
+  GOOGLE_DESKTOP_CLIENT_ID?: string;
+  GOOGLE_DESKTOP_CLIENT_SECRET?: string;
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
 } & Partial<Record<CredentialName, string>>;
@@ -51,4 +53,10 @@ export function readCredentials(env: Env, provider: ProviderId): Credentials {
   const clientSecret = env[`${prefix}_CLIENT_SECRET`];
   if (!clientId || !clientSecret) throw new BrokerError(503, 'provider_not_configured', `This broker has no ${provider} app.`);
   return { clientId, clientSecret };
+}
+
+/** The client that every Skydocked package contains. Google does not treat the secret of a Desktop app as confidential. */
+export function readDesktopClient({ GOOGLE_DESKTOP_CLIENT_ID: id, GOOGLE_DESKTOP_CLIENT_SECRET: secret }: Env) {
+  if (!id || !secret) throw new BrokerError(503, 'provider_not_configured', 'This broker has no Google Desktop client.');
+  return { id, secret };
 }

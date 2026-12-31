@@ -26,6 +26,7 @@ from x11 import X11, X11Error, X11Interrupted  # noqa: E402
 pytestmark = pytest.mark.skipif(not S.tools_available(), reason="needs Xvfb, openbox and xdotool")
 
 W, H = 1280, 800
+PURPLE = (138, 66, 255)
 INPUT_EVENTS = ("press", "release", "motion", "key")
 
 
@@ -183,6 +184,26 @@ def test_use_after_close_and_double_close(stage):
 # --------------------------------------------------------------------------- windows()
 
 
+def test_desktop_switches_only_to_eligible_apps(stage):
+    editor = stage.probe("Editor")
+    stage.probe("Calculator", x=600)
+    stage.probe("Skydocked approval")
+    with desk(stage) as desktop:
+        desktop.capture()
+        apps = {title: identity for identity, title in desktop.apps()}
+        assert "Skydocked approval" not in apps
+        desktop.focus_app(apps["Editor"])
+        assert int(stage.run("xdotool", "getactivewindow").stdout) == editor.id
+        stage.run("xdotool", "windowminimize", str(editor.id))
+        time.sleep(.3)
+        with pytest.raises(X11Error):
+            desktop.focus_app(apps["Editor"])
+    with scoped(stage, apps["Calculator"][0]) as window:
+        assert window.apps() == []
+        with pytest.raises(X11Error):
+            window.focus_app(apps["Calculator"])
+
+
 def test_windows_lists_only_visible_app_windows(stage):
     probe = stage.probe("My Editor")
     listing = x11.windows(stage.display)
@@ -208,6 +229,104 @@ def test_desktop_capture_is_the_whole_root(stage):
         assert rgb(img, (gx + gw - 5, gy + 5)) == S.GREEN
         assert rgb(img, (gx + 5, gy + gh - 5)) == S.BLUE
         assert rgb(img, (gx + gw - 5, gy + gh - 5)) == S.YELLOW
+
+
+def test_desktop_outline_preserves_focus_and_pointer_input(stage):
+    p = stage.probe()
+    p.focus()
+    gx, gy, _, _ = p.mapped_geometry()
+    points = [(0, H // 2), (W - 1, H // 2), (W // 2, 0), (W // 2, H - 1)]
+    with desk(stage) as x:
+        x.perform({"kind": "move", **norm(1, H // 2)})
+        child = x.root.query_pointer().child
+        before = x.capture()
+        focus = x.d.get_input_focus().focus
+        x.show_desktop_border()
+        frame = x.capture()
+        assert all(rgb(frame, point) == PURPLE for point in points)
+        assert x.d.get_input_focus().focus == focus
+        assert x.root.query_pointer().child == child
+        x.perform({"kind": "click", **norm(gx + 50, gy + 40)})
+        assert p.wait_for(("press",))[0]["x"] == 50
+    with desk(stage) as observer:
+        after = observer.capture()
+        assert all(rgb(after, point) == rgb(before, point) for point in points)
+
+
+def test_outline_passes_edge_clicks_and_follows_resize():
+    with S.Server(wm=False) as server:
+        probe = server.probe(x=0, y=100)
+        with desk(server) as x:
+            x.show_desktop_border()
+            before = x.capture()
+            x.perform({"kind": "click", **norm(1, 150)})
+            assert probe.wait_for(("press",))[0]["x"] == 1
+            server.run("xrandr", "--output", "screen", "--off", "--fb", "1024x768", check=True)
+            after = x.capture()
+            assert before.size == (W, H) and after.size == (1024, 768)
+            assert rgb(after, (1023, 400)) == rgb(after, (500, 767)) == PURPLE
+
+
+@pytest.mark.skipif(not shutil.which("xcompmgr"), reason="needs an X11 compositor")
+def test_outline_fades_out_over_live_content():
+    with S.Server(wm=False) as server:
+        compositor = server.spawn("xcompmgr", "-n")
+        with desk(server) as x:
+            S.Server._wait(lambda: x.d.get_selection_owner(x.atoms("_NET_WM_CM_S0")))
+            server.probe(x=0, y=100)
+            x.show_desktop_border()
+            S.Server._wait(lambda: rgb(x.capture(), (0, 140)) == PURPLE)
+            frame = x.capture()
+            blue = [rgb(frame, (i, 140))[2] for i in range(4, 129)]
+            assert all(a >= b for a, b in zip(blue, blue[1:]))
+            assert blue[0] > 100 and 10 < blue[44] < 60
+            assert rgb(frame, (128, 140)) == S.RED
+            x.fade(0.5)
+            S.Server._wait(lambda: 100 < rgb(x.capture(), (0, 140))[2] < 155)
+            x.fade(1)
+            compositor.terminate()
+            compositor.wait(timeout=3)
+            S.Server._wait(lambda: rgb(x.capture(), (0, 140)) == PURPLE)
+            assert rgb(x.capture(), (12, 140)) == S.RED
+            x.fade(0)
+            S.Server._wait(lambda: rgb(x.capture(), (0, 140)) == S.RED)
+
+
+def test_chosen_color_reaches_the_outline_and_pointer(stage):
+    with desk(stage) as x:
+        x.color = "#ff3b30"
+        x.show_desktop_border()
+        assert rgb(x.capture(), (0, H // 2)) == (255, 59, 48)
+        x.perform({"kind": "move", **norm(500, 300)})
+        x._pointer.d.xfixes_query_version()
+        assert 0xFFFF3B30 in x._pointer.d.xfixes_get_cursor_image(x._pointer.root).cursor_image
+
+
+def test_hands_free_ignores_mouse_motion_but_not_clicks_or_keys(stage):
+    probe = stage.probe()
+    probe.focus()
+    with desk(stage) as x:
+        x.ignore_motion = True
+        stage.run("xdotool", "mousemove", "300", "300", "mousemove", "340", "360", check=True)
+        time.sleep(0.3)
+        assert x.interrupted() is None
+        for event in (("click", "1"), ("click", "4"), ("key", "a")):
+            stage.run("xdotool", *event, check=True)
+            S.Server._wait(lambda: x.interrupted() == "pause")
+            time.sleep(0.1)
+            x.reset()
+            assert x.interrupted() is None
+        for down, up in ((("mousedown", "1"), ("mouseup", "1")), (("keydown", "Control_L"), ("keyup", "Control_L"))):
+            stage.run("xdotool", *down, check=True)
+            S.Server._wait(lambda: x.interrupted() == "pause")
+            x.reset()
+            assert x.interrupted() == "pause", f"{down} is still held"
+            x.reset()
+            stage.run("xdotool", *up, check=True)
+            S.Server._wait(lambda: x.interrupted() == "pause")  # A drop can change the screen.
+            time.sleep(0.1)
+            x.reset()
+            assert x.interrupted() is None
 
 
 def test_desktop_capture_covers_every_monitor():
@@ -242,7 +361,14 @@ def test_desktop_pointer_actions_reach_the_app(stage):
         press, release = p.wait_for(("press", "release"), 2)
         assert (press["b"], press["x"], press["y"], press["sent"]) == (1, 50, 40, False)
         assert (release["b"], release["x"], release["y"]) == (1, 50, 40)
-        assert S.pointer_state(stage)["x"] == gx + 50 and S.pointer_state(stage)["y"] == gy + 40
+        state = S.pointer_state(stage)
+        assert (state["x"], state["y"]) == (640, 400)
+        x._pointer.d.xfixes_query_version()
+        sprite = x._pointer.d.xfixes_get_cursor_image(x._pointer.root)
+        assert (sprite.x, sprite.y) == (gx + 50, gy + 40)
+        assert 0xFF8A42FF in sprite.cursor_image
+        x.d.xfixes_query_version()
+        assert 0xFF8A42FF not in x.d.xfixes_get_cursor_image(x.root).cursor_image
 
         p.clear()
         x.perform({"kind": "rightClick", **norm(gx + 60, gy + 70)})
@@ -276,9 +402,8 @@ def test_desktop_pointer_actions_reach_the_app(stage):
 def test_desktop_pointer_moves_smoothly_and_visibly(stage):
     p = stage.probe()
     gx, gy, gw, gh = p.mapped_geometry()
-    stage.run("xdotool", "mousemove", str(gx + 5), str(gy + 5))
-    time.sleep(0.2)
     with desk(stage) as x:
+        x.perform({"kind": "move", **norm(gx + 5, gy + 5)})
         p.clear()
         start = time.monotonic()
         x.perform({"kind": "move", **norm(gx + gw - 10, gy + gh - 10)})
@@ -292,7 +417,34 @@ def test_desktop_pointer_moves_smoothly_and_visibly(stage):
     assert times[-1] - times[0] > 0.08  # spread over time, not one jump
     steps = [b - a for a, b in zip(xs, xs[1:])]
     assert max(steps) < (gw - 15) / 2  # no single teleport covers half the distance
-    assert S.pointer_state(stage)["x"] == gx + gw - 10
+    assert S.pointer_state(stage)["x"] == 640
+
+
+def test_pointer_loss_never_redirects_input_to_user(stage):
+    before = S.pointer_state(stage)
+    with desk(stage) as x:
+        x.perform({"kind": "move", **norm(640, 400)})
+        x._pointer.owner.stdin.close()
+        x._pointer.owner.wait(timeout=3)
+        with pytest.raises(RuntimeError, match="lost its separate pointer"):
+            x.perform({"kind": "click", **norm(200, 300)})
+    assert S.pointer_state(stage) == before
+
+
+def test_pointer_removed_after_supervisor_is_killed(stage):
+    with desk(stage) as observer:
+        def devices():
+            return {d.name for d in observer.d.xinput_query_device(x11.xinput.AllDevices).devices}
+
+        before = devices()
+        script = ("import sys, time; sys.path.insert(0, sys.argv[1]); from x11 import X11; "
+                  "x = X11(); x.perform(dict(kind='move', x=.5, y=.5)); print('ready', flush=True); time.sleep(10)")
+        child = stage.spawn(sys.executable, "-c", script, str(S.PARENT), stdout=subprocess.PIPE)
+        assert child.stdout.readline() == b"ready\n"
+        assert any(name.startswith("Skydocked-") for name in devices() - before)
+        child.kill()
+        child.wait(timeout=3)
+        stage._wait(lambda: devices() == before, timeout=3)
 
 
 def test_desktop_type_text_with_shift_symbols_and_unicode(stage):
@@ -553,14 +705,17 @@ def test_window_scope_never_uses_xtest(stage, monkeypatch):
 
 def test_window_scope_drives_a_native_toolkit_app(stage):
     """xmessage (Athena): a synthetic click on a button ends the program with that button's code."""
-    for label, fx, code in (("yes", 22 / 79, 10), ("no", 60 / 79, 20)):
+    for label, fx, code in (("yes", 0.28, 10), ("no", 0.76, 20)):
         proc = stage.spawn("xmessage", "-name", label, "-title", label, "-buttons", "yes:10,no:20", "hello")
         S.Server._wait(lambda: any(w["title"] == label for w in stage.window_list()))
         time.sleep(0.4)
         win = next(w for w in stage.window_list() if w["title"] == label)
         with scoped(stage, win["id"]) as x:
-            assert x.capture().size == (79, 68)
-            x.perform({"kind": "click", "x": fx, "y": 50 / 68})
+            # Athena sizes the dialog from the installed X fonts.
+            geometry = S.xdo(stage, "getwindowgeometry", "--shell", win["id"])
+            size = dict(line.split("=") for line in geometry.splitlines())
+            assert x.capture().size == (int(size["WIDTH"]), int(size["HEIGHT"]))
+            x.perform({"kind": "click", "x": fx, "y": 0.74})
         assert proc.wait(timeout=5) == code
 
 
@@ -676,7 +831,7 @@ def test_physical_style_input_pauses_even_while_idle_and_reset_resumes(stage):
         assert x.interrupted() is None
         x.perform({"kind": "click", "x": 0.5, "y": 0.5})
         assert x.interrupted() is None
-        for foreign in (["key", "a"], ["click", "1"], ["click", "4"]):
+        for foreign in (["mousemove", "700", "400"], ["key", "a"], ["click", "1"], ["click", "4"]):
             stage.run("xdotool", *foreign)
             time.sleep(0.2)
             assert x.interrupted() == "pause", foreign
@@ -896,6 +1051,7 @@ def test_pointer_actions_on_orbit_windows_are_refused(stage):
     time.sleep(0.2)
     orbit.clear()  # the stage parked the pointer inside it while it was being created
     with desk(stage) as x:
+        x.show_desktop_border()
         for kind in ("move", "click", "doubleClick", "rightClick", "scroll"):
             act = {"kind": kind, **norm(ox + 40, oy + 40)}
             if kind == "scroll":

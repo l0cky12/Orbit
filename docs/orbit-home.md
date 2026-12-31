@@ -27,6 +27,14 @@ agentctl home logout
 
 The CLI has its own device session in `$AGENTD_HOME/home-session.json`. It works without a local daemon. If Cloud says the workspace is starting, retry the login in a minute. `agentctl home init` creates a separate, single-account loopback host for development. Skip it when using managed Skydocked Cloud.
 
+## CLI subscriptions on a private Home
+
+A single-account server initialized with `agentctl home init` can opt in with `ORBIT_PRIVATE_HOME_CLI=1` on the daemon. Managed Cloud ignores this setting. Install the supported executables on the server's PATH before starting it. Use a dedicated unprivileged user with a persistent private `AGENTD_HOME`, no personal CLI profiles or API keys, and a trusted HTTPS connection. Every signed-in device can manage and use the accounts, including any existing server sign-ins. Only enable this on a server and devices you control.
+
+In **Settings → Providers → Subscriptions**, choose an installed provider and select **Sign in**. Name the account. Follow the device-code prompt for Codex or Grok, or finish Claude's browser flow and paste the returned code into Skydocked. Select a model from that subscription. If a provider is missing, check its version and PATH as the service user. Installation from the client is disabled.
+
+An added account uses its own server directory. Removing it deletes that local sign-in. It does not cancel a subscription or revoke sessions elsewhere. A pre-existing server account can only be disconnected from Skydocked. To disable new remote CLI account changes, unset the flag and restart the daemon. Remove accounts first if you also want to stop existing Bots from using them.
+
 ## What moves
 
 | Data | Where it lives |

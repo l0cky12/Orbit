@@ -6,7 +6,7 @@ import { useStore } from "../lib/store";
 import { isNative, shell, troubleOf } from "../native/bridge";
 import { memoryService } from "./memories";
 import { announce, toast } from "./overlay-state";
-import { core, onTrouble, savedToDisk, saveNow, uiStorage, useItems, view, withTextBack } from "./session";
+import { core, mode, onTrouble, savedToDisk, saveNow, uiStorage, useItems, useView, view, withTextBack } from "./session";
 
 const nameNow = () => core.snapshot().bots.find(({ id }) => id === CHIEF_OF_STAFF.id)?.name ?? CHIEF_OF_STAFF.name;
 
@@ -15,18 +15,27 @@ function rename(name: string) {
   return saveNow();
 }
 
+/** The title of a session never changes, so agentd gets the name only when the disk has it. */
+export async function nameBot(name: string) {
+  if (!(await rename(name))) throw new Error("Skydocked could not save the name on this computer");
+  if (isNative) await shell.openSession(CHIEF_OF_STAFF.id, name);
+}
+
+/** A name that the user gave the Bot in the meantime stays. */
+export async function takeBack(name: string, before: string) {
+  if (nameNow() === name) await rename(before);
+}
+
 export const interview = createInterview({
   storage: uiStorage,
   written: () => savedToDisk("interview"),
   memory: memoryService,
-  /** The title of a session never changes, so agentd gets the name only when the disk has it. */
   async nameBot(name) {
     const before = nameNow();
     try {
-      if (!(await rename(name))) throw new Error("Skydocked could not save the name on this computer");
-      if (isNative) await shell.openSession(CHIEF_OF_STAFF.id, name);
+      await nameBot(name);
     } catch (error) {
-      await rename(before);
+      await takeBack(name, before);
       throw error;
     }
   },
@@ -53,7 +62,19 @@ const NO_ITEMS: readonly Item[] = [];
 export function useChatItems(botId: string): readonly Item[] {
   const items = useItems(botId);
   const asked = useStore(interview, (state) => (botId === CHIEF_OF_STAFF.id ? state.items : NO_ITEMS));
-  return useMemo(() => (asked.length > 0 ? [...asked, ...items] : items), [asked, items]);
+  const reports = useView(state => state.desktopReports?.[botId]);
+  return useMemo(() => {
+    const chat = asked.length > 0 ? [...asked, ...items] : items;
+    if (mode.kind !== "local" || !reports?.length) return chat;
+    const shown = [...chat];
+    for (const { id, after, task, answer } of reports.toReversed()) {
+      const index = after ? shown.findIndex(item => item.id === after) : asked.length - 1;
+      shown.splice(index + 1, 0,
+        { id: id + "-task", kind: "text", from: "user", md: task, replyable: false },
+        { id, kind: "text", from: "bot", md: answer, replyable: false });
+    }
+    return shown;
+  }, [asked, items, reports]);
 }
 
 export const useQuestion = (botId: string) => useStore(interview, ({ question }) => (botId === CHIEF_OF_STAFF.id ? question : null));

@@ -584,29 +584,57 @@ check("arrow keys move through the accent swatches", async (t) => {
   await t.key("ArrowLeft");
   equal(await t.evaluate(`Orbit.state.prefs.accent`), "Pink", "the accent");
 });
-check("Computer Use reviews the draft locally without posting a message", async (t) => {
+check("Computer Use starts the full desktop from a draft and keeps setup in settings", async (t) => {
   await openDesktop(t, function computerUse() {
     const { invoke } = globalThis.__TAURI_INTERNALS__;
     globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "box_placement") return { defaultBox: null, assignments: [], privateBoxes: [] };
+      if (command === "chat_follow_ups") return { sessionId: "desktop-test", messages: [], paused: false };
       if (command !== "start_computer_use") return invoke(command, args);
       globalThis.review = args;
       return "Computer Use stopped.";
     };
   });
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
   await openPicker(t);
   await press(t, '[data-shelf="anthropic"]');
   await press(t, model("claude-cli:sonnet"));
+  await t.act("composer-menu");
+  await t.see(".composer-menu", "claude-cli / sonnet");
+  await t.see(".composer-menu", "screenshots of all monitors and open app titles");
+  await t.pick("Start Computer Use");
+  await t.see(".setup-mode", "Computer Use · Full desktop");
+  equal(await t.evaluate("!!globalThis.review"), false, "no empty session");
   await t.click("#composer-input");
   await t.type("Open the editor");
-  await t.act("composer-menu");
-  await t.pick("Computer Use");
-  await seesToast(t, "Computer Use stopped.");
-  equal(await t.evaluate("review.draft"), "Open the editor", "reviewed task");
+  await t.key("Enter");
+  await t.see(".msg", "Computer Use stopped.");
+  equal(await t.evaluate("review.chat.sessionId"), "desktop-test", "bound to the local chat");
+  equal(await t.evaluate("review.directDesktop"), true, "hands-free desktop");
+  equal(await t.evaluate("review.draft"), "Open the editor", "unsent task");
   equal(await t.evaluate("review.selection.provider"), "claude-cli", "selected provider");
+  equal(await t.evaluate("review.color"), "#8a42ff", "the first color");
   equal(await t.evaluate("sent"), [], "messages");
   equal(await composer(t), "Open the editor", "unsent draft");
   await t.key(",", { ctrl: true });
   await t.see("dialog", "Open Computer Use");
+  await t.click(`${OPEN_DIALOG} [data-pick="computerUseColor"] [aria-label="Green"]`);
+  await t.evaluate(`[...document.querySelectorAll("dialog button")].find(b => b.textContent === "Open Computer Use").click()`);
+  await t.until("review.directDesktop === false");
+  equal(await t.evaluate("review.color"), "#22b455", "the chosen color");
+});
+check("Computer Use refuses a draft with attachments", async (t) => {
+  await openDesktop(t, keepSaved);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await attachInDesktop(t);
+  await t.click("#composer-input");
+  await t.type("Read the file");
+  await t.act("composer-menu");
+  await t.pick("Start Computer Use");
+  await seesToast(t, "Remove attachments before starting Computer Use.");
+  equal(await composer(t), "Read the file", "draft preserved");
 });
 
 check("the desktop app keeps density and accent after a restart", async (t) => {
@@ -1276,6 +1304,25 @@ check("opening shows a loading state, then the conversation, then its messages",
   await t.see(".msg", "A3 it is");
   await t.gone(".loading");
 }, SLOW);
+check("the startup animation covers the loading state and opens as soon as Skydocked is ready", async (t) => {
+  equal(await t.evaluate(`document.querySelector(".splash-sky").checkVisibility()`), true, "animation while opening");
+  const opened = await t.evaluate(`new Promise((resolve) => new MutationObserver((_, observer) => {
+    if (!document.querySelector("#sidebar")) return;
+    observer.disconnect();
+    resolve(Boolean(document.querySelector("#splash.is-open")));
+  }).observe(document.body, { childList: true, subtree: true }))`);
+  equal(opened, true, "opens in the frame that first shows Skydocked");
+  await t.click("#composer-input");
+  await t.type("Hi");
+  equal(await composer(t), "Hi", "message typed during the animation");
+  await t.gone("#splash");
+}, SLOW);
+check("Quick Chat and the capture mode have no startup animation", async (t) => {
+  for (const query of ["demo&quick=center&slow=800", "demo&point=screen&slow=800", "freeze"]) {
+    await t.open(`${page}?${query}`);
+    equal(await has(t, "#splash"), false, query);
+  }
+});
 check("shortcuts do nothing until Skydocked has opened", async (t) => {
   await t.see('[role="status"]', "Opening Skydocked");
   for (const key of ["n", "k", ","]) await t.key(key, { ctrl: true });
@@ -1577,6 +1624,8 @@ async function openPicker(t) {
   await t.until(`document.querySelector(".picker [data-model], .picker-notice") && !document.querySelector(".picker-models[aria-busy=true]")`);
 }
 async function openProviders(t) {
+  // Settings that just closed stay in the page while they fade, and their buttons would be found first.
+  await t.until(`!document.querySelector("dialog.is-closing")`);
   await t.evaluate(`void Orbit.openSettings("providers")`);
   await t.until(`document.querySelector('.providers[aria-busy="false"] .provider')`);
 }
@@ -1880,7 +1929,7 @@ check("the model picker opens above the composer, takes the focus and closes wit
   await openPicker(t);
   await t.until(`document.activeElement.matches(".picker-search input")`);
   await t.until(`document.querySelector(".picker-menu").getBoundingClientRect().bottom <= document.querySelector(".composer").getBoundingClientRect().top`);
-  equal(await inPicker(t, "shelf"), ["favorites", "openai", "anthropic", "ollama", "gemini", "openrouter", "xai", "opencode"], "the rail");
+  equal(await inPicker(t, "shelf"), ["favorites", "anthropic", "ollama", "gemini", "openrouter"], "the rail, without the providers that have no account");
   await t.key("Escape");
   await t.gone(".picker");
   await t.until(`document.activeElement.matches(".picker-trigger")`);
@@ -1892,30 +1941,34 @@ check("the model picker opens above the composer, takes the focus and closes wit
 check("the picker searches the models of every provider", async (t) => {
   await openPicker(t);
   await t.type("6.2-SOL");
+  await t.see(".picker-notice", "No matching models");
+  await t.evaluate(`document.querySelector(".picker-search input").select()`);
+  await t.type("HAIKU 5");
   await t.until(`document.querySelectorAll(".picker [data-model]").length === 1`);
-  equal(await inPicker(t, "model"), ["codex-cli:gpt-6.2-sol"], "the match");
+  equal(await inPicker(t, "model"), ["claude-cli:claude-haiku-5-5"], "the match");
   await t.key("Enter");
-  await seesChoice(t, "GPT-6.2-Sol, Medium reasoning");
-  await t.see(".picker-notice", "Codex is signed out");
+  await seesChoice(t, "Haiku 5.5, Medium reasoning");
   await t.type(" nothing like it");
   await t.see(".picker-notice", "No matching models");
 });
 
+const saveSignedOutCodex = (t) => t.evaluate(`Orbit.replaceProviders({ ...Orbit.providers.overview, accounts: [
+  ...Orbit.providers.overview.accounts, { provider: "codex-cli", id: "work", label: "Work", isDefault: true, login: null, key: null },
+] })`);
+
 check("the provider rail filters the models and says why a provider has none", async (t) => {
   await openPicker(t);
+  await saveSignedOutCodex(t);
   await press(t, '[data-shelf="openai"]');
   await t.until(`document.querySelectorAll('.picker [data-model^="codex-cli:"]').length === 3`);
   equal((await inPicker(t, "model")).length, 3, "models of the shelf");
   await t.see(".picker-notice", "Codex is signed out");
   await press(t, '[data-shelf="ollama"]');
   await t.until(`document.querySelector('.picker [data-model="ollama:qwen2.5:0.5b"]')`);
-  const reasons = { gemini: "Gemini did not accept the API key.", xai: "Grok is not installed", opencode: "OpenCode is not installed" };
-  for (const [shelf, reason] of Object.entries(reasons)) {
-    await press(t, `[data-shelf="${shelf}"]`);
-    await t.see(".picker-notice", reason);
-    await t.see(".picker-notice", "Open provider settings");
-    equal(await inPicker(t, "model"), [], `models of ${shelf}`);
-  }
+  await press(t, '[data-shelf="gemini"]');
+  await t.see(".picker-notice", "Gemini did not accept the API key.");
+  await t.see(".picker-notice", "Open provider settings");
+  equal(await inPicker(t, "model"), [], "models of gemini");
   await press(t, '[data-action="manage-providers"]');
   await t.see(`${OPEN_DIALOG} h2`, "Providers");
 });
@@ -2045,7 +2098,7 @@ check("arrows move through one pane of the picker and Tab stays inside", async (
   await t.evaluate(`document.querySelector('[data-shelf="favorites"]').focus()`);
   await t.key("ArrowDown");
   await t.key("ArrowDown");
-  equal(await focused(), "anthropic", "the third stop of the rail");
+  equal(await focused(), "ollama", "the third stop of the rail");
   await t.evaluate(`document.querySelector('[data-shelf="favorites"]').focus()`);
   await t.key("Tab", { shift: true });
   await t.until(`document.activeElement.matches(".picker-reasoning button")`);
@@ -3080,7 +3133,7 @@ check("provider accounts keep the Bot pin through a default change and offer a c
   await openProvider(t, "anthropic");
   await press(t, '[aria-label="Set Studio as default"]');
   await t.see(`[data-account="${studio}"]`, "Default");
-  await press(t, '[aria-label="Set Main as default"]');
+  await press(t, '[aria-label="Set Saved key as default"]');
   await t.see('[data-account="primary"]', "Default");
   await cancel(t);
   await openPicker(t);
@@ -3102,7 +3155,7 @@ check("provider accounts stay searchable on a narrow screen with a long list and
     ...Orbit.providers.overview.accounts,
     ...Array.from({ length: 22 }, (_, i) => ({ id: "team" + i, label: "North American operations · Project " + (i+1), isDefault: false, provider: "codex-cli", login: null, key: null })),
   ] })`);
-  await t.see(row("codex-cli"), "23 accounts");
+  await t.see(row("codex-cli"), "22 accounts");
   equal(await t.evaluate(`[...document.querySelectorAll(".account-summary")].every(el => el.lastElementChild.getBoundingClientRect().right <= el.closest(".setting-card").getBoundingClientRect().right)`), true, "chevrons inside the list");
   await openProvider(t, "codex-cli");
   await press(t, '[aria-label="Find an account"]');
@@ -3116,10 +3169,7 @@ check("provider accounts stay searchable on a narrow screen with a long list and
   await t.see(".login-device", "SAMP-LE12");
   equal(await t.evaluate(`document.querySelector(".login-device").getBoundingClientRect().bottom <= document.querySelector(".account-list").getBoundingClientRect().bottom`), true, "device code in view");
   await press(t, ".account-options .pill");
-  await t.see(".login-panel", "cancelled");
-  await press(t, ".remove-account");
-  await press(t, ".account-form [type=submit]");
-  await t.until('document.querySelectorAll("[data-account]").length === 23');
+  await t.until('document.querySelectorAll("[data-account]").length === 22');
 }, { width: 370, height: 820 });
 
 check("the Providers page shows each state of a CLI", async (t) => {
@@ -3132,8 +3182,9 @@ check("the Providers page shows each state of a CLI", async (t) => {
   await t.see(detail("claude-cli"), "4 models");
   await t.see(detail("claude-cli", " .pill.is-quiet"), "Reconnect");
   await openProvider(t, "codex-cli");
-  await t.see(detail("codex-cli"), "Signed out");
-  await t.see(detail("codex-cli", " .pill.is-quiet"), "Sign in");
+  await t.see(detail("codex-cli", " .provider-chip"), "0 accounts");
+  await t.see(detail("codex-cli", " .account-heading .pill"), "Sign in");
+  equal(await has(t, detail("codex-cli", " [data-account]")), false, "an account before any sign-in");
   await openProvider(t, "grok-cli");
   await t.see(detail("grok-cli", " .provider-chip"), "Not installed");
   await t.see(detail("grok-cli"), "Install runs");
@@ -3143,6 +3194,7 @@ check("the Providers page shows each state of a CLI", async (t) => {
   await t.evaluate(`Orbit.replaceProviders({ ...Orbit.providers.overview, cli: Orbit.providers.overview.cli.map((each) => each.provider === "claude-cli" ? { ...each, signedIn: null } : { ...each, path: "/bin/old", problem: "This version is too old.", signedIn: null, models: [] }) })`);
   await openProvider(t, "claude-cli");
   await t.see(detail("claude-cli", " .provider-chip"), "Unknown");
+  await press(t, ".account-name");
   await t.see(detail("claude-cli", " .pill.is-quiet"), "Sign in");
   await openProvider(t, "codex-cli");
   await t.see(detail("codex-cli", " .provider-chip"), "Not usable");
@@ -3192,17 +3244,25 @@ check("signing in to Claude Code takes the pasted code and never keeps it", asyn
 check("signing in to Codex shows a device code and ends by itself", async (t) => {
   await openProviders(t);
   await openProvider(t, "codex-cli");
-  await press(t, detail("codex-cli", " .cli-device"));
+  await press(t, detail("codex-cli", " .account-heading .pill"));
+  await fill(t, "label", "Work");
+  await selectOption(t, "select[name=method]", "device");
+  await press(t, ".account-form [type=submit]");
   await t.see(detail("codex-cli", " .login-device"), "SAMP-LE12");
   equal(await has(t, detail("codex-cli", " .login-code")), false, "a field for a code");
   await t.until(`document.querySelector(${js(detail("codex-cli", " .provider-chip"))}).innerText === "Signed in"`, 9000);
   await t.gone(detail("codex-cli", " .login-panel"));
+  equal(await has(t, ".account-default"), false, "a default label on the only account");
+  await press(t, ".account-back");
+  await t.see(row("codex-cli"), "1 account");
 });
 
 check("a sign-in can be cancelled, and is only polled while the page is open", async (t) => {
   await openProviders(t);
   await openProvider(t, "codex-cli");
-  await press(t, detail("codex-cli", " .pill.is-quiet"));
+  await press(t, detail("codex-cli", " .account-heading .pill"));
+  await fill(t, "label", "Work");
+  await press(t, ".account-form [type=submit]");
   await t.see(detail("codex-cli", " .login-panel"), "Open the sign-in page");
   await press(t, `${OPEN_DIALOG} [data-action="close-dialog"]`);
   await t.gone("dialog[open]");
@@ -3210,17 +3270,17 @@ check("a sign-in can be cancelled, and is only polled while the page is open", a
   await openProviders(t);
   await openProvider(t, "codex-cli");
   await t.see(detail("codex-cli", " .provider-chip"), "Signing in");
-  await press(t, detail("codex-cli", " .pill.is-quiet"));
-  await t.see(detail("codex-cli", " .login-panel"), "Sign-in cancelled.");
-  await t.see(detail("codex-cli", " .provider-chip"), "Signed out");
+  await press(t, detail("codex-cli", " .account-options .pill.is-quiet"));
+  await t.gone(detail("codex-cli", " [data-account]"));
+  await t.see(detail("codex-cli", " .provider-chip"), "0 accounts");
 });
 
 check("the API key rows show what agentd uses and how to set up a key", async (t) => {
   await openProviders(t);
   const rows = await t.evaluate(`[...document.querySelectorAll(".account-directory .provider")].map((el) => [el.dataset.provider, el.querySelector(".account-summary small").innerText])`);
   equal(rows, [
-    ["codex-cli", "Connect"], ["claude-cli", "1 account"], ["grok-cli", "Connect"], ["opencode-cli", "Connect"],
-    ["openai", "Connect"], ["anthropic", "1 account"], ["gemini", "1 account"], ["openrouter", "1 account"], ["xai", "Connect"], ["ollama", "Running"],
+    ["codex-cli", "0 accounts"], ["claude-cli", "1 account"], ["grok-cli", "0 accounts"], ["opencode-cli", "0 accounts"],
+    ["openai", "0 accounts"], ["anthropic", "1 account"], ["gemini", "Check setup"], ["openrouter", "1 account"], ["xai", "0 accounts"], ["ollama", "Running"],
   ], "the provider summaries");
   await openProvider(t, "anthropic");
   await t.see(detail("anthropic"), "Claude Opus 5.6 · Medium");
@@ -3228,9 +3288,62 @@ check("the API key rows show what agentd uses and how to set up a key", async (t
   await t.see(detail("gemini", " .provider-chip"), "Check setup");
   await t.see(detail("gemini"), "Gemini did not accept the API key.");
   await openProvider(t, "xai");
-  await t.see("#setup-xai", "No key is set.");
-  await t.see("#setup-xai", "Save key");
-  await t.evaluate(`Orbit.replaceProviders({ ...Orbit.providers.overview, api: undefined, accounts: [] })`);
+  await t.see(detail("xai", " .provider-chip"), "0 accounts");
+  await t.see(detail("xai", " .account-heading .pill"), "Add API key");
+});
+
+check("every account can be removed, the next one becomes the default, and the provider leaves the picker with the last one", async (t) => {
+  await openProviders(t);
+  await openProvider(t, "claude-cli");
+  await t.see('[data-account="primary"]', "This computer");
+  for (const label of ["Work", "Home"]) {
+    await press(t, ".account-heading .is-solid");
+    await fill(t, "label", label);
+    await press(t, ".account-form [type=submit]");
+    await press(t, ".login-code input");
+    await t.type("good-code");
+    await t.key("Enter");
+    await t.until(`Orbit.providers.overview.accounts.some((each) => each.label === ${js(label)} && !each.isNew)`);
+  }
+  const remove = async (label) => {
+    if (await has(t, '.account-name[aria-expanded="true"]')) await press(t, '.account-name[aria-expanded="true"]');
+    await t.evaluate(`[...document.querySelectorAll(".account-name")].find((el) => el.innerText === ${js(label)}).click()`);
+    await press(t, ".remove-account");
+    await press(t, ".account-form [type=submit]");
+    await t.until(`![...document.querySelectorAll(".account-name")].some((el) => el.innerText === ${js(label)})`);
+  };
+  await remove("This computer");
+  await t.see(detail("claude-cli"), "Use the Claude Code sign-in of this computer");
+  equal(await t.evaluate(`document.querySelector(".account-default").closest("li").querySelector(".account-name").innerText`), "Work", "the next default");
+  await remove("Work");
+  await t.gone(".account-default");
+  await remove("Home");
+  await t.see(detail("claude-cli", " .provider-chip"), "0 accounts");
+  await cancel(t);
+  await openPicker(t);
+  equal(await t.evaluate(`document.querySelectorAll('.picker [data-model^="claude-cli:"]').length`), 0, "models of a provider without an account");
+  await t.key("Escape");
+  await openProviders(t);
+  await openProvider(t, "claude-cli");
+  await t.evaluate(`[...document.querySelectorAll(".account-help button")].at(0).click()`);
+  await t.see('[data-account="primary"]', "This computer");
+});
+
+check("without any provider the picker leads to Providers", async (t) => {
+  await t.evaluate(`Orbit.replaceProviders({ ...Orbit.providers.overview, accounts: [], cli: Orbit.providers.overview.cli.map((cli) => ({ ...cli, signedIn: false })),
+    api: Orbit.providers.overview.api.map((api) => ({ ...api, models: [], key: api.key && { ...api.key, configured: false, source: null } })) })`);
+  await seesChoice(t, "Connect a provider");
+  await openPicker(t);
+  await t.see(".picker-notice", "No providers connected");
+  equal(await has(t, ".picker-rail"), false, "a rail without providers");
+  await press(t, ".picker-notice .pill");
+  await t.see(`${OPEN_DIALOG} h2`, "Providers");
+});
+
+check("an older agentd that reports no accounts keeps its Providers page", async (t) => {
+  await openDesktop(t);
+  await t.key(",", { ctrl: true });
+  await press(t, '[data-page="providers"]');
   await press(t, '[aria-label="Set up xAI"]');
   await t.see("#setup-xai", "XAI_API_KEY");
   await t.see("#setup-xai", "secrets.json");
@@ -3507,7 +3620,7 @@ function freshInstall() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   const openai = (configured) => ({
     provider: "openai", problem: configured ? null : "openai has no API key",
-    key: { name: "OPENAI_API_KEY", configured, source: configured ? "secrets.json" : null, shadowedBy: null },
+    key: { name: "OPENAI_API_KEY", configured, source: configured ? "provider-keys.enc" : null, shadowedBy: null },
     models: [], modelsProblem: null,
   });
   let hasKey = localStorage.getItem("test:key") !== null;
@@ -3602,6 +3715,11 @@ async function withoutProvider(t) {
   await beforeLoad(t, `localStorage.setItem("test:signed-out", "true")`);
   await firstLaunch(t);
 }
+async function openAccounts(t) {
+  await t.see(WIZARD, "Your name");
+  await t.act("onboarding-next");
+  await t.see(WIZARD, "AI accounts");
+}
 async function closeWizard(t) {
   await t.see(WIZARD, "Welcome to Skydocked");
   await t.key("Escape");
@@ -3640,7 +3758,7 @@ const settledWithoutWizard = async (t, what) => {
 check("the desktop app opens the setup wizard until it is closed once", async (t) => {
   await firstLaunch(t);
   await t.see(WIZARD, "Welcome to Skydocked");
-  equal(await t.evaluate(`document.activeElement.innerText`), "Welcome to Skydocked", "focus");
+  equal(await t.evaluate(`document.activeElement.name`), "name", "focus");
   await t.open(installed);
   await t.see(WIZARD, "Welcome to Skydocked");
   await t.key("Escape");
@@ -3762,14 +3880,14 @@ check("saved preferences without saved Bots do not bring the sample Bots back", 
   await settledWithoutWizard(t, "wizard for a known user");
   equal(await listedBots(t), ["chief-of-staff"], "the Bots");
 });
-check("a notice leads to Provider settings until a provider is set up", async (t) => {
+check("a notice leads to setup until a provider is set up", async (t) => {
   await withoutProvider(t);
   await closeWizard(t);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.until(`localStorage.getItem("shell:orbit")`);
   equal(await chosenModel(t), null, "a model that nobody chose");
   await t.act("open-providers");
-  await t.see(`${OPEN_DIALOG} h2, ${OPEN_DIALOG} h3`, "API key providers");
+  await t.see(`${WIZARD} .onboarding-status[data-setup="needed"]`, "Sign in to use it.");
   await t.evaluate(`localStorage.removeItem("test:signed-out")`);
   await t.key("Escape");
   await t.gone("dialog[open]");
@@ -3782,7 +3900,7 @@ check("the notice comes when the user returns to a Skydocked whose CLI signed ou
   await t.wait(300);
   equal(await has(t, NOTICE), false, "notice with a signed-in CLI");
   await t.evaluate(`{ localStorage.setItem("test:signed-out", "true"); window.dispatchEvent(new Event("focus")); }`);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
 });
 check("an answer that the disk refuses goes back to the composer and not to the memory", async (t) => {
   await firstLaunch(t);
@@ -3856,7 +3974,7 @@ check("a new Skydocked in a browser keeps the interview's answers after a reload
   const plain = new URL("/", t.url).href;
   await t.evaluate(`localStorage.clear()`);
   await t.open(plain);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.see(".msg", "What's your name?");
   equal(await has(t, ".msg .msg-actions"), false, "controls on a line of the interview");
   await t.send("Ada Example");
@@ -3879,7 +3997,7 @@ check("a signed-in CLI that lists no model leaves the notice", async (t) => {
   await t.evaluate(`localStorage.setItem("test:no-models", "true")`);
   await firstLaunch(t);
   await closeWizard(t);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
 });
 check("a new Skydocked follows the providers until the user picks a model", async (t) => {
   await t.evaluate(`localStorage.setItem("test:key", "true"); localStorage.setItem("test:signed-out", "true")`);
@@ -3940,7 +4058,7 @@ check("Quick Chat sends to a CLI that signed in after the notice showed", async 
   await t.gone(INTERVIEW);
   await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
   await t.open(`${page}?theme=dark&quick=panel`);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.evaluate(`localStorage.removeItem("test:signed-out")`);
   await sendsWith(t, "Hello", "claude-cli");
   await t.gone(NOTICE);
@@ -3992,7 +4110,7 @@ async function waitsForProviders(t) {
   await beforeLoad(t, `localStorage.setItem("test:signed-out", "true"); (${standInShell})(); (${freshInstall})(); (${chiefChat})();`);
   await t.open(installed);
   await closeWizard(t);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.evaluate(`{ chiefHears("First"); chiefIsDone(); }`);
   await t.see(".msg", "First");
   await t.gone(INTERVIEW);
@@ -4041,7 +4159,7 @@ check("a message without a provider stays in the composer until a provider is se
   await closeWizard(t);
   await t.act("skip-interview");
   await t.gone(INTERVIEW);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.send("Hello");
   await seesToast(t, HELD);
   equal([await t.evaluate("sent"), await composer(t)], [[], "Hello"], "messages that reached agentd, and the composer");
@@ -4074,7 +4192,7 @@ check("every Quick Chat window keeps a message that has no provider", async (t) 
   await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
   for (const layout of ["palette", "panel", "card", "strip"]) {
     await t.open(`${page}?theme=dark&quick=${layout}`);
-    await t.see(NOTICE, "No provider set up");
+    await t.see(NOTICE, "Connect an AI account to get answers");
     await t.send("Hello");
     await seesToast(t, HELD);
     equal([await t.evaluate("sent"), await composer(t)], [[], "Hello"], `messages that reached agentd, and the composer of ${layout}`);
@@ -4084,7 +4202,7 @@ check("every Quick Chat window keeps a message that has no provider", async (t) 
 check("a new Skydocked in a browser gives no simulated reply without a provider", async (t) => {
   await t.evaluate(`localStorage.clear()`);
   await t.open(new URL("/", t.url).href);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.act("skip-interview");
   await t.gone(INTERVIEW);
   await t.send("Hello");
@@ -4126,7 +4244,7 @@ check("coming back to Skydocked looks at the providers again after the first loo
   await closeWizard(t);
   equal(await has(t, NOTICE), false, "notice before anything is known");
   await t.evaluate(`failsOverview = false; window.dispatchEvent(new Event("focus"))`);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
 });
 function quickSwitch() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
@@ -4149,7 +4267,7 @@ check("Quick Chat looks at the providers each time it opens", async (t) => {
   await t.wait(300);
   equal(await has(t, NOTICE), false, "notice with a signed-in CLI");
   await t.evaluate(`{ localStorage.setItem("test:signed-out", "true"); openQuickChat(); }`);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
 });
 check("the notice in Quick Chat leads to the Provider settings of the main window", async (t) => {
   await withoutProvider(t);
@@ -4160,7 +4278,7 @@ check("the notice in Quick Chat leads to the Provider settings of the main windo
   await t.act("open-providers");
   await t.until("globalThis.askedForSettings");
   await t.open(installed);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.until("globalThis.openProviderSettings");
   for (let times = 0; times < 2; times++) {
     await t.evaluate("openProviderSettings()");
@@ -4170,16 +4288,13 @@ check("the notice in Quick Chat leads to the Provider settings of the main windo
 });
 check("the setup wizard connects a signed-in CLI, and the next message uses it", async (t) => {
   await firstLaunch(t);
-  await press(t, `${WIZARD} [data-use="claude-cli"]`);
-  await t.see(`${WIZARD} [data-check="model"]`, "Opus");
-  await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Ready");
-  await t.see(`${WIZARD} [data-check="agentd"] .provider-chip`, "Connected");
-  const windows = await t.evaluate("navigator.userAgent.includes('Windows NT')");
-  await t.see(`${WIZARD} [data-check="sandbox"] .provider-chip`, windows ? "Built in" : "Not reported");
+  await openAccounts(t);
+  await t.see(`${WIZARD} .onboarding-status`, "Ready to chat");
+  await t.see(`${WIZARD} .onboarding-status`, "Opus");
+  await t.see(`${WIZARD} [data-provider="claude-cli"] .provider-chip`, "In use");
   await t.act("onboarding-done");
   await t.gone(WIZARD);
   equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
-  await t.act("skip-interview");
   await t.type("Hello");
   await t.key("Enter");
   await t.until("sent.length === 1");
@@ -4187,22 +4302,22 @@ check("the setup wizard connects a signed-in CLI, and the next message uses it",
 });
 check("the setup wizard saves an API key, uses it and never keeps it", async (t) => {
   await firstLaunch(t);
-  await press(t, `${WIZARD} .onboarding-key summary`);
+  await openAccounts(t);
+  await press(t, `${WIZARD} .onboarding-more:has(input[name="key"]) > summary`);
   await press(t, `${WIZARD} input[name="key"]`);
   await t.type("fake-key-for-tests-only");
   await t.key("Enter");
-  await press(t, `${WIZARD} [data-use="openai"]`);
-  await t.see(`${WIZARD} [data-check="model"]`, "gpt-sample");
-  await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Ready");
+  await t.see(`${WIZARD} .onboarding-status`, "Ready to chat");
+  await t.see(`${WIZARD} .onboarding-status`, "gpt-sample");
   equal(await t.evaluate("savedKeys"), [{ provider: "openai", value: "fake-key-for-tests-only" }], "the saved key");
   equal(await t.evaluate(`JSON.stringify({ ...localStorage }).includes("fake-key") || document.documentElement.innerHTML.includes("fake-key-for-tests-only")`), false, "the key is still here");
 });
 check("the setup wizard says so when no model is ready", async (t) => {
   await withoutProvider(t);
+  await openAccounts(t);
   await t.see(WIZARD, "Use an API key instead");
-  await t.act("onboarding-next");
-  await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Not ready");
-  await t.see(`${WIZARD} [data-check="model"]`, "openai has no API key");
+  await t.see(`${WIZARD} .onboarding-status[data-setup="needed"]`, "Sign in to use it");
+  await t.see(`${WIZARD} [data-action="onboarding-done"]`, "Set up later");
 });
 check("one click opens the offline demo, which answers without agentd and leads back to setup", async (t) => {
   await firstLaunch(t);
@@ -4217,7 +4332,7 @@ check("one click opens the offline demo, which answers without agentd and leads 
   await goes(t, "leave-demo", WIZARD);
   await t.see(WIZARD, "Welcome to Skydocked");
   equal(await has(t, ".demo-bar"), false, "demo after leaving it");
-  equal(JSON.parse(await stored(t, FLAG)).value, true, "completed");
+  equal(JSON.parse(await stored(t, FLAG)).value, false, "whether a look at the demo finished the setup");
 });
 /** Runs after freshInstall. It answers with a report or a failure, keeps the login entry over a reload, and records the clipboard and every request that leaves the page. */
 function desktopSettings() {
@@ -4434,6 +4549,13 @@ function reportShell(enabled, slow, unavailable) {
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
     if (slow && command === "collect_diagnostics") await new Promise((resolve) => { globalThis.finishChecks = resolve; });
     if (command === "bug_reporting_enabled") return enabled;
+    if (command === "problem_report") return "System\nSkydocked: 0.2.0\n\nLog\nmeeting failed step=opening\n";
+    if (command === "debug_logging") return globalThis.debugMode ?? false;
+    if (command === "set_debug_logging") {
+      if (globalThis.refusesDebug) throw "the disk is full";
+      globalThis.debugMode = args.on;
+      return null;
+    }
     if (command === "installed_version") return unavailable ? "" : "0.2.0";
     if (command === "collect_diagnostics" && unavailable) throw { kind: "refused", message: "private path" };
     if (command === "submit_bug_report") {
@@ -4608,6 +4730,38 @@ check("bug report in an unconfigured build offers a manual copy without sending 
   equal(await t.evaluate('clipboard[0].includes("private")'), false, "no private log data");
 });
 
+check("bug report saves the description and the log in one file without posting anything", async (t) => {
+  await openReport(t);
+  await t.evaluate(`URL.createObjectURL = (blob) => { globalThis.savedFile = blob; return "blob:saved"; };
+    HTMLAnchorElement.prototype.click = function () { globalThis.savedName = this.download; }; void 0`);
+  await t.until(`!document.querySelector('[data-action="save-report"]').disabled`);
+  await fill(t, "description", "My reminder never came.");
+  await t.click(".report-file summary");
+  await t.see(".report-file pre", "My reminder never came.");
+  await t.see(".report-file pre", "meeting failed step=opening");
+  await t.act("save-report");
+  await t.until("globalThis.savedFile");
+  const text = await t.evaluate("savedFile.text()");
+  equal(text, "Skydocked problem report\n\nWhat went wrong\nMy reminder never came.\n\nSystem\nSkydocked: 0.2.0\n\nLog\nmeeting failed step=opening\n", "saved text");
+  equal(await t.evaluate("/^skydocked-report-\\d{4}-\\d\\d-\\d\\d\\.txt$/.test(savedName)"), true, "file name");
+  equal(await t.evaluate("reports"), [], "nothing posted");
+});
+
+check("Debug mode turns on without a restart, and goes back when it cannot be saved", async (t) => {
+  await openReport(t);
+  await openDesktopSettings(t);
+  const on = `document.querySelector('[data-toggle="debug"]').getAttribute("aria-checked")`;
+  await t.until(`!document.querySelector('[data-toggle="debug"]').disabled`);
+  equal(await t.evaluate(on), "false", "off at first");
+  await t.click('[data-toggle="debug"]');
+  await t.until("globalThis.debugMode === true");
+  equal(await t.evaluate(on), "true", "on");
+  await t.evaluate("globalThis.refusesDebug = true");
+  await t.click('[data-toggle="debug"]');
+  await seesToast(t, "Debug mode was not changed");
+  equal(await t.evaluate(on), "true", "still on");
+});
+
 async function openComputerView(t, report, agentd) {
   await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(agentd)});`);
   await t.open(installed);
@@ -4659,7 +4813,7 @@ function localVoice() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
   const refuse = (message) => { throw { kind: "refused", message }; };
-  const key = (name, configured) => ({ name, configured, source: configured ? "secrets.json" : null, shadowedBy: null });
+  const key = (name, configured) => ({ name, configured, source: configured ? "provider-keys.enc" : null, shadowedBy: null });
   const provider = (id, model, name) => ({ id, model, key: key(name, false) });
   const voice = {
     installed: [], spoken: "Hello from my microphone", refused: null, held: false, checking: false, crash: null, lost: null,
@@ -5556,6 +5710,7 @@ check("Open at login keeps its position and says why when the entry cannot be ch
 check("the browser preview shows the setup wizard only when the address asks for it", async (t) => {
   await settledWithoutWizard(t, "wizard in the preview");
   await t.open(`${page}?onboarding`);
+  await openAccounts(t);
   await t.see(WIZARD, "Claude Code");
   await t.act("start-demo");
   await t.gone(WIZARD);

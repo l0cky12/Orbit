@@ -70,6 +70,7 @@ test('providers that work come first, and the others say what is missing', () =>
     ['codex-cli', 'Not installed on the computer'],
     ['anthropic', 'No API key on the computer'],
   ]);
+  expect(providerGroups({ ...overview, connected: ['claude-cli'] }).map(({ provider }) => provider)).toEqual(['claude-cli']);
   expect(groups[0]?.models[0]?.efforts).toEqual(['low']);
   expect(selectionText({ provider: 'claude-cli', model: 'opus' }, groups)).toBe('Opus');
   expect(selectionText({ provider: 'ollama', model: 'llama3' }, groups)).toBe('llama3');

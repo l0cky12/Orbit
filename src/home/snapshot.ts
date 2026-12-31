@@ -4,6 +4,7 @@ import { Draft } from '../cards/draft-send/draft.js';
 import { nextAfter } from '../cron.js';
 import type { Db } from '../db.js';
 import type { EventLog } from '../events.js';
+import { fillSources } from '../memories/tables.js';
 import { addRoutes, HttpError, ok, RoutineFields } from '../http.js';
 import type { Secrets } from '../secrets.js';
 import { fold } from '../session.js';
@@ -15,7 +16,9 @@ const tooLarge = () => new HttpError(413, 'This workspace exceeds the 128 MiB mo
 // Only these columns travel. The receiver never takes table names, SQL or a SQLite file from a client.
 const columns = {
   events: 'seq,session_id,kind,body,created_at',
-  memories: 'id,text,session_id,call_id,created_at,category,subject,updated_at,fact_key,scope',
+  memories: 'id,text,session_id,call_id,created_at,category,subject,updated_at,fact_key,scope,applies,share_refused',
+  memory_sources: 'id,memory_id,session_id,call_id,saved_by,kind,official,seq,passage,place,said_at,ends_on,recheck_on,created_at',
+  memory_relations: 'fact_id,other_id,source_id,kind,until,created_at',
   dictionary_words: 'word_key,word',
   cron_jobs: 'id,expression,timezone,prompt,next_run_at,created_at',
   cron_runs: 'job_id,scheduled_for,fired_at,session_id',
@@ -42,11 +45,22 @@ const tables = Object.keys(columns) as Table[];
 /** A Skydocked from before rooms had replies of every Bot does not send these, and refuses them. */
 const roomReplyTables = ['room_lanes', 'room_speakers', 'room_gathers', 'room_reports'] as const satisfies Table[];
 export const hasRoomReplies = (db: Db) => roomReplyTables.some((table) => db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get());
-const Row = z.array(z.union([z.string(), z.int(), z.null()])).max(16);
+/** A Skydocked from before facts had sources sends and takes only these columns of a fact. */
+const PLAIN_FACT = 10;
+const NO_TRACE = [null, 0];
+const traceTables = ['memory_sources', 'memory_relations'] as const satisfies Table[];
+/** What such a Skydocked would lose or get wrong, like a fact for this week that would then hold for good. */
+export const hasTracedFacts = (db: Db) => db.prepare(`SELECT 1 FROM memories WHERE applies IS NOT NULL OR share_refused = 1
+  UNION ALL SELECT 1 FROM memory_sources WHERE (kind IS NOT NULL AND session_id != 'api') OR ends_on IS NOT NULL OR recheck_on IS NOT NULL
+  UNION ALL SELECT 1 FROM memory_relations LIMIT 1`).get() !== undefined;
+const withTrace = (rows: unknown) => (Array.isArray(rows) ? rows.map((row: unknown) => (Array.isArray(row) && row.length === PLAIN_FACT ? [...(row as unknown[]), ...NO_TRACE] : row)) : rows);
+const Row = z.array(z.union([z.string(), z.int(), z.null()])).max(24);
 type Row = z.infer<typeof Row>;
 const MessageBody = z.looseObject({ content: z.array(z.looseObject({ type: z.enum(['text', 'tool_use', 'thinking', 'redacted_thinking']) })) });
 const Rows = z.preprocess(
-  (rows) => (typeof rows === 'object' && rows !== null ? { ...Object.fromEntries(roomReplyTables.map((table) => [table, []])), ...rows } : rows),
+  (rows) => (typeof rows === 'object' && rows !== null
+    ? { ...Object.fromEntries([...roomReplyTables, ...traceTables].map((table) => [table, []])), ...rows, ...('memories' in rows && { memories: withTrace(rows.memories) }) }
+    : rows),
   z.record(z.enum(tables), z.array(Row)),
 );
 const Transfer = z.strictObject({ operationId: z.uuid(), accountId: z.uuid() });
@@ -113,7 +127,7 @@ function cleanRow(secrets: Secrets, table: Table, row: Row): Row {
   return secrets.redactDeep(row);
 }
 
-export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Transfer>, supported: { changeAlerts?: boolean | undefined; roomReplies?: boolean | undefined }): string {
+export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Transfer>, supported: { changeAlerts?: boolean | undefined; roomReplies?: boolean | undefined; memorySources?: boolean | undefined }): string {
   const { db, secrets, profile } = storage;
   assertIdle(storage);
   if (local.forgotten.length || local.forgottenRoutines.length) throw new HttpError(409, 'Wait for Skydocked to finish removing old Bots and routines, then try again.');
@@ -127,6 +141,8 @@ export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Tr
   if (Object.keys(local.byBot).some((id) => !botIds.has(id))) throw new HttpError(409, 'The Bot list changed. Reopen Skydocked before moving.');
   const retired = retiredChats(db, new Set(bots.flatMap(({ sessionId }) => sessionId ?? [])));
   const rows = Rows.parse(Object.fromEntries(tables.map((table) => [table, []])));
+  const moved = new Set<string | number | null>();
+  const sessionOf = db.prepare<[string | number | null], string>('SELECT session_id FROM events WHERE seq = ?').pluck();
   let bytes = 0;
   for (const table of tables) {
     const fields = columns[table].split(',');
@@ -135,6 +151,13 @@ export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Tr
     for (const raw of query.iterate() as Iterable<Row>) {
       if (table === 'memories') {
         if (raw[9] != null && !botIds.has(String(raw[9]))) continue;
+        moved.add(raw[0] ?? null);
+      } else if (table === 'memory_sources') {
+        // The source stays with its fact when its chat stays behind. A number without its message could later name another one.
+        if (!moved.has(raw[1] ?? null)) continue;
+        if (raw[7] != null && retired.has(sessionOf.get(raw[7]) ?? '')) raw[7] = null;
+      } else if (table === 'memory_relations') {
+        if (!moved.has(raw[0] ?? null) || !moved.has(raw[1] ?? null)) continue;
       } else if (session >= 0 && retired.has(String(raw[session]))) continue;
       const row = cleanRow(secrets, table, raw);
       bytes += Buffer.byteLength(JSON.stringify(row));
@@ -151,7 +174,12 @@ export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Tr
     version: 1, ...transfer, bots: secrets.redactDeep(bots), botByRoutine, rows, ...(changeAlerts.length > 0 && { changeAlerts }),
     ...(restrictedRoutines.length > 0 && { restrictedRoutines }),
   };
-  const text = JSON.stringify(supported.roomReplies ? payload : { ...payload, rows: Object.fromEntries(Object.entries(rows).filter(([table]) => !roomReplyTables.some((name) => name === table))) });
+  const unknown = new Set<string>([...(supported.roomReplies ? [] : roomReplyTables), ...(supported.memorySources ? [] : traceTables)]);
+  const sent = {
+    ...Object.fromEntries(Object.entries(rows).filter(([table]) => !unknown.has(table))),
+    ...(!supported.memorySources && { memories: rows.memories.map((row) => row.slice(0, PLAIN_FACT)) }),
+  };
+  const text = JSON.stringify({ ...payload, rows: sent });
   if (Buffer.byteLength(text) > MAX_BYTES) throw tooLarge();
   return text;
 }
@@ -167,7 +195,7 @@ function checkHistory({ db, log }: Storage) {
   }
   const invalid = db.prepare(`
     SELECT 1 FROM events WHERE seq <= 0 OR json_extract(body, '$.kind') IS NOT kind
-      OR kind NOT IN ('chat_pending', 'chat_cancel', 'review_started', 'model_deferred', 'session_created', 'segment_started', 'turn_started', 'turn_steered', 'assistant_message', 'tool_call',
+      OR kind NOT IN ('chat_pending', 'chat_cancel', 'review_started', 'model_deferred', 'limit_reached', 'session_created', 'segment_started', 'turn_started', 'turn_steered', 'assistant_message', 'tool_call',
         'waiting_approval', 'approval_decided', 'tool_started', 'tool_result', 'request_rejected', 'turn_ended', 'call_ended', 'call_task', 'call_result', 'call_report', 'call_closed')
     UNION ALL SELECT 1 FROM chat_tasks t WHERE NOT EXISTS (
       SELECT 1 FROM events p WHERE p.session_id=t.parent AND p.kind='session_created'
@@ -211,6 +239,7 @@ function install(storage: Storage, incoming: Snapshot) {
     const insert = db.prepare(`INSERT INTO ${table} (${names}) VALUES (${names.split(',').map(() => '?').join(',')})`);
     for (const row of incoming.rows[table]) insert.run(...cleanRow(secrets, table, row));
   }
+  fillSources(db);
   checkHistory(storage);
   const enableAlerts = db.prepare('INSERT INTO routine_alerts (routine_id) VALUES (?)');
   for (const id of new Set(incoming.changeAlerts)) enableAlerts.run(id);
@@ -255,7 +284,7 @@ export function addImportRoutes(server: Server, storage: Storage, accountId: str
   });
   addRoutes(server, [
     // An older version refuses to move chats with Google data unless it finds googleSessions here.
-    ['GET', '/v1/home/import-capabilities', () => ok({ changeAlerts: true, restrictedRoutines: true, googleSessions: true, roomReplies: true, roomModes: true })],
+    ['GET', '/v1/home/import-capabilities', () => ok({ changeAlerts: true, restrictedRoutines: true, googleSessions: true, roomReplies: true, roomModes: true, memorySources: true })],
     ['POST', '/v1/home/import', async (request) => {
       const incoming = await request.body(Snapshot, MAX_BYTES);
       await request.canStoreText();

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
+import { loadConfig, loadCredentials } from '@anthropic-ai/sdk/core/credentials';
 import { ANTHROPIC_KEY_NAME, noKey, type FoundKey } from './api-keys.js';
-import { isToolUse, objectInput, RequestRejected, type AssistantBlock, type ImageBlock, type Message, type ModelReply, type ModelListener, type ModelRequest, type Provider, type StopReason, type UserBlock } from './provider.js';
+import { AccessRefused, isToolUse, objectInput, RequestRejected, type AssistantBlock, type ImageBlock, type Message, type ModelReply, type ModelListener, type ModelRequest, type Provider, type StopReason, type UserBlock } from './provider.js';
 import { publicEffort, type ListedModel } from './selection.js';
 
 const MAX_OUTPUT_TOKENS = 64_000;
@@ -39,8 +40,8 @@ const toWire = (messages: Message[]) =>
 
 function failureFrom(error: unknown, keyName = ANTHROPIC_KEY_NAME): unknown {
   if (error instanceof Anthropic.APIError && REJECTED_STATUSES.includes(error.status)) return new RequestRejected(error.message);
-  if (error instanceof Anthropic.AuthenticationError) return new Error(`anthropic rejected its API key: check ${keyName}`);
-  if (error instanceof Anthropic.CredentialsError && error.cause === undefined) return new Error(noKey('anthropic', ANTHROPIC_KEY_NAME));
+  if (error instanceof Anthropic.AuthenticationError) return new AccessRefused('api_key', `anthropic rejected its API key: check ${keyName}`);
+  if (error instanceof Anthropic.CredentialsError && error.cause === undefined) return noKey('anthropic', ANTHROPIC_KEY_NAME);
   return error;
 }
 
@@ -49,12 +50,24 @@ const createClient = (baseURL: string | undefined, key: FoundKey | undefined) =>
     logLevel: 'off',
     fetchOptions: { redirect: 'manual' },
     ...(baseURL !== undefined && { baseURL }),
-    ...(key?.source === 'secrets.json' && {
+    ...(key && key.source !== 'environment' && {
       apiKey: key.value,
       // The SDK applies ANTHROPIC_CUSTOM_HEADERS after authentication. Keep the primary account's credentials out of saved accounts.
       defaultHeaders: [['x-api-key', null], ['authorization', `Bearer ${key.value}`]],
     }),
   });
+
+/** The SDK also takes the sign-in of `ant auth login`, a federated identity or an `Authorization` header, none of which is a named key. */
+export async function hasAnthropicProfile(): Promise<boolean> {
+  if (/^[ \t]*authorization[ \t]*:[ \t]*\S/im.test(process.env.ANTHROPIC_CUSTOM_HEADERS ?? '')) return true;
+  try {
+    const config = await loadConfig();
+    return config !== null && (config.authentication.type !== 'user_oauth' || (await loadCredentials()) !== null);
+  } catch {
+    // There is a profile, and the turn can say what is wrong with it.
+    return true;
+  }
+}
 
 function effortsOf({ capabilities }: Anthropic.ModelInfo): ListedModel['efforts'] {
   const levels = capabilities?.effort.supported ? Object.entries(capabilities.effort) : [];

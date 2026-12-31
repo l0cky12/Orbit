@@ -295,7 +295,7 @@ pub async fn toggle<R: Runtime>(app: AppHandle<R>) {
         None => open(&app).await,
     };
     if let Err(error) = done {
-        eprintln!("orbit: {error}");
+        crate::journal::error("Point and Chat failed", &error);
     }
 }
 

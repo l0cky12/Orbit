@@ -21,7 +21,7 @@ interface Updates {
 
 export type UpdateService = Pick<Shell, "installedVersion" | "checkForUpdate" | "installUpdate" | "cachedUpdate" | "downloadUpdate">;
 
-const TROUBLES = ["unconfigured", "unpublished", "offline", "signature", "changed", "failed"] as const satisfies readonly UpdateTrouble[];
+const TROUBLES = ["unconfigured", "unpublished", "offline", "signature", "busy", "changed", "failed"] as const satisfies readonly UpdateTrouble[];
 
 export function explain({ kind, message }: UpdateProblem, channel: ReleaseChannel): string {
   switch (kind) {
@@ -33,6 +33,8 @@ export function explain({ kind, message }: UpdateProblem, channel: ReleaseChanne
       return "Skydocked cannot reach the release server. Check your connection and try again.";
     case "signature":
       return "The update was refused because its signature did not verify. Nothing was installed.";
+    case "busy":
+      return "A Bot is still working or in a call, so Skydocked did not restart. The update stays ready. Try again when the Bot is done.";
     case "changed":
       return "The release changed after you checked. Check again to see the new one.";
     case "failed":
@@ -150,8 +152,10 @@ export function createUpdates({ service, storage, onTrouble, troubleOf, staged =
         });
       } catch (error) {
         if (request === latest) {
-          pending = null;
-          restored = false;
+          if (problemOf(error).kind !== "busy") {
+            pending = null;
+            restored = false;
+          }
           fail(error);
         }
       }

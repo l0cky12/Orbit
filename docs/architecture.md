@@ -67,7 +67,8 @@ The simulation in `scripts/simulate.js` produces the same items that a real agen
 
 The app in `app/` is the approved prototype as React components in TypeScript.
 It keeps the prototype's style sheets, class names, and `data-` attributes, so the same checks run against both.
-Vite builds it into one file, `app/dist/index.html`, which opens from disk like the prototype. The Windows app gets separate files instead (`ORBIT_PAGE_FILES=1`), because its window then shows the page sooner.
+Vite builds it into one file, `app/dist/index.html`, which opens from disk like the prototype. The desktop app gets separate files instead (`ORBIT_PAGE_FILES=1`), because its window then shows the page sooner.
+The startup animation is plain HTML and CSS in `app/index.html` and `app/src/styles/splash.css`, so it shows before any script has run. `app/src/ui/splash.ts` opens it once Skydocked can be used. It must never delay that.
 In a browser the Bots are simulated, and the app makes no network requests unless the address has the `agentd` option.
 
 | Folder in `app/src/` | Contents |
@@ -238,9 +239,18 @@ Before it saves an answer, the interview reads the document again. When another 
 When another tab is still saving an answer to the same question, that answer settles the question, even if the user skips it here.
 The user can skip one question or the whole interview. The first real message to the Chief of Staff, for example from Quick Chat, ends the interview. An answer that is on its way when the interview ends or is skipped is still saved, and the next launch asks nothing more. Until it is saved, a message to the Chief of Staff stays in the composer of the main window. A Skydocked that already has saved data is never interviewed.
 
-`components/onboarding/SetupBars.tsx` shows "No provider set up" above the composer while no provider can answer, with a button that opens the Provider settings. Quick Chat shows the same notice, and its button opens the Provider settings in the main window.
+A new user first sees a page about themselves and their Bot: a name, a name for the Bot, its look, and topics to get help with. Every answer is optional. These two names are the questions of the interview, so the interview starts only when the user closes setup before giving an answer or choosing Continue.
+`core/introduction.ts` keeps the answers in a document under the key `introduction`, because setup can be closed before `agentd` has started. When setup closes, the Bot gets its name and look, and that list goes to the disk before the document says `given`. A crash before that makes the next launch do it again. After it, each name stays in the document until `agentd` has it. A name that `agentd` refuses is taken back and the user is told, and a name that the user gave the Bot in the meantime stays. The topics choose the ideas for the first message in `topics.ts`. They do not go to the memory. Someone who opens setup again, or who uses Skydocked Home, does not see this page.
+`Host.tsx` shows the user's Bot at the top of setup. `moodOf` turns the state of setup into what the Bot does, and only `ready` makes it celebrate. The motion is in `onboarding.css`. It changes only `transform`, `opacity` and colors, and it is off with reduced motion.
+
+The page with the AI accounts follows. `setupOf` in `components/onboarding/setup.ts` turns the state of `agentd`, the latest look at the providers and the chosen model into one `Setup` value, and only `ready` looks like success. A saved key that its provider refused counts as not confirmed. The wizard opens at each start until the user closes it. A look at the offline demo does not count as closing it. Settings, General opens it again.
+`checkCommands` in the same file finds out whether Bots can run commands. `GET /v1/tools` leaves out `run_command` when the sandbox test failed, and the diagnostics have the reason. The result never changes `Setup`, because chat works without commands.
+The first words in the chat come when the wizard closes, so a screen reader does not speak a question that the wizard covers. While a question is open, the composer names the expected answer. `Starters.tsx` offers first messages. It writes one in the composer and skips the interview, but it never sends one.
+
+`components/onboarding/SetupBars.tsx` shows "Connect an AI account to get answers" above the composer while no provider can answer, with a button that opens the wizard. Quick Chat shows the same notice, and its button opens the Provider settings in the main window.
 A signed-in CLI that lists a model counts. A CLI that does not say whether it is signed in counts only when the next message goes to it. An API provider with a key, or a local server that needs none, counts when it lists a model or gets the next message. A rejected key and a server that is off list no model.
-A new Skydocked picks its model by itself: the configured model when its provider is ready, or else the first model of a signed-in CLI, or else the first model of an API provider. It never picks a provider that is not ready, and it picks a model that is turned off only when no other one is left.
+A new Skydocked picks its provider by itself: the one that the user set up, or else the configured one when it is ready, or else a signed-in CLI, or else an API provider. The first provider that answers is kept in `setUp` in the preferences, so another one takes over only when the user chooses **Use**.
+Within that provider, `core/providers/defaults.ts` picks the model and the effort. It is one table by provider, with a list for small plans and one for large plans, and the first model of the list that the account offers wins. The order for Claude comes from [measurements](#model-defaults). `fitsPlan` in the preferences marks a Skydocked that picks this way. One from before it keeps the first model of its provider. It never picks a provider that is not ready, and it picks a model that is turned off only when no other one is left.
 A Bot's own model comes before the one that Skydocked picks. A model that the user picks in the chat bar comes before both.
 `picksModel` in the preferences marks such a Skydocked. The pick itself is not saved. `ui/models.ts` works it out from the latest look at the providers, so the picker, the notice and every message agree in each window.
 A message that has no ready provider makes Skydocked look at the providers once more before it sends. When there is still none, Skydocked sends nothing, says so, and keeps the text in the composer. Point & Chat follows the same rule. When that look fails, Skydocked cannot tell, so it sends the message. A user who picks a model by hand can always send.
@@ -271,11 +281,24 @@ In local mode, the shell reads `endpoint.json` and `token` from the home of `age
 If an `agentd` already answers, the shell uses it and leaves it running when Skydocked quits.
 If none answers, the shell starts one, and stops it when Skydocked quits.
 Linux also stops that daemon if Skydocked crashes or is killed, because the shell asks for a parent-death signal.
-The daemon writes its messages to `agentd.log` in the data folder of the app, and each start empties that file.
+The daemon and the desktop app write a log to the `logs` folder in the home of `agentd`. In Skydocked Home, the app uses `logs` in its data folder.
+`agentd.log` in the data folder of the app has only the standard error of the daemon, up to about 1 MB of log lines. Each start empties it, and the shell reads its last line to say why a daemon ended.
 A daemon that ends too early is started again after a delay that grows with each failure.
 
 The shell starts the program in `ORBIT_AGENTD`, or else the `agentd` on the `PATH`.
 A debug build with neither starts `dist/main.js` from the repository.
+
+### The log
+
+`src/journal.ts` writes the files of the daemon and `src-tauri/src/journal.rs` those of the app. Each writer has its own files, so no two processes share one. A line goes to the disk at once, so it survives a crash.
+
+- **Files**: `<service or app>-<normal or debug>-<time of the first line>.jsonl`. A file holds one day or 2 MB (1 MB for the app), whichever comes first. The oldest files go first, at 20 MB for the daemon and 4 MB (5 MB for debug lines) for the app. No file stays longer than 30 days.
+- **Debug mode**: the file `debug-on` in the folder. Both writers look for it, so the switch needs no restart and works while the daemon is stopped.
+- **Fields**: a line can have only the fields in `src/log-fields.ts`. The type checker refuses other fields and messages that are not fixed text, and the writer drops them.
+- **Text of an error**: only the words in `src/log-words.json` stay. All others become `…`. Add a word there if an error of Skydocked is hard to read, and never one that can be a name.
+- **Attempts**: `startAttempt` in `src/logger.ts` gives the lines of one meeting, call, model request or tool the same `attempt` id.
+
+`test/log-diagnosis.test.ts` breaks one feature at a time and checks that the log names the cause and holds no private words.
 
 ### Saved data in the desktop app
 
@@ -362,7 +385,7 @@ The answer stays on the computer and includes whether the offline voice runtime 
 The speed and memory numbers are estimates.
 
 `src/speech.ts` holds the address, the model, and the answer format of each cloud provider. The routes are `/v1/speech-providers` and `/v1/transcriptions`.
-The keys are `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, `OPENAI_API_KEY`, and `XAI_API_KEY`, in `secrets.json` or in the environment of `agentd`. OpenAI and xAI use the same key as their chat models. `agentd` never gives a key back to the shell or the page.
+The keys are `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, `OPENAI_API_KEY`, and `XAI_API_KEY`, in `provider-keys.enc` or in the environment of `agentd`. OpenAI and xAI use the same key as their chat models. `agentd` never gives a key back to the shell or the page.
 
 `whisper-cli` gives no text when it reads from a pipe, and `sherpa-onnx-offline` takes only file names. The worker reads sound from a pipe. For the two command-line programs the shell passes the sound as a temporary file without a name, which is gone when the program ends.
 Models lose their way in long recordings, so sherpa-onnx gets a recording in pieces of up to 28 seconds, cut at the pauses.
@@ -459,6 +482,54 @@ Without a known model, `agentd` sends the effort only if every listed model supp
 `agentd` starts the sign-in of the program and reports its state, its link and its device code.
 Only `https` links to the domains of the service are reported, and other output is dropped.
 One sign-in runs for each program at a time. It ends after 15 minutes, on cancel, and when `agentd` stops.
+
+### Plans
+
+`GET /v1/providers` says which plan an account has, in the provider's own word. No request here reaches a model.
+
+| Program | Where the plan comes from |
+| --- | --- |
+| Claude Code | `account` in the reply to `initialize`, which also lists the models |
+| Codex | `account/read` of `codex app-server`. Codex leaves when its input ends, so the input stays open until the answer is there |
+| Grok | `_x.ai/billing` over `grok agent stdio`. `grok usage` does not tell it |
+| OpenCode | It has no plan to read |
+
+agentd keeps a plan for ten minutes, and asks again after a sign-in. When a program pays with an API key, `usesApiKey` is true and there is no plan.
+The desktop asks the user for the plan only when the provider does not tell it and the answer would change the model.
+
+### Model defaults
+
+`scripts/model-defaults` measures which model a Bot should start with. It runs 35 tasks through a real `agentd` with a stand-in calendar, and a check reads the calendar, the files and the replies. No model grades anything.
+
+```sh
+npm run build
+node scripts/model-defaults/evaluate.mjs claude-cli claude-haiku-5-5 high holdout 2
+node scripts/model-defaults/summary.mjs fails
+```
+
+This uses your own account, and stops at 20 US dollars. Set `EVAL_LIMIT_USD` for another limit.
+After a new measurement, change the lists in `app/src/core/providers/defaults.ts` and the date above them.
+
+### Install
+
+The CLIs come from npm. On a computer without npm, `src/npm.ts` downloads one version of it, checks its SHA-512, and runs it with the Node that comes with Skydocked.
+
+## Local AI
+
+`src/local-ai/` sets up Ollama, and its routes start with `/v1/local-ai`.
+
+| File | Contents |
+| --- | --- |
+| `computer.ts` | The memory, the graphics cards and the free disk space |
+| `choose.ts` | Which models fit, and when one is quick enough |
+| `program.ts` | One version of Ollama from GitHub, checked with SHA-256 and kept in the home folder of `agentd`. An Ollama that the user installed comes first |
+| `ollama.ts` | The requests to the Ollama server on this computer |
+| `setup.ts` | The steps, their progress, and what is undone after a failure |
+
+agentd reads the models that Ollama recommends from ollama.com, with the video memory that each one needs. It does not ask the Ollama server, which gives an old list until it has reached ollama.com itself. Skydocked tries the largest one that fits. Without a graphics card it tries only the smallest one, and warns first.
+A Bot sends about 18,500 tokens with its first message, and Ollama gives a model 4,096 on most computers and drops the rest without a word. So a model that Skydocked set up answers through `LocalModel`, which asks for enough context and forbids Ollama to cut the prompt. `local-ai.json` in the home folder names that model.
+A model that the user installed runs with the settings of their Ollama. When Ollama refuses a prompt as longer than the context, that model answers through `LocalModel` too, until agentd restarts.
+A model is used only after it has called a tool correctly, writes at least 8 tokens in a second, and can read a first message within 90 seconds. Otherwise the next smaller one gets a try, and what Skydocked downloaded for the last one is deleted.
 
 ## Teammates, rooms and background workers
 

@@ -30,7 +30,7 @@ export function makeClockRig() {
     builtInTools({ config, workspace, secrets, memory, skills, availableSkills: skills }),
     new McpServers({ config, secrets, log: logger, wasApproved: () => false }),
   );
-  const engine = new Engine({ log, tools, memory, skills, secrets, providers: { configured: 'fake', resolve: () => provider, reviewerFor: (selection) => selection }, attachments: new Attachments(workspace), limits: config, logger });
+  const engine = new Engine({ log, tools, memory, skills, secrets, providers: { configured: 'fake', resolve: () => provider, isFree: () => true, standIn: () => provider, reviewerFor: (selection) => selection }, attachments: new Attachments(workspace), limits: config, logger });
   onFileFinished(async () => {
     await engine.stop();
     db.close();

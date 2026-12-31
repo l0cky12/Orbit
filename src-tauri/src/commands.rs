@@ -34,7 +34,7 @@ use crate::{
     pages::{Format, Page, PageFile, Share, Theme},
     point_and_chat::{self, Question, Region},
     policies::{HistoryFormat, Rule, ToolRule},
-    providers::{AccountAnswer, ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
+    providers::{AccountAnswer, ApiProvider, Cli, Install, LocalAi, LocalAiRun, Login, LoginMethod, Overview, Selection},
     reports::{self, IssueStatus, Sent},
     routine_suggestions::{ReadAccess, Settings as SuggestionSettings, Suggested, SuggestionDraft},
     routines::{Listing, RoutineChange, Run, Schedule},
@@ -109,6 +109,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         create_routine,
         create_suggested_routine,
         create_skill,
+        debug_logging,
         decide,
         decide_run,
         delete_cloud_token,
@@ -177,12 +178,15 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         load_documents,
         load_pulled_skill,
         load_skill,
+        log_event,
         login_status,
         looking_at,
+        make_memory_private,
         meeting,
         multi_agent,
         mute_voice_call,
         prepare_voice_call,
+        problem_report,
         release_voice_call,
         notify,
         open_main,
@@ -201,6 +205,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         remove_dictionary_word,
         remove_document,
         remove_google_account,
+        undo_share,
         uninstall_google_app,
         remove_kokoro,
         remove_slack_trigger,
@@ -231,6 +236,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         claim_reminders,
         set_routine_suggestion_settings,
         rename_google_account,
+        set_debug_logging,
         set_google_default,
         set_obsidian_skills,
         set_open_at_login,
@@ -246,6 +252,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         start_box,
         start_cloud_box,
         start_computer_use,
+        open_user_browser,
         start_connector_login,
         start_dictation,
         start_google_login,
@@ -264,6 +271,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         synthesize_speech,
         test_trigger,
         test_vault_key,
+        trace_memories,
         trigger_events,
         suggest_routine,
         update_connector,
@@ -279,14 +287,19 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         take_call_turn,
         end_voice_call,
         call_report,
+        cancel_local_ai,
         check_box_host,
         connect_bot_screen,
         discover_box_hosts,
         follow_voice_call,
+        local_ai,
         provision_box,
         set_default_box,
+        set_up_local_ai,
         stream_speech,
         weekly_usage,
+        usage_limits,
+        change_usage_limits,
     ]
 }
 
@@ -460,7 +473,10 @@ client_commands! {
     test_trigger(schedule: Schedule, routine_id: Option<String>) -> Answer<Vec<TestResult>> =>
         test_trigger(&schedule, routine_id.as_deref());
     list_memories(query: String) -> Answer<Vec<Memory>> => memories(&query);
-    add_memory(memory: NewMemory) -> Answer<Memory> => add_memory(&memory);
+    add_memory(memory: NewMemory, is_import: bool) -> Answer<Memory> => add_memory(&memory, is_import);
+    trace_memories() -> Answer<Value> => trace_memories();
+    make_memory_private(memory_id: u64) -> Answer => make_memory_private(memory_id);
+    undo_share(bot_id: String, call_id: String) -> Answer<Memory> => undo_share(&bot_id, &call_id);
     delete_memory(memory_id: u64) -> Answer => delete_memory(memory_id);
     list_dictionary() -> Answer<Vec<String>> => dictionary();
     add_dictionary_words(words: Vec<String>) -> Answer<Vec<String>> => add_words(&words);
@@ -624,6 +640,8 @@ async fn chat_follow_ups(
 
 client_commands! {
     weekly_usage(start: String, end: String) -> Answer<Value> => weekly_usage(&start, &end);
+    usage_limits() -> Answer<Value> => usage_limits();
+    change_usage_limits(change: Value) -> Answer<Value> => change_usage_limits(change);
     provider_account(provider: String, action: Value) -> Answer<AccountAnswer> => provider_account(&provider, action);
     provider_overview(configured_only: bool) -> Answer<Overview> => providers(configured_only);
     save_provider_key(provider: String, value: String) -> Answer<ApiProvider> => save_key(&provider, &value);
@@ -742,6 +760,9 @@ client_commands! {
     start_login(provider: Cli, method: LoginMethod) -> Answer<Option<Login>> => start_login(provider, method);
     submit_login_code(provider: Cli, code: String) -> Answer<Option<Login>> => submit_login_code(provider, &code);
     cancel_login(provider: Cli) -> Answer<Option<Login>> => cancel_login(provider);
+    local_ai() -> Answer<LocalAi> => local_ai();
+    set_up_local_ai(cloud: bool) -> Answer<LocalAiRun> => set_up_local_ai(cloud);
+    cancel_local_ai() -> Answer<LocalAiRun> => cancel_local_ai();
     install_status(provider: Cli) -> Answer<Option<Install>> => install(provider);
     start_install(provider: Cli) -> Answer<Option<Install>> => start_install(provider);
     cancel_install(provider: Cli) -> Answer<Option<Install>> => cancel_install(provider);
@@ -752,7 +773,37 @@ async fn collect_diagnostics(shell: State<'_, Shell>, connection: State<'_, Arc<
     let local =
         connection.local_daemon.as_ref().ok_or_else(|| ApiError::Refused("Local diagnostics are unavailable in Skydocked Home.".into()))?;
     let launch = shell.launch.as_ref().ok_or_else(|| ApiError::Unreachable("agentd was not found on this computer".to_owned()))?;
-    launch.diagnostics(local, &connection.data.join("agentd.log")).await
+    launch.diagnostics(local, None).await
+}
+
+/// The text that the user can read and save. The log also comes along when agentd cannot run.
+#[tauri::command]
+async fn problem_report(shell: State<'_, Shell>, connection: State<'_, Arc<Connection>>) -> Answer<String> {
+    let logs = connection.logs();
+    if let (Some(local), Some(launch)) = (&connection.local_daemon, &shell.launch) {
+        match launch.problem_report(local, &logs).await {
+            // agentd has a version of its own.
+            Ok(report) => return Ok(report.replacen("System\n", concat!("System\nSkydocked: ", env!("CARGO_PKG_VERSION"), "\n"), 1)),
+            Err(error) => crate::journal::error("agentd could not write a problem report", &format!("{error:?}")),
+        }
+    }
+    let system = format!("System\nSkydocked: {}\nSystem: {}, {}\n\nLog", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+    Ok(format!("{system}\n{}\n", crate::journal::recent(&logs, 2 * 1024 * 1024)))
+}
+
+#[tauri::command(async)]
+fn log_event(event: crate::journal::WindowEvent) {
+    crate::journal::write_window(&event);
+}
+
+#[tauri::command]
+fn debug_logging() -> bool {
+    crate::journal::get().is_some_and(crate::journal::Journal::is_debug)
+}
+
+#[tauri::command]
+fn set_debug_logging(on: bool) -> Result<(), String> {
+    crate::journal::get().map_or(Ok(()), |journal| journal.set_debug(on)).map_err(|error| error.to_string())
 }
 
 client_commands! {
@@ -832,9 +883,29 @@ async fn captured_picture(shell: State<'_, Shell>) -> Answer<Response> {
     shell.point_and_chat.take_picture().map(Response::new)
 }
 
+/// Opens a page as a clicked link does. It reads nothing from the screen and sends no input.
 #[tauri::command]
-async fn start_computer_use(shell: State<'_, Shell>, draft: String, selection: Selection) -> Answer<String> {
-    crate::computer_use::start(&shell.client, draft, selection).await
+async fn open_user_browser(window: WebviewWindow, page: crate::user_browser::Page) -> Answer<String> {
+    let url = page.url.ok_or_else(|| ApiError::Refused("Name a page to open.".into()))?;
+    if window.label() != crate::windows::MAIN {
+        return Err(ApiError::Refused("Open pages from the main window.".into()));
+    }
+    let browser = crate::user_browser::find(page.name)?;
+    browser.open(&url)?;
+    Ok(browser.name)
+}
+
+#[tauri::command]
+async fn start_computer_use(
+    shell: State<'_, Shell>,
+    window: WebviewWindow,
+    draft: String,
+    selection: Selection,
+    direct_desktop: bool,
+    chat: Option<crate::computer_use::ChatTask>,
+    color: String,
+) -> Answer<String> {
+    crate::computer_use::start(&shell.client, &window, draft, selection, direct_desktop, chat, color).await
 }
 
 #[tauri::command]
@@ -919,7 +990,7 @@ async fn desktop_status(shell: State<'_, Shell>) -> Answer<Status> {
     };
     let shortcut = shell.shortcut.borrow().clone();
     let tray_shown = *shell.tray.borrow();
-    let open_at_login = shell.autostart.is_on().inspect_err(|error| eprintln!("orbit: {error}")).ok();
+    let open_at_login = shell.autostart.is_on().inspect_err(|error| crate::journal::error("open at login could not be read", error)).ok();
     Ok(Status { agentd, shortcut, tray_shown, notifications, hyprland, open_at_login })
 }
 
@@ -967,6 +1038,15 @@ async fn download_update(app: AppHandle, channel: ReleaseChannel, version: Strin
     updater::stage(&updater::for_channel(&app, channel)?, &updater::cache(&app, channel)?, &version, |step| drop(progress.send(step))).await
 }
 
+/// The button is off while a Bot works, but a routine, a phone or an approval can start one after the click.
+async fn refuse_while_working(app: &AppHandle) -> Result<(), Problem> {
+    let connection = app.state::<Arc<Connection>>();
+    if connection.local_daemon.is_some() && connection.client.is_working().await {
+        return Err(Problem { kind: updater::Trouble::Busy, message: "A Bot is working".into() });
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String, progress: Channel<Progress>) -> Result<(), Problem> {
     let _guard = UPDATE_LOCK.lock().await;
@@ -982,7 +1062,7 @@ async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String
                 && output.status.success()
                 && String::from_utf8_lossy(&output.stdout).trim() == format!("{version} {key}")
             {
-                return Ok(());
+                return refuse_while_working(&app).await;
             }
             Err(std::io::Error::other("The new app or its database check failed. Your current version is still installed.").into())
         })
@@ -991,7 +1071,7 @@ async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String
         #[cfg(windows)]
         {
             drop(progress);
-            updater::install_windows(&source, &updater::cache(&app, channel)?, &version)?;
+            updater::install_windows(&source, &updater::cache(&app, channel)?, &version, async || refuse_while_working(&app).await).await?;
         }
         #[cfg(not(windows))]
         updater::install(&source, &version, |step| drop(progress.send(step))).await?;

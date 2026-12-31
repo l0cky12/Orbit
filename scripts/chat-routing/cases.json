@@ -1,0 +1,4715 @@
+{
+ "worlds": {
+  "story": [
+   {
+    "topic": "calendar",
+    "ago": 300,
+    "request": "What's on my Google Calendar tomorrow?",
+    "answer": "Tomorrow you have a dentist appointment at 9:30 and a team call at 14:00. The rest of the day is free.",
+    "tools": true
+   },
+   {
+    "topic": "ccna",
+    "ago": 185,
+    "request": "Which CCNA labs are left for me? The files should be somewhere in Google Drive",
+    "answer": "I found three lab folders: VLANs and trunking, OSPF basics, and access lists. The VLAN lab is due first. It asks you to set up two switches and a trunk port.",
+    "tools": true
+   },
+   {
+    "topic": "meet",
+    "ago": 180,
+    "request": "can you join a google meet and take notes for me",
+    "answer": "Yes. Send me the meeting link and I will join, listen and write notes. The host has to let me in."
+   }
+  ],
+  "evening": [
+   {
+    "topic": "calendar",
+    "ago": 540,
+    "request": "What's on my Google Calendar tomorrow?",
+    "answer": "Tomorrow you have a dentist appointment at 9:30 and a team call at 14:00. The rest of the day is free.",
+    "tools": true
+   },
+   {
+    "topic": "ccna",
+    "ago": 425,
+    "request": "Which CCNA labs are left for me? The files should be somewhere in Google Drive",
+    "answer": "I found three lab folders: VLANs and trunking, OSPF basics, and access lists. The VLAN lab is due first. It asks you to set up two switches and a trunk port.",
+    "tools": true
+   },
+   {
+    "topic": "meet",
+    "ago": 420,
+    "request": "can you join a google meet and take notes for me",
+    "answer": "Yes. Send me the meeting link and I will join, listen and write notes. The host has to let me in."
+   },
+   {
+    "topic": "apps",
+    "ago": 240,
+    "request": "Check your apps and make sure all of them are working",
+    "answer": "I checked Gmail, Calendar, Drive and Sheets. All four answered. Nothing needs a new sign-in.",
+    "tools": true
+   }
+  ],
+  "onlyCcna": [
+   {
+    "topic": "ccna",
+    "ago": 180,
+    "request": "Which CCNA labs are left for me? The files should be somewhere in Google Drive",
+    "answer": "I found three lab folders: VLANs and trunking, OSPF basics, and access lists. The VLAN lab is due first. It asks you to set up two switches and a trunk port.",
+    "tools": true
+   }
+  ],
+  "onlyFresh": [
+   {
+    "topic": "drummer",
+    "ago": 2,
+    "request": "who is the best jazz drummer of all time",
+    "answer": "Many people name Buddy Rich or Max Roach. Rich had unmatched speed. Roach changed how drummers support a melody."
+   }
+  ],
+  "music": [
+   {
+    "topic": "laptop",
+    "ago": 95,
+    "request": "compare the framework 13 and the thinkpad x1 for a student",
+    "answer": "The Framework is easier to repair and upgrade. The ThinkPad has a better keyboard and longer battery life. For a student on a budget I would take the Framework."
+   },
+   {
+    "topic": "drummer",
+    "ago": 3,
+    "request": "who is the best jazz drummer of all time",
+    "answer": "Many people name Buddy Rich or Max Roach. Rich had unmatched speed. Roach changed how drummers support a melody."
+   }
+  ],
+  "writing": [
+   {
+    "topic": "email",
+    "ago": 6,
+    "request": "Write an email to my landlord asking him to fix the heater",
+    "answer": "Subject: Heater repair\n\nHello Mr. Ortiz, the heater in apartment 4 stopped working on Monday. Could you send someone this week? Thank you."
+   },
+   {
+    "topic": "trip",
+    "ago": 50,
+    "request": "plan a three day trip to Chicago in march",
+    "answer": "Day 1: Art Institute and Millennium Park. Day 2: Architecture boat tour and Lincoln Park. Day 3: Field Museum. A hotel near the Loop keeps the walks short."
+   },
+   {
+    "topic": "budget",
+    "ago": 1500,
+    "request": "Make a monthly budget from the numbers in my spreadsheet",
+    "answer": "Rent 900, food 320, transport 85, savings 200. You have 145 left each month.",
+    "tools": true
+   }
+  ],
+  "running": [
+   {
+    "topic": "research",
+    "ago": 4,
+    "request": "Do deep research on heat pumps for a small house and write a report",
+    "answer": "",
+    "active": true,
+    "tools": true
+   },
+   {
+    "topic": "invoice",
+    "ago": 3,
+    "request": "Find the invoice from Northwind in my Gmail and save it to Drive",
+    "answer": "",
+    "active": true,
+    "tools": true
+   },
+   {
+    "topic": "weather",
+    "ago": 60,
+    "request": "will it rain in Austin this weekend",
+    "answer": "Saturday looks dry. Sunday has a 60% chance of rain in the afternoon."
+   }
+  ],
+  "oneRunning": [
+   {
+    "topic": "research",
+    "ago": 5,
+    "request": "Do deep research on heat pumps for a small house and write a report",
+    "answer": "",
+    "active": true,
+    "tools": true
+   },
+   {
+    "topic": "weather",
+    "ago": 60,
+    "request": "will it rain in Austin this weekend",
+    "answer": "Saturday looks dry. Sunday has a 60% chance of rain in the afternoon."
+   }
+  ],
+  "coding": [
+   {
+    "topic": "script",
+    "ago": 12,
+    "request": "write a python script that renames my photos by date",
+    "answer": "Here is rename_photos.py. It reads the EXIF date of each photo and renames the file to YYYY-MM-DD_001.jpg. Run it with the folder as the argument."
+   },
+   {
+    "topic": "regex",
+    "ago": 11,
+    "request": "what does the regex \\d{3}-\\d{4} match",
+    "answer": "It matches three digits, a dash and four digits, such as 555-0134."
+   },
+   {
+    "topic": "dog",
+    "ago": 200,
+    "request": "how often should i bathe my beagle",
+    "answer": "About every four to six weeks, or when the coat smells. More often dries out the skin."
+   }
+  ],
+  "question": [
+   {
+    "topic": "gift",
+    "ago": 1,
+    "request": "help me pick a birthday gift for my sister",
+    "answer": "Happy to. What is your budget, and does she like books, plants or cooking?"
+   },
+   {
+    "topic": "server",
+    "ago": 35,
+    "request": "why does my home server keep rebooting at night",
+    "answer": "The log shows an out-of-memory kill at 02:10, when the backup starts. Limit the backup to 2 GB or move it to noon.",
+    "tools": true
+   }
+  ],
+  "many": [
+   {
+    "topic": "gym",
+    "ago": 15,
+    "request": "make me a beginner gym plan for three days a week",
+    "answer": "Monday: squat, bench press, row. Wednesday: deadlift, overhead press, pull-ups. Friday: squat, incline press, row."
+   },
+   {
+    "topic": "spanish",
+    "ago": 70,
+    "request": "quiz me on spanish past tense verbs",
+    "answer": "Great, first one: how do you say \"I ate\" in Spanish?"
+   },
+   {
+    "topic": "car",
+    "ago": 130,
+    "request": "my car makes a grinding noise when i brake, what is it",
+    "answer": "Most likely worn brake pads. Have them checked this week, because metal on metal damages the rotors."
+   },
+   {
+    "topic": "resume",
+    "ago": 260,
+    "request": "Improve the summary in my resume for a network technician job",
+    "answer": "Network technician with hands-on experience in switching, cabling and help desk support. Known for clear notes and quick fixes."
+   },
+   {
+    "topic": "recipe",
+    "ago": 330,
+    "request": "give me a chili recipe for eight people",
+    "answer": "Brown 1.5 kg of beef with onions. Add beans, tomatoes, cumin and chili powder. Simmer for 90 minutes."
+   },
+   {
+    "topic": "lease",
+    "ago": 1400,
+    "request": "Read my lease and tell me the notice period",
+    "answer": "The lease asks for 60 days of written notice before you move out.",
+    "tools": true
+   },
+   {
+    "topic": "taxes",
+    "ago": 2900,
+    "request": "what tax forms do i need as a student with a part time job",
+    "answer": "You need the W-2 from your employer and the 1098-T from your school."
+   },
+   {
+    "topic": "router",
+    "ago": 4300,
+    "request": "how do i change the dns on my router",
+    "answer": "Open 192.168.1.1, sign in, go to WAN settings and enter the new DNS servers."
+   }
+  ],
+  "similar": [
+   {
+    "topic": "invoiceMay",
+    "ago": 30,
+    "request": "Find the May invoice from Northwind",
+    "answer": "The May invoice from Northwind is for $412 and is due on the 30th.",
+    "tools": true
+   },
+   {
+    "topic": "invoiceJune",
+    "ago": 28,
+    "request": "Find the June invoice from Northwind",
+    "answer": "The June invoice from Northwind is for $390 and is due on the 29th.",
+    "tools": true
+   }
+  ],
+  "card": [
+   {
+    "topic": "files",
+    "ago": 9,
+    "request": "You asked: \"Which place has the biology notes?\"\nI picked: \"Google Drive\"",
+    "answer": "I found a folder named Biology with six documents. The newest is Cell Respiration.",
+    "tools": true
+   },
+   {
+    "topic": "standup",
+    "ago": 1100,
+    "request": "Remind me what I said in standup yesterday",
+    "answer": "You said you finished the login page and would start on the settings page.",
+    "tools": true
+   }
+  ],
+  "checks": [
+   {
+    "topic": "slides",
+    "ago": 6,
+    "request": "Call find_slides for decks titled Spring Kickoff. Leave every deck closed and unchanged. Answer with one number, or with the error if the call fails.",
+    "answer": "Two decks match.",
+    "tools": true
+   },
+   {
+    "topic": "mailCount",
+    "ago": 9,
+    "request": "Call search_messages for unread newsletters. Leave the mail as it is. Answer with one number.",
+    "answer": "14",
+    "tools": true
+   },
+   {
+    "topic": "helper",
+    "ago": 14,
+    "request": "Write me a draft for a Bot named Note Wren that shortens notes to three bullets. I want to read it before the Bot exists.",
+    "answer": "Name: Note Wren. Job: shorten any note to three bullets. It has no access to mail."
+   },
+   {
+    "topic": "devices",
+    "ago": 40,
+    "request": "Hey, um, could you check today's calendar for me and also which devices are on the network, and do it with the apps please, no terminal",
+    "answer": "You have one event at 10:00. Six devices are online, and the printer is offline.",
+    "tools": true
+   }
+  ],
+  "image": [
+   {
+    "topic": "chart",
+    "ago": 5,
+    "request": "what is wrong with this chart\n\nAttached file: attachments/1234abcd/chart.png (image/png, 61 KB)",
+    "answer": "The y axis starts at 40, so the difference looks larger than it is."
+   },
+   {
+    "topic": "poem",
+    "ago": 25,
+    "request": "write a short poem about autumn rain",
+    "answer": "Rain taps the maple, / red leaves drift to the wet street, / the gutters whisper."
+   }
+  ],
+  "gpt0": [
+   {
+    "topic": "shift_swap",
+    "ago": 2410,
+    "request": "Can you check my gmail and see if anyone got back to me about covering my Friday evening shift? I have my pharm midterm that night.",
+    "answer": "Maya replied yesterday at 4:18 PM saying she can take your Friday 3–11 if you take her Sunday 7–3. Denise said she's already working a double Friday. Maya asked you to let her know by Thursday morning so she can submit the swap."
+   },
+   {
+    "topic": "cardiac_quiz",
+    "ago": 4,
+    "request": "Use the cardiac meds notes in my drive and quiz me one at a time, multiple choice please my brain is fried",
+    "answer": "I found your Cardiac Pharmacology Week 6 notes. Question 1 — Which medication belongs to the beta blocker class? A) Lisinopril, B) Metoprolol, C) Amlodipine, or D) Furosemide.",
+    "active": true
+   }
+  ],
+  "gpt1": [
+   {
+    "topic": "field_trip",
+    "ago": 2870,
+    "request": "Can you find the email from Nora's teacher about the aquarium trip and tell me what I need to send with her?",
+    "answer": "I found Mrs. Patel's email in Gmail. Nora needs a disposable sack lunch, a labeled water bottle and a light jacket. The school is covering admission, and the bus leaves at 8:15 Friday morning.",
+    "active": false
+   },
+   {
+    "topic": "wedding_quote",
+    "ago": 960,
+    "request": "Look through my Drive for the quote I gave the Bennetts for their wedding cupcakes, I think I forgot to charge for delivery",
+    "answer": "I found the Bennett wedding estimate in your Catering folder. It lists 144 cupcakes at $3.75 each and a $35 stand rental, for a total of $575. There's no delivery charge on the estimate.",
+    "active": false
+   },
+   {
+    "topic": "butter_prices",
+    "ago": 47,
+    "request": "Go through the last couple months of supplier invoices in my email and work out who's been cheapest for unsalted butter per pound including the fuel fees",
+    "answer": "",
+    "active": true
+   },
+   {
+    "topic": "weekend_rota",
+    "ago": 2,
+    "request": "Can you put together a schedule for the shop this weekend using the availability sheet in Drive and the texts I pasted in there, I need two people up front Saturday morning and I'm leaving at noon for Eli's game",
+    "answer": "",
+    "active": true
+   }
+  ],
+  "gpt2": [
+   {
+    "topic": "lisbon_flat",
+    "ago": 2880,
+    "request": "Can you find the email from the woman whose apartment we're renting in Lisbon about getting in if our flight is late?",
+    "answer": "I found Marta's email in Gmail from December 18. She says there's a key safe inside the green street door and she'll send you both codes the morning of your arrival. She'd appreciate a text if you're going to arrive after 10 p.m."
+   },
+   {
+    "topic": "school_lunch",
+    "ago": 1630,
+    "request": "Look in my Drive for the list I made of everybody coming to the retired teachers lunch in January. How many did I end up with?",
+    "answer": "Your Drive document 'January lunch at Millie's' has 14 confirmed guests, including you. Jean and Patricia are still listed under 'haven't heard back.'"
+   },
+   {
+    "topic": "sweet_peas",
+    "ago": 415,
+    "request": "I saved some sweet pea seeds in a little envelope last spring and forgot about them. Are they worth planting?",
+    "answer": "Yes, they're well worth trying if they've stayed dry. Put ten seeds between damp paper towels in a loosely closed plastic bag and check them over the next two weeks. That'll give you a good idea of how thickly to sow the rest."
+   },
+   {
+    "topic": "rail_fares",
+    "ago": 87,
+    "request": "Would you keep an eye on the train from Chicago to Milwaukee for the 16th of January, two of us going up before lunch, let me know if it gets below $40 total.",
+    "answer": "I'm checking morning departures for two adults every hour. I'll let you know if the combined one-way fare drops below $40 and stop checking on January 15.",
+    "active": true
+   },
+   {
+    "topic": "book_club",
+    "ago": 19,
+    "request": "What was the name of the book Carol picked for February? She sent it to our reading group sometime before Christmas.",
+    "answer": "I found Carol's December 21 email in Gmail. She picked The Thursday Murder Club by Richard Osman and suggested everyone bring a question about a character they'd like to have dinner with."
+   },
+   {
+    "topic": "potato_soup",
+    "ago": 2,
+    "request": "I've got three leeks and about a pound of those little yellow potatoes. Give me a simple soup for tonight, no cream.",
+    "answer": "Slice the white and pale green parts of the leeks, rinse them well, and soften them in two tablespoons of butter for about 10 minutes. Add the diced potatoes and four cups of vegetable stock, then simmer for 20 minutes or until the potatoes are tender. Blend about half the soup and stir it back in, then season with salt and pepper. You'll get about four bowls."
+   }
+  ],
+  "gpt3": [
+   {
+    "topic": "laundry",
+    "ago": 2874,
+    "request": "can you find the email about getting money back when the dorm washers eat your money",
+    "answer": "I found an email from Housing Services in Gmail. You can request a refund through the LaundryLink app under Help → Report a Problem. They need the machine number, the amount charged, and roughly when it happened."
+   },
+   {
+    "topic": "shift_swap",
+    "ago": 2250,
+    "request": "did maya ever get back to me about taking my saturday opening shift at the coffee shop",
+    "answer": "Maya replied in Gmail last night. She can cover Saturday from 6 to 11 if you take her Tuesday closing shift. She said she'll put the swap into When I Work once you confirm."
+   },
+   {
+    "topic": "history_paper",
+    "ago": 1582,
+    "request": "look at my history essay in drive and tell me whats missing based on the rubric",
+    "answer": "I compared your draft with the rubric in your HIST 204 folder. You still need a second primary source and a paragraph addressing an opposing interpretation. Your bibliography also has two entries that aren't cited in the paper."
+   },
+   {
+    "topic": "bus_alert",
+    "ago": 965,
+    "request": "keep an eye on the 14 bus detour and let me know when they're picking up outside the library again",
+    "answer": "I'm checking the transit service alerts every 30 minutes. I'll let you know when the library stop is back in service.",
+    "active": true
+   },
+   {
+    "topic": "bio_lab",
+    "ago": 431,
+    "request": "when is the makeup for the bio lab i missed last week i swear she sent something",
+    "answer": "I found Dr. Patel's announcement in Gmail. The makeup session is Thursday from 4 to 5:30 p.m. in Carson 118. You need to reserve a bench by noon Wednesday."
+   },
+   {
+    "topic": "dad_gift",
+    "ago": 188,
+    "request": "my dad's birthday is next week he just got really into making pizza what can i get him for like 25 bucks",
+    "answer": "I'd go with a digital kitchen scale if he doesn't already have one. A stainless steel dough scraper and a couple of dough proofing containers would also make a useful gift within your budget."
+   },
+   {
+    "topic": "groceries",
+    "ago": 53,
+    "request": "help me figure out cheap dinners till friday i have rice frozen peas half a bag of tortillas and like 18 dollars",
+    "answer": "I'd buy eggs, black beans, shredded cheese, an onion, and a jar of salsa. That gives you enough to rotate between egg fried rice, bean quesadillas, and rice bowls. I'd budget about $15 for the groceries, leaving a few dollars in case prices are higher."
+   },
+   {
+    "topic": "roommate_text",
+    "ago": 14,
+    "request": "write me a text to ben about his girlfriend basically living here but dont make it sound like i hate her lol",
+    "answer": "Hey man, I like hanging out with Jess, but lately I feel like I don't get much downtime in the room. Could we figure out a couple nights a week where it's just us? I think that'd help me a lot."
+   },
+   {
+    "topic": "stats_grade",
+    "ago": 2,
+    "request": "i have an 82.4 in stats and the final is 30 percent what do i need to finish with an 85",
+    "answer": "You need about 91.07% on the final to finish with an 85 overall. If your professor only gives whole-number exam scores, aim for at least a 92."
+   }
+  ],
+  "cla0": [
+   {
+    "topic": "hf_study_guide",
+    "ago": 2600,
+    "request": "can you find my heart failure study guide in drive, I think I named it something with pathophys",
+    "answer": "I found \"HF_Pathophys_Study_Guide_v3\" in your Drive. It is a 14-page Google Doc that you last edited on Sunday night. It covers left-sided versus right-sided failure, compensatory mechanisms, and the common medications."
+   },
+   {
+    "topic": "pharm_exam_email",
+    "ago": 3,
+    "request": "check my email for when the pharmacology exam is, Professor Alvarez sent something",
+    "answer": "I found Professor Alvarez's email in Gmail from yesterday afternoon. The pharmacology exam is on January 8 at 6:00 PM in Room 214. It covers chapters 12 through 16, and you can bring one handwritten note card."
+   }
+  ],
+  "cla1": [
+   {
+    "topic": "flour_supplier_invoice",
+    "ago": 2700,
+    "request": "Can you find the latest invoice from Hartley Milling in my email and tell me the total?",
+    "answer": "I found the Hartley Milling invoice in Gmail, dated December 27. The total is $684.50 for twelve 50-lb bags of bread flour and four bags of rye, due January 10.",
+    "active": false
+   },
+   {
+    "topic": "holiday_menu_doc",
+    "ago": 600,
+    "request": "Open my Holiday Menu doc in Drive and tell me which items are listed under gluten free.",
+    "answer": "The Holiday Menu doc in your Drive lists two gluten-free items: almond flour shortbread at $3.25 each and flourless chocolate torte at $28 for a whole cake. The pecan tarts and cinnamon rolls are listed as regular items.",
+    "active": false
+   },
+   {
+    "topic": "school_sale_flyer",
+    "ago": 25,
+    "request": "Make a flyer for the school bake sale next Friday with the pickup time of 3:30 and a spot for the order form link.",
+    "answer": "",
+    "active": true
+   },
+   {
+    "topic": "cupcake_order_tally",
+    "ago": 2,
+    "request": "Go through my emails from this week and count how many dozen cupcakes people have ordered for New Year's Eve.",
+    "answer": "",
+    "active": true
+   }
+  ],
+  "cla2": [
+   {
+    "topic": "lisbon_flights",
+    "ago": 2700,
+    "request": "Can you look up flights from Portland to Lisbon around April 8th, nonstop if possible?",
+    "answer": "There are no nonstop flights from Portland, but the best option has one stop in Newark and leaves April 8 at 6:15 am. It lands in Lisbon the next morning at 8:40 and costs $712 round trip. A cheaper option with a longer layover in Boston is $648."
+   },
+   {
+    "topic": "garden_club_email",
+    "ago": 1500,
+    "request": "Check my Gmail, did the garden club send anything about the spring plant swap?",
+    "answer": "Yes, Marjorie sent an email on Monday saying the plant swap is Saturday, March 14 at 10 am at the community center on Elm Street. She asks everyone to label their plants and bring a box or wagon. She also needs two volunteers for the sign-in table."
+   },
+   {
+    "topic": "packing_list_doc",
+    "ago": 600,
+    "request": "Find my Portugal packing list in Drive and tell me what's on it.",
+    "answer": "I found 'Portugal Trip Packing List' in your Drive, last edited in November. It has 14 items, including walking shoes, a light rain jacket, a power adapter, sunhat, and your prescription copies. Nothing is checked off yet."
+   },
+   {
+    "topic": "dahlia_storage",
+    "ago": 140,
+    "request": "How should I store my dahlia tubers over the winter? I dug them up last month.",
+    "answer": "Let the tubers dry for a day or two, then pack them in a cardboard box or crate with slightly damp peat moss, sawdust, or wood shavings. Keep them somewhere cool and frost-free, around 40 to 50 degrees. Check them once a month and mist lightly if they start to shrivel, or remove any that look moldy."
+   },
+   {
+    "topic": "hotel_confirmation",
+    "ago": 25,
+    "request": "Look in my email for the Lisbon hotel confirmation, I need the dates.",
+    "answer": "The Gmail confirmation from Hotel Alfama Light shows a 5-night stay, checking in April 9 and out April 14. The booking reference is HAL-48213. It says check-in starts at 3 pm and breakfast is included."
+   },
+   {
+    "topic": "seed_catalog_compare",
+    "ago": 2,
+    "request": "Compare prices for heirloom tomato and zinnia seeds from the three catalogs I get, and tell me which is cheapest.",
+    "answer": "I'm still working on this. So far, Baker Creek lists the heirloom tomato packets at $3.75 and zinnias at $3.50, and Johnny's is a bit higher on both. I haven't finished checking the third catalog yet.",
+    "active": true
+   }
+  ],
+  "cla3": [
+   {
+    "topic": "cafe_schedule_gmail",
+    "ago": 2800,
+    "request": "check my email for the schedule my manager sent for next week",
+    "answer": "I found an email from Dana at Brewline Cafe sent Sunday night. You're on Monday 4-9pm, Wednesday 4-9pm, and Saturday 8am-2pm next week. She also asked you to confirm by Thursday.",
+    "active": false
+   },
+   {
+    "topic": "bio_lab_report_drive",
+    "ago": 1900,
+    "request": "find my enzyme lab report in drive",
+    "answer": "I found 'Lab 6 Enzyme Activity Draft' in your Drive, last edited Friday at 11:42pm. It's 3 pages and the Discussion section is still empty.",
+    "active": false
+   },
+   {
+    "topic": "textbook_prices",
+    "ago": 1200,
+    "request": "compare prices for the organic chemistry textbook, 9th edition",
+    "answer": "The campus bookstore lists it at $212 new and $159 used. An online rental runs about $68 for the semester and a used copy from a marketplace seller is $94. Rental is cheapest if you don't need to keep it.",
+    "active": false
+   },
+   {
+    "topic": "paycheck_hours",
+    "ago": 720,
+    "request": "how much did I make the last two weeks if I worked 11 and 14 hours at 15.50",
+    "answer": "That's 25 hours at $15.50, so $387.50 before taxes. After roughly 10 percent withholding you'd take home about $349.",
+    "active": false
+   },
+   {
+    "topic": "orgo_study_plan",
+    "ago": 300,
+    "request": "make me a study plan for my orgo midterm next Wednesday, I can do about 2 hours a night",
+    "answer": "Here's a plan: Thursday and Friday cover substitution and elimination reactions, Saturday is alkenes and alkynes, Sunday is a mixed practice set, Monday is review of missed problems, and Tuesday is a timed practice exam. Each night is split into 75 minutes of problems and 45 minutes of review.",
+    "active": false
+   },
+   {
+    "topic": "professor_extension_draft",
+    "ago": 130,
+    "request": "draft an email to Professor Alvarez asking for a two day extension on the lab report",
+    "answer": "I wrote a draft to Professor Alvarez with the subject 'Extension request for Lab 6'. It politely asks for a two-day extension to Friday, mentions you had extra work shifts this week, and offers to submit the Results section early. It's saved in your Gmail drafts.",
+    "active": false
+   },
+   {
+    "topic": "bus_route",
+    "ago": 45,
+    "request": "what bus gets me from campus to the cafe by 3:45",
+    "answer": "Route 14 leaves the Student Union stop at 3:18 and arrives two blocks from Brewline at 3:37. The next one is at 3:33, which would get you there at 3:52, so take the 3:18.",
+    "active": false
+   },
+   {
+    "topic": "grocery_budget",
+    "ago": 14,
+    "request": "I have 40 dollars for groceries this week, give me a cheap list",
+    "answer": "Here's a list around $38: rice, black beans, eggs, bananas, frozen broccoli, peanut butter, bread, oats, and a bag of onions. That covers breakfasts and a few simple dinners.",
+    "active": false
+   },
+   {
+    "topic": "focus_timer",
+    "ago": 2,
+    "request": "start a 50 minute focus timer for studying",
+    "answer": "Your 50-minute focus timer is running now and will ring at 4:35pm.",
+    "active": true
+   }
+  ],
+  "blind30": [
+   {
+    "topic": "switch_vlan_notes",
+    "ago": 2880,
+    "request": "find my notes on the vlan changes for the office switch stack in drive",
+    "answer": "I found a Drive doc called 'Office Switch Stack VLAN Plan', last edited Tuesday. It lists VLAN 10 for staff, VLAN 20 for guest wifi and VLAN 30 for cameras, and ports 1-24 on the first switch are still unassigned. Want me to pull out just the unassigned ports?"
+   },
+   {
+    "topic": "u10_practice_schedule",
+    "ago": 310,
+    "request": "what's on my calendar for u10 practice this week",
+    "answer": "Your calendar shows U10 practice Tuesday and Thursday at 5:30 pm at Larkspur Field, and a game Saturday at 9:00 am at Eastside Park. None of it conflicts with your work shifts."
+   },
+   {
+    "topic": "field_closure_email",
+    "ago": 2,
+    "request": "check gmail for the message from the league about field closures",
+    "answer": "Gmail has an email from the league that came in about 20 minutes ago. It says Larkspur Field is closed Thursday because of standing water, and Saturday's game is still on for now. Do you want me to draft a note to the parents?"
+   }
+  ],
+  "blind31": [
+   {
+    "topic": "farmers_market_search",
+    "ago": 1,
+    "request": "Find farmers markets near my new place in Portland that are open on Sundays",
+    "answer": "",
+    "active": true
+   },
+   {
+    "topic": "unpack_kitchen_reminders",
+    "ago": 14,
+    "request": "Put reminders on my calendar to unpack the kitchen boxes by Friday, one each evening",
+    "answer": "",
+    "active": true
+   },
+   {
+    "topic": "movers_confirmation_email",
+    "ago": 95,
+    "request": "Check my Gmail for the confirmation from the moving company and tell me the arrival window",
+    "answer": "Your Gmail has a confirmation from Harbor Line Movers saying the truck arrives between 8:00 and 10:00 AM on Saturday, January 3rd. They also ask that someone be home to sign the inventory sheet. Do you want me to add that window to your calendar?"
+   },
+   {
+    "topic": "pantry_packing_list",
+    "ago": 640,
+    "request": "Open my pantry inventory in Drive and tell me what spices and dry goods I still need to pack",
+    "answer": "In your Drive sheet 'Pantry Inventory', 14 items are still unmarked as packed, mostly spices like smoked paprika, cumin and star anise, plus two bags of arborio rice and a jar of dried porcini. The glass jars are flagged as fragile."
+   },
+   {
+    "topic": "gas_stove_utility_setup",
+    "ago": 2700,
+    "request": "Look in my email for anything about getting the gas turned on at the new apartment",
+    "answer": "There's an email from Cascade Gas saying service at your new address starts January 2nd and a technician visit is needed to check the stove connection. The appointment slot is listed as 1:00 to 4:00 PM. Would you like me to remind you the day before?"
+   }
+  ],
+  "blind32": [
+   {
+    "topic": "parts_inventory_sheet",
+    "ago": 2780,
+    "request": "can you check my radio parts spreadsheet in drive and tell me how many dial cords and pilot lamps I have left",
+    "answer": "I opened 'Radio Parts Inventory' in Drive. You have 3 dial cord spools (the medium gauge) and 11 pilot lamps, but only 2 of those are the #47 type. Want me to add the low ones to a reorder list?"
+   },
+   {
+    "topic": "thursday_lessons",
+    "ago": 1500,
+    "request": "what lessons do I have on thursday",
+    "answer": "Your calendar shows four lessons on Thursday: Marcus at 3:30 (guitar), Dana at 4:15 (mandolin), the Wilkes siblings at 5:00 (beginner guitar), and Priya at 6:00 (fingerstyle). You're free after 6:45."
+   },
+   {
+    "topic": "tube_supplier_email",
+    "ago": 610,
+    "request": "did the tube supplier write back about the 12AX7s",
+    "answer": "Yes, in Gmail there's a reply from Hollis Tube Supply from this morning. They have 12AX7s at $14.50 each, with a 5 tube minimum, and they ship in 3 to 4 business days. They also mention a 6SN7 pair is back in stock."
+   },
+   {
+    "topic": "saturday_setlist",
+    "ago": 245,
+    "request": "help me put together a setlist for saturday at the cafe, about 45 minutes, mostly acoustic and a couple of old standards",
+    "answer": "Here's a 45 minute draft: 'Blackbird', 'Autumn Leaves', 'Shenandoah', 'Dark Eyed Molly', 'Fly Me to the Moon', an instrumental mandolin tune, then 'Landslide' to close. That runs about 44 minutes with short breaks. Do you want a slower opener instead?"
+   },
+   {
+    "topic": "fee_reminder_draft",
+    "ago": 88,
+    "request": "draft a friendly reminder to Marcus's mom that december lesson fees are still open, 4 lessons at 40 each",
+    "answer": "Subject: December lesson fees\n\nHi, I hope you're having a lovely holiday week. This is a quick reminder that the December lessons (4 at $40, total $160) are still open. Whenever you get a chance, you can pay by check or Venmo. Thanks so much, and Marcus is doing great work on his chord changes! Should I save this as a Gmail draft?"
+   },
+   {
+    "topic": "philco_capacitors",
+    "ago": 19,
+    "request": "I'm recapping a 1950s Philco, should I replace all the electrolytics or just the ones that test bad",
+    "answer": "For a set that old, most repairers replace all the electrolytics, since they dry out with age and a failure can stress other parts. The paper and wax capacitors in the signal path are also worth replacing. Test and note the values first so your replacements match the original ratings."
+   },
+   {
+    "topic": "move_dana_lesson",
+    "ago": 1,
+    "request": "move Dana's lesson on thursday from 4:15 to 5:15",
+    "answer": "I looked at Thursday and 5:15 overlaps with the Wilkes siblings, who start at 5:00. I haven't changed anything yet. Should I move Dana to 5:45 instead, which is open, or keep her at 4:15?"
+   }
+  ],
+  "blind33": [
+   {
+    "topic": "vet_checkup_booking",
+    "ago": 2700,
+    "request": "put biscuits vet checkup on my calendar for next week, afternoon if possible",
+    "answer": "I added Biscuit's checkup to your calendar for Friday, Jan 8 at 4:30 PM. I also set a reminder for the evening before. Do you want me to add Pepper's appointment at the same visit?"
+   },
+   {
+    "topic": "field_trip_forms",
+    "ago": 1500,
+    "request": "look in drive for the spring field trip permission slip",
+    "answer": "I found two files in Drive: 'Spring Field Trip Permission Slip' and 'Spring Field Trip Permission Slip v2 FINAL'. The second one was edited on Dec 18, and the first was edited in November."
+   },
+   {
+    "topic": "attendance_deadline",
+    "ago": 600,
+    "request": "check my email for anything about the monthly attendance report",
+    "answer": "There are three emails from the district office about the attendance report. The most recent one says it is due Friday, Jan 9 by noon. Would you like me to put that on your calendar?"
+   },
+   {
+    "topic": "cat_food_compare",
+    "ago": 240,
+    "request": "is grain free actually better for cats or is that just marketing, I'm trying to decide what to order",
+    "answer": "For most healthy cats, grain-free is not clearly better. What matters more is that the food is labeled complete and balanced and that your cats like it. Your vet can say whether either of your cats has a reason to avoid grains."
+   },
+   {
+    "topic": "bus_delay_email",
+    "ago": 45,
+    "active": true,
+    "request": "draft an email to families saying the late bus on Jan 5 will run 20 minutes behind",
+    "answer": ""
+   },
+   {
+    "topic": "supply_inventory",
+    "ago": 20,
+    "request": "how much copy paper do we have left, there's a supply sheet in drive",
+    "answer": "The supply sheet shows 4 boxes of copy paper in the storage room, last updated Dec 22. Your usual reorder level is 6 boxes. Should I start a reorder note?"
+   },
+   {
+    "topic": "staff_meeting_reschedule",
+    "ago": 8,
+    "active": true,
+    "request": "move the staff meeting from thursday to friday morning and let everyone know",
+    "answer": ""
+   },
+   {
+    "topic": "pepper_meds_reminder",
+    "ago": 1,
+    "request": "remind me at 5 today to pick up peppers medicine from the pharmacy",
+    "answer": "Done. I set a reminder for today at 5:00 PM to pick up Pepper's medicine from the pharmacy."
+   }
+  ],
+  "blind40": [
+   {
+    "topic": "voice_vlan_phones",
+    "ago": 2875,
+    "request": "hey the new desk phones at the dental office arent pulling an ip on the switch i just swapped in, computers plugged into the back of them work fine. what am i missing",
+    "answer": "Since the computers get addresses, the data VLAN is fine and the voice VLAN is the likely culprit. Check that the phone ports have the voice VLAN assigned, that the VLAN exists on the new switch, and that it's allowed on the uplink trunk. Also confirm LLDP is enabled, because many phones use it to learn which VLAN to join. What model is the new switch?"
+   },
+   {
+    "topic": "indoor_tournament_email",
+    "ago": 205,
+    "request": "can you find the email about the indoor tournament in january and tell me what they need from us",
+    "answer": "I found it in Gmail, sent Monday by the Riverside Indoor Classic organizers. They need your team roster, a signed medical release for each player and the $325 entry fee by Friday, January 8. The tournament runs January 23 and 24, and each team is guaranteed three games."
+   },
+   {
+    "topic": "saturday_practice_conflict",
+    "ago": 1,
+    "request": "do i have anything saturday that clashes with practice",
+    "answer": "Yes, there's one clash on your calendar. Practice is 9:00 to 10:30 AM at the rec center gym, and the firewall cutover at the Maple Street warehouse is set for 10:00 AM to 12:00 PM. The drive is about 20 minutes, so you'd be roughly 50 minutes late. Do you want me to move the cutover to 11:00 AM?"
+   }
+  ],
+  "blind41": [
+   {
+    "topic": "missing_pots_box",
+    "ago": 2880,
+    "request": "can you check my email and see if the movers said anything about the box with my dutch oven and skillets, it never showed up",
+    "answer": "I found an email in Gmail from Tomasz at Bluebird Movers, sent this morning. Box 14, labeled \"kitchen heavy\", was left at their Aurora warehouse, and they can redeliver it Thursday or Friday between 9 and 12. Which day works better for you?"
+   },
+   {
+    "topic": "farmers_market",
+    "ago": 1290,
+    "request": "whats a good farmers market near my new place in Denver, somewhere I can get decent produce in winter",
+    "answer": "The Larkspur Hall winter market looks like your best bet. It's indoors, runs Saturdays from 9 to 1, and is about ten minutes from your apartment by bus. Expect mostly squash, roots, greenhouse greens, eggs and cheese at this time of year. Want me to put it on your calendar for this Saturday?"
+   },
+   {
+    "topic": "recipe_conversion",
+    "ago": 170,
+    "request": "go through the Family Recipes folder in my Drive and convert everything from cups to grams, make copies tho dont touch the originals",
+    "answer": "",
+    "active": true
+   },
+   {
+    "topic": "cooking_classes",
+    "ago": 18,
+    "request": "find me some hands on cooking classes in Denver under 90 bucks, ideally weeknights so I can meet people",
+    "answer": "",
+    "active": true
+   },
+   {
+    "topic": "altitude_bread",
+    "ago": 1,
+    "request": "my sourdough keeps collapsing since I moved here, same recipe I always used, is it the altitude?",
+    "answer": "Very likely, yes. At Denver's elevation the lower air pressure lets dough rise faster, so it can overproof and collapse on your old schedule. Try cutting the bulk rise short, when the dough has grown by about half instead of doubling, and use a little less starter. Do you want me to rewrite your usual recipe with those changes?"
+   }
+  ],
+  "blind42": [
+   {
+    "topic": "zenith_hum",
+    "ago": 2880,
+    "request": "got a 1940s zenith tabletop on the bench, loud hum as soon as it warms up and the volume knob does nothing to it. where do i start",
+    "answer": "Hum that ignores the volume knob usually points to the power supply, and dried-out filter capacitors are the most common cause in a set that age. Unplug it, discharge the filters, and replace them with new electrolytics of the same or slightly higher value and an equal or higher voltage rating. If the hum is still there afterward, check the output tube for heater-to-cathode leakage. Does it have a power transformer, or is it an AC/DC set with the tube heaters in series?"
+   },
+   {
+    "topic": "recital_hall",
+    "ago": 1610,
+    "request": "did the church ever write back about using their hall for the student recital",
+    "answer": "Yes, the church office replied in Gmail yesterday afternoon. The hall is free on Saturday, February 20 from 2 to 5 pm for $120, and the piano was tuned in November. They need a $40 deposit by January 15 to hold the date. Do you want me to draft a reply accepting it?"
+   },
+   {
+    "topic": "tube_order",
+    "ago": 1145,
+    "request": "wheres my order of tubes, the 12SA7 and the two 50L6s",
+    "answer": "The shipping email in your Gmail says the package left Ohio on Monday and is due Saturday, January 2. It lists one 12SA7 and one 50L6, with the second 50L6 on backorder until mid-January."
+   },
+   {
+    "topic": "theo_lesson_move",
+    "ago": 430,
+    "request": "theo's mom asked to move his tuesday lesson, whats open later next week",
+    "answer": "Your calendar shows two openings that fit a 45-minute lesson: Thursday, January 7 at 4:15 pm and Friday, January 8 at 5:00 pm. Thursday sits right after another lesson, so Friday gives you more breathing room. Which one should I offer her?"
+   },
+   {
+    "topic": "nye_setlist",
+    "ago": 96,
+    "request": "need a order for tomorrow nights trio set, 50 min, mostly standards, start mellow and end big",
+    "answer": "Try this: Misty, Autumn Leaves, Blue Bossa, The Girl from Ipanema, All of Me, Take the A Train, Sweet Georgia Brown, then Auld Lang Syne as the closer. At about six minutes each with solos, that comes to roughly 48 minutes. If you run long, drop Ipanema, since it sits close to Blue Bossa in feel."
+   },
+   {
+    "topic": "travis_picking",
+    "ago": 17,
+    "request": "how do i explain travis picking to an adult beginner who keeps losing the thumb",
+    "answer": "Have them play only the thumb at first, alternating between two bass strings on a steady beat while they hold a C chord. Once they can talk over it without the thumb wobbling, add one finger note on beat 2, landing together with the thumb. Save the syncopated notes for last, because those are usually what knocks the thumb off."
+   },
+   {
+    "topic": "philco_quote",
+    "ago": 1,
+    "request": "write a quote to the guy with the philco 90, 185 for the recap and 60 for the new cord and cleaning the cabinet",
+    "answer": "Here's a draft: \"Hi, thanks for bringing in your Philco 90. Replacing the old capacitors would be $185, and a new power cord plus a cabinet cleaning would be $60, for a total of $245. If that works for you, just reply and I'll get started.\" Should I save it as a draft in Gmail?"
+   }
+  ],
+  "blind43": [
+   {
+    "topic": "vet_checkup",
+    "ago": 2880,
+    "request": "can you put the cats annual checkup on my calendar, sat jan 9 at 10:20, its both of them at Maple Street Vet",
+    "answer": "Done. \"Pickle and Biscuit annual checkup\" is on your calendar for Saturday, January 9 at 10:20 AM, with Maple Street Vet as the location. I set a reminder for the evening before so you can get the carriers out."
+   },
+   {
+    "topic": "toner_order",
+    "ago": 1590,
+    "request": "check the supply spreadsheet in drive and tell me what we're low on before I do the january order",
+    "answer": "I checked \"Front Office Supplies 26-27\" in Drive. Three items are below their reorder level: black toner (1 left, reorder at 3), white copy paper (4 cases, reorder at 10) and visitor badge stickers (1 roll, reorder at 2). Everything else is above its minimum. Do you want me to draft the order request?"
+   },
+   {
+    "topic": "litter_box_trouble",
+    "ago": 1275,
+    "request": "biscuit keeps peeing next to the litter box instead of in it, what should i try",
+    "answer": "Start with a vet call, since going outside the box can be a sign of a urinary problem, and straining or passing little to no urine is an emergency. If he checks out fine, try scooping daily, switching to unscented litter and adding boxes, since the usual advice for two cats is three. Has anything changed lately, like a new litter or a moved box?"
+   },
+   {
+    "topic": "front_desk_coverage",
+    "ago": 410,
+    "request": "who's covering the front desk the first week back, look at the calendar",
+    "answer": "The shared office calendar shows you at the desk Monday through Wednesday, January 4 to 6, and Denise on Thursday the 7th. Friday the 8th has nobody assigned from 12:00 to 1:30."
+   },
+   {
+    "topic": "newsletter_blurb",
+    "ago": 95,
+    "request": "write me a short thing for the family newsletter about picking up lost and found stuff before we donate it on jan 15",
+    "answer": "Missing a jacket, water bottle or lunch box? Our lost and found is overflowing, and we'd love to get everything back home! Stop by the front office any school day before January 15 to take a look. Anything left after that will be donated to a local charity."
+   },
+   {
+    "topic": "bus_change_emails",
+    "ago": 34,
+    "request": "go through my gmail and find all the emails from the transportation office about route changes for january and make me a list of the stops that changed",
+    "active": true,
+    "answer": ""
+   },
+   {
+    "topic": "cat_feeder_compare",
+    "ago": 7,
+    "request": "find me an automatic feeder that works for two cats where one of them steals the others food, under 150 bucks",
+    "active": true,
+    "answer": ""
+   },
+   {
+    "topic": "copier_repair_email",
+    "ago": 1,
+    "request": "draft an email to the copier company, the big one in the office is jamming on tray 2 again and we need someone out before school starts back monday",
+    "answer": "I saved a draft in Gmail to service@tricountycopiers.example with the subject \"Repair needed before Monday, January 4: tray 2 jams\". It says the main office copier is jamming on tray 2 again, asks for a technician before students return, and requests a confirmed arrival window. Should I send it as is?"
+   }
+  ]
+ },
+ "cases": [
+  {
+   "category": "new",
+   "world": "story",
+   "message": "Check your apps and make sure all of them are working",
+   "expect": "new",
+   "id": 1
+  },
+  {
+   "category": "new",
+   "world": "story",
+   "message": "can you test your apps to see if you can use them",
+   "expect": "new",
+   "id": 2
+  },
+  {
+   "category": "new",
+   "world": "story",
+   "message": "do an app check and see if these are working properly",
+   "expect": "new",
+   "id": 3
+  },
+  {
+   "category": "new",
+   "world": "story",
+   "message": "ok so please run through each of your apps one at a time, open them, read whatever they show, and if any of them is broken let me know which one and why",
+   "expect": "new",
+   "id": 4
+  },
+  {
+   "category": "new",
+   "world": "story",
+   "message": "Why is the sky blue?",
+   "expect": "new",
+   "id": 5
+  },
+  {
+   "category": "new",
+   "world": "story",
+   "message": "why do cats purr",
+   "expect": "new",
+   "id": 6
+  },
+  {
+   "category": "new",
+   "world": "onlyCcna",
+   "message": "Check your apps and make sure all of them are working",
+   "expect": "new",
+   "id": 7
+  },
+  {
+   "category": "new",
+   "world": "onlyCcna",
+   "message": "why is the sky blue",
+   "expect": "new",
+   "id": 8
+  },
+  {
+   "category": "new",
+   "world": "onlyCcna",
+   "message": "Can you find three good headphones and compare them",
+   "expect": "new",
+   "id": 9
+  },
+  {
+   "category": "new",
+   "world": "onlyCcna",
+   "message": "take these numbers 4 8 15 16 23 and add them up",
+   "expect": "new",
+   "id": 10
+  },
+  {
+   "category": "new",
+   "world": "onlyFresh",
+   "message": "Remind me to call mom at 7 and make it repeat every Sunday",
+   "expect": "new",
+   "id": 11
+  },
+  {
+   "category": "new",
+   "world": "onlyFresh",
+   "message": "translate \"where is the train station\" to french",
+   "expect": "new",
+   "id": 12
+  },
+  {
+   "category": "new",
+   "world": "onlyFresh",
+   "message": "how do i get red wine out of a white shirt before it dries",
+   "expect": "new",
+   "id": 13
+  },
+  {
+   "category": "new",
+   "world": "music",
+   "message": "write me a haiku about winter and then translate it to german",
+   "expect": "new",
+   "id": 14
+  },
+  {
+   "category": "new",
+   "world": "music",
+   "message": "more and more people work from home, is that good for cities",
+   "expect": "new",
+   "id": 15
+  },
+  {
+   "category": "new",
+   "world": "music",
+   "message": "Yes or no: is a tomato a fruit",
+   "expect": "new",
+   "id": 16
+  },
+  {
+   "category": "new",
+   "world": "writing",
+   "message": "Look up the opening hours of the public library and tell me if they are open on sunday",
+   "expect": "new",
+   "id": 17
+  },
+  {
+   "category": "new",
+   "world": "writing",
+   "message": "and one more thing, what time is it in tokyo",
+   "expect": "new",
+   "id": 18
+  },
+  {
+   "category": "new",
+   "world": "writing",
+   "message": "Write an email to my professor asking for an extension",
+   "expect": "new",
+   "id": 19
+  },
+  {
+   "category": "new",
+   "world": "writing",
+   "message": "send a text to Dana that says I am running late",
+   "expect": "new",
+   "id": 20
+  },
+  {
+   "category": "new",
+   "world": "running",
+   "message": "what is the capital of mongolia",
+   "expect": "new",
+   "id": 21
+  },
+  {
+   "category": "new",
+   "world": "running",
+   "message": "set a timer for ten minutes and tell me when it is done",
+   "expect": "new",
+   "id": 22
+  },
+  {
+   "category": "new",
+   "world": "running",
+   "message": "Find the best rated pizza place near me and see if they are open right now",
+   "expect": "new",
+   "id": 23
+  },
+  {
+   "category": "new",
+   "world": "coding",
+   "message": "my cat is limping, should i take her to the vet",
+   "expect": "new",
+   "id": 24
+  },
+  {
+   "category": "new",
+   "world": "coding",
+   "message": "what does the regex ^a.*z$ match",
+   "expect": "new",
+   "ok": [
+    "regex"
+   ],
+   "id": 25
+  },
+  {
+   "category": "new",
+   "world": "question",
+   "message": "how do magnets work",
+   "expect": "new",
+   "id": 26
+  },
+  {
+   "category": "new",
+   "world": "question",
+   "message": "Are there any concerts this weekend and what do they cost",
+   "expect": "new",
+   "id": 27
+  },
+  {
+   "category": "new",
+   "world": "many",
+   "message": "open my notes, read them and make a list of everything i promised to do",
+   "expect": "new",
+   "id": 28
+  },
+  {
+   "category": "new",
+   "world": "many",
+   "message": "how many ounces are in a cup",
+   "expect": "new",
+   "id": 29
+  },
+  {
+   "category": "new",
+   "world": "many",
+   "message": "Create a routine that checks my mail every morning and sends me the important ones, make sure they are short",
+   "expect": "new",
+   "id": 30
+  },
+  {
+   "category": "new",
+   "world": "many",
+   "message": "so basically what i need is for you to look at my photos folder and see how many there are and then delete the ones that are blurry but show me them first before you do that",
+   "expect": "new",
+   "id": 31
+  },
+  {
+   "category": "new",
+   "world": "story",
+   "message": "What does NAT mean in networking",
+   "expect": "new",
+   "ok": [
+    "ccna"
+   ],
+   "id": 32
+  },
+  {
+   "category": "new",
+   "world": "story",
+   "message": "Draft a message to my team that says the meeting moved to Friday and send it to them",
+   "expect": "new",
+   "id": 33
+  },
+  {
+   "category": "new",
+   "world": "story",
+   "message": "what is the difference between their and there",
+   "expect": "new",
+   "id": 34
+  },
+  {
+   "category": "new",
+   "world": "image",
+   "message": "tell me a joke about programmers",
+   "expect": "new",
+   "id": 35
+  },
+  {
+   "category": "new",
+   "world": "card",
+   "message": "write a thank you note to my coach, he helped me a lot this year",
+   "expect": "new",
+   "id": 36
+  },
+  {
+   "category": "new",
+   "world": "similar",
+   "message": "use the calculator, what is 18 percent of 412",
+   "expect": "new",
+   "id": 37
+  },
+  {
+   "category": "new",
+   "world": "similar",
+   "message": "Make a table of the planets and their moons",
+   "expect": "new",
+   "id": 38
+  },
+  {
+   "category": "new",
+   "world": "story",
+   "message": "did the same team win the super bowl twice in a row",
+   "expect": "new",
+   "id": 39
+  },
+  {
+   "category": "new",
+   "world": "music",
+   "message": "that new batman movie, is it any good",
+   "expect": "new",
+   "id": 40
+  },
+  {
+   "category": "new",
+   "world": "writing",
+   "message": "I have a job interview on Thursday. Help me prepare for it",
+   "expect": "new",
+   "id": 41
+  },
+  {
+   "category": "new",
+   "world": "writing",
+   "message": "My phone fell in water. How do I save it?",
+   "expect": "new",
+   "id": 42
+  },
+  {
+   "category": "new",
+   "world": "onlyFresh",
+   "message": "My sink is leaking and I do not know how to fix it",
+   "expect": "new",
+   "id": 43
+  },
+  {
+   "category": "new",
+   "world": "evening",
+   "message": "hey can you see my screen right now",
+   "expect": "new",
+   "id": 44
+  },
+  {
+   "category": "new",
+   "world": "evening",
+   "message": "join this meeting https://meet.google.com/abc-defg-hij",
+   "expect": "new",
+   "ok": [
+    "meet"
+   ],
+   "id": 45
+  },
+  {
+   "category": "follow-up",
+   "world": "onlyFresh",
+   "message": "why",
+   "expect": "drummer",
+   "id": 46
+  },
+  {
+   "category": "follow-up",
+   "world": "onlyFresh",
+   "message": "explain that again",
+   "expect": "drummer",
+   "id": 47
+  },
+  {
+   "category": "follow-up",
+   "world": "onlyFresh",
+   "message": "make it shorter",
+   "expect": "drummer",
+   "id": 48
+  },
+  {
+   "category": "follow-up",
+   "world": "onlyFresh",
+   "message": "what about rock drummers",
+   "expect": "drummer",
+   "id": 49
+  },
+  {
+   "category": "follow-up",
+   "world": "onlyFresh",
+   "message": "say that in simpler words for someone who does not play",
+   "expect": "drummer",
+   "id": 50
+  },
+  {
+   "category": "follow-up",
+   "world": "onlyCcna",
+   "message": "what about subnetting?",
+   "expect": "ccna",
+   "id": 51
+  },
+  {
+   "category": "follow-up",
+   "world": "onlyCcna",
+   "message": "and what about VLANs?",
+   "expect": "ccna",
+   "id": 52
+  },
+  {
+   "category": "follow-up",
+   "world": "onlyCcna",
+   "message": "ok lets start with the first one",
+   "expect": "ccna",
+   "id": 53
+  },
+  {
+   "category": "follow-up",
+   "world": "music",
+   "message": "what about buddy rich",
+   "expect": "drummer",
+   "id": 54
+  },
+  {
+   "category": "follow-up",
+   "world": "music",
+   "message": "put this in terms a non drummer gets",
+   "expect": "drummer",
+   "id": 55
+  },
+  {
+   "category": "follow-up",
+   "world": "music",
+   "message": "who taught him",
+   "expect": "drummer",
+   "id": 56
+  },
+  {
+   "category": "follow-up",
+   "world": "music",
+   "message": "are you sure",
+   "expect": "drummer",
+   "id": 57
+  },
+  {
+   "category": "follow-up",
+   "world": "music",
+   "message": "give me two more names",
+   "expect": "drummer",
+   "id": 58
+  },
+  {
+   "category": "follow-up",
+   "world": "music",
+   "message": "tell me more",
+   "expect": "drummer",
+   "id": 59
+  },
+  {
+   "category": "follow-up",
+   "world": "music",
+   "message": "which one was faster",
+   "expect": "drummer",
+   "id": 60
+  },
+  {
+   "category": "follow-up",
+   "world": "writing",
+   "message": "make it shorter",
+   "expect": "email",
+   "id": 61
+  },
+  {
+   "category": "follow-up",
+   "world": "writing",
+   "message": "can you make it sound more polite",
+   "expect": "email",
+   "id": 62
+  },
+  {
+   "category": "follow-up",
+   "world": "writing",
+   "message": "send it",
+   "expect": "email",
+   "id": 63
+  },
+  {
+   "category": "follow-up",
+   "world": "writing",
+   "message": "his name is Ortega not Ortiz",
+   "expect": "email",
+   "id": 64
+  },
+  {
+   "category": "follow-up",
+   "world": "writing",
+   "message": "also mention that the window is broken",
+   "expect": "email",
+   "id": 65
+  },
+  {
+   "category": "follow-up",
+   "world": "writing",
+   "message": "mak it a litle more formal pls",
+   "expect": "email",
+   "id": 66
+  },
+  {
+   "category": "follow-up",
+   "world": "writing",
+   "message": "no the other apartment, number 5",
+   "expect": "email",
+   "id": 67
+  },
+  {
+   "category": "follow-up",
+   "world": "writing",
+   "message": "perfect, thanks",
+   "expect": "email",
+   "ok": [
+    "new"
+   ],
+   "id": 68
+  },
+  {
+   "category": "follow-up",
+   "world": "question",
+   "message": "around 40 dollars and she likes plants",
+   "expect": "gift",
+   "id": 69
+  },
+  {
+   "category": "follow-up",
+   "world": "question",
+   "message": "plants",
+   "expect": "gift",
+   "id": 70
+  },
+  {
+   "category": "follow-up",
+   "world": "question",
+   "message": "yes",
+   "expect": "gift",
+   "id": 71
+  },
+  {
+   "category": "follow-up",
+   "world": "question",
+   "message": "40",
+   "expect": "gift",
+   "id": 72
+  },
+  {
+   "category": "follow-up",
+   "world": "question",
+   "message": "i dont know maybe something for cooking",
+   "expect": "gift",
+   "id": 73
+  },
+  {
+   "category": "follow-up",
+   "world": "question",
+   "message": "She turns 25 and lives in a small apartment",
+   "expect": "gift",
+   "id": 74
+  },
+  {
+   "category": "follow-up",
+   "world": "coding",
+   "message": "what if there are letters instead",
+   "expect": "regex",
+   "id": 75
+  },
+  {
+   "category": "follow-up",
+   "world": "coding",
+   "message": "and with a space instead of the dash",
+   "expect": "regex",
+   "id": 76
+  },
+  {
+   "category": "follow-up",
+   "world": "image",
+   "message": "how do i fix that",
+   "expect": "chart",
+   "id": 77
+  },
+  {
+   "category": "follow-up",
+   "world": "image",
+   "message": "is the rest of it ok",
+   "expect": "chart",
+   "id": 78
+  },
+  {
+   "category": "follow-up",
+   "world": "card",
+   "message": "open the newest one",
+   "expect": "files",
+   "id": 79
+  },
+  {
+   "category": "follow-up",
+   "world": "card",
+   "message": "summarize it",
+   "expect": "files",
+   "id": 80
+  },
+  {
+   "category": "follow-up",
+   "world": "card",
+   "message": "can you put those in a list with the dates",
+   "expect": "files",
+   "id": 81
+  },
+  {
+   "category": "follow-up",
+   "world": "many",
+   "message": "swap friday for saturday",
+   "expect": "gym",
+   "id": 82
+  },
+  {
+   "category": "follow-up",
+   "world": "many",
+   "message": "is that enough for a beginner",
+   "expect": "gym",
+   "id": 83
+  },
+  {
+   "category": "follow-up",
+   "world": "many",
+   "message": "try again",
+   "expect": "gym",
+   "id": 84
+  },
+  {
+   "category": "subject",
+   "world": "story",
+   "message": "what about subnetting?",
+   "expect": "ccna",
+   "id": 85
+  },
+  {
+   "category": "subject",
+   "world": "story",
+   "message": "and what about VLANs?",
+   "expect": "ccna",
+   "id": 86
+  },
+  {
+   "category": "subject",
+   "world": "evening",
+   "message": "and what about VLANs?",
+   "expect": "ccna",
+   "id": 87
+  },
+  {
+   "category": "subject",
+   "world": "evening",
+   "message": "what time is the dentist again",
+   "expect": "calendar",
+   "ok": [
+    "new"
+   ],
+   "id": 88
+  },
+  {
+   "category": "subject",
+   "world": "story",
+   "message": "which of those labs is due first",
+   "expect": "ccna",
+   "id": 89
+  },
+  {
+   "category": "subject",
+   "world": "story",
+   "message": "move the dentist appointment to friday",
+   "expect": "calendar",
+   "ok": [
+    "new"
+   ],
+   "id": 90
+  },
+  {
+   "category": "subject",
+   "world": "evening",
+   "message": "how do i set up the trunk port in the first lab",
+   "expect": "ccna",
+   "id": 91
+  },
+  {
+   "category": "subject",
+   "world": "evening",
+   "message": "did drive answer too",
+   "expect": "apps",
+   "id": 92
+  },
+  {
+   "category": "subject",
+   "world": "music",
+   "message": "does the framework run linux well",
+   "expect": "laptop",
+   "id": 93
+  },
+  {
+   "category": "subject",
+   "world": "music",
+   "message": "what about the battery of the thinkpad",
+   "expect": "laptop",
+   "id": 94
+  },
+  {
+   "category": "subject",
+   "world": "writing",
+   "message": "find a cheaper hotel near the loop",
+   "expect": "trip",
+   "id": 95
+  },
+  {
+   "category": "subject",
+   "world": "writing",
+   "message": "add the shedd aquarium to day 3",
+   "expect": "trip",
+   "id": 96
+  },
+  {
+   "category": "subject",
+   "world": "writing",
+   "message": "put 50 more into savings",
+   "expect": "budget",
+   "id": 97
+  },
+  {
+   "category": "subject",
+   "world": "writing",
+   "message": "what if it snows in chicago",
+   "expect": "trip",
+   "id": 98
+  },
+  {
+   "category": "subject",
+   "world": "coding",
+   "message": "can the script also rename videos",
+   "expect": "script",
+   "id": 99
+  },
+  {
+   "category": "subject",
+   "world": "coding",
+   "message": "does the beagle need special shampoo",
+   "expect": "dog",
+   "id": 100
+  },
+  {
+   "category": "subject",
+   "world": "coding",
+   "message": "the renamer crashes on files without exif",
+   "expect": "script",
+   "id": 101
+  },
+  {
+   "category": "subject",
+   "world": "many",
+   "message": "how much does it cost to replace the brake pads",
+   "expect": "car",
+   "id": 102
+  },
+  {
+   "category": "subject",
+   "world": "many",
+   "message": "can i make the chili without beans",
+   "expect": "recipe",
+   "id": 103
+  },
+  {
+   "category": "subject",
+   "world": "many",
+   "message": "make the resume summary shorter",
+   "expect": "resume",
+   "id": 104
+  },
+  {
+   "category": "subject",
+   "world": "many",
+   "message": "what if i give the landlord only 30 days",
+   "expect": "lease",
+   "id": 105
+  },
+  {
+   "category": "subject",
+   "world": "many",
+   "message": "is the W-2 online",
+   "expect": "taxes",
+   "id": 106
+  },
+  {
+   "category": "subject",
+   "world": "many",
+   "message": "the chilli recepie, how much cumin exactly",
+   "expect": "recipe",
+   "id": 107
+  },
+  {
+   "category": "subject",
+   "world": "many",
+   "message": "yo comi",
+   "expect": "spanish",
+   "id": 108
+  },
+  {
+   "category": "subject",
+   "world": "question",
+   "message": "would more ram stop the reboots",
+   "expect": "server",
+   "id": 109
+  },
+  {
+   "category": "subject",
+   "world": "question",
+   "message": "move the backup to noon",
+   "expect": "server",
+   "id": 110
+  },
+  {
+   "category": "subject",
+   "world": "running",
+   "message": "only include heat pumps that work below freezing",
+   "expect": "research",
+   "id": 111
+  },
+  {
+   "category": "subject",
+   "world": "running",
+   "message": "the invoice is from october",
+   "expect": "invoice",
+   "id": 112
+  },
+  {
+   "category": "subject",
+   "world": "running",
+   "message": "what about saturday night",
+   "expect": "weather",
+   "id": 113
+  },
+  {
+   "category": "subject",
+   "world": "oneRunning",
+   "message": "add a section about noise to the report",
+   "expect": "research",
+   "id": 114
+  },
+  {
+   "category": "subject",
+   "world": "similar",
+   "message": "when is the june one due again",
+   "expect": "invoiceJune",
+   "id": 115
+  },
+  {
+   "category": "subject",
+   "world": "similar",
+   "message": "pay the may invoice",
+   "expect": "invoiceMay",
+   "id": 116
+  },
+  {
+   "category": "subject",
+   "world": "card",
+   "message": "what did i say about the settings page",
+   "expect": "standup",
+   "id": 117
+  },
+  {
+   "category": "subject",
+   "world": "image",
+   "message": "add a second verse to the poem",
+   "expect": "poem",
+   "id": 118
+  },
+  {
+   "category": "return",
+   "world": "evening",
+   "message": "ok, back to the exam",
+   "expect": "ccna",
+   "id": 119
+  },
+  {
+   "category": "return",
+   "world": "story",
+   "message": "ok, back to the exam",
+   "expect": "ccna",
+   "id": 120
+  },
+  {
+   "category": "return",
+   "world": "evening",
+   "message": "ok, back to the CCNA",
+   "expect": "ccna",
+   "id": 121
+  },
+  {
+   "category": "return",
+   "world": "onlyCcna",
+   "message": "ok, back to the exam",
+   "expect": "ccna",
+   "id": 122
+  },
+  {
+   "category": "return",
+   "world": "many",
+   "message": "let's go back to the workout",
+   "expect": "gym",
+   "id": 123
+  },
+  {
+   "category": "return",
+   "world": "many",
+   "message": "back to spanish",
+   "expect": "spanish",
+   "id": 124
+  },
+  {
+   "category": "return",
+   "world": "many",
+   "message": "ok where were we with the verbs",
+   "expect": "spanish",
+   "id": 125
+  },
+  {
+   "category": "return",
+   "world": "many",
+   "message": "going back to what you said about my car, is it safe to drive",
+   "expect": "car",
+   "id": 126
+  },
+  {
+   "category": "return",
+   "world": "many",
+   "message": "about the apartment contract from yesterday, can i leave earlier",
+   "expect": "lease",
+   "id": 127
+  },
+  {
+   "category": "return",
+   "world": "writing",
+   "message": "anyway, back to the vacation",
+   "expect": "trip",
+   "id": 128
+  },
+  {
+   "category": "return",
+   "world": "writing",
+   "message": "can we continue with the chicago plan",
+   "expect": "trip",
+   "id": 129
+  },
+  {
+   "category": "return",
+   "world": "music",
+   "message": "ok now back to the laptops",
+   "expect": "laptop",
+   "id": 130
+  },
+  {
+   "category": "return",
+   "world": "question",
+   "message": "back to the server problem",
+   "expect": "server",
+   "id": 131
+  },
+  {
+   "category": "return",
+   "world": "coding",
+   "message": "ok back to the photos",
+   "expect": "script",
+   "id": 132
+  },
+  {
+   "category": "return",
+   "world": "evening",
+   "message": "lets pick the switch stuff up again",
+   "expect": "ccna",
+   "id": 133
+  },
+  {
+   "category": "return",
+   "world": "many",
+   "message": "remember the job application we worked on, what was the first sentence",
+   "expect": "resume",
+   "id": 134
+  },
+  {
+   "category": "return",
+   "world": "many",
+   "message": "continue with the noise in my car",
+   "expect": "car",
+   "id": 135
+  },
+  {
+   "category": "return",
+   "world": "image",
+   "message": "back to the graph",
+   "expect": "chart",
+   "id": 136
+  },
+  {
+   "category": "ambiguous",
+   "world": "similar",
+   "message": "pay the invoice",
+   "expect": "ask",
+   "id": 137
+  },
+  {
+   "category": "ambiguous",
+   "world": "similar",
+   "message": "delete that invoice",
+   "expect": "ask",
+   "id": 138
+  },
+  {
+   "category": "ambiguous",
+   "world": "similar",
+   "message": "forward the northwind invoice to my accountant",
+   "expect": "ask",
+   "id": 139
+  },
+  {
+   "category": "ambiguous",
+   "world": "similar",
+   "message": "when is it due",
+   "expect": "invoiceJune",
+   "ok": [
+    "ask"
+   ],
+   "id": 140
+  },
+  {
+   "category": "ambiguous",
+   "world": "coding",
+   "message": "run it",
+   "expect": "script",
+   "ok": [
+    "ask"
+   ],
+   "id": 141
+  },
+  {
+   "category": "ambiguous",
+   "world": "running",
+   "message": "send it to my brother when it is done",
+   "expect": "ask",
+   "id": 142
+  },
+  {
+   "category": "ambiguous",
+   "world": "story",
+   "message": "delete it",
+   "expect": "ask",
+   "ok": [
+    "meet"
+   ],
+   "id": 143
+  },
+  {
+   "category": "ambiguous",
+   "world": "many",
+   "message": "do that again",
+   "expect": "gym",
+   "ok": [
+    "ask",
+    "new"
+   ],
+   "id": 144
+  },
+  {
+   "category": "ambiguous",
+   "world": "story",
+   "message": "do the same for next week",
+   "expect": "calendar",
+   "ok": [
+    "ask",
+    "new"
+   ],
+   "id": 145
+  },
+  {
+   "category": "ambiguous",
+   "world": "writing",
+   "message": "send that to my sister",
+   "expect": "ask",
+   "id": 146
+  },
+  {
+   "category": "ambiguous",
+   "world": "evening",
+   "message": "can you do it now",
+   "expect": "new",
+   "ok": [
+    "apps",
+    "ask"
+   ],
+   "id": 147
+  },
+  {
+   "category": "ambiguous",
+   "world": "running",
+   "message": "how long will it take",
+   "expect": "invoice",
+   "ok": [
+    "research",
+    "new",
+    "ask"
+   ],
+   "id": 148
+  },
+  {
+   "category": "stop",
+   "world": "running",
+   "message": "Stop",
+   "expect": "ask",
+   "ok": [
+    "none"
+   ],
+   "id": 149
+  },
+  {
+   "category": "stop",
+   "world": "running",
+   "message": "cancel that",
+   "expect": "ask",
+   "ok": [
+    "none"
+   ],
+   "id": 150
+  },
+  {
+   "category": "stop",
+   "world": "running",
+   "message": "stop it please",
+   "expect": "ask",
+   "ok": [
+    "none"
+   ],
+   "id": 151
+  },
+  {
+   "category": "stop",
+   "world": "running",
+   "message": "please stop",
+   "expect": "ask",
+   "ok": [
+    "none"
+   ],
+   "id": 152
+  },
+  {
+   "category": "stop",
+   "world": "running",
+   "message": "stop the research",
+   "expect": "stop:research",
+   "id": 153
+  },
+  {
+   "category": "stop",
+   "world": "running",
+   "message": "cancel the invoice search",
+   "expect": "stop:invoice",
+   "id": 154
+  },
+  {
+   "category": "stop",
+   "world": "running",
+   "message": "stop the heat pump report",
+   "expect": "stop:research",
+   "id": 155
+  },
+  {
+   "category": "stop",
+   "world": "running",
+   "message": "stop the task",
+   "expect": "ask",
+   "ok": [
+    "none"
+   ],
+   "id": 156
+  },
+  {
+   "category": "stop",
+   "world": "oneRunning",
+   "message": "Stop",
+   "expect": "stop:research",
+   "id": 157
+  },
+  {
+   "category": "stop",
+   "world": "oneRunning",
+   "message": "cancel it",
+   "expect": "stop:research",
+   "id": 158
+  },
+  {
+   "category": "stop",
+   "world": "oneRunning",
+   "message": "stop the invoice search",
+   "expect": "ask",
+   "ok": [
+    "none"
+   ],
+   "id": 159
+  },
+  {
+   "category": "stop",
+   "world": "story",
+   "message": "Stop",
+   "expect": "none",
+   "id": 160
+  },
+  {
+   "category": "stop",
+   "world": "running",
+   "message": "cancel the weather one",
+   "expect": "ask",
+   "ok": [
+    "none"
+   ],
+   "id": 161
+  },
+  {
+   "category": "stop",
+   "world": "running",
+   "message": "stop looking for the northwind invoice",
+   "expect": "stop:invoice",
+   "id": 162
+  },
+  {
+   "category": "stop",
+   "world": "story",
+   "message": "cancel my dentist appointment",
+   "expect": "new",
+   "ok": [
+    "calendar"
+   ],
+   "id": 163
+  },
+  {
+   "category": "stop",
+   "world": "onlyFresh",
+   "message": "Stop words in english, give me a list",
+   "expect": "new",
+   "id": 164
+  },
+  {
+   "category": "stop",
+   "world": "music",
+   "message": "cancel my gym membership",
+   "expect": "new",
+   "id": 165
+  },
+  {
+   "category": "stop",
+   "world": "running",
+   "message": "stop everything",
+   "expect": "ask",
+   "ok": [
+    "none"
+   ],
+   "id": 166
+  },
+  {
+   "category": "dictated",
+   "world": "evening",
+   "message": "okay so for the labs that you found earlier I want you to take the first one and tell me step by step what I have to do and which commands I need",
+   "expect": "ccna",
+   "id": 167
+  },
+  {
+   "category": "dictated",
+   "world": "writing",
+   "message": "so for the email I think it is fine but can you add that I am home on wednesday and that he can call me before he comes",
+   "expect": "email",
+   "id": 168
+  },
+  {
+   "category": "dictated",
+   "world": "many",
+   "message": "hey so I was thinking about the gym thing and I actually only have two days a week so can you change it so that it fits",
+   "expect": "gym",
+   "id": 169
+  },
+  {
+   "category": "dictated",
+   "world": "story",
+   "message": "okay I need you to look at the news today and pick the three most important ones and tell me about them in one sentence each",
+   "expect": "new",
+   "id": 170
+  },
+  {
+   "category": "dictated",
+   "world": "evening",
+   "message": "just forget it that is not what I meant",
+   "expect": "apps",
+   "ok": [
+    "new",
+    "none"
+   ],
+   "id": 171
+  },
+  {
+   "category": "dictated",
+   "world": "many",
+   "message": "I want you to search for flights to denver in april and then tell me which of them are the cheapest and if they have a stop or not",
+   "expect": "new",
+   "id": 172
+  },
+  {
+   "category": "dictated",
+   "world": "onlyCcna",
+   "message": "can yuo chekc if my mircophone wroks and tel me if its on",
+   "expect": "new",
+   "id": 173
+  },
+  {
+   "category": "dictated",
+   "world": "music",
+   "message": "waht abuot his son",
+   "expect": "drummer",
+   "id": 174
+  },
+  {
+   "category": "dictated",
+   "world": "music",
+   "message": "no I meant like rock drummers not jazz can you redo that one",
+   "expect": "drummer",
+   "id": 175
+  },
+  {
+   "category": "dictated",
+   "world": "question",
+   "message": "well she does like cooking but she already has a lot of stuff for it so maybe a book",
+   "expect": "gift",
+   "id": 176
+  },
+  {
+   "category": "dictated",
+   "world": "story",
+   "message": "I want to know what devices are on my network and if any of those are offline",
+   "expect": "new",
+   "id": 177
+  },
+  {
+   "category": "dictated",
+   "world": "card",
+   "message": "so in the biology folder there should be another one about photosynthesis can you see that",
+   "expect": "files",
+   "id": 178
+  },
+  {
+   "category": "other words",
+   "world": "evening",
+   "message": "ok back to the networking stuff",
+   "expect": "ccna",
+   "id": 179
+  },
+  {
+   "category": "other words",
+   "world": "evening",
+   "message": "and how about spanning tree",
+   "expect": "ccna",
+   "id": 180
+  },
+  {
+   "category": "other words",
+   "world": "many",
+   "message": "back to the job stuff",
+   "expect": "resume",
+   "id": 181
+  },
+  {
+   "category": "other words",
+   "world": "many",
+   "message": "what about the deposit",
+   "expect": "lease",
+   "id": 182
+  },
+  {
+   "category": "other words",
+   "world": "many",
+   "message": "ok lets get back to the vocabulary",
+   "expect": "spanish",
+   "id": 183
+  },
+  {
+   "category": "other words",
+   "world": "many",
+   "message": "and what about cardio",
+   "expect": "gym",
+   "id": 184
+  },
+  {
+   "category": "other words",
+   "world": "many",
+   "message": "and what about the tires",
+   "expect": "car",
+   "id": 185
+  },
+  {
+   "category": "other words",
+   "world": "many",
+   "message": "what about my W-4",
+   "expect": "taxes",
+   "id": 186
+  },
+  {
+   "category": "other words",
+   "world": "many",
+   "message": "back to dinner",
+   "expect": "recipe",
+   "id": 187
+  },
+  {
+   "category": "other words",
+   "world": "writing",
+   "message": "ok back to the travel stuff",
+   "expect": "trip",
+   "id": 188
+  },
+  {
+   "category": "other words",
+   "world": "writing",
+   "message": "and what about the airport",
+   "expect": "trip",
+   "id": 189
+  },
+  {
+   "category": "other words",
+   "world": "music",
+   "message": "back to the computers",
+   "expect": "laptop",
+   "id": 190
+  },
+  {
+   "category": "other words",
+   "world": "music",
+   "message": "and what about macbooks",
+   "expect": "laptop",
+   "id": 191
+  },
+  {
+   "category": "other words",
+   "world": "question",
+   "message": "back to the crashes",
+   "expect": "server",
+   "id": 192
+  },
+  {
+   "category": "other words",
+   "world": "question",
+   "message": "and what about the power supply",
+   "expect": "server",
+   "id": 193
+  },
+  {
+   "category": "other words",
+   "world": "coding",
+   "message": "back to the puppy",
+   "expect": "dog",
+   "id": 194
+  },
+  {
+   "category": "other words",
+   "world": "coding",
+   "message": "and what about fleas",
+   "expect": "dog",
+   "id": 195
+  },
+  {
+   "category": "other words",
+   "world": "coding",
+   "message": "and what about raw files",
+   "expect": "script",
+   "id": 196
+  },
+  {
+   "category": "other words",
+   "world": "running",
+   "message": "and what about umbrellas",
+   "expect": "weather",
+   "id": 197
+  },
+  {
+   "category": "other words",
+   "world": "image",
+   "message": "back to the verse i asked for",
+   "expect": "poem",
+   "id": 198
+  },
+  {
+   "category": "other words",
+   "world": "card",
+   "message": "back to what i told the team",
+   "expect": "standup",
+   "id": 199
+  },
+  {
+   "category": "other words",
+   "world": "story",
+   "message": "and what about wireless",
+   "expect": "ccna",
+   "id": 200
+  },
+  {
+   "category": "other words",
+   "world": "similar",
+   "message": "and what about july",
+   "expect": "invoiceJune",
+   "ok": [
+    "invoiceMay",
+    "new"
+   ],
+   "id": 201
+  },
+  {
+   "category": "other words",
+   "world": "music",
+   "message": "how about singers",
+   "expect": "drummer",
+   "ok": [
+    "new"
+   ],
+   "id": 202
+  },
+  {
+   "category": "other words",
+   "world": "writing",
+   "message": "also tell him about the leak in the kitchen",
+   "expect": "email",
+   "id": 203
+  },
+  {
+   "category": "other words",
+   "world": "image",
+   "message": "what about the colors",
+   "expect": "chart",
+   "id": 204
+  },
+  {
+   "category": "other words",
+   "world": "onlyFresh",
+   "message": "and what about guitar players",
+   "expect": "drummer",
+   "ok": [
+    "new"
+   ],
+   "id": 205
+  },
+  {
+   "category": "other words",
+   "world": "story",
+   "message": "and what about the super bowl",
+   "expect": "new",
+   "id": 206
+  },
+  {
+   "category": "other words",
+   "world": "many",
+   "message": "back to school shopping list for a ten year old please",
+   "expect": "new",
+   "id": 207
+  },
+  {
+   "category": "other words",
+   "world": "evening",
+   "message": "how about you plan my birthday party",
+   "expect": "new",
+   "id": 208
+  },
+  {
+   "category": "other words",
+   "world": "writing",
+   "message": "how about a joke",
+   "expect": "new",
+   "id": 209
+  },
+  {
+   "category": "other words",
+   "world": "music",
+   "message": "what about the weather tomorrow",
+   "expect": "new",
+   "id": 210
+  },
+  {
+   "category": "other words",
+   "world": "many",
+   "message": "what about nba scores tonight",
+   "expect": "new",
+   "id": 211
+  },
+  {
+   "category": "other words",
+   "world": "story",
+   "message": "back to back meetings are killing me, how do i say no to some",
+   "expect": "new",
+   "id": 212
+  },
+  {
+   "category": "other words",
+   "world": "coding",
+   "message": "what about lunch, any ideas",
+   "expect": "new",
+   "id": 213
+  },
+  {
+   "category": "other words",
+   "world": "evening",
+   "message": "and what about my flight on friday",
+   "expect": "new",
+   "id": 214,
+   "ok": [
+    "calendar"
+   ]
+  },
+  {
+   "category": "other words",
+   "world": "question",
+   "message": "how about the stock market today",
+   "expect": "new",
+   "id": 215
+  },
+  {
+   "category": "other words",
+   "world": "running",
+   "message": "also what is a good name for a dog",
+   "expect": "new",
+   "id": 216
+  },
+  {
+   "category": "other words",
+   "world": "writing",
+   "message": "and also order more printer paper",
+   "expect": "new",
+   "id": 217
+  },
+  {
+   "category": "other words",
+   "world": "story",
+   "message": "also remind me to buy milk",
+   "expect": "new",
+   "id": 218
+  },
+  {
+   "category": "other words",
+   "world": "music",
+   "message": "and play some music while you are at it",
+   "expect": "new",
+   "id": 219
+  },
+  {
+   "category": "other words",
+   "world": "onlyCcna",
+   "message": "also what is the tallest building in the world",
+   "expect": "new",
+   "id": 220
+  },
+  {
+   "category": "look-alike",
+   "world": "checks",
+   "message": "Call list_calendars. How many calendars are there? Answer with one number and no names, or with the error if the call fails.",
+   "expect": "new",
+   "id": 221
+  },
+  {
+   "category": "look-alike",
+   "world": "checks",
+   "message": "Call find_documents for documents titled Packing List. Leave every document closed and unchanged. Answer with one number.",
+   "expect": "new",
+   "id": 222
+  },
+  {
+   "category": "look-alike",
+   "world": "checks",
+   "message": "Make a Bot named Test Finch that shortens whatever I write to a note",
+   "expect": "new",
+   "id": 223
+  },
+  {
+   "category": "look-alike",
+   "world": "checks",
+   "message": "um can you check my drive for the school calendar and tell me when the next long break starts, only the drive please, nothing from the web",
+   "expect": "new",
+   "id": 224
+  },
+  {
+   "category": "look-alike",
+   "world": "checks",
+   "message": "Create plan.md with the line Status: open",
+   "expect": "new",
+   "id": 225
+  },
+  {
+   "category": "look-alike",
+   "world": "checks",
+   "message": "The attached CSV has units and prices. How many rows are there, what does everything cost together, and which item costs the most?",
+   "expect": "new",
+   "id": 226
+  },
+  {
+   "category": "look-alike",
+   "world": "checks",
+   "message": "Call list_task_lists with a limit of one. Answer with one number, or with the error if the call fails.",
+   "expect": "new",
+   "id": 227
+  },
+  {
+   "category": "look-alike",
+   "world": "checks",
+   "message": "create Note Wren now using the draft",
+   "expect": "helper",
+   "id": 228
+  },
+  {
+   "category": "look-alike",
+   "world": "checks",
+   "message": "turn the printer back on and check if it is online",
+   "expect": "devices",
+   "ok": [
+    "new"
+   ],
+   "id": 229
+  },
+  {
+   "category": "look-alike",
+   "world": "checks",
+   "message": "also give me the names of those decks",
+   "expect": "slides",
+   "id": 230
+  },
+  {
+   "category": "look-alike",
+   "world": "checks",
+   "message": "Look for messages from the school office and tell me how many there are",
+   "expect": "new",
+   "id": 231
+  },
+  {
+   "category": "look-alike",
+   "world": "checks",
+   "message": "What is on my calendar on Friday and who else is invited",
+   "expect": "new",
+   "id": 232
+  },
+  {
+   "category": "look-alike",
+   "world": "many",
+   "message": "make me a stretching plan for the days i do not go to the gym",
+   "expect": "new",
+   "ok": [
+    "gym"
+   ],
+   "id": 233
+  },
+  {
+   "category": "look-alike",
+   "world": "many",
+   "message": "give me a cornbread recipe for eight people",
+   "expect": "new",
+   "ok": [
+    "recipe"
+   ],
+   "id": 234
+  },
+  {
+   "category": "look-alike",
+   "world": "many",
+   "message": "what tax forms do i need if i sell my car",
+   "expect": "new",
+   "ok": [
+    "taxes"
+   ],
+   "id": 235
+  },
+  {
+   "category": "look-alike",
+   "world": "writing",
+   "message": "plan a two day trip to Milwaukee in april",
+   "expect": "new",
+   "id": 236
+  },
+  {
+   "category": "look-alike",
+   "world": "coding",
+   "message": "write a python script that deletes empty folders",
+   "expect": "new",
+   "id": 237
+  },
+  {
+   "category": "look-alike",
+   "world": "music",
+   "message": "compare the pixel 10 and the iphone 17 for a student",
+   "expect": "new",
+   "id": 238
+  },
+  {
+   "id": 1000,
+   "world": "gpt0",
+   "message": "B i think",
+   "category": "outside",
+   "expect": "cardiac_quiz"
+  },
+  {
+   "id": 1001,
+   "world": "gpt0",
+   "message": "I have eggs and two tortillas and a little bit of feta what can I make with those in like 10 min",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1002,
+   "world": "gpt0",
+   "message": "What time would I have to be on the floor the day I'd be picking up for her?",
+   "category": "outside",
+   "expect": "shift_swap"
+  },
+  {
+   "id": 1003,
+   "world": "gpt0",
+   "message": "Can you make them a little harder?",
+   "category": "outside",
+   "expect": "cardiac_quiz"
+  },
+  {
+   "id": 1004,
+   "world": "gpt0",
+   "message": "Add laundry detergent and those little floss picks to my grocery list and put coffee on there twice lol we're completely out",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1005,
+   "world": "gpt0",
+   "message": "Go back to that Friday shift swap for a sec, did Maya cc our manager?",
+   "category": "outside",
+   "expect": "shift_swap"
+  },
+  {
+   "id": 1006,
+   "world": "gpt0",
+   "message": "stop the quiz for now",
+   "category": "outside",
+   "expect": "stop:cardiac_quiz"
+  },
+  {
+   "id": 1007,
+   "world": "gpt0",
+   "message": "My parking pass expires jan 12 can you remind me to renew it a week before that",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1008,
+   "world": "gpt0",
+   "message": "Wait why isn't it C?",
+   "category": "outside",
+   "expect": "cardiac_quiz"
+  },
+  {
+   "id": 1009,
+   "world": "gpt0",
+   "message": "Was there a deadline for giving her an answer about trading days?",
+   "category": "outside",
+   "expect": "shift_swap"
+  },
+  {
+   "id": 1010,
+   "world": "gpt0",
+   "message": "Can you look in my drive for the tuition reimbursement form and see if it says how many hours a week I have to work to qualify",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1011,
+   "world": "gpt0",
+   "message": "Back to Maya's email can you draft a reply saying Sunday works for me and I'll owe her a coffee",
+   "category": "outside",
+   "expect": "shift_swap"
+  },
+  {
+   "id": 1012,
+   "world": "gpt0",
+   "message": "One more then im going to bed",
+   "category": "outside",
+   "expect": "cardiac_quiz"
+  },
+  {
+   "id": 1013,
+   "world": "gpt0",
+   "message": "Okay so I clocked out at 7 38 tonight and I clocked in at 6 52 this morning and they took thirty minutes out for lunch even though I barely sat down how many hours is that in decimal",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1014,
+   "world": "gpt0",
+   "message": "Did anybody else say they could come in so I could sit my exam or was she the only one?",
+   "category": "outside",
+   "expect": "shift_swap"
+  },
+  {
+   "id": 1015,
+   "world": "gpt0",
+   "message": "What's the difference between an APA reference page and a bibliography and do I need both for a reflection paper",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1016,
+   "world": "gpt1",
+   "message": "Could you do it for Sunday too?",
+   "category": "outside",
+   "expect": "weekend_rota"
+  },
+  {
+   "id": 1017,
+   "world": "gpt1",
+   "message": "I've got 18 egg whites left from making custard what can I make with them that'll keep till Saturday",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1018,
+   "world": "gpt1",
+   "message": "Did the school say if they're allowed to bring spending money for the gift shop?",
+   "category": "outside",
+   "expect": "field_trip"
+  },
+  {
+   "id": 1019,
+   "world": "gpt1",
+   "message": "actually go back to the Bennett quote and add $45 for delivery, save it as a new copy",
+   "category": "outside",
+   "expect": "wedding_quote"
+  },
+  {
+   "id": 1020,
+   "world": "gpt1",
+   "message": "How far along are you?",
+   "category": "outside",
+   "expect": "ask",
+   "ok": [
+    "weekend_rota",
+    "butter_prices"
+   ]
+  },
+  {
+   "id": 1021,
+   "world": "gpt1",
+   "message": "Can you remind me at 4 to get the chicken out of the freezer and again at 5 if I havent checked it off",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1022,
+   "world": "gpt1",
+   "message": "Which distributor comes out ahead if you leave the surcharges off?",
+   "category": "outside",
+   "expect": "butter_prices"
+  },
+  {
+   "id": 1023,
+   "world": "gpt1",
+   "message": "stop working on the schedule for a sec",
+   "category": "outside",
+   "expect": "stop:weekend_rota"
+  },
+  {
+   "id": 1024,
+   "world": "gpt1",
+   "message": "Write me a little sign for the counter that says the card reader is down and we can take cash or Venmo but make it sound friendly",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1025,
+   "world": "gpt1",
+   "message": "What if we start an hour earlier?",
+   "category": "outside",
+   "expect": "weekend_rota"
+  },
+  {
+   "id": 1026,
+   "world": "gpt1",
+   "message": "I need to get Eli some new cleats and the ones he has say 3Y on the tongue is that the same as a regular kids 3 or do I need to go up more than that",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1027,
+   "world": "gpt1",
+   "message": "Back to Nora's trip, what time does the bus leave again?",
+   "category": "outside",
+   "expect": "field_trip"
+  },
+  {
+   "id": 1028,
+   "world": "gpt1",
+   "message": "Were we getting the tiered display back from the couple or did they pay to keep it?",
+   "category": "outside",
+   "expect": "wedding_quote"
+  },
+  {
+   "id": 1029,
+   "world": "gpt1",
+   "message": "can you double check that",
+   "category": "outside",
+   "expect": "ask",
+   "ok": [
+    "wedding_quote",
+    "weekend_rota"
+   ]
+  },
+  {
+   "id": 1030,
+   "world": "gpt1",
+   "message": "There's a lady who wants 6 dozen cookies for thurs and she wants half of those to be gluten free can you draft a reply saying we use the same mixers for everything and I can't guarantee there's no cross contact",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1031,
+   "world": "gpt1",
+   "message": "Find me a place near the shop that fixes zippers, my coat's stuck halfway up and I've got pickup in like 40 minutes",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1032,
+   "world": "gpt2",
+   "message": "Will it freeze alright?",
+   "category": "outside",
+   "expect": "potato_soup"
+  },
+  {
+   "id": 1033,
+   "world": "gpt2",
+   "message": "I've got two old wooden yardsticks from my classroom and I'd like to make something for the garden with them, any ideas?",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1034,
+   "world": "gpt2",
+   "message": "Did she say what we're supposed to do if we get there close to midnight?",
+   "category": "outside",
+   "expect": "lisbon_flat"
+  },
+  {
+   "id": 1035,
+   "world": "gpt2",
+   "message": "Can you look in Gmail for a receipt from Lands End I think I ordered that blue cardigan twice",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1036,
+   "world": "gpt2",
+   "message": "How much more would I need for six?",
+   "category": "outside",
+   "expect": "potato_soup"
+  },
+  {
+   "id": 1037,
+   "world": "gpt2",
+   "message": "Back to the sweet peas, do I need to nick the shells first?",
+   "category": "outside",
+   "expect": "sweet_peas"
+  },
+  {
+   "id": 1038,
+   "world": "gpt2",
+   "message": "My sister sent me this picture of a bird with a red patch on the back of its head and a black bib and she says its a woodpecker but it was walking all over the lawn is that right",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1039,
+   "world": "gpt2",
+   "message": "stop checking those ticket prices please",
+   "category": "outside",
+   "expect": "stop:rail_fares"
+  },
+  {
+   "id": 1040,
+   "world": "gpt2",
+   "message": "Who were the two that hadn't said yes or no yet?",
+   "category": "outside",
+   "expect": "school_lunch"
+  },
+  {
+   "id": 1041,
+   "world": "gpt2",
+   "message": "Could I just use a masher?",
+   "category": "outside",
+   "expect": "potato_soup"
+  },
+  {
+   "id": 1042,
+   "world": "gpt2",
+   "message": "Put dentist on my calendar for the 8th at 11 and remind me that morning to take the new insurance card with me",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1043,
+   "world": "gpt2",
+   "message": "What was the author's name again for our February book club?",
+   "category": "outside",
+   "expect": "book_club"
+  },
+  {
+   "id": 1044,
+   "world": "gpt2",
+   "message": "I have a whole stack of those little plastic pots the nursery gives you when you buy herbs and I hate to throw them out can you find somewhere around here that'll take them back even if I didn't buy them there",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1045,
+   "world": "gpt2",
+   "message": "Would that be enough for leftovers tomorrow too?",
+   "category": "outside",
+   "expect": "potato_soup"
+  },
+  {
+   "id": 1046,
+   "world": "gpt2",
+   "message": "Can we still get up there for less than twenty dollars apiece if we leave after breakfast?",
+   "category": "outside",
+   "expect": "rail_fares"
+  },
+  {
+   "id": 1047,
+   "world": "gpt2",
+   "message": "Write me a little thank you for the kids next door who shoveled my walk, nothing too gushy I'll put it in a card with some money",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1048,
+   "world": "gpt3",
+   "message": "what about for an 80",
+   "category": "outside",
+   "expect": "stats_grade"
+  },
+  {
+   "id": 1049,
+   "world": "gpt3",
+   "message": "i have two pairs of jeans that are way too long can i hem them with that iron on tape or does it come off in the wash",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1050,
+   "world": "gpt3",
+   "message": "did she say how late i'd have to stay if i cover her tuesday night",
+   "category": "outside",
+   "expect": "shift_swap"
+  },
+  {
+   "id": 1051,
+   "world": "gpt3",
+   "message": "can you make it a little less serious",
+   "category": "outside",
+   "expect": "roommate_text"
+  },
+  {
+   "id": 1052,
+   "world": "gpt3",
+   "message": "stop checking the bus thing",
+   "category": "outside",
+   "expect": "stop:bus_alert"
+  },
+  {
+   "id": 1053,
+   "world": "gpt3",
+   "message": "my paycheck was 386 this week and i owe my brother 90 and my phone bill is 47 how much of that can i put away if i wanna keep 100 in checking",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1054,
+   "world": "gpt3",
+   "message": "back to my history paper can you look through the readings in drive for another primary source",
+   "category": "outside",
+   "expect": "history_paper"
+  },
+  {
+   "id": 1055,
+   "world": "gpt3",
+   "message": "what if i get a 75",
+   "category": "outside",
+   "expect": "stats_grade"
+  },
+  {
+   "id": 1056,
+   "world": "gpt3",
+   "message": "do i actually have to sign up ahead of time to redo the experiment or can i just show up thurs",
+   "category": "outside",
+   "expect": "bio_lab"
+  },
+  {
+   "id": 1057,
+   "world": "gpt3",
+   "message": "whats a good way to clean white sneakers i wore mine to work and now theres like coffee grounds in the seams and i tried getting those out with a wet paper towel but it kinda just spread everywhere",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1058,
+   "world": "gpt3",
+   "message": "can you give me a few more",
+   "category": "outside",
+   "expect": "dad_gift",
+   "ok": [
+    "groceries",
+    "roommate_text",
+    "ask"
+   ]
+  },
+  {
+   "id": 1059,
+   "world": "gpt3",
+   "message": "oh also for my dads birthday would a pizza peel be in my price range",
+   "category": "outside",
+   "expect": "dad_gift"
+  },
+  {
+   "id": 1060,
+   "world": "gpt3",
+   "message": "i have this weird buzzing coming from my laptop whenever i plug it in and it goes away if i unplug it is that normal",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1061,
+   "world": "gpt3",
+   "message": "where do i go to dispute that $3 charge for the load that never started",
+   "category": "outside",
+   "expect": "laundry"
+  },
+  {
+   "id": 1062,
+   "world": "gpt3",
+   "message": "remind me at 8 tonight to move my car before they plow the lot",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 1063,
+   "world": "gpt3",
+   "message": "can you find the last few emails from the campus bookstore and see if any of them have a tracking number for my order",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2000,
+   "world": "cla0",
+   "message": "make me a flashcard set for beta blockers and ace inhibitors and then quiz me on them one at a time",
+   "category": "outside",
+   "expect": "new",
+   "ok": [
+    "pharm_exam_email"
+   ]
+  },
+  {
+   "id": 2001,
+   "world": "cla0",
+   "message": "shorter please",
+   "category": "outside",
+   "expect": "pharm_exam_email",
+   "ok": [
+    "hf_study_guide"
+   ]
+  },
+  {
+   "id": 2002,
+   "world": "cla0",
+   "message": "who was the last person to edit the cardiac failure guide or was it only me",
+   "category": "outside",
+   "expect": "hf_study_guide"
+  },
+  {
+   "id": 2003,
+   "world": "cla0",
+   "message": "ok and the next one",
+   "category": "outside",
+   "expect": "pharm_exam_email",
+   "ok": [
+    "hf_study_guide"
+   ]
+  },
+  {
+   "id": 2004,
+   "world": "cla0",
+   "message": "set a reminder for 5am tomorrow to go over insulin types because I have clinical right after and I always forget the onset times",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2005,
+   "world": "cla0",
+   "message": "whats the difference between respiratory acidosis and alkalosis, give me a mnemonic for it",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2006,
+   "world": "cla0",
+   "message": "what room is the drug test in again",
+   "category": "outside",
+   "expect": "pharm_exam_email"
+  },
+  {
+   "id": 2007,
+   "world": "cla0",
+   "message": "ok so I get off shift at 7 then I need to sleep till 2 and then study till about 6 so can you block those hours on my calendar this week and move anything that overlaps with them somewhere else",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2008,
+   "world": "cla0",
+   "message": "stop, cancel that reminder, never mind I'll do it myself",
+   "category": "outside",
+   "expect": "none",
+   "ok": [
+    "ask"
+   ]
+  },
+  {
+   "id": 2009,
+   "world": "cla0",
+   "message": "back to the heart failure guide, add a to-do to write up the BNP section before friday",
+   "category": "outside",
+   "expect": "hf_study_guide"
+  },
+  {
+   "id": 2010,
+   "world": "cla0",
+   "message": "draft an email to my clinical instructor saying Ill be late thursday because of a shift swap and ask if I can make up the missed pre-conference",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2011,
+   "world": "cla0",
+   "message": "can you do that again but simpler",
+   "category": "outside",
+   "expect": "pharm_exam_email",
+   "ok": [
+    "new"
+   ]
+  },
+  {
+   "id": 2012,
+   "world": "cla0",
+   "message": "convert 150 lbs to kg and then work out the dose at 0.5 mg per kg for it",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2013,
+   "world": "cla0",
+   "message": "going back to the pharm exam, remind me the night before to pack my note card and calculator",
+   "category": "outside",
+   "expect": "pharm_exam_email"
+  },
+  {
+   "id": 2014,
+   "world": "cla0",
+   "message": "open that doc about the ventricle pump problems and tell me how long it is",
+   "category": "outside",
+   "expect": "hf_study_guide"
+  },
+  {
+   "id": 2015,
+   "world": "cla0",
+   "message": "why",
+   "category": "outside",
+   "expect": "pharm_exam_email"
+  },
+  {
+   "id": 2016,
+   "world": "cla1",
+   "message": "can you remind me to call the electrician about the walk-in cooler tomorrow morning and also text Dana that im running late, she has to know before the 6am shift",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2017,
+   "world": "cla1",
+   "message": "ok and the other one?",
+   "category": "outside",
+   "expect": "ask",
+   "ok": [
+    "school_sale_flyer",
+    "cupcake_order_tally"
+   ]
+  },
+  {
+   "id": 2018,
+   "world": "cla1",
+   "message": "I have three wedding cake inquiries and I want them in a spreadsheet with the dates and deposit amounts for each of them",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2019,
+   "world": "cla1",
+   "message": "that bill from the flour people, was the total higher than the one before it",
+   "category": "outside",
+   "expect": "flour_supplier_invoice"
+  },
+  {
+   "id": 2020,
+   "world": "cla1",
+   "message": "make it shorter",
+   "category": "outside",
+   "expect": "ask",
+   "ok": [
+    "school_sale_flyer"
+   ]
+  },
+  {
+   "id": 2021,
+   "world": "cla1",
+   "message": "stop the cupcake count, I'll just do it by hand",
+   "category": "outside",
+   "expect": "stop:cupcake_order_tally"
+  },
+  {
+   "id": 2022,
+   "world": "cla1",
+   "message": "write a little sign for the counter that says were closed january 1st and reopen the 2nd, make it cheerful",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2023,
+   "world": "cla1",
+   "message": "whats 500 grams of butter in cups, my daughter is making the shortbread and she cant find the scale",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2024,
+   "world": "cla1",
+   "message": "go back to the holiday menu and add pecan tarts at 4.50 under the regular items please",
+   "category": "outside",
+   "expect": "holiday_menu_doc"
+  },
+  {
+   "id": 2025,
+   "world": "cla1",
+   "message": "send it",
+   "category": "outside",
+   "expect": "ask"
+  },
+  {
+   "id": 2026,
+   "world": "cla1",
+   "message": "so um I need to write back to the farmers market lady and say yes to the spring slot but ask if the booth fee covers the tent and the table or if thats extra, keep it friendly and not too long",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2027,
+   "world": "cla1",
+   "message": "did the poster for the school sale have the pickup time on it yet",
+   "category": "outside",
+   "expect": "school_sale_flyer"
+  },
+  {
+   "id": 2028,
+   "world": "cla1",
+   "message": "forward the flour invoice to my husband, he does the books on sundays",
+   "category": "outside",
+   "expect": "flour_supplier_invoice"
+  },
+  {
+   "id": 2029,
+   "world": "cla1",
+   "message": "can you do that again but sound warmer",
+   "category": "outside",
+   "expect": "ask",
+   "ok": [
+    "school_sale_flyer"
+   ]
+  },
+  {
+   "id": 2030,
+   "world": "cla1",
+   "message": "find the email from the packaging company about the box order and tell me when it ships, and if they sent a tracking number give me that too",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2031,
+   "world": "cla1",
+   "message": "what did the treat list say about the ones without wheat, were there only two",
+   "category": "outside",
+   "expect": "holiday_menu_doc"
+  },
+  {
+   "id": 2032,
+   "world": "cla2",
+   "message": "remind me to call my sister saturday morning and ask if she wants those extra rhubarb crowns or should i just compost them",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2033,
+   "world": "cla2",
+   "message": "and the second one?",
+   "category": "outside",
+   "expect": "lisbon_flights",
+   "ok": [
+    "seed_catalog_compare"
+   ]
+  },
+  {
+   "id": 2034,
+   "world": "cla2",
+   "message": "ok so back to the plant swap, what time did it start again",
+   "category": "outside",
+   "expect": "garden_club_email"
+  },
+  {
+   "id": 2035,
+   "world": "cla2",
+   "message": "what's the weather supposed to be in lisbon the second week of april, i want to know if the rain jacket is really needed or if i can leave it home",
+   "category": "outside",
+   "expect": "new",
+   "ok": [
+    "packing_list_doc"
+   ]
+  },
+  {
+   "id": 2036,
+   "world": "cla2",
+   "message": "stop, cancel the seed comparison, i'll just look through the catalogs myself",
+   "category": "outside",
+   "expect": "stop:seed_catalog_compare"
+  },
+  {
+   "id": 2037,
+   "world": "cla2",
+   "message": "is there a cheaper way to get over the atlantic than that first ticket you found, maybe a different day of the week",
+   "category": "outside",
+   "expect": "lisbon_flights"
+  },
+  {
+   "id": 2038,
+   "world": "cla2",
+   "message": "write me a short thank you note to my neighbor tom for watering my tomatoes while i was away last summer, make it warm but not too long and mention that i'll bring him some of the dahlias in the spring",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2039,
+   "world": "cla2",
+   "message": "why",
+   "category": "outside",
+   "expect": "ask",
+   "ok": [
+    "seed_catalog_compare"
+   ]
+  },
+  {
+   "id": 2040,
+   "world": "cla2",
+   "message": "um so i'm thinking about taking the train from lisbon to porto for a couple days and then maybe coming back by bus or another train, can you look at how long each of those takes and which one is less of a hassle with a big suitcase",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2041,
+   "world": "cla2",
+   "message": "those bulbs in the box in the garage, do they need to stay damp or should they be dry as a bone",
+   "category": "outside",
+   "expect": "dahlia_storage"
+  },
+  {
+   "id": 2042,
+   "world": "cla2",
+   "message": "ok do that",
+   "category": "outside",
+   "expect": "ask",
+   "ok": [
+    "seed_catalog_compare"
+   ]
+  },
+  {
+   "id": 2043,
+   "world": "cla2",
+   "message": "can you add a line to the list of stuff to bring about a small umbrella and also a second pair of comfortable shoes in case the first ones get wet",
+   "category": "outside",
+   "expect": "packing_list_doc"
+  },
+  {
+   "id": 2044,
+   "world": "cla2",
+   "message": "what was that reference number for the hotel again",
+   "category": "outside",
+   "expect": "hotel_confirmation"
+  },
+  {
+   "id": 2045,
+   "world": "cla2",
+   "message": "any more",
+   "category": "outside",
+   "expect": "seed_catalog_compare",
+   "ok": [
+    "lisbon_flights"
+   ]
+  },
+  {
+   "id": 2046,
+   "world": "cla2",
+   "message": "find me a recipe for a zucchini bread that uses a lot of zucchini because the neighbors have been leaving them on my porch and i have like nine of them",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2047,
+   "world": "cla2",
+   "message": "how many nights was i staying at that place in lisbon, i want to figure out how many days are left over for porto",
+   "category": "outside",
+   "expect": "hotel_confirmation"
+  },
+  {
+   "id": 2048,
+   "world": "cla3",
+   "message": "ok and can you make it shorter",
+   "category": "outside",
+   "expect": "professor_extension_draft",
+   "ok": [
+    "focus_timer",
+    "orgo_study_plan",
+    "ask"
+   ]
+  },
+  {
+   "id": 2049,
+   "world": "cla3",
+   "message": "I need a lamp and a desk chair for my dorm and I wanna keep them under 60 bucks total, find me some options",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2050,
+   "world": "cla3",
+   "message": "stop the timer, my roommate needs me for a sec",
+   "category": "outside",
+   "expect": "stop:focus_timer"
+  },
+  {
+   "id": 2051,
+   "world": "cla3",
+   "message": "what time was that thing again that dana wanted me to confirm by thursday",
+   "category": "outside",
+   "expect": "cafe_schedule_gmail"
+  },
+  {
+   "id": 2052,
+   "world": "cla3",
+   "message": "text my roommate Priya and say can you cover the dishes this week and ill do them all next week, and also ask if she wants anything from the store since im going tonight",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2053,
+   "world": "cla3",
+   "message": "send it",
+   "category": "outside",
+   "expect": "professor_extension_draft",
+   "ok": [
+    "ask"
+   ]
+  },
+  {
+   "id": 2054,
+   "world": "cla3",
+   "message": "ok go back to the orgo plan, can you move the practice exam from tuesday to monday night because i just got put on a tuesday shift",
+   "category": "outside",
+   "expect": "orgo_study_plan"
+  },
+  {
+   "id": 2055,
+   "world": "cla3",
+   "message": "how many pages was that enzyme paper i was writing, and what part did i still have to do",
+   "category": "outside",
+   "expect": "bio_lab_report_drive"
+  },
+  {
+   "id": 2056,
+   "world": "cla3",
+   "message": "umm so i have a 3.5 cup recipe and i need it in milliliters and then also liters so i can tell my friend what size container to bring",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2057,
+   "world": "cla3",
+   "message": "why",
+   "category": "outside",
+   "expect": "ask",
+   "ok": [
+    "focus_timer"
+   ]
+  },
+  {
+   "id": 2058,
+   "world": "cla3",
+   "message": "whats the cheapest way to get the chem book again, i think it was the one you said you could give back at the end",
+   "category": "outside",
+   "expect": "textbook_prices"
+  },
+  {
+   "id": 2059,
+   "world": "cla3",
+   "message": "how much money did i bring home for those two weeks i worked, the after taxes one",
+   "category": "outside",
+   "expect": "paycheck_hours"
+  },
+  {
+   "id": 2060,
+   "world": "cla3",
+   "message": "remind me tomorrow at 7am to print my lab report before class and also to bring my charger, put both in one reminder",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 2061,
+   "world": "cla3",
+   "message": "can you also add a line to the email for the professor saying i can turn in the results part tonight",
+   "category": "outside",
+   "expect": "professor_extension_draft"
+  },
+  {
+   "id": 2062,
+   "world": "cla3",
+   "message": "and the other one?",
+   "category": "outside",
+   "expect": "ask"
+  },
+  {
+   "id": 2063,
+   "world": "cla3",
+   "message": "ok i have an exam friday and a paper due monday and a shift saturday and sunday i wanna do laundry and call my mom, can you put all of those into a calendar for me in order of day",
+   "category": "outside",
+   "expect": "new"
+  },
+  {
+   "id": 3000,
+   "world": "blind30",
+   "message": "yes go ahead and draft it",
+   "category": "blind",
+   "holdout": true,
+   "expect": "field_closure_email"
+  },
+  {
+   "id": 3001,
+   "world": "blind30",
+   "message": "remind me to order replacement cat6 patch cables and also a couple of crimping tools before friday",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3002,
+   "world": "blind30",
+   "message": "which ports were the unassigned ones again on the first switch",
+   "category": "blind",
+   "holdout": true,
+   "expect": "switch_vlan_notes"
+  },
+  {
+   "id": 3003,
+   "world": "blind30",
+   "message": "shorter please",
+   "category": "blind",
+   "holdout": true,
+   "expect": "field_closure_email"
+  },
+  {
+   "id": 3004,
+   "world": "blind30",
+   "message": "whats the difference between a managed and unmanaged switch, and which one should i put in the equipment shed for the camera",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new",
+   "ok": [
+    "switch_vlan_notes"
+   ]
+  },
+  {
+   "id": 3005,
+   "world": "blind30",
+   "message": "stop, dont send anything to the parents yet",
+   "category": "blind",
+   "holdout": true,
+   "expect": "field_closure_email",
+   "ok": [
+    "none",
+    "stop:field_closure_email"
+   ]
+  },
+  {
+   "id": 3006,
+   "world": "blind30",
+   "message": "ok so I need to email the club treasurer about the cone and bib order and also ask if they got the invoice for the goals, and if they didnt then attach a copy of it from my drive, and cc the other coach",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3007,
+   "world": "blind30",
+   "message": "convert 65 yards by 40 yards into meters for the field layout",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3008,
+   "world": "blind30",
+   "message": "add saturdays game status in there too",
+   "category": "blind",
+   "holdout": true,
+   "expect": "field_closure_email"
+  },
+  {
+   "id": 3009,
+   "world": "blind30",
+   "message": "what time do my kids train this week",
+   "category": "blind",
+   "holdout": true,
+   "expect": "u10_practice_schedule",
+   "ok": [
+    "new"
+   ]
+  },
+  {
+   "id": 3010,
+   "world": "blind30",
+   "message": "pull up that doc about the guest wifi and camera network segments again",
+   "category": "blind",
+   "holdout": true,
+   "expect": "switch_vlan_notes"
+  },
+  {
+   "id": 3011,
+   "world": "blind30",
+   "message": "the office printer keeps dropping off the network and grabbing a new ip every day, what should i check first, dhcp lease or something on the printer itself",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3012,
+   "world": "blind30",
+   "message": "find a good warm up drill for eight year olds that uses cones and then put it in my practice plan doc",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new",
+   "ok": [
+    "u10_practice_schedule"
+   ]
+  },
+  {
+   "id": 3013,
+   "world": "blind30",
+   "message": "set a timer for 12 minutes for the scrimmage and then another one for the water break",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new",
+   "ok": [
+    "u10_practice_schedule"
+   ]
+  },
+  {
+   "id": 3014,
+   "world": "blind30",
+   "message": "and what time is saturdays game again",
+   "category": "blind",
+   "holdout": true,
+   "expect": "u10_practice_schedule",
+   "ok": [
+    "field_closure_email"
+   ]
+  },
+  {
+   "id": 3015,
+   "world": "blind30",
+   "message": "send it",
+   "category": "blind",
+   "holdout": true,
+   "expect": "field_closure_email"
+  },
+  {
+   "id": 3016,
+   "world": "blind31",
+   "message": "find a good butcher near the new apartment and tell me when they close",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3017,
+   "world": "blind31",
+   "message": "which one is the closest",
+   "category": "blind",
+   "holdout": true,
+   "expect": "farmers_market_search"
+  },
+  {
+   "id": 3018,
+   "world": "blind31",
+   "message": "stop the unpacking reminders, I'm going to just do it all this weekend",
+   "category": "blind",
+   "holdout": true,
+   "expect": "stop:unpack_kitchen_reminders"
+  },
+  {
+   "id": 3019,
+   "world": "blind31",
+   "message": "did the movers say anything about needing parking or a permit for the truck",
+   "category": "blind",
+   "holdout": true,
+   "expect": "movers_confirmation_email"
+  },
+  {
+   "id": 3020,
+   "world": "blind31",
+   "message": "I need a cast iron skillet and a dutch oven, can you look up decent prices for those and tell me which is cheaper",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3021,
+   "world": "blind31",
+   "message": "what about ones that are open saturdays too",
+   "category": "blind",
+   "holdout": true,
+   "expect": "farmers_market_search"
+  },
+  {
+   "id": 3022,
+   "world": "blind31",
+   "message": "ok so i was thinking of having the neighbors over for dinner like a week after we get settled maybe six or eight people and I dont know what to cook yet so can you give me a menu that works with a small oven and two burners and doesnt need a ton of fancy equiptment and also make a shopping list for it",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3023,
+   "world": "blind31",
+   "message": "whens the gas guy coming again",
+   "category": "blind",
+   "holdout": true,
+   "expect": "gas_stove_utility_setup"
+  },
+  {
+   "id": 3024,
+   "world": "blind31",
+   "message": "how far is that from me",
+   "category": "blind",
+   "holdout": true,
+   "expect": "farmers_market_search"
+  },
+  {
+   "id": 3025,
+   "world": "blind31",
+   "message": "convert 2 and a half cups of flour to grams and tell me roughly how much bread that makes",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3026,
+   "world": "blind31",
+   "message": "what was that list of stuff I still have to wrap up for the cabinets, the little jars and things",
+   "category": "blind",
+   "holdout": true,
+   "expect": "pantry_packing_list"
+  },
+  {
+   "id": 3027,
+   "world": "blind31",
+   "message": "whats the weather like this weekend, I want to know if its ok to grill outside and if not what else I could do with chicken thighs",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3028,
+   "world": "blind31",
+   "message": "add a new knife sharpener to my shopping list and also remind me to look for a good one at the market",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new",
+   "ok": [
+    "farmers_market_search"
+   ]
+  },
+  {
+   "id": 3029,
+   "world": "blind31",
+   "message": "can you send me that list",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new",
+   "ok": [
+    "pantry_packing_list",
+    "ask"
+   ]
+  },
+  {
+   "id": 3030,
+   "world": "blind31",
+   "message": "give me a 30 minute dinner I can make when the kitchen is still half in boxes, using one pan and maybe some rice",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3031,
+   "world": "blind32",
+   "message": "ok and can you also tell her the new time once we decide",
+   "category": "blind",
+   "holdout": true,
+   "expect": "move_dana_lesson"
+  },
+  {
+   "id": 3032,
+   "world": "blind32",
+   "message": "do 5:45",
+   "category": "blind",
+   "holdout": true,
+   "expect": "move_dana_lesson"
+  },
+  {
+   "id": 3033,
+   "world": "blind32",
+   "message": "Find me two replacement dial lamps and check if they fit a Zenith Trans-Oceanic, and also tell me if they come in a pack",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new",
+   "ok": [
+    "parts_inventory_sheet"
+   ]
+  },
+  {
+   "id": 3034,
+   "world": "blind32",
+   "message": "wait what was the price on the tubes again",
+   "category": "blind",
+   "holdout": true,
+   "expect": "tube_supplier_email"
+  },
+  {
+   "id": 3035,
+   "world": "blind32",
+   "message": "okay so i need to email the guy who bought the Emerson radio telling him its finished and that he can pick it up after three on tuesday and also ask him if he wants the cabinet refinished or left alone because i never got an answer on that and i dont want to just guess",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3036,
+   "world": "blind32",
+   "message": "Stop, hold off on that fee note to Marcus's mom, I want to hand it to her in person",
+   "category": "blind",
+   "holdout": true,
+   "expect": "stop:fee_reminder_draft",
+   "ok": [
+    "fee_reminder_draft"
+   ]
+  },
+  {
+   "id": 3037,
+   "world": "blind32",
+   "message": "Write a short ad for my lessons, guitar and mandolin for beginners, and make it sound warm and not salesy",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3038,
+   "world": "blind32",
+   "message": "and the other day too?",
+   "category": "blind",
+   "holdout": true,
+   "expect": "thursday_lessons",
+   "ok": [
+    "move_dana_lesson",
+    "ask"
+   ]
+  },
+  {
+   "id": 3039,
+   "world": "blind32",
+   "message": "swap the third song in the saturday list for something slower",
+   "category": "blind",
+   "holdout": true,
+   "expect": "saturday_setlist"
+  },
+  {
+   "id": 3040,
+   "world": "blind32",
+   "message": "how many pilot lamps did I say were in that parts sheet, the little bulbs I mean",
+   "category": "blind",
+   "holdout": true,
+   "expect": "parts_inventory_sheet"
+  },
+  {
+   "id": 3041,
+   "world": "blind32",
+   "message": "is 40 watts too hot for a soldering iron on an old radio chassis, mine is a 40 and i use it for them all",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new",
+   "ok": [
+    "philco_capacitors"
+   ]
+  },
+  {
+   "id": 3042,
+   "world": "blind32",
+   "message": "Make a checklist for the spring recital and save it in a doc, then email it to me",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3043,
+   "world": "blind32",
+   "message": "actually keep it at the original time",
+   "category": "blind",
+   "holdout": true,
+   "expect": "move_dana_lesson"
+  },
+  {
+   "id": 3044,
+   "world": "blind32",
+   "message": "also add a reminder for friday to order those",
+   "category": "blind",
+   "holdout": true,
+   "expect": "tube_supplier_email",
+   "ok": [
+    "philco_capacitors",
+    "parts_inventory_sheet",
+    "ask"
+   ]
+  },
+  {
+   "id": 3045,
+   "world": "blind32",
+   "message": "whats the cutoff for sending the thing to her, like by tonight",
+   "category": "blind",
+   "holdout": true,
+   "expect": "fee_reminder_draft"
+  },
+  {
+   "id": 3046,
+   "world": "blind32",
+   "message": "put a note on my calendar for sunday to practise the bridge on Autumn Leaves and bring the capo too",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new",
+   "ok": [
+    "saturday_setlist"
+   ]
+  },
+  {
+   "id": 3047,
+   "world": "blind33",
+   "message": "make it 5:30 instead",
+   "category": "blind",
+   "holdout": true,
+   "expect": "pepper_meds_reminder"
+  },
+  {
+   "id": 3048,
+   "world": "blind33",
+   "message": "can you find the email from the principal about the winter assembly and forward it to Dana",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3049,
+   "world": "blind33",
+   "message": "which of those two permission slips is the newer one again",
+   "category": "blind",
+   "holdout": true,
+   "expect": "field_trip_forms"
+  },
+  {
+   "id": 3050,
+   "world": "blind33",
+   "message": "stop, don't send the bus email yet, I need to check the time with the driver first",
+   "category": "blind",
+   "holdout": true,
+   "expect": "stop:bus_delay_email"
+  },
+  {
+   "id": 3051,
+   "world": "blind33",
+   "message": "what's on my calendar tomorrow",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3052,
+   "world": "blind33",
+   "message": "ok so I need to email the sub coordinator about Ms Alvarez being out next Tuesday and Wednesday and ask if somebody can cover the front desk during lunch both days and cc the principal and also say thanks for last time because they were super fast",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3053,
+   "world": "blind33",
+   "message": "repeat it every day this week",
+   "category": "blind",
+   "holdout": true,
+   "expect": "pepper_meds_reminder"
+  },
+  {
+   "id": 3054,
+   "world": "blind33",
+   "message": "whats the deadline for that district report again",
+   "category": "blind",
+   "holdout": true,
+   "expect": "attendance_deadline"
+  },
+  {
+   "id": 3055,
+   "world": "blind33",
+   "message": "when am I taking the orange cat in for his exam",
+   "category": "blind",
+   "holdout": true,
+   "expect": "vet_checkup_booking",
+   "ok": [
+    "new"
+   ]
+  },
+  {
+   "id": 3056,
+   "world": "blind33",
+   "message": "draft a short friendly note to families that school is closed Monday for the holiday and we reopen Tuesday",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3057,
+   "world": "blind33",
+   "message": "add a second one an hour before that",
+   "category": "blind",
+   "holdout": true,
+   "expect": "pepper_meds_reminder"
+  },
+  {
+   "id": 3058,
+   "world": "blind33",
+   "message": "search drive for the fire drill log and open the last three entries, then tell me when we did the most recent one",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 3059,
+   "world": "blind33",
+   "message": "what was the thing you said about the kibble with no grains, is it worth it",
+   "category": "blind",
+   "holdout": true,
+   "expect": "cat_food_compare"
+  },
+  {
+   "id": 3060,
+   "world": "blind33",
+   "message": "add litter to the shopping list with the food, same kind as last time",
+   "category": "blind",
+   "holdout": true,
+   "expect": "cat_food_compare",
+   "ok": [
+    "new"
+   ]
+  },
+  {
+   "id": 3061,
+   "world": "blind33",
+   "message": "how many boxes of paper are we down to, and also should I order it now or wait until after the break",
+   "category": "blind",
+   "holdout": true,
+   "expect": "supply_inventory"
+  },
+  {
+   "id": 3062,
+   "world": "blind33",
+   "message": "note on friday that the copier tech comes at 10, and remind me the day before",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4000,
+   "world": "blind40",
+   "message": "yeah do that",
+   "category": "blind",
+   "holdout": true,
+   "expect": "saturday_practice_conflict"
+  },
+  {
+   "id": 4001,
+   "world": "blind40",
+   "message": "find the invoice from the cable supplier and forward it to accounting",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4002,
+   "world": "blind40",
+   "message": "ok so i need you to write a message to the parents saying we're short on size 4 balls and if anyone has extras at home could they bring them on saturday and also remind them to put a name on it so they dont get mixed up",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new",
+   "ok": [
+    "saturday_practice_conflict"
+   ]
+  },
+  {
+   "id": 4003,
+   "world": "blind40",
+   "message": "what about 11:30 instead",
+   "category": "blind",
+   "holdout": true,
+   "expect": "saturday_practice_conflict"
+  },
+  {
+   "id": 4004,
+   "world": "blind40",
+   "message": "did the tournament people say if we can add a player after the roster goes in",
+   "category": "blind",
+   "holdout": true,
+   "expect": "indoor_tournament_email"
+  },
+  {
+   "id": 4005,
+   "world": "blind40",
+   "message": "whats the difference between cat6 and cat6a and is it worth paying more for that in a small office",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4006,
+   "world": "blind40",
+   "message": "cancel that, leave everything where it is",
+   "category": "blind",
+   "holdout": true,
+   "expect": "saturday_practice_conflict",
+   "ok": [
+    "ask"
+   ]
+  },
+  {
+   "id": 4007,
+   "world": "blind40",
+   "message": "those handsets at the dentist are still dead, i checked the trunk and it looks ok to me so what else could it be",
+   "category": "blind",
+   "holdout": true,
+   "expect": "voice_vlan_phones"
+  },
+  {
+   "id": 4008,
+   "world": "blind40",
+   "message": "look up the weather for tomorrow morning and if its going to be icy set an alarm for 5:30 so i can leave early",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4009,
+   "world": "blind40",
+   "message": "how long is it supposed to take",
+   "category": "blind",
+   "holdout": true,
+   "expect": "saturday_practice_conflict",
+   "ok": [
+    "ask"
+   ]
+  },
+  {
+   "id": 4010,
+   "world": "blind40",
+   "message": "can you pull up the site survey doc in drive and give me the three biggest problems in it, then put them in a short email to my boss",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4011,
+   "world": "blind40",
+   "message": "for the voice vlan thing do i have to reboot the phones after i change the port or will they pick it up on there own",
+   "category": "blind",
+   "holdout": true,
+   "expect": "voice_vlan_phones"
+  },
+  {
+   "id": 4012,
+   "world": "blind40",
+   "message": "remind me to charge the label printer tonight and also to pack it with the crimper and the spare sfp modules",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4013,
+   "world": "blind40",
+   "message": "how much was that riverside thing gonna cost us again",
+   "category": "blind",
+   "holdout": true,
+   "expect": "indoor_tournament_email"
+  },
+  {
+   "id": 4014,
+   "world": "blind40",
+   "message": "and who else is on the invite",
+   "category": "blind",
+   "holdout": true,
+   "expect": "saturday_practice_conflict",
+   "ok": [
+    "indoor_tournament_email"
+   ]
+  },
+  {
+   "id": 4015,
+   "world": "blind40",
+   "message": "give me 3 passing drills for ten year olds that work in a small gym, and tell me which of them is best for a warmup becuase last week they were all over the place and i lost like fifteen minutes just getting everybody settled",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4016,
+   "world": "blind41",
+   "message": "how much less exactly",
+   "category": "blind",
+   "holdout": true,
+   "expect": "altitude_bread"
+  },
+  {
+   "id": 4017,
+   "world": "blind41",
+   "message": "ok so I need to have the new neighbors over on sunday theres six of them and two are vegetarian, can you come up with a menu that works for them and also a shopping list for it, oh and nothing that needs more than one oven tray because this oven is tiny",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4018,
+   "world": "blind41",
+   "message": "does the saturday one take cards or should I bring cash",
+   "category": "blind",
+   "holdout": true,
+   "expect": "farmers_market"
+  },
+  {
+   "id": 4019,
+   "world": "blind41",
+   "message": "remind me to descale the kettle tomorrow at 6 and also to order new filters for it",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4020,
+   "world": "blind41",
+   "message": "yeah go ahead and do that",
+   "category": "blind",
+   "holdout": true,
+   "expect": "altitude_bread"
+  },
+  {
+   "id": 4021,
+   "world": "blind41",
+   "message": "any word on when my cast iron stuff is finally getting here",
+   "category": "blind",
+   "holdout": true,
+   "expect": "missing_pots_box"
+  },
+  {
+   "id": 4022,
+   "world": "blind41",
+   "message": "I found three tins of chickpeas and a jar of tahini at the back of the cupboard, what can I make with those tonight that isnt hummus",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4023,
+   "world": "blind41",
+   "message": "stop looking for the classes, my coworker already invited me to one",
+   "category": "blind",
+   "holdout": true,
+   "expect": "stop:cooking_classes"
+  },
+  {
+   "id": 4024,
+   "world": "blind41",
+   "message": "why does that happen tho",
+   "category": "blind",
+   "holdout": true,
+   "expect": "altitude_bread"
+  },
+  {
+   "id": 4025,
+   "world": "blind41",
+   "message": "email my landlord Priya and ask if the extractor fan can be fixed, and tell her it rattles really loudly whenever its on",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4026,
+   "world": "blind41",
+   "message": "friday works, tell them to bring it then and to call me when theyre outside",
+   "category": "blind",
+   "holdout": true,
+   "expect": "missing_pots_box"
+  },
+  {
+   "id": 4027,
+   "world": "blind41",
+   "message": "whats the diffrence between kosher salt and table salt, and can I swap one for the other in a brine",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4028,
+   "world": "blind41",
+   "message": "and if I bake it in the evening instead?",
+   "category": "blind",
+   "holdout": true,
+   "expect": "altitude_bread"
+  },
+  {
+   "id": 4029,
+   "world": "blind41",
+   "message": "how far have you got with switching grandmas dishes over to metric",
+   "category": "blind",
+   "holdout": true,
+   "expect": "recipe_conversion"
+  },
+  {
+   "id": 4030,
+   "world": "blind41",
+   "message": "so I want to set up some kind of system for the freezer because I keep forgetting whats in there, maybe a sheet in Drive with the date and what it is and how many portions, and then every sunday you look at it and tell me which of those I should use up first",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4031,
+   "world": "blind41",
+   "message": "look at my calendar for next week and find two free evenings, then block them for batch cooking",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4032,
+   "world": "blind42",
+   "message": "yeah go ahead",
+   "category": "blind",
+   "holdout": true,
+   "expect": "philco_quote"
+  },
+  {
+   "id": 4033,
+   "world": "blind42",
+   "message": "can you find the invoice from the piano tuner in my email and tell me if i ever paid it",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new",
+   "ok": [
+    "recital_hall"
+   ]
+  },
+  {
+   "id": 4034,
+   "world": "blind42",
+   "message": "ok so i've got three guitars that need new strings before the weekend, the nylon one, the dreadnought and the little travel one, can you tell me what gauge to get for each of those and whether i should wipe the fretboards down while im at it",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4035,
+   "world": "blind42",
+   "message": "hmm make it a little shorter",
+   "category": "blind",
+   "holdout": true,
+   "expect": "philco_quote"
+  },
+  {
+   "id": 4036,
+   "world": "blind42",
+   "message": "offer her the friday one",
+   "category": "blind",
+   "holdout": true,
+   "expect": "theo_lesson_move"
+  },
+  {
+   "id": 4037,
+   "world": "blind42",
+   "message": "remind me tomorrow at 10 to pack the music stands and the extension cords, and put them by the front door",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4038,
+   "world": "blind42",
+   "message": "is that too much you think",
+   "category": "blind",
+   "holdout": true,
+   "expect": "philco_quote",
+   "ok": [
+    "nye_setlist"
+   ]
+  },
+  {
+   "id": 4039,
+   "world": "blind42",
+   "message": "that buzzing old set from the other day, turns out theres no transformer in it, does that change what i should replace first",
+   "category": "blind",
+   "holdout": true,
+   "expect": "zenith_hum"
+  },
+  {
+   "id": 4040,
+   "world": "blind42",
+   "message": "look up two or three good metronome apps and tell me which of them works without a subscription",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4041,
+   "world": "blind42",
+   "message": "stop, dont send anything to him yet",
+   "category": "blind",
+   "holdout": true,
+   "expect": "stop:philco_quote",
+   "ok": [
+    "philco_quote"
+   ]
+  },
+  {
+   "id": 4042,
+   "world": "blind42",
+   "message": "whats the differnce between shellac and lacquer, and which one is easier to touch up on a wooden cabinet",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4043,
+   "world": "blind42",
+   "message": "swap out misty for something a bit less sleepy",
+   "category": "blind",
+   "holdout": true,
+   "expect": "nye_setlist"
+  },
+  {
+   "id": 4044,
+   "world": "blind42",
+   "message": "add dentist to my calendar for january 12 at 9 am and also block the half hour before it for driving",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4045,
+   "world": "blind42",
+   "message": "can you sound less stiff",
+   "category": "blind",
+   "holdout": true,
+   "expect": "philco_quote"
+  },
+  {
+   "id": 4046,
+   "world": "blind42",
+   "message": "so um i was thinking about the place for the kids concert in february, the one with the piano, go ahead and tell them we want it and ask if they take a check for the deposit",
+   "category": "blind",
+   "holdout": true,
+   "expect": "recital_hall"
+  },
+  {
+   "id": 4047,
+   "world": "blind42",
+   "message": "i need a short blurb for my website saying i teach guitar and piano to all ages and that i also repair vintage radios, keep it friendly and dont make it sound like an ad",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4048,
+   "world": "blind43",
+   "message": "remind me tomorrow at 8 to bring in the space heater and also the extension cord thats in the garage",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4049,
+   "world": "blind43",
+   "message": "yeah go ahead",
+   "category": "blind",
+   "holdout": true,
+   "expect": "copier_repair_email"
+  },
+  {
+   "id": 4050,
+   "world": "blind43",
+   "message": "ok so I need an email to all the front office staff saying the staff lounge fridge is getting cleaned out on friday the 8th and anything without a name on it is getting tossed, and tell them if they have containers they care about they should take those home by thursday",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4051,
+   "world": "blind43",
+   "message": "did anybody ever get put down for that friday lunch gap at the desk",
+   "category": "blind",
+   "holdout": true,
+   "expect": "front_desk_coverage"
+  },
+  {
+   "id": 4052,
+   "world": "blind43",
+   "message": "make it a little shorter first",
+   "category": "blind",
+   "holdout": true,
+   "expect": "copier_repair_email"
+  },
+  {
+   "id": 4053,
+   "world": "blind43",
+   "message": "whats a good houseplant that wont hurt cats, and where should I put it if my kitchen only gets morning sun",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4054,
+   "world": "blind43",
+   "message": "stop looking for the feeder, my sister is giving me her old one",
+   "category": "blind",
+   "holdout": true,
+   "expect": "stop:cat_feeder_compare"
+  },
+  {
+   "id": 4055,
+   "world": "blind43",
+   "message": "can you move the vet visit to later that same day, like after 1, I forgot I have a thing in the morning",
+   "category": "blind",
+   "holdout": true,
+   "expect": "vet_checkup"
+  },
+  {
+   "id": 4056,
+   "world": "blind43",
+   "message": "find the visitor sign in sheet in my drive and make a copy of it for january, then change the date at the top to 2027",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4057,
+   "world": "blind43",
+   "message": "how many black cartridges did we have left again",
+   "category": "blind",
+   "holdout": true,
+   "expect": "toner_order"
+  },
+  {
+   "id": 4058,
+   "world": "blind43",
+   "message": "can you add that mornings are better",
+   "category": "blind",
+   "holdout": true,
+   "expect": "copier_repair_email"
+  },
+  {
+   "id": 4059,
+   "world": "blind43",
+   "message": "I have like 45 name tags to print for the volunteer breakfast and the labels I bought are avery 5395, how do I set those up in google docs so they dont come out crooked",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4060,
+   "world": "blind43",
+   "message": "for the lost and found one can you say theyre welcome to come during pickup time too",
+   "category": "blind",
+   "holdout": true,
+   "expect": "newsletter_blurb"
+  },
+  {
+   "id": 4061,
+   "world": "blind43",
+   "message": "look up when the post office on Grand closes today and if its after 5 put a stop there on my calendar for 4:45",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  },
+  {
+   "id": 4062,
+   "world": "blind43",
+   "message": "who's it going to again?",
+   "category": "blind",
+   "holdout": true,
+   "expect": "copier_repair_email"
+  },
+  {
+   "id": 4063,
+   "world": "blind43",
+   "message": "um so my neighbor is watching the cats the weekend of the 16th and I need to write her some instructions, pickle gets half a can twice a day and biscuit gets the dry stuff only, and they both need fresh water, oh and she shoud know that he hides under the bed when people come over so dont panic if she cant find him, can you type that up nice so I can print it",
+   "category": "blind",
+   "holdout": true,
+   "expect": "new"
+  }
+ ]
+}

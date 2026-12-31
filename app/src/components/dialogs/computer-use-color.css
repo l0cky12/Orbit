@@ -1,0 +1,11 @@
+.computer-use-any { flex: none; width: 44px; height: 28px; padding: 2px; border: 1px solid var(--field-border); border-radius: 8px; background: var(--field); cursor: pointer; }
+.computer-use-any::-webkit-color-swatch-wrapper { padding: 0; }
+.computer-use-any::-webkit-color-swatch { border: 0; border-radius: 5px; }
+.computer-use-preview { position: relative; height: 128px; margin: 4px 16px 16px; overflow: hidden; border-radius: 10px; background: linear-gradient(160deg, #dfe7ea, #b9c8d0); box-shadow: inset 0 0 0 2px var(--tone), inset 0 0 9px 1px color-mix(in srgb, var(--tone) 65%, transparent), inset 0 0 40px 3px color-mix(in srgb, var(--tone) 55%, transparent); }
+.computer-use-preview svg { position: absolute; top: 30px; left: 46%; overflow: visible; fill: var(--tone); stroke: var(--tone); filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.28)); }
+.computer-use-preview .is-outline { fill: var(--outline); stroke: var(--outline); }
+.computer-use-preview span { position: absolute; bottom: 16px; left: 50%; display: flex; align-items: center; gap: 9px; min-width: 168px; white-space: nowrap; height: 30px; padding: 0 4px 0 12px; border-radius: 15px; background: #17181c; color: #f5f6f8; font-size: 12px; font-weight: 600; transform: translateX(-50%); }
+.computer-use-preview i { width: 7px; height: 7px; border-radius: 50%; background: var(--tone); }
+.computer-use-preview b { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 22px; height: 22px; margin-left: auto; border-radius: 11px; background: #3e3f44; font-size: 11px; }
+.computer-use-preview b:not(:empty) { padding: 0 9px 0 8px; }
+.computer-use-preview b::before { width: 8px; height: 8px; border-radius: 2px; background: #fff; content: ""; }

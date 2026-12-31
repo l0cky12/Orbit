@@ -2,8 +2,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { ASK_QUESTION, type SettledCard } from './cards/question/card.js';
 import type { AppForm } from './cards/vault-form/app-forms.js';
 import type { Db } from './db.js';
-import type { AssistantBlock, StopReason, ToolSpec, Usage } from './provider.js';
+import type { AccessTrouble, AssistantBlock, StopReason, ToolSpec, Usage } from './provider.js';
 import type { Secrets } from './secrets.js';
+import type { UsageLimit } from './usage-limits.js';
 import type { Selection } from './selection.js';
 import type { VoiceCall } from './voice/call-mode.js';
 import { withoutWords, type CallWords } from './voice-calls/words.js';
@@ -30,18 +31,23 @@ export type Persona = { id: string; instructions: string };
 /** What one model reply used. Older events do not name the provider. */
 export type ModelCall = { usage: Usage; model: string; provider?: string };
 
+/** What the user has to sign in to before this turn can work. `account` is missing when there is none. */
+export type AccessNeeded = { trouble: AccessTrouble; provider: string; account?: { id: string; label: string } };
+
 export type ChatInput = { instruction?: string; text: string; turnId: string; selection?: Selection | undefined; persona?: Persona | undefined; skill?: string | undefined };
 export type EventBody =
   | ({ kind: 'chat_pending'; notice?: string; clarify?: import('./chat-routing.js').Clarification } & ChatInput)
   | { kind: 'review_started'; turnId: string }
   | { kind: 'model_deferred'; turnId: string; retryAt: number }
+  /** The rest of the turn runs on this model of the user's own computer. `instead` is the account that would have got the request. */
+  | { kind: 'limit_reached'; turnId: string; limit: Pick<UsageLimit, 'kind' | 'tokens'>; model: string; instead: { provider: string; account?: string } }
   | { kind: 'chat_cancel'; turnId: string }
   | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }
   | { kind: 'segment_started'; packRevision?: string; skillRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; summaryCall?: ModelCall; memory?: string; offline?: true }
   | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall; userStarted?: true; assisted?: true; /** A cloud computer runs it, never this daemon. */ isRemote?: true }
   | { kind: 'turn_steered'; turnId: string; text: string }
   | { kind: 'assistant_message'; turnId: string; providerAccount?: string; content: AssistantBlock[]; stopReason: StopReason } & ModelCall
-  | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; computer?: import('./boxes/types.js').Target; revision?: string; policyReason?: string; review?: import('./permissions.js').Review; access: 'safe' | 'needs_approval' | 'rejected' }
+  | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; computer?: import('./boxes/types.js').Target; revision?: string; policyReason?: string; review?: import('./permissions.js').Review; sharing?: import('./memories/sharing.js').SharingDecision; access: 'safe' | 'needs_approval' | 'rejected' }
   | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string; form?: AppForm }
   | { kind: 'approval_decided'; turnId: string; callId: string; decision: Decision; note: string }
   | { kind: 'tool_started'; turnId: string; callId: string }
@@ -55,7 +61,7 @@ export type EventBody =
   | { kind: 'call_report'; callId: string; text: string }
   /** In the call: what the report used. After it, the words of the call are gone. */
   | ({ kind: 'call_closed' } & ModelCall)
-  | { kind: 'turn_ended'; turnId: string; status: TurnStatus; reason: string; failedCall?: ModelCall };
+  | { kind: 'turn_ended'; turnId: string; status: TurnStatus; reason: string; failedCall?: ModelCall; access?: AccessNeeded };
 
 type ChatTask = { id: string; parent: string; original: string; bot: string | null; call?: true };
 export type AgentEvent = EventBody & { seq: number; sessionId: string; at: string; task?: ChatTask };
@@ -335,9 +341,36 @@ export class EventLog {
       SELECT e.seq, e.session_id, e.body, e.created_at
       FROM events e CROSS JOIN chat_tasks t ON t.session_id=e.session_id
       WHERE e.seq>=? AND e.seq<? AND t.parent=? AND t.bot IS ? AND t.call=0
-        AND e.kind IN ('session_created','turn_started','turn_steered','assistant_message','tool_call','turn_ended')
+        AND e.kind IN ('session_created','turn_started','turn_steered','limit_reached','assistant_message','tool_call','turn_ended')
       ORDER BY e.seq`).all(before - 256, before, origin.parentSessionId, origin.botId ?? null);
     return this.#load(rows);
+  }
+
+  /** A chat with its requests and calls, or one request with the rest of its chat. For finding what was said or read, never for replay. */
+  readFamily(sessionId: string): AgentEvent[] {
+    const root = this.#db.prepare<[string], string>('SELECT parent FROM chat_tasks WHERE session_id = ?').pluck().get(sessionId) ?? sessionId;
+    const others = this.#db.prepare<[string, string, string], Row>(`
+      SELECT seq, session_id, body, created_at FROM events
+      WHERE session_id IN (SELECT ? UNION ALL SELECT session_id FROM chat_tasks WHERE parent = ?) AND session_id != ?
+        AND kind IN ('turn_started', 'tool_call', 'tool_result') ORDER BY seq`).all(root, root, sessionId);
+    return [...this.#load(others), ...this.read(sessionId)].sort((one, other) => one.seq - other.seq);
+  }
+
+  readEvent(seq: number): AgentEvent[] {
+    return this.#load(this.#db.prepare<[number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE seq = ?').all(seq));
+  }
+
+  /** Whether a command or an app that a Bot used names this file, so it could have written it. */
+  isNamedByCommand(name: string): boolean {
+    return this.#db.prepare<[string], number>(`SELECT 1 FROM events WHERE kind = 'tool_call'
+      AND (json_extract(body, '$.tool') IN ('run_command', 'run_command_with_network') OR json_extract(body, '$.tool') LIKE 'mcp\\_\\_%' ESCAPE '\\')
+      AND instr(json_extract(body, '$.input'), ?) > 0 LIMIT 1`).pluck().get(JSON.stringify(name).slice(1, -1)) !== undefined;
+  }
+
+  /** The paths of the files that Bots wrote. */
+  writtenFiles(): string[] {
+    return this.#db.prepare<[], string>(`SELECT DISTINCT json_extract(body, '$.input.path') FROM events
+      WHERE kind = 'tool_call' AND json_extract(body, '$.tool') = 'write_file' AND json_type(body, '$.input.path') = 'text'`).pluck().all();
   }
 
   /** Engine replay always uses read(), scoped to a single session. */

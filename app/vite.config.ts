@@ -11,7 +11,7 @@ const keepLicences: Plugin = {
   transformIndexHtml: (html) => html.replace("<!doctype html>\n", (line) => `${line}${licences.map((licence) => `<!--\n${licence}\n-->\n`).join("")}`),
 };
 
-/** One big file opens from disk. The Windows app has separate ones, because it reads and runs them sooner. */
+/** One big file opens from disk. The desktop app has separate ones, because it reads and runs them sooner. */
 const inFiles = process.env.ORBIT_PAGE_FILES === "1";
 
 /** Otherwise the text would first show in another font. */

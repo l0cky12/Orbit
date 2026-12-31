@@ -20,12 +20,29 @@ test('publish keeps both Nightly downloads, bridges Preview and leaves Stable in
     appendFileSync('calls', JSON.stringify([action, tag, ...args]) + '\\n');
     if (action === 'upload' && tag === 'nightly' && args[0].endsWith('.json')) copyFileSync(args[0], args[0].slice(8));
   `, { mode: 0o700 });
+  const nightlies = ['0.2.1-rolling.nightly.72.1', ...[78, 92, 108, 30].map(run => `0.3.1-nightly.20261231.${run}`)]
+    .flatMap(version => [`Skydocked-${version}-x86_64.AppImage`, `Skydocked-${version}-x64-setup.exe`])
+    .filter(name => !/rolling.*exe$/.test(name));
+  const signed = nightlies.filter(name => !name.includes('.30-'));
+  const others = ['Skydocked-0.3.0-x86_64.AppImage', 'Skydocked-0.3.0-x86_64.AppImage.sig', 'notes.txt'];
+  write('old.json', JSON.stringify([...nightlies, ...signed.map(name => `${name}.sig`), ...others].map((name, id) => ({ id: id + 1, name }))));
   write('mock.mjs', `
-    import { existsSync, readFileSync } from 'node:fs';
-    globalThis.fetch = async (url) => {
+    import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+    const old = JSON.parse(readFileSync('old.json'));
+    let closed = existsSync('calls');
+    globalThis.fetch = async (url, { method } = {}) => {
+      if (closed || (url.endsWith('/tags/preview') && !globalThis.dropped)) {
+        closed = false;
+        globalThis.dropped = true;
+        throw new TypeError('fetch failed');
+      }
+      if (method === 'DELETE') {
+        appendFileSync('deleted', old.find(({ id }) => id === Number(url.split('/').at(-1))).name + '\\n');
+        return new Response(null, { status: 204 });
+      }
       if (url.endsWith('/tags/preview')) return Response.json({ prerelease: true });
       if (url.endsWith('/tags/nightly')) {
-        const assets = ['latest.json', 'windows.json'].filter(existsSync).map(name => ({ name, url: name }));
+        const assets = ['latest.json', 'windows.json'].filter(existsSync).map(name => ({ name, url: name })).concat(old);
         return Response.json({ prerelease: true, assets });
       }
       if (url.endsWith('.json')) return new Response(readFileSync(url));
@@ -52,11 +69,18 @@ test('publish keeps both Nightly downloads, bridges Preview and leaves Stable in
     ['upload', 'nightly', 'updater/windows.json'],
     ['upload', 'preview', 'updater/latest.json'],
   ]);
+  assert.ok(!calls.some(([, tag, ...args]) => tag === 'nightly' && args.some(arg => arg.endsWith('.sig'))));
+  // The newest three builds stay, every Nightly signature goes, and other files are left alone.
+  assert.deepEqual(read('deleted').trim().split('\n').sort(), [
+    ...nightlies.filter(name => /\.(72\.1|78)-/.test(name)),
+    ...signed.map(name => `${name}.sig`),
+  ].sort());
   const notes = calls.filter(([action]) => action === 'edit').at(-1)[3];
   assert.match(notes, /AppImage/);
   assert.match(notes, /Windows 11/);
   assert.deepEqual(calls.at(-1).slice(0, 2), ['create', 'v0.3.0']);
   assert.ok(calls.at(-1).includes('--draft'));
+  assert.equal(calls.at(-1).filter(arg => arg.endsWith('.sig')).length, 2);
   assert.deepEqual(Object.keys(JSON.parse(read('updater/latest.json')).platforms), ['linux-x86_64-appimage', 'windows-x86_64']);
 });
 
@@ -79,7 +103,7 @@ test('release planning waits for both checks, skips repeats and promotes the tes
         platforms: { 'linux-x86_64-appimage': { signature: 'linux' }, 'windows-x86_64': { signature: 'windows' } },
       });
       if (url.includes('/runs?')) return Response.json({ workflow_runs: [{
-        head_sha: '${head}', event: 'push', conclusion: url.includes('desktop.yml') ? process.env.DESKTOP : 'success',
+        head_sha: '${head}', event: 'push', html_url: 'https://example.com/run', conclusion: url.includes('desktop.yml') ? process.env.DESKTOP || null : 'success',
       }] });
       return new Response(null, { status: 404 });
     };
@@ -96,6 +120,8 @@ test('release planning waits for both checks, skips repeats and promotes the tes
     return readFileSync(output, 'utf8');
   };
   assert.equal(plan({ DESKTOP: 'failure' }), '');
+  assert.throws(() => plan({ DESKTOP: 'failure', GITHUB_EVENT_NAME: 'schedule' }), /stuck at 0\.2\.2-nightly\.20261231\.101, because main does not pass: https:\/\/example\.com\/run/);
+  assert.equal(plan({ DESKTOP: '', GITHUB_EVENT_NAME: 'schedule' }), '', 'checks that still run are no failure');
   assert.equal(plan({ PREVIOUS: head }), '');
   assert.equal(plan(), `stamp=20261231.102\nsha=${head}\nversion=0.2.2-nightly.20261231.102\nprevious=${previous}\n`);
   assert.equal(plan({ STABLE: 'true' }), `stamp=\nsha=${previous}\nversion=0.2.2\nprevious=${previous}\n`);

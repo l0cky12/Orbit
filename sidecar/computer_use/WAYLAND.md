@@ -1,8 +1,8 @@
-# Wayland desktop control (Hyprland first)
+# Wayland desktop control
 
 `wayland.py` lets the parent app look at and drive the user's **visible** Wayland desktop, after the
 parent has asked for consent. It never asks for consent itself: the parent shows its own prompt for
-the session and for each action, then calls this backend.
+the session. It asks again for each action unless the user chose hands-free desktop control.
 
 ```python
 from computer_use.wayland import Wayland, WaylandInterrupted
@@ -23,27 +23,61 @@ Check a machine before first use:
 cd sidecar && python3 -m computer_use.wayland     # prints what is available; exit 0 if usable
 ```
 
-## What the user must set up (Hyprland)
+## Setup
 
-Nothing is installed and nothing runs with extra privileges. Two things are needed:
+The user sets nothing up beyond the packages. Nothing runs with extra privileges and no configuration
+file changes. The process needs `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR`, plus
+`HYPRLAND_INSTANCE_SIGNATURE` or `SWAYSOCK`. The compositor sets them for its own children.
 
-1. **Emergency-stop bind.** Add this line to `hyprland.conf` (the backend never edits your config):
+At start-up the backend arms Ctrl+Alt+Escape and proves that it arrives. **If any step fails,
+`Wayland(None)` raises `WaylandUnsupported` and controls nothing.**
 
-   ```
-   bind = CTRL ALT, Escape, global, computer-use:emergency-stop
-   ```
+| | Hyprland | Sway |
+| --- | --- | --- |
+| Bind | `hyprland-global-shortcuts`, bound through IPC with `hl.bind` (Lua) or `keyword bind` (hyprlang) | `bindsym … nop computer-use:emergency-stop`, reported as an IPC `binding` event |
+| Proof | Fires the same dispatcher and waits for the event | Types the chord on the bot's virtual keyboard and waits for the event |
+| After a reload | Missing from `binds`, so it is bound again | Bound again without checking, for every keyboard that is plugged in by then |
+| In a submap or mode | Works in every submap | Bound in the current mode |
+| At the end | Removed. With hyprlang it stays if the user has a bind on the same keys, because `unbind` removes both | Removed |
 
-   Hyprland then delivers that chord to the backend through the `hyprland-global-shortcuts`
-   protocol, even while another window has focus. At start-up the backend checks the bind through
-   Hyprland's IPC (`hyprctl binds`), then fires it once (`dispatch global computer-use:emergency-stop`)
-   and confirms it arrived. **If any step fails, `Wayland(None)` raises `WaylandUnsupported` and
-   controls nothing.** There is no way to run without a working stop.
-2. **Environment.** The process needs `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR` and
-   `HYPRLAND_INSTANCE_SIGNATURE` (Hyprland sets all three for its own children).
+`keep()` runs before each action and once a second. Hyprland 0.55 and later can use a Lua
+configuration, which changes the syntax of every IPC command. `j/status` tells which one is in use.
+A `global, computer-use:emergency-stop` line from an earlier version is no longer needed. It does no harm.
 
-Hyprland ships all the other protocols used (`wlr-screencopy`, `wlr-virtual-pointer`,
-`virtual-keyboard`, `xdg-output`, `ext-idle-notify`). No portal, PipeWire or
-`xdg-desktop-portal-hyprland` is needed.
+Sway prefers a binding for one keyboard to a general one. The stop is bound to each keyboard by name, so
+it wins over a general binding on the same keys, which works again after the session. A `bindsym` for the
+same keys and the same keyboard is replaced until Sway reloads. A `bindcode` for them would still win.
+
+Both compositors ship the other protocols used (`wlr-screencopy`, `wlr-virtual-pointer`,
+`virtual-keyboard`, `xdg-output`, `ext-idle-notify`, `wlr-layer-shell`). No portal or PipeWire is needed.
+
+## Three ways in
+
+`Wayland` picks one at start-up. The rules for pausing, stopping and pacing are the same for all.
+
+| | Hyprland, Sway | Other wlroots desktops | GNOME, KDE Plasma, COSMIC |
+| --- | --- | --- | --- |
+| Chosen when | Its IPC socket answers | The wlroots protocols exist | They do not, and the portal offers RemoteDesktop and ScreenCast |
+| Capture, input | wlr-screencopy, virtual devices | Same | PipeWire frames, RemoteDesktop `Notify*` calls (`portal.py`) |
+| Windows | IPC | `wlr-foreign-toplevel-management` | KDE: KWin's `WindowsRunner` service. Others: none |
+| Stop | Shortcut | Touch | Touch |
+| Person active | `ext-idle-notify` | Same | Same, or `org.gnome.Mutter.IdleMonitor` |
+| Controls | Layer surfaces | Same | Same. On GNOME unmanaged X11 windows |
+
+**Touch as the stop.** The desktop reports the bot's input and the person's the same way. After each burst the
+backend stops and waits for quiet, which comes a fixed time after the last input. Quiet that comes late means
+that someone else was active. The backend measures that time at start-up, and leaves out moments when the
+compositor or its own process was held up. It listens after every 40 ms of its own input, so a normal tap of about
+80 ms reaches into a pause. If one call to an overloaded desktop takes longer than the whole touch, the touch is
+missed. This happened in 1 of 12 runs with a nudge of 0.25 s, at a load of 35 on 10 cores without a graphics card. If the person does not let go at the start, it refuses. If the desktop does not report input at all, the session does not start.
+
+**Cinnamon and Pantheon** have no RemoteDesktop portal. `portal.MutterDesktop` uses the service of their window
+managers that such a portal would use, `org.cinnamon.Muffin.RemoteDesktop` or `org.gnome.Mutter.RemoteDesktop`. It
+shows no dialog. GNOME has it too, but there the backend insists on the portal, whose dialog protects the person.
+
+**Differences found by running them.** Cinnamon ignores the Shift level of a symbol. GNOME swallows the first key of a session and cannot type characters that
+the layout lacks. COSMIC marks its frames as flipped, ignores modifiers sent as symbols, and only counts the bot's
+clicks as activity. KWin does not say which window is active.
 
 ## Behaviour
 
@@ -51,6 +85,7 @@ Hyprland ships all the other protocols used (`wlr-screencopy`, `wlr-virtual-poin
 | --- | --- |
 | `capture()` | One RGB image of the whole desktop in logical (layout) coordinates. Multiple monitors are stitched at their positions; unused space is black. |
 | `perform(action)` | Returns `None`, or raises. Kinds: `move`, `click`, `doubleClick`, `rightClick` (`x`,`y`), `drag` (`x`,`y`,`toX`,`toY`), `scroll` (`x`,`y`,`dy`), `type` (`text`), `key` (`keys`). |
+| `apps()`, `focus_app(id)` | Window titles on every workspace except the scratchpad and Skydocked's own, and a verified switch to one. |
 | `interrupted()` | `"stop"` after the emergency stop (permanent), `"pause"` after physical input by the user (until `reset()`), else `None`. `"stop"` wins over `"pause"`. |
 | `reset()` | Clears `"pause"` only. Never clears `"stop"`; create a new session after a stop. |
 | `close()` | Releases everything. Idempotent. Afterwards `interrupted()` returns `"stop"`. |
@@ -72,14 +107,14 @@ Hyprland ships all the other protocols used (`wlr-screencopy`, `wlr-virtual-poin
 
 ### How interruptions are detected
 
-- **Emergency stop** (`"stop"`): the global shortcut above. It is checked between every step of an
+- **Emergency stop** (`"stop"`): the shortcut above. It is checked between every step of an
   action, including between characters of `type` and between steps of a `drag`, and releases held input on interruption. A blocking IPC call can delay the stop.
 - **Physical intervention** (`"pause"`), via three independent signals:
   1. `ext-idle-notify`: the compositor reports when *any* input device becomes active after being idle
      for 100 ms. Activity that was not caused by an action in flight latches a pause. After every action
      the backend waits for the desktop to go quiet again; if it never does, someone is using it.
      Before an action starts the desktop must already be quiet.
-  2. Pointer position (Hyprland IPC `cursorpos`): after each pointer move the backend compares the real
+  2. Pointer position (Hyprland IPC `cursorpos`; Sway does not report it): after each pointer move the backend compares the real
      cursor with where it put it. On the first move of an action a mismatch is corrected once with
      `movecursor`; if it is still off, the action fails with `WaylandError` and nothing is clicked. On
      later moves, and just before a button press, a mismatch means the user moved the mouse: pause.
@@ -95,6 +130,8 @@ Hyprland ships all the other protocols used (`wlr-screencopy`, `wlr-virtual-poin
 - **Keyboard intervention is only detected at quiet points.** The compositor reports "something was
   typed" the same way for the user and for the backend, so the backend only listens in the gaps
   (preflight, every 8 typed characters, after the action). A keystroke during a short chord can go undetected. Use the emergency stop for anything urgent.
+- **A held mouse button is invisible.** The idle protocol reports movement and presses, not a button that
+  is held still. A hands-free session can continue while the user pauses in the middle of a drag.
 - **Idle protocol v1 caveat.** Compositors that only offer `ext-idle-notify` v1 stay "not idle" while an
   idle-inhibitor (e.g. a video player) is active; then every action pauses itself and the desktop never
   looks quiet. Hyprland offers v2 (input-only), which does not have this problem.
@@ -103,54 +140,43 @@ Hyprland ships all the other protocols used (`wlr-screencopy`, `wlr-virtual-poin
 - **Compositor binds can fire.** Injected key events go through the compositor like real ones, so typing
   a chord the user has bound (e.g. `Super+Return`) triggers that bind. Parent approval should be
   specific about `key` actions.
-- **Rotated outputs are not supported**, and HiDPI is only handled through logical coordinates (see
-  Unverified).
+- **Rotated outputs are not supported.** HiDPI is handled through logical coordinates.
 - **Capture is not private.** It captures what is on screen, including notifications and anything
   sensitive that is visible, exactly as the user sees it.
-- **Portals are probe-only.** `wl_portal.probe()` reports whether `ScreenCast`, `RemoteDesktop` and
-  `GlobalShortcuts` are offered; no portal session is opened and no PipeWire stream is read. The usual
-  Hyprland portal backend offers ScreenCast but not RemoteDesktop, so the portal route could not inject
-  input there anyway, and it would add a second consent dialog. The compositor protocols are used
-  instead.
+- **Portals need a dialog.** The permission is asked for every session and never stored.
 - Use one backend per desktop at a time. Two instances registering the same shortcut is untested.
 
 ## Verified, and not
 
-Everything below was checked in a disposable, headless nested **sway 1.10 (wlroots 0.18)**; no real
-user desktop was touched. Hyprland itself was **not available**.
+`tests/wayland_desktop.py` runs the real supervisor over the same pipes as the desktop app. It switches
+between two Mousepad windows, types, clicks and saves, and reads both files from disk. Then a person moves
+the mouse, the configuration is reloaded, and the person presses Ctrl+Alt+Escape while the bot types. At
+the end the person types and saves in the same window, which fails if a key is still held.
 
-The 64 Wayland tests cover the following behavior.
+| Compositor | Where | The person |
+| --- | --- | --- |
+| Hyprland 0.57.2, Lua configuration | Virtual machine with a virtio GPU | The machine's emulated keyboard and mouse |
+| Hyprland 0.53.3, `hyprland.conf` | Same | Same |
+| Sway 1.11 | Same | Same |
+| Sway 1.11 | Headless, two outputs, also in CI | A second set of virtual devices |
+| labwc 0.20.3 and 0.9.3, Wayfire 0.11, Phoc 0.59 | Headless. labwc also in CI | Same |
+| niri 26.12, COSMIC 1.12 | In a window of a headless labwc | Devices of the outer compositor on COSMIC, virtual ones on niri |
+| GNOME: Mutter 51.2 and 50.1 | Headless, also in CI | Mutter's own remote desktop service, which also answers the dialog |
+| Cinnamon: Muffin 6.8 | In a window on a virtual X display | xdotool on that display |
+| Pantheon: Gala 9.0 | Headless | Mutter's remote desktop service |
+| KDE: KWin 6.6 | Headless in CI | A second portal session, allowed without a dialog |
 
-- Capture of two monitors of different sizes at different positions, with black gaps; click into a gap
-  refused; window argument rejected.
-- Click, right click, double click, drag, move and scroll direction on each monitor, as received by a
-  real client (position, button codes, axis sign).
-- Keyboard: modifier chords, named keys, and Unicode typing decoded with real libxkbcommon, with no
-  keymap errors. The synthetic keymap compiles and round-trips every key; pool exhaustion recovers.
-- Emergency stop (through an injected stop channel): stops before an action, mid-`type` and mid-`drag`
-  with keys/buttons released, is not clearable with `reset()`, `close()` is idempotent, and the backend
-  refuses to start without any stop channel.
-- Physical intervention: a second pointer device nudging the cursor latches `"pause"`, even between
-  chunks of long typing; `reset()` resumes; the backend's own input never causes a pause; stop outranks pause.
-  Disabling this detection makes the tests fail (mutation-checked).
-- Hyprland IPC conversation, against a **scripted fake IPC server** with the real sway pointer as ground
-  truth: cursor verification, first-move correction through `movecursor`, refusal when the cursor will
-  not land, drift between placement and press, drift mid-drag with the button released, the dispatcher
-  allowlist (only `global` and `movecursor`; anything else, or arguments containing newlines or `;`, is
-  refused), and the bind-verification logic with fake shortcut objects.
-- Portal probe: on a private D-Bus session with `xdg-desktop-portal` running, it reports reachable with
-  no ScreenCast or RemoteDesktop (no backend installed here); it degrades cleanly with no bus.
+Both Hyprland versions passed with one monitor, and with a second one at a negative position and scale 1.25.
+The unit and Sway tests cover the backend itself: capture across monitors, each action as a real client
+receives it, keymaps decoded with libxkbcommon, interruption in the middle of typing and dragging, and the
+Hyprland IPC conversation in both syntaxes.
 
-**Not verified** (no Hyprland, no GPU, no real input devices here):
+**Not verified:**
 
-- The real `hyprland_global_shortcuts_manager_v1` exchange and Hyprland's own `binds`, `cursorpos`,
-  `dispatch global` and `dispatch movecursor` IPC replies. The fake follows the documented formats; if a
-  real reply differs, the stop self-test fails and the backend refuses to start (it fails closed).
-- That Hyprland's virtual-pointer absolute mapping matches the sway behaviour tested, and idle-notify v2.
-- HiDPI / fractional scaling, rotated or mirrored monitors, and monitors with a negative origin
-  (hit-testing is unit tested; real capture is not).
-- Real keyboard/mouse hardware (virtual devices stood in for the human).
-- Active portal sessions (ScreenCast / RemoteDesktop / PipeWire): not implemented.
+- A physical computer with a real GPU, keyboard and mouse.
+- Rotated or mirrored monitors, and 10-bit capture.
+- Hyprland with `ecosystem:enforce_permissions`. It asks before the first screenshot.
+- The full GNOME Shell, Plasma, Cinnamon and Pantheon desktops on Wayland. Only their window managers ran. The KDE dialog was not clicked.
 
 ## Running the tests
 
@@ -161,7 +187,8 @@ python3 -m unittest discover -p 'test_wayland*.py'
 
 No pytest is needed (pytest also collects them). The sway-based tests need a `sway` binary and are
 skipped if none is found. A compositor-free subset is `python3 -m unittest test_wayland_unit
-test_wayland_hyprland.StopBindTests test_wayland_hyprland.IpcSafetyTests`.
+test_wayland_hyprland.StopBindTests test_wayland_hyprland.LuaStopBindTests
+test_wayland_hyprland.IpcSafetyTests`.
 
 To get sway without root: `apt-get download sway libwlroots-0.18 ...` and `dpkg -x` them into a scratch
 directory, then point the tests at it with `WL_TEST_SWAY=/path/to/usr/bin/sway` and
@@ -178,5 +205,6 @@ directory, then point the tests at it with `WL_TEST_SWAY=/path/to/usr/bin/sway` 
 | `wl_capture.py` | wlr-screencopy + xdg-output, multi-monitor composition |
 | `wl_input.py` | Virtual pointer and keyboard |
 | `wl_keys.py` | Key names, synthetic XKB keymap |
-| `wl_guard.py` | Hyprland IPC, emergency-stop channel, idle watcher |
+| `wl_guard.py` | Hyprland and Sway IPC, emergency-stop channels, idle watcher |
 | `wl_portal.py` | Portal probe |
+| `portal.py` | Capture, input, idle time and window list on GNOME, KDE Plasma and COSMIC |

@@ -613,7 +613,7 @@ export class Connectors {
     if (withdrawn.length === 0) return;
     this.#store.put(name, { ...connector, safeTools: connector.safeTools.filter((tool) => readOnly.has(tool)) });
     this.#mcp.withdraw(name, withdrawn);
-    this.#log.info('MCP tools are no longer listed as read-only, so they ask again', { server: name, tools: withdrawn });
+    this.#log.info('MCP tools are no longer listed as read-only, so they ask again', { server: name, tools: withdrawn.length });
   }
 
   #open(name: string, server: ConnectorServer, live: Live): Transport {

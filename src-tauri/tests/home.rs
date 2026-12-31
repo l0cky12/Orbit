@@ -630,7 +630,7 @@ async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping(
     let session = original.client.sessions.get("pip").unwrap();
     timeout(Duration::from_secs(10), follow_run(&original.client, &session, |_| {})).await.unwrap();
     let memory = NewMemory { text: "Meeting on Tuesday".to_owned(), category: Category::World, subject: None };
-    original.client.add_memory(&memory).await.unwrap();
+    original.client.add_memory(&memory, false).await.unwrap();
     let plan = RoutineChange {
         base_updated_at: None,
         title: Some("Summary".into()),

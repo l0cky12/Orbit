@@ -71,3 +71,13 @@ export const quietRoom = (api: ApiClient, id: string) =>
     return !room.routing && room.members.every(({ status }) => status === 'idle') && room.messages.at(-1)?.kind !== 'user' && room;
   });
 export const workersOf = async (api: ApiClient, session: Session) => (await api.call<{ subagents: SubagentView[] }>('GET', `/v1/subagents?session=${session.id}`)).subagents;
+
+/** Sends as the desktop and the phone do: a second message can start before the first has an answer. */
+export function client(api: ApiClient, root: Session) {
+  const path = '/v1/sessions/' + root.id;
+  const send = (turnId: string, text: string, reply?: number) =>
+    api.call<{ result: string }>('POST', path + '/messages?concurrent=1' + (reply ? '&replyTo=t' + reply : ''), { turnId, text });
+  const done = async (turnId: string) =>
+    until(turnId, async () => (await root.events()).find((e) => e.kind === 'turn_ended' && e.turnId === turnId));
+  return { send, done };
+}

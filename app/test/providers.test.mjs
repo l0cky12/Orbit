@@ -219,6 +219,28 @@ test("each startup retry clears the previous error until the provider check sett
   }
 });
 
+test("an overview stays marked as out of date from a failed check until the next one that works", async () => {
+  const answers = [async () => sampleOverview, async () => { throw new Error("no answer"); }, async () => sampleOverview];
+  const providers = createProviders({ providerOverview: () => answers.shift()() }, troubleOf);
+  await providers.load();
+  assert.equal(providers.get().isStale, false);
+  await providers.load();
+  assert.equal(providers.get().isStale, true);
+  const again = providers.load();
+  assert.deepEqual([providers.get().trouble, providers.get().isStale], [null, true]);
+  await again;
+  assert.equal(providers.get().isStale, false);
+});
+
+test("a sign-in that is still polled does not hide that the last check failed", async () => {
+  const answers = [async () => withLogin("codex-cli", loginWith({})), () => Promise.reject(new Error("agentd is not running"))];
+  const providers = createProviders({ providerOverview: () => answers.shift()(), loginStatus: async () => loginWith({}) }, troubleOf);
+  await providers.load();
+  await providers.load();
+  await providers.poll();
+  assert.equal(providers.get().trouble, "agentd is not running");
+});
+
 test("a failed check keeps the last overview and shows the trouble", async () => {
   const answers = [async () => withLogin("codex-cli", loginWith({})), () => Promise.reject(new Error("agentd is not running"))];
   const providers = createProviders({
@@ -332,7 +354,7 @@ test("named accounts preserve the configured model and pin across a default chan
   assert.equal(providers.get().overview.accounts.some((each) => each.id === id), false);
 });
 
-test("two sign-ins to the same CLI can finish and cancel independently while Main stays signed out", async () => {
+test("two sign-ins to the same CLI can finish and cancel independently, and only the finished one becomes an account", async () => {
   const providers = createProviders(createSampleProviders(), troubleOf);
   await providers.load();
   const provider = "codex-cli";
@@ -341,15 +363,16 @@ test("two sign-ins to the same CLI can finish and cancel independently while Mai
   await providers.account(provider, { action: "cancel", id: two });
   assert.equal(isWaiting(providers.get().overview), true);
   for (let i = 0; i < 5; i++) await providers.poll();
-  const state = (id) => providers.get().overview.accounts.find((each) => each.id === id).login.state;
-  assert.equal(state(one), "completed");
-  assert.equal(state(two), "cancelled");
+  await providers.load();
+  const accounts = providers.get().overview.accounts.filter((each) => each.provider === provider);
+  assert.deepEqual(accounts.map(({ id, isDefault, isNew }) => [id, isDefault, isNew]), [[one, true, false]]);
+  assert.equal(accounts.some(({ id }) => id === two), false);
   assert.equal(isWaiting(providers.get().overview), false);
-  assert.equal(cliOf(providers, provider).signedIn, false);
-  await providers.account(provider, { action: "default", id: one });
   assert.equal(cliOf(providers, provider).signedIn, true);
-  await providers.account(provider, { action: "default", id: "primary" });
+  assert.equal(providers.get().overview.connected.includes(provider), true);
+  await providers.account(provider, { action: "remove", id: one });
   assert.equal(cliOf(providers, provider).signedIn, false);
+  assert.equal(providers.get().overview.connected.includes(provider), false);
 });
 
 /** Starts a look for a model in which agentd reports on the configured provider, and the answer about all of them never comes. */

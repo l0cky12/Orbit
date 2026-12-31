@@ -1,0 +1,46 @@
+import { isCloudModel } from '../local-model.js';
+import { bestGpus, type Computer } from './computer.js';
+
+export type Recommendation = { model: string; vramBytes: number | null; requiredPlan: string | null };
+
+const GB = 1e9;
+/** What LocalModel asks for when a Bot sends its first message, which has about 18,500 tokens. */
+export const CONTEXT_TOKENS = 32_768;
+/** The system and the open apps need memory too. */
+const KEPT_FREE = 6 * GB;
+const DISK_KEPT_FREE = 5 * GB;
+
+/** From https://ollama.com/api/experimental/model-recommendations on 2026-12-30, for a computer that cannot reach it now. */
+export const FALLBACK: readonly Recommendation[] = [
+  { model: 'glm-5.3-flash:cloud', vramBytes: null, requiredPlan: 'pro' },
+  { model: 'qwen3.5:4b', vramBytes: 6 * GB, requiredPlan: null },
+  { model: 'gemma4:12b', vramBytes: 11 * GB, requiredPlan: null },
+  { model: 'qwen3.8:27b', vramBytes: 28 * GB, requiredPlan: null },
+];
+
+/** The local models that this computer can hold, the largest first. Only a graphics card makes one quick enough, which `isSlow` says. */
+export function localModels(recommendations: readonly Recommendation[], computer: Computer): { models: string[]; isSlow: boolean } {
+  const local = recommendations.flatMap(({ model, vramBytes }) => (vramBytes && !isCloudModel(model) ? [{ model, vramBytes }] : []));
+  const within = (room: number) => local.filter(({ vramBytes }) => vramBytes <= room).toSorted((a, b) => b.vramBytes - a.vramBytes).map(({ model }) => model);
+  const quick = within(bestGpus(computer.gpus)?.memory ?? 0);
+  if (quick.length > 0) return { models: quick, isSlow: false };
+  // On the processor, each step up in size makes an answer slower, so only the smallest one gets a try.
+  return { models: within(computer.memory - KEPT_FREE).slice(-1), isSlow: true };
+}
+
+export const hasRoom = (download: number, { freeDisk }: Pick<Computer, 'freeDisk'>) => freeDisk >= download + DISK_KEPT_FREE;
+
+const PLANS = ['free', 'pro', 'max'];
+const rankOf = (plan: string) => (PLANS.includes(plan) ? PLANS.indexOf(plan) : PLANS.indexOf('pro'));
+
+/** Ollama lists its own first choice first. A team or an enterprise plan includes what Pro does. */
+export const cloudModel = (recommendations: readonly Recommendation[], plan: string): string | null =>
+  recommendations.find(({ model, requiredPlan }) => isCloudModel(model) && rankOf(requiredPlan ?? 'free') <= rankOf(plan))?.model ?? null;
+
+export type Trial = { calledTool: boolean; promptPerSecond: number; tokensPerSecond: number };
+const FIRST_MESSAGE_TOKENS = 18_500;
+const LONGEST_WAIT_SECONDS = 90;
+const SLOWEST_TOKENS = 8;
+
+export const secondsToFirstWord = ({ promptPerSecond }: Trial) => Math.round(FIRST_MESSAGE_TOKENS / promptPerSecond);
+export const isQuickEnough = (trial: Trial) => trial.tokensPerSecond >= SLOWEST_TOKENS && secondsToFirstWord(trial) <= LONGEST_WAIT_SECONDS;

@@ -3,7 +3,7 @@ import { isUsable, type Model } from "../../core/providers/catalog";
 import type { CliStatus, Install, Login } from "../../core/providers/types";
 import { troubleOf } from "../../native/bridge";
 import { copyText } from "../../ui/actions";
-import { providers } from "../../ui/models";
+import { aimAt, opensSignIn, providers } from "../../ui/models";
 import { toast } from "../../ui/overlay-state";
 import { ProviderRow, type Tone } from "./provider-row";
 
@@ -121,7 +121,8 @@ export function InstallState({ cli }: { cli: LoginTarget }) {
   );
 }
 
-export function CliAction({ cli }: { cli: LoginTarget }) {
+/** `install` says what the button of a missing program is called. */
+export function CliAction({ cli, install: installLabel = "Install" }: { cli: LoginTarget; install?: string }) {
   const [busy, run] = useRequest();
   const { provider, name, signedIn, login, install, methods: [method] } = cli;
   const button = (label: string, request: () => Promise<unknown>) => (
@@ -129,8 +130,15 @@ export function CliAction({ cli }: { cli: LoginTarget }) {
   );
   if (install?.run?.state === "pending") return button("Cancel", () => providers.cancelInstall(provider));
   if (login?.state === "pending") return button("Cancel", () => cli.account ? providers.account(provider, { action: "cancel", id: cli.account }) : providers.cancel(provider));
-  if (!isUsable(cli)) return install && button(install.run && install.run.state !== "completed" ? "Try again" : "Install", () => providers.install(provider));
-  return method && button(signedIn ? "Reconnect" : "Sign in", () => cli.account ? providers.account(provider, { action: "login", id: cli.account, method }) : providers.start(provider, method));
+  const setUp = (request: () => Promise<unknown>) => () => {
+    aimAt(provider);
+    opensSignIn(provider);
+    return request();
+  };
+  if (!isUsable(cli)) return install && button(install.run && install.run.state !== "completed" ? "Try again" : installLabel, setUp(() => providers.install(provider)));
+  if (!method) return undefined;
+  const { account } = cli;
+  return button(signedIn ? "Reconnect" : "Sign in", account ? () => providers.account(provider, { action: "login", id: account, method }) : setUp(() => providers.start(provider, method)));
 }
 
 export function OtherMethod({ cli }: { cli: LoginTarget }) {

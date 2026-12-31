@@ -40,8 +40,16 @@ test.describe("Skydocked accessibility", () => {
     expect(search.outlineWidth).toBe("2px");
 
     await tabUntil(page, async () => (await page.evaluate(() => document.activeElement?.id === "composer-input")));
-    const composer = await focusedDescriptor(page);
-    expect(composer.id).toBe("composer-input");
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+      const composer = await focusedDescriptor(page);
+      expect(composer.id).toBe("composer-input");
+      expect(composer.outlineStyle, theme).toBe("solid");
+      expect(parseFloat(composer.outlineWidth!), theme).toBeGreaterThanOrEqual(2);
+      const fill = await page.locator("#composer").evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(composer.outlineColor, theme).toMatch(/^rgb\(/);
+      expect(contrastRatio(parseRgb(composer.outlineColor!)!, parseRgb(fill)!), theme).toBeGreaterThanOrEqual(3);
+    }
   });
 
   test("keeps Settings in a modal tab cycle and closes it with Escape", async ({ page }) => {
@@ -74,7 +82,7 @@ test.describe("Skydocked accessibility", () => {
 
     await openOnboarding(page);
     const wizard = page.getByRole("dialog", { name: "Set up Skydocked" });
-    await expect(wizard.getByRole("heading", { name: "Welcome to Skydocked" })).toBeFocused();
+    await expect(wizard.getByRole("textbox", { name: "Your name" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(wizard).toHaveCount(0);
   });
@@ -101,7 +109,7 @@ test.describe("Skydocked accessibility", () => {
     await expect(page.getByRole("heading", { name: "Subscriptions" })).toBeVisible();
     const providers = await runAxe(page, "settings-providers");
     expect(providers.filter((violation) => violation.impact === "critical")).toEqual([]);
-    await page.getByRole("button", { name: /^Codex/ }).click();
+    await page.getByRole("button", { name: /^Claude Code/ }).click();
     await page.getByRole("button", { name: "Add account" }).click();
     const accounts = await runAxe(page, "settings-provider-add-account");
     expect(accounts.filter((violation) => violation.impact === "critical")).toEqual([]);

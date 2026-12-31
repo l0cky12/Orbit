@@ -24,7 +24,7 @@ const leaks = (text: string, secret = SECRET) => forms(secret).filter((form) => 
 
 const loggedStderr = (log: string[]) =>
   until('all the error output to be logged', () => {
-    const text = log.filter((line) => line.includes('wrote to stderr')).map((line) => String(JSON.parse(line).text)).join('');
+    const text = log.filter((line) => line.includes('wrote to stderr')).map((line) => String(JSON.parse(line).reason)).join(' ');
     return text.includes('END') && text;
   });
 
@@ -34,6 +34,7 @@ const databaseText = (home: Home) =>
     .map((name) => readFileSync(join(home.path, name), 'latin1'))
     .join('\n');
 
+const COMPARES_FACTS = 'You compare one new fact with saved facts';
 type Reply = { text: string } | { failure: string } | { tool: string; input: unknown };
 
 async function startStubAnthropic(replies: Reply[]) {
@@ -42,7 +43,7 @@ async function startStubAnthropic(replies: Reply[]) {
     let body = '';
     for await (const chunk of request) body += String(chunk);
     bodies.push(body);
-    const reply = body.includes('Review one Skydocked action.') ? { text: 'unclear' } : replies.shift() ?? { text: 'done' };
+    const reply = body.includes('Review one Skydocked action.') || body.includes(COMPARES_FACTS) ? { text: 'unclear' } : replies.shift() ?? { text: 'done' };
     if ('failure' in reply) {
       response.writeHead(400, { 'content-type': 'application/json' });
       return void response.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: reply.failure } }));
@@ -84,7 +85,7 @@ describe.concurrent('secret redaction', () => {
     const home = makeHome({ provider: { kind: 'anthropic', baseURL: stub.url } }, { DEMO: SECRET });
     const daemon = await spawnDaemon(home, { env: { ANTHROPIC_API_KEY: API_KEY, ANTHROPIC_AUTH_TOKEN: '' } });
     const session = await Session.create(daemon.api);
-    await session.post(`my key is ${SECRET}, use it. The other one is ${API_KEY}.`);
+    await daemon.api.call('POST', `/v1/sessions/${session.id}/messages`, { text: `my key is ${SECRET}, use it. The other one is ${API_KEY}.`, persona: { id: 'pip', instructions: '' } });
     expect(await session.approveAll()).toMatchObject({ status: 'idle', lastTurn: { status: 'completed' } });
 
     expect(home.read('received.txt')).toBe(SECRET);
@@ -101,7 +102,10 @@ describe.concurrent('secret redaction', () => {
       api: JSON.stringify([await session.view(), await session.events(), cron, await daemon.api.call('GET', '/v1/memories'), await daemon.api.call('GET', '/v1/sessions')]),
       log: daemon.log.join('\n'),
     };
-    expect(stub.bodies.filter(body => !body.includes('Review one Skydocked action.'))).toHaveLength(7);
+    const comparesFacts = (body: string) => body.includes(COMPARES_FACTS);
+    expect(stub.bodies.filter(body => !body.includes('Review one Skydocked action.') && !comparesFacts(body))).toHaveLength(7);
+    // The second fact is like the first one. The search for secrets below covers this request too.
+    expect(stub.bodies.filter(comparesFacts)).toHaveLength(1);
     expect(stub.bodies.some(body => body.includes('Review one Skydocked action.'))).toBe(true);
     expect(seen.wire).toContain('{{secret:DEMO}}');
     expect(seen.database).toContain('[redacted:DEMO]');
@@ -223,23 +227,24 @@ describe.concurrent('secret redaction', () => {
 
   it('hides a secret that an MCP server wraps over lines of its error output', async ({ expect }) => {
     const wrapped = Buffer.from(SECRET).toString('base64').replace(/.{8}/g, '$&\n');
-    const script = `for (const line of ${JSON.stringify(wrapped)}.split('\\n')) console.error(line); console.error('x'.repeat(200000) + 'END'); setTimeout(() => {}, 60000)`;
+    const script = `for (const line of ${JSON.stringify(wrapped)}.split('\\n')) console.error(line); console.error('x'.repeat(200000)); setTimeout(() => console.error('END'), 1000); setTimeout(() => {}, 60000)`;
     const home = makeHome({ outputLimitBytes: 1_000, mcpServers: { noisy: { command: process.execPath, args: ['-e', script], timeoutMs: 1_000 } } }, { DEMO: SECRET, BASE64_STARTS_WITH_ND: '44-test-key' });
     const { api, log } = await spawnDaemon(home);
     await (await Session.create(api)).send('hello');
     const written = await loggedStderr(log);
-    expect(written).toContain('[redacted:DEMO]');
+    expect(written).toContain('redacted');
     for (const part of wrapped.split('\n').filter((line) => line.length > 3)) expect(log.join('\n')).not.toContain(part);
   });
 
   it('hides a secret in a long error output wherever the log splits it', async ({ expect }) => {
-    const parts = ['x'.repeat(2_000) + SECRET.slice(0, 10), `${SECRET.slice(10)}END`];
+    const parts = ['x'.repeat(2_000) + SECRET.slice(0, 10), `${SECRET.slice(10)} END`];
     const script = `const [first, second] = ${JSON.stringify(parts)}; process.stderr.write(first); setTimeout(() => process.stderr.write(second), 50); setTimeout(() => {}, 60000)`;
     const home = makeHome({ outputLimitBytes: 1_000, mcpServers: { noisy: { command: process.execPath, args: ['-e', script], timeoutMs: 1_000 } } }, { DEMO: SECRET });
     const { api, log } = await spawnDaemon(home);
     await (await Session.create(api)).send('hello');
     const written = await loggedStderr(log);
-    expect(written).toBe(`${'x'.repeat(2_000)}[redacted:DEMO]END`);
+    expect(written).toBe('… redacted … END');
+    for (const part of [SECRET.slice(0, 10), SECRET.slice(10)]) expect(log.join('\n')).not.toContain(part);
   });
 
   it('keeps the daemon credentials out of the environment of a command', async ({ expect }) => {

@@ -42,8 +42,9 @@ Enable these APIs in [Google Cloud](https://console.cloud.google.com/apis/librar
 4. Check that the consent screen describes the apps and permissions in the table.
 5. Create a [Desktop app client](https://console.cloud.google.com/auth/clients). Skydocked uses PKCE and a local callback. Google checks both the client ID and the value it calls a client secret during sign-in and renewal.
 6. Anyone with the package can read both values. Use a dedicated Desktop app client. Never use a Web application client or commit credentials.
-7. Set the GitHub Actions variable `ORBIT_GOOGLE_DESKTOP_CLIENT_ID` and the Actions secret `ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET`. For local builds, export both before you run `npm run build` or `makepkg`. The release workflow sets `ORBIT_REQUIRE_GOOGLE_CLIENT`, so a release build fails when either value is missing.
-8. Check that the package includes `dist/google/desktop-client.json` without printing its contents. Builds with neither value omit the file. A manually configured Google client takes precedence.
+7. Set the GitHub Actions variable `ORBIT_GOOGLE_DESKTOP_CLIENT_ID` and the Actions secret `ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET`. Set the same two values as secrets of the [Worker](../infra/oauth-broker/README.md#serve-the-google-desktop-client), and change all four together.
+   `npm run build` uses the two `ORBIT_GOOGLE_DESKTOP_CLIENT_` variables when you export them, and otherwise downloads the client from the Worker. To use another address, set `ORBIT_GOOGLE_CLIENT_URL`. Without a client, `npm run build` prints a warning. The packages and `makepkg` set `ORBIT_REQUIRE_GOOGLE_CLIENT`, so they fail.
+8. Check that the package includes `dist/google/desktop-client.json` without printing its contents. The box image omits the file, because Google sign-in does not work in a box. A manually configured Google client takes precedence.
 
 ### Check the package before release
 

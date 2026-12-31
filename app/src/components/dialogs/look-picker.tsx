@@ -38,7 +38,7 @@ function moveChoice(event: KeyboardEvent<HTMLElement>) {
   event.preventDefault();
 }
 
-const Shapes = ({ look, onChoose }: { look: Face; onChoose: (change: Partial<Face>) => void }) => (
+export const Shapes = ({ look, onChoose }: { look: Face; onChoose: (change: Partial<Face>) => void }) => (
   <div className="shape-panel">
     <div className="shape-grid" role="radiogroup" aria-label="Shape" onKeyDown={moveChoice}>
       {SHAPES.map((shape) => (

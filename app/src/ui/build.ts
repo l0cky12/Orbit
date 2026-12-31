@@ -1,4 +1,4 @@
-import { isNative, shell } from "../native/bridge";
+import { isNative } from "../native/bridge";
 import { showsSample } from "./params";
 
 const SAMPLE_RESET = {
@@ -15,7 +15,6 @@ const browser = {
   localVoice: false,
   allowRules: true,
   desktopSettings: false,
-  openQuickChat: null as ((botId: string) => void) | null,
   notes: {
     teach: "Recording a task arrives with the desktop build",
     newWindow: "Separate windows arrive with the desktop build",
@@ -40,7 +39,6 @@ const desktop: typeof browser = {
   localVoice: true,
   allowRules: false,
   desktopSettings: true,
-  openQuickChat: (botId) => void shell.showQuickChat(botId),
   notes: {
     teach: "Recording a task is not available yet",
     newWindow: "Separate windows are not available yet",
