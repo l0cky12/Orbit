@@ -807,7 +807,7 @@ async fn problem_report(accounts: State<'_, Accounts>, current: Current) -> Answ
 }
 
 #[tauri::command(async)]
-fn log_event(event: crate::journal::WindowEvent) {
+fn log_event(_current: Current, event: crate::journal::WindowEvent) {
     crate::journal::write_window(&event);
 }
 
@@ -850,7 +850,7 @@ async fn answer_vault_form(
 }
 
 #[tauri::command]
-async fn sync_desktop(app: AppHandle, shell: State<'_, Shell>, desktop: Desktop) -> Answer {
+async fn sync_desktop(_current: Current, app: AppHandle, shell: State<'_, Shell>, desktop: Desktop) -> Answer {
     let new_layout = desktop.layout != shell.desktop.borrow().layout;
     if new_layout && let Some(window) = app.get_webview_window(QUICK_CHAT) {
         let _ = window.destroy();
@@ -860,13 +860,13 @@ async fn sync_desktop(app: AppHandle, shell: State<'_, Shell>, desktop: Desktop)
 }
 
 #[tauri::command]
-fn looking_at(shell: State<'_, Shell>, bot_id: Option<String>) -> Answer {
+fn looking_at(_current: Current, shell: State<'_, Shell>, bot_id: Option<String>) -> Answer {
     *shell.in_quick_chat.lock().unwrap() = bot_id;
     Ok(())
 }
 
 #[tauri::command]
-async fn notify(app: AppHandle, shell: State<'_, Shell>, notice: Notice) -> Answer {
+async fn notify(_current: Current, app: AppHandle, shell: State<'_, Shell>, notice: Notice) -> Answer {
     let focused = app
         .get_webview_window(QUICK_CHAT)
         .is_some_and(|window| window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false));

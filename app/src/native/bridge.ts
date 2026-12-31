@@ -35,15 +35,14 @@ import type { HostedSpeech } from "../core/voice/read-aloud";
 import type { Hardware } from "../core/voice/recommend";
 import type { Listed } from "../core/voice/voices";
 import { params } from "../ui/params";
-import { logged } from "./log";
+import { forAccount, logged } from "./log";
 import type { AgentEvent } from "./events";
 import type { HomeStatus, LoginDetails, Profile, ProfileBot } from "./home";
 import type { TeamAction } from "./roster";
 import type { OfferRef, RoutineReadAccess, Suggested, SuggestionDraft, SuggestionSettings, SuggestionTurn } from "./routine-offer";
 
-/** Names the account of this page, so a command that arrives after a switch cannot reach the next account. */
 const invoke = <T>(command: string, input?: InvokeArgs, headers?: Record<string, string>): Promise<T> =>
-  logged(command, send<T>(command, input, { headers: { ...headers, "x-orbit-account": params.account } }));
+  logged(command, send<T>(command, input, forAccount(headers)));
 
 /** The offline demo is the browser preview inside the desktop window, so it never reaches agentd or the saved conversations. */
 export const isDemo = isTauri() && params.demo;
