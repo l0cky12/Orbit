@@ -76,8 +76,8 @@ function desktop(options) {
       metadata: { currentWindow: { label: "main" } },
       transformCallback: (callback) => callbacks.push(callback) - 1,
       unregisterCallback() {},
-      invoke: async (command, args) => {
-        calls.push({ command, args });
+      invoke: async (command, args, request) => {
+        calls.push({ command, args, account: request?.headers?.["x-orbit-account"] });
         if (options.down && ["box_overview", "byo_clouds", "cloud_view", "get_permissions"].includes(command)) throw options.down;
         return answers[command]?.(args) ?? null;
       },
@@ -207,7 +207,7 @@ for (const move of [false, true]) {
     await t.key(",", { ctrl: true });
     await t.click('[data-page="account"]');
     await t.click('[data-action="open-home"]');
-    await t.see(".home-settings", "Sign in and restart");
+    await t.see(".home-settings", "Sign in");
     assert.equal(await t.evaluate("document.querySelector('[name=move]').checked"), false);
     if (move) {
       await t.click("[name=move]");
@@ -220,9 +220,11 @@ for (const move of [false, true]) {
       await t.type(value);
     }
     await t.click('.home-settings [type="submit"]');
-    await t.until("calls.some(c => c.command === 'home_restart')");
-    const calls = await t.evaluate("calls.filter(c => ['save_document','home_login','home_restart'].includes(c.command))");
-    assert.deepEqual(calls.slice(-3).map(({ command }) => command), ["save_document", "home_login", "home_restart"]);
+    await t.until("calls.some(c => c.command === 'home_switch')");
+    const calls = await t.evaluate("calls.filter(c => ['save_document','home_login','home_switch'].includes(c.command))");
+    assert.equal(await t.evaluate("document.querySelector('.home-progress').innerText"), "Opening your bots…");
+    assert.deepEqual([...new Set(await t.evaluate("calls.filter(c => c.account !== undefined).map(c => c.account)"))], ["0"]);
+    assert.deepEqual(calls.slice(-3).map(({ command }) => command), ["save_document", "home_login", "home_switch"]);
     const { bots, ...login } = calls.at(-2).args;
     assert.deepEqual(login, { server: "https://orbit.test", email: "owner@orbit.test", password: "test-password", move });
     assert.deepEqual(bots.map(({ id }) => id), move ? ["chief-of-staff"] : []);
@@ -281,10 +283,10 @@ check("move reviews, refreshes and cancels queued messages without automatically
     { position: "2", revision: "new" },
   ]);
   assert.equal(await t.evaluate("calls.filter(c => c.command === 'home_login').length"), 0);
-  assert.equal(await t.evaluate("calls.some(c => c.command === 'home_restart')"), false);
+  assert.equal(await t.evaluate("calls.some(c => c.command === 'home_switch')"), false);
   await enter("password", "test-password");
   await t.click('.home-settings [type="submit"]');
-  await t.until("calls.some(c => c.command === 'home_restart')");
+  await t.until("calls.some(c => c.command === 'home_switch')");
   assert.equal(await t.evaluate("calls.filter(c => c.command === 'home_login').length"), 1);
 }, { query: "theme=dark", width: 420, height: 820 });
 
@@ -301,8 +303,8 @@ check("a rejected edit offers the saved home and supports signing out", async (t
   await t.gone(".home-notice");
   await t.click(".home-settings button");
   await t.click(".dialog-small[open] [type=submit]");
-  await t.until("calls.some(c => c.command === 'home_restart')");
-  assert.deepEqual(await t.evaluate("calls.filter(c => ['home_logout','home_restart'].includes(c.command)).map(c => c.command)"), ["home_logout", "home_restart"]);
+  await t.until("calls.some(c => c.command === 'home_switch')");
+  assert.deepEqual(await t.evaluate("calls.filter(c => ['home_logout','home_switch'].includes(c.command)).map(c => c.command)"), ["home_logout", "home_switch"]);
 }, { query: "theme=dark" });
 
 
@@ -329,7 +331,7 @@ check("a managed Skydocked Cloud asks for the email and password only", async (t
   assert.deepEqual({ ...login, bots: undefined }, { server: "https://cloud.orbit.test", email: "owner@orbit.test", password: "test-password", move: true, bots: undefined });
   // The native message stands alone. Nothing is added to tell the person how to try again.
   assert.equal(await t.evaluate("document.querySelector('.home-settings > [role=alert]').innerText"), "Skydocked Home needs a Skydocked Cloud plan.");
-  assert.equal(await t.evaluate("calls.some((c) => c.command === 'home_restart')"), false);
+  assert.equal(await t.evaluate("calls.some((c) => c.command === 'home_switch')"), false);
 }, { query: "theme=dark", width: 420, height: 820 });
 
 check("while agentd does not answer, Boxes still shows BYO Cloud and Account still leads to the sign-in", async (t) => {
@@ -342,7 +344,7 @@ check("while agentd does not answer, Boxes still shows BYO Cloud and Account sti
   await t.see(".settings-page", "agentd does not answer.");
   assert.ok(await t.evaluate("parseFloat(getComputedStyle(document.querySelector('.home-link')).marginTop)") > 16);
   await t.click('[data-action="open-home"]');
-  await t.see(".home-settings", "Sign in and restart");
+  await t.see(".home-settings", "Sign in");
 }, { query: "theme=dark" });
 
 check("without a managed address, an operator enters the service address", async (t) => {
@@ -372,13 +374,13 @@ check("Account keeps the Skydocked Cloud plan, reserves the Home box and leads t
   assert.deepEqual(await t.evaluate("[...document.querySelectorAll('.menu [role^=menuitem]')].map((el) => el.innerText.trim())"), ["Restart"]);
   await t.key("Escape");
   await t.click('[data-action="open-home"]');
-  await t.see(".home-settings", "Sign in and restart");
+  await t.see(".home-settings", "Sign in");
   assert.equal(await t.evaluate("document.querySelectorAll('.dialog-settings').length"), 1);
   await t.click(".settings-back");
   await t.see(".cloud", "Manage billing");
   assert.equal(await t.evaluate("document.activeElement.dataset.action"), "open-home");
   await t.click('[data-action="open-home"]');
-  await t.see(".home-settings", "Sign in and restart");
+  await t.see(".home-settings", "Sign in");
   await t.click('[data-page="account"]');
   await t.see(".cloud", "Manage billing");
 }, { query: "theme=dark" });

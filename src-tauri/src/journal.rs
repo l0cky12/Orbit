@@ -9,7 +9,7 @@ use std::{
     io::{self, Write as _},
     panic,
     path::{Path, PathBuf},
-    sync::{LazyLock, Mutex, OnceLock, TryLockError},
+    sync::{LazyLock, Mutex, OnceLock, RwLock, TryLockError},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -408,26 +408,40 @@ fn iso(ms: u64) -> String {
 }
 
 pub struct Journal {
-    folder: PathBuf,
+    folder: RwLock<PathBuf>,
     lines: Mutex<(Lines, Lines)>,
     repeats: Mutex<HashMap<String, (Instant, u32)>>,
 }
 
+fn no_lines() -> (Lines, Lines) {
+    (Lines::new("normal", NORMAL_BYTES), Lines::new("debug", DEBUG_BYTES))
+}
+
 impl Journal {
     pub fn new(folder: PathBuf) -> Self {
-        let lines = Mutex::new((Lines::new("normal", NORMAL_BYTES), Lines::new("debug", DEBUG_BYTES)));
-        Self { folder, lines, repeats: Mutex::default() }
+        let lines = Mutex::new(no_lines());
+        Self { folder: RwLock::new(folder), lines, repeats: Mutex::default() }
+    }
+
+    fn folder(&self) -> PathBuf {
+        self.folder.read().unwrap_or_else(|broken| broken.into_inner()).clone()
+    }
+
+    pub fn follow(&self, folder: PathBuf) {
+        let mut lines = self.lines.lock().unwrap_or_else(|broken| broken.into_inner());
+        *lines = no_lines();
+        *self.folder.write().unwrap_or_else(|broken| broken.into_inner()) = folder;
     }
 
     /// The file is the switch. agentd looks at it too, and it works while agentd is stopped.
     pub fn is_debug(&self) -> bool {
-        self.folder.join(DEBUG_SWITCH).exists()
+        self.folder().join(DEBUG_SWITCH).exists()
     }
 
     pub fn set_debug(&self, on: bool) -> io::Result<()> {
-        let switch = self.folder.join(DEBUG_SWITCH);
+        let switch = self.folder().join(DEBUG_SWITCH);
         if on {
-            create_folder(&self.folder)?;
+            create_folder(&self.folder())?;
             return private_file(&switch).map(drop);
         }
         fs::remove_file(switch).or_else(|error| if error.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(error) })
@@ -490,7 +504,7 @@ impl Journal {
             Err(TryLockError::WouldBlock) if std::thread::panicking() => return,
             Err(TryLockError::WouldBlock) => self.lines.lock().unwrap_or_else(|broken| broken.into_inner()),
         };
-        if is_debug { &mut lines.1 } else { &mut lines.0 }.write(&self.folder, &text, now);
+        if is_debug { &mut lines.1 } else { &mut lines.0 }.write(&self.folder(), &text, now);
     }
 }
 
@@ -514,6 +528,13 @@ pub fn open(folder: PathBuf, version: &str) {
 /// The name of the file is enough, and the path of the build folder is not for a log.
 fn place_of(file: &str, line: u32) -> String {
     format!("{}:{line}", file.rsplit(['/', '\\']).next().unwrap_or(file))
+}
+
+/// Continues the log in the folder of another account.
+pub fn follow(folder: PathBuf) {
+    if let Some(journal) = get() {
+        journal.follow(folder);
+    }
 }
 
 pub fn get() -> Option<&'static Journal> {
@@ -598,7 +619,7 @@ mod tests {
     }
 
     fn lines(journal: &Journal) -> Vec<Value> {
-        recent(&journal.folder, usize::MAX).lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+        recent(&journal.folder(), usize::MAX).lines().map(|line| serde_json::from_str(line).unwrap()).collect()
     }
 
     #[test]

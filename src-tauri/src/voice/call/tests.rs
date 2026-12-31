@@ -174,7 +174,8 @@ async fn an_early_text_waits_for_the_end_of_the_sentence_and_is_dropped_when_spe
 async fn a_sentence_that_goes_on_after_its_text_is_recognized_again_as_a_whole() {
     let computer = Computer::new(r#"printf '%s bytes\n' "$(wc -c)""#);
     let (mut pcm, mut events) = computer.call().await;
-    let heard = |frames: usize, goes_on| CallEvent::Transcript { text: format!("{} bytes", FRAME_BYTES * (frames + TAIL_FRAMES) + 44), goes_on };
+    let heard =
+        |frames: usize, goes_on| CallEvent::Transcript { text: format!("{} bytes", FRAME_BYTES * (frames + TAIL_FRAMES) + 44), goes_on };
     let gap = PAUSE_FRAMES + 5;
     write(&mut pcm, &voice_frames(10)).await;
     write(&mut pcm, &vec![0; FRAME_BYTES * gap]).await;

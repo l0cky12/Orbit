@@ -16,7 +16,10 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-use super::{Answer, child, complaint, no_recorder, on_path, plain, sound::{BYTES_PER_SECOND, rms}};
+use super::{
+    Answer, child, complaint, no_recorder, on_path, plain,
+    sound::{BYTES_PER_SECOND, rms},
+};
 
 #[cfg(unix)]
 use super::programs::Group;

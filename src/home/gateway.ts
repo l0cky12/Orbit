@@ -72,7 +72,7 @@ export async function forwardHome(api: ApiClient, request: IncomingMessage, resp
   const { method = '', url: target = '' } = request;
   const key = managed && (method === 'PUT' || method === 'DELETE') && /^\/v1\/providers\/[a-z0-9-]+\/key$/.test(target);
   const accounts = managed && method === 'POST' && /^\/v1\/providers\/(openai|anthropic|xai|openrouter|gemini|openai-compatible)\/accounts$/.test(target);
-  const subscription = !managed && privateHomeCli && method === 'POST' && /^\/v1\/providers\/(codex|claude|grok)-cli\/accounts$/.test(target);
+  const subscription = privateHomeCli && method === 'POST' && /^\/v1\/providers\/(codex|claude|grok)-cli\/accounts$/.test(target);
   if (!subscription && !accounts && !key && !(managed && isHomeEgress(method, target)) && !allowed(method, target, managed)) return answer(response, 404, { error: 'No such Home endpoint.' });
   const closed = new AbortController();
   response.once('close', () => closed.abort());

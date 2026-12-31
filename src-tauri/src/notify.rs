@@ -115,7 +115,8 @@ impl Notifier {
         let hints = HashMap::from([("desktop-entry", Variant::from(self.app_id.as_str())), ("image-data", picture()), sound]);
         let replaces = self.shown.lock().unwrap().get(&notice.thread_id).filter(|shown| !shown.closed).map_or(0, |shown| shown.id);
         let body = notice.body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-        let ask = async { self.proxy().await?.notify("Skydocked", replaces, "", &notice.title, &body, &["default", "Open"], hints, -1).await };
+        let ask =
+            async { self.proxy().await?.notify("Skydocked", replaces, "", &notice.title, &body, &["default", "Open"], hints, -1).await };
         let late = |_| zbus::Error::Failure("the notification server did not answer".to_owned());
         let id = timeout(ANSWER_WITHIN, ask).await.map_err(late)??;
         self.shown.lock().unwrap().insert(notice.thread_id, Shown { id, closed: false });

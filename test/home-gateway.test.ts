@@ -32,7 +32,7 @@ async function start(home: Home, daemon: { url: string; token: string }) {
 
 it.for(process.platform === 'linux' ? ['local', 'managed'] : ['local'])('allows API accounts but no local model or CLI setup through the gateway (%s)', async (mode, { expect }) => {
   // A managed box runs only on Linux, because its commands use a Unix socket. The gateway rules are the same everywhere.
-  vi.stubEnv('ORBIT_PRIVATE_HOME_CLI', '1');
+  if (mode === 'local') vi.stubEnv('ORBIT_PRIVATE_HOME_CLI', '1');
   const { api } = await startInProcess(makeHome(), undefined, mode === 'managed' ? { managedAccountId: randomUUID() } : {}).finally(() => vi.unstubAllEnvs());
   const server = createServer((incoming, outgoing) => {
     void forwardHome(api, incoming, outgoing, true).catch(() => outgoing.destroy());
@@ -48,6 +48,35 @@ it.for(process.platform === 'linux' ? ['local', 'managed'] : ['local'])('allows 
   const response = await add('openai');
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ id: expect.any(String), login: null });
+});
+
+it.runIf(process.platform === 'linux')('offers CLI accounts on a managed Home only when its operator turned them on', async ({ expect }) => {
+  const home = makeHome();
+  const stubs = installStubs(home, { claude: { signedIn: false } });
+  vi.stubEnv('ORBIT_PRIVATE_HOME_CLI', '1');
+  const { api } = await startInProcess(home, undefined, { managedAccountId: randomUUID(), cliFolders: [stubs.directory] }).finally(() => vi.unstubAllEnvs());
+  const serve = async (privateHomeCli: boolean) => {
+    const server = createServer((incoming, outgoing) => {
+      void forwardHome(api, incoming, outgoing, true, privateHomeCli).catch(() => outgoing.destroy());
+    });
+    onFileFinished(async () => { server.closeAllConnections(); server.close(); });
+    return listen(server, 0);
+  };
+  const post = (url: string, path: string, body: unknown) => fetch(`${url}/v1/providers/${path}`, { method: 'POST', body: JSON.stringify(body) });
+  const on = await serve(true);
+  const overview = await (await fetch(on + '/v1/providers')).json() as object;
+  expect(overview).toMatchObject({ privateHomeCli: true, cli: expect.arrayContaining([expect.objectContaining({ provider: 'claude-cli', methods: ['browser'], install: null })]) });
+
+  const add = { action: 'add', label: 'Work', method: 'browser' };
+  expect((await post(await serve(false), 'claude-cli/accounts', add)).status).toBe(404);
+  const { id } = await (await post(on, 'claude-cli/accounts', add)).json() as { id: string };
+  const status = async () => (await (await post(on, 'claude-cli/accounts', { action: 'status', id })).json() as { login: { state: string; url?: string } }).login;
+  await until('a sign-in link', async () => !!(await status()).url);
+  await post(on, 'claude-cli/accounts', { action: 'submit', id, code: 'good-code#stub' });
+  await until('signed in', async () => (await status()).state === 'completed');
+
+  expect((await post(on, 'openai/accounts', { action: 'add', label: 'Work', value: 'sample-work-api-key' })).status).toBe(200);
+  for (const path of ['codex-cli/install', 'codex-cli/login', 'opencode-cli/accounts']) expect((await post(on, path, {})).status).toBe(404);
 });
 
 it('compresses opted-in text transfers without changing previews, downloads, or errors', async ({ expect }) => {

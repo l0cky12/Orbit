@@ -2,7 +2,7 @@
 use std::process::{Command, Stdio};
 
 use tauri::{
-    AppHandle, Emitter, Manager, Runtime, Url, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     webview::{Color, NewWindowResponse},
 };
 
@@ -10,7 +10,8 @@ pub const MAIN: &str = "main";
 pub const QUICK_CHAT: &str = "quick-chat";
 pub const POINT_AND_CHAT: &str = "point-and-chat";
 
-pub struct WebviewData(pub std::path::PathBuf);
+/// Names the number of the open account in the address of a page. The first account needs none.
+pub const ACCOUNT: &str = "account";
 
 const LONGEST_LINK: usize = 4096;
 
@@ -81,14 +82,17 @@ pub fn builder<'a, R: Runtime>(
             address.append_pair(name, value);
         }
     }
-    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(address.finish().into()));
-    if let Some(data) = app.try_state::<WebviewData>() {
-        builder = builder.data_directory(data.0.clone());
-    }
-    builder.on_navigation(|url| route(Request::Navigation, url) == Route::Page).on_new_window(|url, _| {
-        open_web_page(&url);
-        NewWindowResponse::Deny
-    })
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App(address.finish().into()))
+        .on_navigation(|url| route(Request::Navigation, url) == Route::Page)
+        .on_new_window(|url, _| {
+            open_web_page(&url);
+            NewWindowResponse::Deny
+        })
+}
+
+/// Loads the page again for another account. The old page leaves no history entry, because it can do nothing any more.
+pub fn show_account<R: Runtime>(window: &WebviewWindow<R>, number: u64) -> tauri::Result<()> {
+    window.eval(format!("location.replace('index.html?{ACCOUNT}={number}')"))
 }
 
 pub fn create_main<R: Runtime>(app: &AppHandle<R>, decorated: bool, visible: bool) -> tauri::Result<()> {

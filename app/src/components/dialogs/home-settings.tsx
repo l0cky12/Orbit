@@ -87,11 +87,11 @@ function Connected({ sync, signOut }: { sync: Sync; signOut: () => void }) {
   if (mode.kind !== "home") return null;
   const confirm = () => ask({
     title: "Sign out on this device?",
-    text: "Skydocked will restart in local mode. Your bots stay in Skydocked Home."
+    text: "Skydocked will open your local bots. Your Home bots stay in Skydocked Home."
       + (sync.status.get().unsaved ? " Bot changes that have not saved to Skydocked Home will not appear in local mode." : "")
       + " Message drafts and unsaved bot changes stay on this device for this account, and come back when you sign in to it again."
       + " If you moved this installation, Skydocked keeps the old backup inactive and starts a new local workspace.",
-    confirm: "Sign out and restart",
+    confirm: "Sign out",
     onSubmit: signOut,
   });
   return (
@@ -187,7 +187,7 @@ export function HomeSettings() {
   const [review, setReview] = useState<MoveFollowUp[] | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [restartError, setRestartError] = useState("");
+  const [switchError, setSwitchError] = useState("");
   const cloud = managedCloud(mode);
 
   async function reviewQueues() {
@@ -202,13 +202,13 @@ export function HomeSettings() {
     }
   }
 
-  async function restart() {
-    setRestartError("");
-    setBusy("Restarting Skydocked…");
+  async function open() {
+    setSwitchError("");
+    setBusy("Opening your bots…");
     try {
-      await shell.homeRestart();
+      await shell.homeSwitch();
     } catch (reason) {
-      setRestartError(troubleOf(reason));
+      setSwitchError(troubleOf(reason));
     }
   }
 
@@ -232,7 +232,7 @@ export function HomeSettings() {
           move, bots: move ? core.snapshot().bots.map(profileOf) : [],
         });
       } else await shell.homeLogout();
-      await restart();
+      await open();
     } catch (reason) {
       setError(troubleOf(reason));
       setBusy("");
@@ -272,7 +272,7 @@ export function HomeSettings() {
                 onClick={() => void reviewQueues()}>Review queued messages</button>}
             </Section>
             {move && review && <MoveQueueReview initial={review} close={() => setReview(null)} />}
-            <button className="pill is-solid" type="submit" disabled={!!busy || !!review}>{move ? "Sign in, move and restart" : "Sign in and restart"}</button>
+            <button className="pill is-solid" type="submit" disabled={!!busy || !!review}>{move ? "Sign in and move" : "Sign in"}</button>
           </form>
         </>
       )}
@@ -280,8 +280,8 @@ export function HomeSettings() {
       {busy && (
         <dialog className="dialog dialog-small home-progress" ref={(node) => { if (node && !node.open) node.showModal(); }}
           aria-label="Skydocked Home" onCancel={(event) => event.preventDefault()}>
-          <p role="status">{restartError || busy}</p>
-          {restartError && <button className="pill" onClick={() => void restart()}>Restart Skydocked</button>}
+          <p role="status">{switchError || busy}</p>
+          {switchError && <button className="pill" onClick={() => void open()}>Try again</button>}
         </dialog>
       )}
     </div>

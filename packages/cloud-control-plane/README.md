@@ -41,6 +41,7 @@ The service lists every wrong setting and stops when one is missing.
 | `STRIPE_PRICE_STARTER`, `_PRO`, `_TEAM` | required | Price IDs with commas between them. New customers pay the first one. Keep old prices in the list while someone pays them. |
 | `BOX_QUOTA_STARTER`, `_PRO`, `_TEAM` | `1`, `3`, `10` | Boxes in each plan |
 | `BOX_IMAGE` | required | The public image from `docker/orbit-box-debian13` |
+| `HOME_CLI` | `0` | `1` lets each new Skydocked Home sign in to Claude Code, Codex and Grok subscriptions. The image needs the CLIs. |
 | `BOX_PORT` | `8080` | The port that the box listens on |
 | `BOX_PROVIDER` | required | `fly` or `hetzner`. You cannot change it while there are boxes. |
 | `FLY_API_TOKEN`, `FLY_ORG` | required for `fly` | An organization token, and the name of the organization |
@@ -88,6 +89,12 @@ Account and billing errors are `{error, message}`. Use a control plane session f
 ### Managed Skydocked Home
 
 Deploy the matching box image before you enable Home. Set `BOX_IMAGE` to that image. Make sure the box can reach `PUBLIC_ORIGIN/.well-known/jwks.json` over HTTPS. Allow streaming responses and up to 128 MiB for a move through the reverse proxy. Allow at least 150 seconds for the upstream call. Keep the control plane database and signing key across restarts.
+
+To let people use CLI subscriptions in their Home, build the image with the CLIs and set `HOME_CLI=1`. Homes created earlier keep their old setting. Read the terms of each provider before you offer this to other people.
+
+```sh
+docker build --build-arg HOME_CLI=1 -t orbit-box:debian13 -f docker/orbit-box-debian13/Dockerfile .
+```
 
 1. `POST /v1/home/login` accepts `{email, password}`. The first request reserves one box on the current plan. A starting box returns 503 with `home_starting`. Retry after startup. A successful response contains `{account, token}`.
 2. Use that device token for `GET /v1/home/account` and workspace requests. It cannot manage billing or ordinary boxes. Its idle limit is 14 days. Activity extends it at most once an hour, up to 90 days after sign-in.

@@ -4418,6 +4418,7 @@ check("the setup wizard says so when no model is ready", async (t) => {
 });
 check("one click opens the offline demo, which answers without agentd and leads back to setup", async (t) => {
   await firstLaunch(t);
+  await t.open(`${installed}&account=3`);
   await t.see(WIZARD, "Welcome to Skydocked");
   await goes(t, "start-demo", ".demo-bar");
   equal(await has(t, WIZARD), false, "wizard over the demo");
@@ -4429,6 +4430,7 @@ check("one click opens the offline demo, which answers without agentd and leads 
   await goes(t, "leave-demo", WIZARD);
   await t.see(WIZARD, "Welcome to Skydocked");
   equal(await has(t, ".demo-bar"), false, "demo after leaving it");
+  equal(await t.evaluate(`new URLSearchParams(location.search).get("account")`), "3", "the account after the demo");
   equal(JSON.parse(await stored(t, FLAG)).value, false, "whether a look at the demo finished the setup");
 });
 /** Runs after freshInstall. It answers with a report or a failure, keeps the login entry over a reload, and records the clipboard and every request that leaves the page. */

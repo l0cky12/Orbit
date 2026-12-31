@@ -2,7 +2,7 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import type { FlyConfig, HetznerConfig } from '../src/config.ts';
 import { flyProvider } from '../src/providers/fly.ts';
 import { cloudInit, hetznerProvider } from '../src/providers/hetzner.ts';
-import type { Deletion } from '../src/provider.ts';
+import { newBoxEnv, type Deletion } from '../src/provider.ts';
 import { fakeFly } from './fake-fly.ts';
 import { serve } from './server.ts';
 
@@ -217,5 +217,12 @@ describe('Hetzner', () => {
     expect(files[1].permissions).toBe('0600');
     const home = JSON.parse(cloudInit('h1', 'h1.boxes.orbit.test', box, account).replace('#cloud-config\n', '')).write_files[1].content as string;
     expect(home.split('\n')).toContain(`ORBIT_HOME_ACCOUNT_ID=${account}`);
+  });
+
+  it('turns on CLI subscriptions only for a Home, and only when the operator asks', () => {
+    const optedIn = { ...box, homeCli: true };
+    expect(newBoxEnv('h1', optedIn, account)).toHaveProperty('ORBIT_PRIVATE_HOME_CLI', '1');
+    expect(newBoxEnv('b1', optedIn)).not.toHaveProperty('ORBIT_PRIVATE_HOME_CLI');
+    expect(newBoxEnv('h1', box, account)).not.toHaveProperty('ORBIT_PRIVATE_HOME_CLI');
   });
 });

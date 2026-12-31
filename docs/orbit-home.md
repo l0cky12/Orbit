@@ -8,8 +8,8 @@ Local Skydocked still works without an account. To use Home, your operator must 
 
 1. On the computer with your work, open Settings > Account. Create an account or sign in and choose a plan. If an operator has configured `cloudUrl`, Skydocked uses that service. Otherwise enter the trusted HTTPS service address in Skydocked Home.
 2. Finish active work and answer pending approvals. Wait for any Bot and routine deletions to finish. Review [what moves](#what-moves), including the contents of your messages.
-3. In Settings > Account, choose “Sign in to Skydocked Home” and enter the same email and password. Check “Move this installation to an empty Skydocked Home”. Choose “Sign in, move and restart”. The first sign-in can take a few minutes to provision the box. Retry if Skydocked says it is starting.
-4. After restart, check your Bots, a known conversation and the routine history. In Settings > Providers, add a key for the model you want to run on the box. Your computer's model logins and keys stay local. Review any scheduled work that needs a provider, local file or connected service before relying on it.
+3. In Settings > Account, choose “Sign in to Skydocked Home” and enter the same email and password. Check “Move this installation to an empty Skydocked Home”. Choose “Sign in and move”. Skydocked stays open and changes to the account. The first sign-in can take a few minutes to provision the box. Retry if Skydocked says it is starting.
+4. Check your Bots, a known conversation and the routine history. In Settings > Providers, add a key for the model you want to run on the box, or [sign in to a subscription](#cli-subscriptions-on-a-private-home) if your operator allows it. Your computer's model logins and keys stay local. Review any scheduled work that needs a provider, local file or connected service before relying on it.
 5. Wait for “Bots saved to Skydocked Home” in Settings > Account. Check for unsent messages too. Quit the desktop and turn it off.
 6. On the laptop, open Skydocked Home, sign in and leave the move box unchecked. Open the same chat and send a reply. Wait for the reply, change a Bot, wait for the save confirmation and quit Skydocked. Reopen the first computer and check both changes.
 
@@ -29,11 +29,13 @@ The CLI has its own device session in `$AGENTD_HOME/home-session.json`. It works
 
 ## CLI subscriptions on a private Home
 
-A single-account server initialized with `agentctl home init` can opt in with `ORBIT_PRIVATE_HOME_CLI=1` on the daemon. Managed Cloud ignores this setting. Install the supported executables on the server's PATH before starting it. Use a dedicated unprivileged user with a persistent private `AGENTD_HOME`, no personal CLI profiles or API keys, and a trusted HTTPS connection. Every signed-in device can manage and use the accounts, including any existing server sign-ins. Only enable this on a server and devices you control.
+A single-account server initialized with `agentctl home init` can opt in with `ORBIT_PRIVATE_HOME_CLI=1` on the daemon. Install the supported executables on the server's PATH before starting it. Use a dedicated unprivileged user with a persistent private `AGENTD_HOME`, no personal CLI profiles or API keys, and a trusted HTTPS connection. Every signed-in device can manage and use the accounts, including any existing server sign-ins. Only enable this on a server and devices you control.
+
+On a Skydocked Cloud that you run yourself, the operator sets this for every new Home. Build the box image with the three CLIs and set [`HOME_CLI=1`](../packages/cloud-control-plane/README.md#managed-skydocked-home) on the control plane. Each account has its own box, so its sign-ins stay apart from those of other accounts. The setting is off by default, and boxes that are not a Home ignore it.
 
 In **Settings → Providers → Subscriptions**, choose an installed provider and select **Sign in**. Name the account. Follow the device-code prompt for Codex or Grok, or finish Claude's browser flow and paste the returned code into Skydocked. Select a model from that subscription. If a provider is missing, check its version and PATH as the service user. Installation from the client is disabled.
 
-An added account uses its own server directory. Removing it deletes that local sign-in. It does not cancel a subscription or revoke sessions elsewhere. A pre-existing server account can only be disconnected from Skydocked. To disable new remote CLI account changes, unset the flag and restart the daemon. Remove accounts first if you also want to stop existing Bots from using them.
+An added account uses its own server directory. Removing it deletes that local sign-in. It does not cancel a subscription or revoke sessions elsewhere. A pre-existing server account can only be disconnected from Skydocked. To disable new remote CLI account changes, unset the flag and restart the daemon. A box keeps the setting it was created with. Remove accounts first if you also want to stop existing Bots from using them.
 
 ## What moves
 
@@ -138,7 +140,7 @@ One running daemon needs one persistent volume and one active compute instance p
 
 ### How the shared copy works
 
-The desktop shell checks the selected account at startup and keeps the device token out of the webview. The phone and CLI connect separately. The [control plane](../packages/cloud-control-plane/README.md#managed-skydocked-home) resolves the account's one box. It signs each request for that box. The bridge checks the signature and forwards supported paths to the local daemon. The daemon owns SQLite, approvals and the scheduler.
+The desktop shell opens the selected account at startup, changes accounts without a restart, and keeps the device token out of the webview. The phone and CLI connect separately. The [control plane](../packages/cloud-control-plane/README.md#managed-skydocked-home) resolves the account's one box. It signs each request for that box. The bridge checks the signature and forwards supported paths to the local daemon. The daemon owns SQLite, approvals and the scheduler.
 
 Saving a Bot list compares the account revision inside the same transaction that stores the Bot preferences and chat IDs. The visible desktop checks for a new revision every 15 seconds and on focus. It leaves dirty changes alone. Chat events stream separately. To detect stale edits, pauses and deletes, [send the version read by the editor](reference.md#routines). Only requests with `baseUpdatedAt` get a conflict when that version changes. Timed runs record the routine and scheduled time in a transaction and skip a slot already recorded. The existing scheduler can skip slots when the previous run is busy. External services can still fail after receiving a request. A single recorded run cannot guarantee exactly one external side effect.
 

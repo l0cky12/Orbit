@@ -7,7 +7,7 @@ import { focusComposer } from "../../ui/actions";
 import { closeDialog, openDialog } from "../../ui/overlay-state";
 import { interview, useQuestion } from "../../ui/interview";
 import { introduce, introduction } from "../../ui/introduction";
-import { params, showsSample } from "../../ui/params";
+import { openView, params, showsSample } from "../../ui/params";
 import { hadSavedData, hasChief, mode, uiStorage, useItems } from "../../ui/session";
 import { createFirstRun } from "./first-run";
 import "./onboarding.css";
@@ -24,7 +24,7 @@ function startChat() {
 /* A look at the demo is not a setup, so the next launch shows the wizard again. The timer lets a queued save leave this page first. */
 function startDemo() {
   if (!isNative) return startChat();
-  setTimeout(() => location.assign("?demo"));
+  setTimeout(() => openView("demo"));
 }
 
 /**
@@ -81,7 +81,7 @@ export function Onboarding() {
   return (
     <div className="demo-bar" role="note">
       Offline demo
-      <button className="link-button" data-action="leave-demo" onClick={() => location.assign("?onboarding")}>Set up Skydocked</button>
+      <button className="link-button" data-action="leave-demo" onClick={() => openView("onboarding")}>Set up Skydocked</button>
     </div>
   );
 }

@@ -20,6 +20,8 @@ export interface BoxImage {
   readonly image: string;
   readonly port: number;
   readonly issuer: string;
+  /** Lets the owner of each Home sign in to Claude Code, Codex and Grok there. */
+  readonly homeCli?: boolean;
 }
 
 const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -30,10 +32,10 @@ export function homeAccountOf(homeAccountId: string): string {
   return homeAccountId;
 }
 
-export const newBoxEnv = (id: string, { issuer, port }: BoxImage, homeAccountId?: string) => ({
+export const newBoxEnv = (id: string, { issuer, port, homeCli }: BoxImage, homeAccountId?: string) => ({
   ORBIT_BOX_ID: id,
   ORBIT_BOX_PORT: String(port),
   ORBIT_BOX_TOKEN: randomBytes(32).toString('hex'),
   ORBIT_CLOUD_ISSUER: issuer,
-  ...(homeAccountId !== undefined && { ORBIT_HOME_ACCOUNT_ID: homeAccountOf(homeAccountId) }),
+  ...(homeAccountId !== undefined && { ORBIT_HOME_ACCOUNT_ID: homeAccountOf(homeAccountId), ...(homeCli && { ORBIT_PRIVATE_HOME_CLI: '1' }) }),
 });
