@@ -48,6 +48,8 @@ const STOP_WITHIN: Duration = Duration::from_secs(5);
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 /// agentd asks each command line tool twice, for up to 20 seconds each time, before it answers.
 const OVERVIEW_WITHIN: Duration = Duration::from_secs(45);
+/// The answer to a key change lists the models of the provider, which agentd waits up to 15 seconds for.
+const KEY_CHANGE_WITHIN: Duration = Duration::from_secs(20);
 const DIAGNOSTICS_WITHIN: Duration = Duration::from_secs(15);
 
 const FOLDER: &str = if crate::NIGHTLY { ".agentd-nightly" } else { ".agentd" };
@@ -819,11 +821,11 @@ impl Client {
     }
 
     pub async fn save_key(&self, provider: &str, value: &str) -> Result<ApiProvider, ApiError> {
-        understood(self.call(reqwest::Method::PUT, &key_path(provider), Some(json!({ "value": value }))).await?)
+        understood(self.call_within(KEY_CHANGE_WITHIN, reqwest::Method::PUT, &key_path(provider), Some(json!({ "value": value }))).await?)
     }
 
     pub async fn delete_key(&self, provider: &str) -> Result<ApiProvider, ApiError> {
-        understood(self.call(reqwest::Method::DELETE, &key_path(provider), None).await?)
+        understood(self.call_within(KEY_CHANGE_WITHIN, reqwest::Method::DELETE, &key_path(provider), None).await?)
     }
 
     pub async fn login(&self, cli: Cli) -> Result<Option<Login>, ApiError> {

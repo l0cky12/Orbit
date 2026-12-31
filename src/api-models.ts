@@ -9,7 +9,9 @@ import { EFFORTS, ModelName, publicEffort, publicEfforts, type ListedModel } fro
 export type ModelList = { models: ListedModel[]; modelsProblem: string | null };
 export const NOT_READ: ModelList = { models: [], modelsProblem: null };
 
-const TIMEOUT_MS = 5_000;
+/** OpenRouter does not cache the list of a key, so a good answer can take several seconds. */
+const TIMEOUT_MS = 15_000;
+const OLLAMA_TIMEOUT_MS = 5_000;
 const KEEP_MS = 5 * 60_000;
 const KEEP_PROBLEM_MS = 30_000;
 const MAX_PAGES = 20;
@@ -91,7 +93,7 @@ async function listOpenAi({ url, ...source }: Source): Promise<ListedModel[]> {
 const LISTS = { ollama: listOllama, openrouter: listOpenRouter, gemini: listGemini, xai: listXai, openai: listOpenAi, 'openai-compatible': listOpenAi };
 
 async function read(config: ApiProviderConfig, key: FoundKey | undefined): Promise<ModelList> {
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const signal = AbortSignal.timeout(config.kind === 'ollama' ? OLLAMA_TIMEOUT_MS : TIMEOUT_MS);
   try {
     const { kind, baseURL = '' } = config;
     const listed = await (kind === 'anthropic' ? listAnthropicModels(config.baseURL, key, signal) : LISTS[kind]({ url: baseURL, key, signal }));
