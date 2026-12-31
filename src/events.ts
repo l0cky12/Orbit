@@ -41,7 +41,7 @@ export type EventBody =
   | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall; userStarted?: true; assisted?: true; /** A cloud computer runs it, never this daemon. */ isRemote?: true }
   | { kind: 'turn_steered'; turnId: string; text: string }
   | { kind: 'assistant_message'; turnId: string; providerAccount?: string; content: AssistantBlock[]; stopReason: StopReason } & ModelCall
-  | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; computer?: import('./boxes/types.js').Target; revision?: string; policyReason?: string; review?: import('./permissions.js').Review; access: 'safe' | 'needs_approval' | 'rejected' }
+  | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; computer?: import('./boxes/types.js').Target; revision?: string; policyReason?: string; review?: import('./permissions.js').Review; sharing?: import('./memories/sharing.js').SharingDecision; access: 'safe' | 'needs_approval' | 'rejected' }
   | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string; form?: AppForm }
   | { kind: 'approval_decided'; turnId: string; callId: string; decision: Decision; note: string }
   | { kind: 'tool_started'; turnId: string; callId: string }
@@ -338,6 +338,26 @@ export class EventLog {
         AND e.kind IN ('session_created','turn_started','turn_steered','assistant_message','tool_call','turn_ended')
       ORDER BY e.seq`).all(before - 256, before, origin.parentSessionId, origin.botId ?? null);
     return this.#load(rows);
+  }
+
+  /** A chat with its requests and calls, or one request with the rest of its chat. For finding what was said or read, never for replay. */
+  readFamily(sessionId: string): AgentEvent[] {
+    const root = this.#db.prepare<[string], string>('SELECT parent FROM chat_tasks WHERE session_id = ?').pluck().get(sessionId) ?? sessionId;
+    const others = this.#db.prepare<[string, string, string], Row>(`
+      SELECT seq, session_id, body, created_at FROM events
+      WHERE session_id IN (SELECT ? UNION ALL SELECT session_id FROM chat_tasks WHERE parent = ?) AND session_id != ?
+        AND kind IN ('turn_started', 'tool_call', 'tool_result') ORDER BY seq`).all(root, root, sessionId);
+    return [...this.#load(others), ...this.read(sessionId)].sort((one, other) => one.seq - other.seq);
+  }
+
+  readEvent(seq: number): AgentEvent[] {
+    return this.#load(this.#db.prepare<[number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE seq = ?').all(seq));
+  }
+
+  /** The paths of the files that Bots wrote. */
+  writtenFiles(): string[] {
+    return this.#db.prepare<[], string>(`SELECT DISTINCT json_extract(body, '$.input.path') FROM events
+      WHERE kind = 'tool_call' AND json_extract(body, '$.tool') = 'write_file' AND json_type(body, '$.input.path') = 'text'`).pluck().all();
   }
 
   /** Engine replay always uses read(), scoped to a single session. */

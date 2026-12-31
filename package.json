@@ -12,6 +12,8 @@
     "agentctl": "dist/cli.js"
   },
   "scripts": {
+    "eval:memory": "npm run build && node scripts/memory-sharing/evaluate.mjs",
+    "check:memory": "node scripts/memory-sharing/check-links.mjs",
     "eval:permissions": "node scripts/auto-review/evaluate.mjs",
     "build": "tsc -p tsconfig.build.json && node scripts/package-gmail.mjs && node scripts/package-github.mjs",
     "build:tailnet": "cd sidecar/tailnet && CGO_ENABLED=0 go build -trimpath -ldflags=\"-s -w\" -o ../../dist/orbit-tailnet .",

@@ -1,7 +1,7 @@
 import type { ChatFollowUps } from '../chat-follow-ups.js';
 import type { Db } from '../db.js';
 import type { Engine, TurnHooks } from '../engine.js';
-import { wordsOfUser, type EventLog, type TurnSource } from '../events.js';
+import { type EventLog, type TurnSource } from '../events.js';
 import { errorMessage, type Logger } from '../logger.js';
 import { renderText } from '../output.js';
 import type { Secrets } from '../secrets.js';
@@ -257,7 +257,7 @@ export class Orchestrator {
     requestBehind: (sessionId, turnId) => {
       const { db, log } = this.#deps;
       const chain = db.prepare<[string], string>('SELECT chain_id FROM subagents WHERE session_id = ?').pluck().get(sessionId) ?? this.#inbox.chainOf(turnId);
-      return chain === turnId ? null : log.readTurnStart(chain).flatMap(wordsOfUser);
+      return chain === turnId ? null : log.readTurnStart(chain);
     },
     interject: (sessionId, turnId) => {
       const items = this.#inbox.takeSteering(sessionId, turnId);
