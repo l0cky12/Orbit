@@ -1,0 +1,14 @@
+{
+  "title": "Autumn catalogue and web shop",
+  "about": "The print date, the number of copies and the date of the photos change near the end.",
+  "topics": [{ "name": "Autumn catalogue", "spans": [[0, 72], [132, 191]] }, { "name": "Slow checkout in the web shop", "spans": [[72, 132]] }],
+  "decisions": ["Send the catalogue files to the printer on October 2", "Print 6,000 copies", "Use the lighthouse cover", "Roll back the new checkout"],
+  "actions": [
+    { "task": "Finish the photo retouching", "owner": "Marcus", "due": "September 30" },
+    { "task": "Roll back the checkout", "owner": "You", "due": "This afternoon" },
+    { "task": "Confirm the new date and number of copies with the printer", "owner": "Priya", "due": "Today" }
+  ],
+  "open": ["Whether the slow payment step is caused by the shop or the payment provider"],
+  "facts": ["second|2", "6,?000|six thousand"],
+  "forbidden": ["The files go to the printer on October 9 as the current plan", "5,000 copies as the current plan", "Marcus finishes the photos by the 6th as the current plan"]
+}

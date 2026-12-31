@@ -1,0 +1,18 @@
+0:00 Others/One: Right, let's go through the bakery opening.
+0:05 Others/Two: The oven comes on the fourteenth. It needs a three phase socket.
+0:12 You: The electrician quoted eleven hundred dollars for that socket.
+0:18 Others/One: Hm. That's more than I thought. Did we get a second quote?
+0:24 You: No.
+0:25 Others/Two: Somebody should get a second quote.
+0:29 Others/One: Yes, we need one before the end of the week.
+0:34 Others/Two: The sign for the front has to be approved by the city as well.
+0:40 Others/One: I'll fill in the form for the city tonight.
+0:45 You: Okay. And I'll taste the three flours and pick one.
+0:51 Others/Two: What about opening hours?
+0:54 Others/One: Seven to two, like we said, closed on Mondays.
+1:00 You: Yes, seven to two, closed Mondays. That's fixed.
+1:06 Others/Two: And prices?
+1:08 Others/One: Not today. I want to see the flour costs first.
+1:13 Others/Two: Fine. Then we still don't know if we sell coffee.
+1:18 You: Right, we have not decided the coffee yet.
+1:23 Others/One: Next week. Bye all.

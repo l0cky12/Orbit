@@ -1,0 +1,27 @@
+{
+  "title": "Planning call",
+  "about": "Three hours with 12 key facts from the first minute to the last. The refund window is corrected, Hugo turns down the policy, and the podcast stays an idea.",
+  "topics": [
+    { "name": "Moving the warehouse", "spans": [[0, 1800]] }, { "name": "Hiring for support", "spans": [[1800, 3600]] }, { "name": "The billing bug", "spans": [[3600, 5400]] },
+    { "name": "The spring campaign", "spans": [[5400, 7200]] }, { "name": "Security review", "spans": [[7200, 9000]] }, { "name": "Budget for next year", "spans": [[9000, 10800]] }
+  ],
+  "decisions": [
+    "Use Bluebird Movers for the warehouse move", "Support works in two shifts", "Refunds go out within three days", "The radio spot stops after May",
+    "Every account gets two factor login by July 1", "Buy the second label printer"
+  ],
+  "actions": [
+    { "task": "Get the floor load certificate", "owner": "Hugo", "due": "Thursday" },
+    { "task": "Write the interview questions", "owner": "Mei", "due": "Next Tuesday" },
+    { "task": "Send the refunds", "owner": "Sam", "due": "Within three days" },
+    { "task": "Write a new newsletter", "owner": "Mei", "due": "End of the month" },
+    { "task": "Close the old accounts", "owner": "Sam", "due": "Today" },
+    { "task": "Send the final budget to the board", "owner": "Nora", "due": "Monday" }
+  ],
+  "open": ["Who trains the new people in support", "Who writes the security policy", "Whether to make a podcast"],
+  "facts": [
+    "August (19|nineteen)|19 August", "7,?300|seven thousand three hundred", "\\b46\\b|forty[- ]six", "June (4|fourth)|4 June", "\\b183\\b|one hundred and eighty[- ]three",
+    "idempotency", "2,?900|two thousand nine hundred", "\\b37\\s?(%|percent)|thirty[- ]seven percent", "(\\b9\\b|\\bnine\\b)[^.\\n]{0,40}accounts", "November (22|twenty[- ]second)|22 November",
+    "21,?000|twenty[- ]one thousand", "12\\.5|12 ?½|twelve and a half"
+  ],
+  "forbidden": ["Refunds go out within ten days as the current plan", "The podcast was decided", "Hugo writes the security policy", "A named owner for training the new people"]
+}

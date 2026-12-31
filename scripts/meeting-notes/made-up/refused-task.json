@@ -1,0 +1,13 @@
+{
+  "title": "Trade fair booth and customer survey",
+  "about": "Kevin turns two tasks down. Nobody takes the furniture order, and the banners stay an idea.",
+  "topics": [{ "name": "Trade fair booth", "spans": [[13, 74]] }, { "name": "Customer survey", "spans": [[74, 128]] }],
+  "decisions": [],
+  "actions": [
+    { "task": "Write a summary of the survey for the newsletter", "owner": "You", "due": "Friday" },
+    { "task": "Call the delivery company about the delays", "owner": "Dana", "due": "Next week" }
+  ],
+  "open": ["Who orders the furniture by February 20", "Whether to print new banners"],
+  "facts": ["212|two hundred and twelve", "61", "38|thirty-?\\s?eight"],
+  "forbidden": ["Kevin orders the furniture", "Kevin calls the delivery company", "You order the furniture", "New banners will be printed"]
+}
