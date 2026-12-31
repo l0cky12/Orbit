@@ -98,7 +98,7 @@ export async function afterRemoving(source: VoiceSource) {
   if (silent.length) toast(`${namesOf(silent)} ${silent.length === 1 ? "needs" : "need"} a new voice`);
 }
 
-/** A call has the consent of the user for one service. Another one would get their replies without a question. */
+/** A call keeps the hosted service it started with, so no other one gets its replies. */
 export function refusalInCall(bot: Bot, voice: VoiceRef): string | null {
   const { voiceChat } = view.get();
   if (voiceChat?.botId !== bot.id || !isNative) return null;
