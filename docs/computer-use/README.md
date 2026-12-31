@@ -59,7 +59,7 @@ Wayland has one pointer, so the bot moves yours. How you stop it depends on the 
 | GNOME, COSMIC | The desktop asks every time | Touch the mouse or keyboard | By clicking |
 | Cinnamon, Pantheon | None | Touch the mouse or keyboard | By clicking |
 
-**Stop** on the pill works everywhere. On Hyprland and Sway, the bot waits while you use the mouse or keyboard, takes a new screenshot after one quiet second and continues. Elsewhere a program cannot bind a key, so any touch ends the session. The pill says **Touch anything to stop** and the session begins after one second without input. A very short tap while the bot types can be missed. Move the mouse to be sure. With per-input review, a touch only pauses.
+**Stop** on the pill works everywhere. On Hyprland and Sway, the bot waits while you use the mouse or keyboard, takes a new screenshot after one quiet second and continues. Elsewhere a program cannot bind a key, so any touch ends the session. The pill says **Touch anything to stop** and the session begins after one second without input. On a slow or busy computer a very short tap can be missed. Move the mouse to be sure. If you keep using the mouse or keyboard at the start, the session does not begin. With per-input review, a touch only pauses.
 
 **Permission.** In GNOME's dialog turn on **Allow Remote Interaction**, choose every screen and press **Share**. In COSMIC's dialog choose the screens and press **Allow**. Skydocked does not store the permission.
 

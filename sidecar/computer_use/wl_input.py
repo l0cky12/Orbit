@@ -38,6 +38,7 @@ class Pointer:
         # Hooks the owner uses to check the real cursor against what we asked for.
         self.on_moved: Callable[[int, int], None] | None = None
         self.before_press: Callable[[], None] | None = None
+        self.listen: Callable[[], None] | None = None  # Called between short groups of events.
 
     def move(self, layout: Layout, gx: int, gy: int) -> None:
         # Absolute motion is normalised over the whole layout bounding box.
@@ -77,13 +78,17 @@ class Pointer:
                 y = start[1] + (end[1] - start[1]) * i // steps
                 self.move(layout, x, y)
                 self.sleep(0.012)
+                if self.listen and i % 4 == 0:
+                    self.listen()
             self.sleep(0.05)
         finally:
             self.button(BTN_LEFT, False)
 
     def scroll(self, ticks: int) -> None:
         sign = 1 if ticks > 0 else -1
-        for _ in range(abs(ticks)):
+        for i in range(abs(ticks)):
+            if self.listen and i and i % 3 == 0:
+                self.listen()
             self.tick()
             t = now_ms()
             self.dev.axis_source(AXIS_SOURCE_WHEEL)

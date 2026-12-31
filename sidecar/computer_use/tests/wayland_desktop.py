@@ -142,14 +142,17 @@ def exercise(person, picture=None):
             send(action=dict(kind="type", text="z" * 2000))
             assert not select.select([session.stdout], [], [], 1)[0], "It stopped before the person did anything"
             person("move")
+            moved = time.monotonic()
             message = receive("finished")
+            took = time.monotonic() - moved
             assert "you used the mouse" in message, message
+            assert took < 4, f"It took {took:.1f} s to stop"  # The farewell on the pill takes one second of this.
             assert session.wait(timeout=10) == 0
             person("x")
             person("ctrl+s")
             note = until(lambda: "z" in (t := (folder / "Second.txt").read_text()) and t, "the note is saved")
             assert note.strip().endswith("x") and 0 < note.count("z") < 2000, note
-            print(f"ok   stops when the person moves the mouse, after {note.count('z')} of 2000 letters", flush=True)
+            print(f"ok   stops when the person moves the mouse, {took:.1f} s later", flush=True)
 
         send(draft="Write two notes", selection={}, direct_desktop=True)
         if dialog := os.environ.get("DIALOG"):

@@ -64,9 +64,11 @@ CURSOR_TOLERANCE = 2.0  # px between where we put the cursor and where the compo
 DRIFT_TOLERANCE = 4.0  # px of movement we did not make that counts as a human
 KEEP_STOP_S = 1.0  # how often to check that the stop shortcut is still bound
 FOCUS_S = 1.0  # how long a compositor may take to bring a window to the front
-LATE_S = 0.05  # the desktop goes quiet at most this much late if only the bot was active
+LATE_S = 0.02  # quiet this much later than measured means a person. A tap takes about 80 ms, so it cannot hide
 TURN_S = 0.01  # how long to listen before looking at the clock again
 EXCUSED_S = 0.3  # how much delay may be blamed on a slow computer
+HANDS_OFF_S = 10.0  # how long the person has to let go before a session that touching stops
+CLEAN_S = 0.15  # a measurement that took this much longer than the idle time does not count
 BUSY_S = 3.0  # a desktop that stays busy this long counts as used by the person
 GRACE_S = 0.03  # input arriving this soon after our last event is treated as ours
 
@@ -217,26 +219,34 @@ class Wayland:
             for _ in range(4):
                 self._keyboard.chord([resolve_key("Control")])
 
-        waits = []
         self._pause = False  # Echoes of our own first keys.
-        for burst in (wiggle, tap):
-            for _ in range(3):
-                self._wait_until(lambda: self._idle.idle, 5.0)
-                self._acting = True
-                burst()
-                noticed = self._wait_until(lambda: not self._idle.idle, 0.5)
-                if noticed:
-                    waits.append(self._quiet_after(1.0)[1])
-                self._acting = False
-                if not noticed:
-                    break
-        if not waits:
+        self._pointer.listen = self._quiet
+        idle_s = self._opts.idle_timeout_ms / 1000
+        deadline = time.monotonic() + HANDS_OFF_S
+        waits: list[float] = []
+        silent = 0
+        # Quiet normally returns right after the idle time. A sample that took longer has the person in it.
+        while len(waits) < 5 and silent < 2:
+            if time.monotonic() > deadline:
+                raise WaylandUnsupported("The mouse or keyboard was in use. Let go of both and start again.")
+            if not self._wait_until(lambda: self._idle.idle, 1.0):
+                continue
+            self._acting = True
+            (tap if silent else wiggle)()
+            if self._wait_until(lambda: not self._idle.idle, 0.5):
+                quiet, waited = self._quiet_after(1.0)
+                if quiet and waited < idle_s + CLEAN_S:
+                    waits.append(waited)
+            else:
+                silent += 1
+            self._acting = False
+        if silent == 2:
             if not self._person_seen:
                 raise WaylandUnsupported("This desktop does not report input, so nothing could stop Computer Use.")
             self._ours_silent = True
-            waits = [self._opts.idle_timeout_ms / 1000]
-        # How soon quiet returns after our own input. A slow computer needs more time.
-        self._alone_s = max(*waits, self._opts.idle_timeout_ms / 1000) + LATE_S
+        # How soon quiet returns after our own input. A computer that is slow or uneven needs more time.
+        spread = max(waits) - min(waits) if waits else 0.0
+        self._alone_s = max([idle_s, *waits]) + LATE_S + spread
         self._grace_until = time.monotonic() + GRACE_S
 
     @property
@@ -342,9 +352,9 @@ class Wayland:
         if not self._pause:
             self._pause, self._pause_reason = True, why
 
-    def _on_resumed(self) -> None:
+    def _on_resumed(self, at: float | None = None) -> None:
         # Input after the desktop had gone quiet, outside our own bursts: a person.
-        if self._ours_silent and self._typing or not self._acting and time.monotonic() >= self._grace_until:
+        if self._ours_silent and self._typing or not self._acting and (at or time.monotonic()) >= self._grace_until:
             self._latch_pause("keyboard or mouse used by someone else")
 
     def _lost(self, err: Exception) -> None:
@@ -457,11 +467,10 @@ class Wayland:
             ok = self._wait_idle_alone()
         finally:
             self._acting = True
-        if self._stop:
-            raise WaylandInterrupted("stop")
-        if not ok:
+        if not ok and not self._stop:
             self._latch_pause(self._pause_reason or "input devices are not quiet")
-            raise WaylandInterrupted("pause", self._pause_reason)
+        if self._stop or not ok:
+            raise WaylandInterrupted("stop" if self._stop else "pause", self._pause_reason)
 
     def _finish_burst(self) -> None:
         """Always runs: let go of everything we hold, then let the compositor catch up."""
@@ -475,7 +484,8 @@ class Wayland:
             self._acting = False
             raise WaylandInterrupted("stop", f"compositor connection lost ({e})") from e
         finally:
-            self._grace_until = time.monotonic() + GRACE_S
+            # Our last input can reach the desktop as late as it did when we measured it.
+            self._grace_until = time.monotonic() + max(GRACE_S, self._alone_s - self._opts.idle_timeout_ms / 1000)
             self._acting = False
 
     def _settle(self) -> None:
@@ -625,36 +635,32 @@ class Wayland:
 
 
 def diagnose() -> list[tuple[str, bool, str]]:
-    """Read-only setup check: (name, ok, detail). Sends no input."""
-    from . import wl_portal
-
-    rows: list[tuple[str, bool, str]] = []
+    """Read-only setup check: (name, ok, detail). Sends no input and opens no dialog."""
     try:
         conn = Connection()
     except WaylandError as e:
         return [("wayland socket", False, str(e))]
-    rows.append(("wayland socket", True, "connected"))
-    for g in REQUIRED_GLOBALS:
-        rows.append((f"protocol {g}", conn.has_global(g), ""))
-    ipc = wl_guard.detect(conn)
-    rows.append(("window list", ipc is not None, ipc.path if ipc else ""))
+    rows = [("wayland socket", True, "connected")]
+    missing = [g for g in REQUIRED_GLOBALS if not conn.has_global(g)]
+    if not missing:
+        ipc = wl_guard.detect(conn)
+        rows.append(("wlroots protocols", True, "all offered"))
+        rows.append(("window list", ipc is not None, ipc.path if ipc else "none"))
+        stop = "touching the mouse or keyboard" if isinstance(ipc, WlrWindows) else "Ctrl+Alt+Escape"
+    else:
+        relative = portal.relative_of_mutter()
+        rows.append(("wlroots protocols", bool(relative) or portal.offered(), f"not needed, uses {relative or 'the desktop portal'}"))
+        stop = "touching the mouse or keyboard"
     conn.close()
-    report = wl_portal.probe()
-    rows.append(("portal ScreenCast", report.offers("screencast"), "probe only; not used by this backend"))
-    rows.append((
-        "portal RemoteDesktop", report.offers("remote_desktop"),
-        "needed for portal-based input; not used by this backend",
-    ))
+    rows.append(("stop", rows[-1][1], f"{stop}, checked when a session starts"))
     return rows
 
 
 def main() -> int:
     rows = diagnose()
     for name, ok, detail in rows:
-        print(f"[{'ok' if ok else '--'}] {name}{': ' + detail if detail else ''}")
-    print("\nThe emergency stop, Ctrl+Alt+Escape, is only checked when a session starts.")
-    required_ok = all(ok for name, ok, _ in rows if not name.startswith("portal"))
-    return 0 if required_ok else 1
+        print(f"[{'ok' if ok else '--'}] {name}: {detail}")
+    return 0 if all(ok for _, ok, _ in rows) else 1
 
 
 if __name__ == "__main__":

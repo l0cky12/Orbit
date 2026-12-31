@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 
 from test_wayland_harness import OUT0, OUT1, Sway, SwayCase, find_sway  # noqa: F401  (also sets sys.path)
 
@@ -24,7 +25,7 @@ from computer_use.wayland import (
     WaylandOptions,
     WaylandUnsupported,
 )
-from computer_use.wl_guard import StopChannel, SwayIPC
+from computer_use.wl_guard import StopChannel, SwayIPC, TouchStop
 from computer_use.wl_input import Keyboard
 from computer_use.wl_keys import resolve_key
 
@@ -112,6 +113,68 @@ class SessionTests(unittest.TestCase):
         result = subprocess.run(["dbus-run-session", sys.executable, str(script)], env=env, timeout=90,
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+class TouchStopTests(WaylandCase):
+    """Without a stop shortcut, any input of the person ends a hands-free session."""
+
+    def setUp(self):
+        self.human = Human(self.sway)
+        self.addCleanup(self.human.close)
+        time.sleep(0.4)
+        self.drain()
+
+    def start(self) -> Wayland:
+        w = Wayland(None, options=self.options(TouchStop()))
+        self.addCleanup(w.close)
+        w.touch_stops = True
+        return w
+
+    def touch_during(self, action, after=0.12):
+        w = self.start()
+        w.perform(action)
+        self.assertIsNone(w.interrupted(), "It stopped by itself")
+
+        def tap():  # Like a key: something at the start and at the end, 80 ms apart.
+            self.human.nudge()
+            time.sleep(0.08)
+            self.human.nudge()
+
+        touch = threading.Timer(after, tap)
+        touch.start()
+        with self.assertRaises(WaylandInterrupted) as stopped:
+            w.perform(action)
+        touch.join()
+        self.assertEqual(stopped.exception.reason, "stop")
+        self.assertIn("mouse or keyboard", w.stop_reason)
+
+    def test_a_short_touch_during_a_long_drag(self):
+        self.touch_during({"kind": "drag", "x": 0.05, "y": 0.1, "toX": 0.55, "toY": 0.7})
+        buttons = [e[2] for e in self.events(0, "button")]
+        self.assertEqual(buttons, [1, 0, 1, 0], "the button must be released")
+
+    def test_a_short_touch_during_a_scroll(self):
+        self.touch_during({"kind": "scroll", "x": 0.3, "y": 0.4, "dy": 10})
+
+    def test_a_tap_while_typing_at_any_moment(self):
+        for after in (0.1, 0.13, 0.16, 0.19, 0.22, 0.25):
+            with self.subTest(after=after):
+                self.touch_during({"kind": "type", "text": "z" * 40}, after)
+
+    def test_refuses_to_start_while_the_mouse_keeps_moving(self):
+        done = threading.Event()
+
+        def fidget():
+            while not done.wait(0.03):
+                self.human.nudge(1.0)
+
+        person = threading.Thread(target=fidget, daemon=True)
+        person.start()
+        self.addCleanup(person.join)
+        self.addCleanup(done.set)
+        with mock.patch("computer_use.wayland.HANDS_OFF_S", 2.0):
+            with self.assertRaisesRegex(WaylandUnsupported, "Let go"):
+                self.start()
 
 
 class SwayShortcutTests(SwayCase):

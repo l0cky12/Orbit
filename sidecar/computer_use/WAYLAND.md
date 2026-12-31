@@ -67,7 +67,8 @@ Both compositors ship the other protocols used (`wlr-screencopy`, `wlr-virtual-p
 **Touch as the stop.** The desktop reports the bot's input and the person's the same way. After each burst the
 backend stops and waits for quiet, which comes a fixed time after the last input. Quiet that comes late means
 that someone else was active. The backend measures that time at start-up, and leaves out moments when the
-compositor or its own process was held up. If the desktop does not report input at all, the session does not start.
+compositor or its own process was held up. It listens after every 65 ms of typing, dragging or scrolling, so a
+normal tap of about 80 ms always reaches into a pause. If the person does not let go at the start, it refuses. If the desktop does not report input at all, the session does not start.
 
 **Cinnamon and Pantheon** have no RemoteDesktop portal. `portal.MutterDesktop` uses the service of their window
 managers that such a portal would use, `org.cinnamon.Muffin.RemoteDesktop` or `org.gnome.Mutter.RemoteDesktop`. It

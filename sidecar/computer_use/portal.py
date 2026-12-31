@@ -272,6 +272,8 @@ class Capturer:
 
     def _frame(self, output: Output, pipe) -> Image.Image:
         # A compositor only sends a frame when something changed. No news means the last one still holds.
+        if pipe.get_bus().pop_filtered(self.Gst.MessageType.ERROR | self.Gst.MessageType.EOS):
+            raise WaylandError("The desktop stopped sharing the screen.")
         first = output.wl not in self.last
         sample = pipe.get_by_name("out").emit("try-pull-sample", (10 if first else 0.15) * self.Gst.SECOND)
         while sample and (newer := pipe.get_by_name("out").emit("try-pull-sample", 0)):
@@ -427,10 +429,9 @@ class MutterIdle:
     input_only = True
     poll_s = 0.005  # It has to be asked. ext-idle-notify reports by itself.
 
-    def __init__(self, session: Session, timeout_ms: int, on_resumed: Callable[[], None], name: str = "org.gnome.Mutter"):
+    def __init__(self, session: Session, timeout_ms: int, on_resumed: Callable[[float], None], name: str = "org.gnome.Mutter"):
         self.session, self.timeout_ms, self.on_resumed, self.name = session, timeout_ms, on_resumed, name
-        self.was_idle = False
-        self._read()
+        self.known = self.last_input()
 
     def _read(self) -> int:
         name = f"{self.name}.IdleMonitor"
@@ -443,12 +444,11 @@ class MutterIdle:
 
     @property
     def idle(self) -> bool:
-        idle = self._read() >= self.timeout_ms
-        if self.was_idle and not idle:
-            self.was_idle = False
-            self.on_resumed()
-        self.was_idle = idle
-        return idle
+        last, known = self.last_input(), self.known
+        self.known = max(last, known)
+        if last > known + 0.02:  # Asking takes a moment, so the same input can seem a little later.
+            self.on_resumed(last)
+        return time.monotonic() - last >= self.timeout_ms / 1000
 
     def close(self) -> None:
         return None

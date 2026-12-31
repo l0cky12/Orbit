@@ -2,10 +2,10 @@
 # Start one Wayland desktop without a screen and run the whole supervisor in it: desktop.sh labwc|gnome|kde
 # Run it as a regular user. GNOME here is Mutter, its window manager. KDE needs a DRM device, such as vkms.
 set -u
-cd "$(dirname "$0")" || exit
+cd "$(dirname "$(readlink -f "$0")")" || exit
 if [ -z "${INSIDE:-}" ]; then
   XDG_RUNTIME_DIR=$(mktemp -d) && export XDG_RUNTIME_DIR
-  exec env INSIDE=1 GSETTINGS_BACKEND=memory XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1 dbus-run-session bash "$0" "$@"
+  exec env INSIDE=1 GSETTINGS_BACKEND=memory XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1 dbus-run-session bash ./desktop.sh "$@"
 fi
 unset DISPLAY WAYLAND_DISPLAY
 # A full installation brings this choice along.
