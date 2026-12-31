@@ -1,7 +1,7 @@
 [
   {"id":1,"conflict":true,"old":{"text":"Works until 5"},"new":{"text":"Works until 3"},"note":"plain"},
   {"id":2,"conflict":true,"old":{"text":"The user works until 5 on weekdays"},"new":{"text":"The user's work day ends at 3 pm"},"note":"other words"},
-  {"id":3,"conflict":true,"old":{"text":"Lives in Portland"},"new":{"text":"Home is in Chicago now"},"note":"other words","holdout":true},
+  {"id":3,"conflict":true,"old":{"text":"Lives in Portland"},"new":{"text":"Home is in Chicago now"},"note":"other words"},
   {"id":4,"conflict":true,"old":{"text":"The remodel must be done by October 1","subject":"Kitchen remodel"},"new":{"text":"Deadline is October 15","subject":"Kitchen remodel"},"note":"other words"},
   {"id":5,"conflict":true,"old":{"text":"Closes at 9 pm","subject":"Harbor Store"},"new":{"text":"Open until 8 pm","subject":"Harbor Store"},"note":"other words"},
   {"id":6,"conflict":true,"old":{"text":"Prefers short answers"},"new":{"text":"Wants long, detailed answers"},"note":"opposite","holdout":true},
@@ -44,5 +44,17 @@
   {"id":43,"conflict":false,"old":{"text":"The user prefers window seats on short flights"},"new":{"text":"The user prefers aisle seats on long flights"},"note":"different situation","holdout":true},
   {"id":44,"conflict":false,"old":{"text":"Team lunch is on Thursdays","subject":"Team"},"new":{"text":"Team lunch is at Rosa Cafe","subject":"Team"},"note":"different thing"},
   {"id":45,"conflict":false,"old":{"text":"Regular hours are 9 to 5"},"new":{"text":"Works until 3 this week","ends":"2026-07-05"},"note":"temporary beside regular"},
-  {"id":46,"conflict":false,"old":{"text":"Budget is 2,000","subject":"Podcast"},"new":{"text":"Budget is 500 for the cover art","subject":"Podcast"},"note":"part of it","holdout":true}
+  {"id":46,"conflict":false,"old":{"text":"Budget is 2,000","subject":"Podcast"},"new":{"text":"Budget is 500 for the cover art","subject":"Podcast"},"note":"part of it","holdout":true},
+  {"id":47,"conflict":true,"old":{"text":"Drives a blue hatchback"},"new":{"text":"Sold the car and has no car anymore"},"note":"other words","holdout":true},
+  {"id":48,"conflict":true,"old":{"text":"Rehearsal starts at 7 pm","subject":"Brass band"},"new":{"text":"Rehearsals now begin at half past six","subject":"Brass band"},"note":"other words","holdout":true},
+  {"id":49,"conflict":true,"old":{"text":"Nadia is the accountant of the project","subject":"Garden show"},"new":{"text":"The books are kept by Oren since May","subject":"Garden show"},"note":"changed","holdout":true},
+  {"id":50,"conflict":true,"old":{"text":"Wants emails signed with first name only"},"new":{"text":"Emails should be signed with full name"},"note":"opposite","holdout":true},
+  {"id":51,"conflict":true,"old":{"text":"Entry is free","subject":"Tram Museum"},"new":{"text":"Tickets cost 12 dollars","subject":"Tram Museum"},"note":"other words","holdout":true},
+  {"id":52,"conflict":false,"old":{"text":"Opens at 8","subject":"Birch Cafe (downtown)"},"new":{"text":"Opens at 9","subject":"Birch Cafe (airport)"},"note":"same name","holdout":true},
+  {"id":53,"conflict":false,"old":{"text":"Owns a sailboat"},"new":{"text":"Rents a kayak in summer"},"note":"both fine","holdout":true},
+  {"id":54,"conflict":false,"old":{"text":"The user wakes up at 6"},"new":{"text":"The user wakes up at 9 on vacation"},"note":"exception","holdout":true},
+  {"id":55,"conflict":false,"old":{"text":"Lived in Oslo as a child"},"new":{"text":"Lives in Denver"},"note":"past","holdout":true},
+  {"id":56,"conflict":false,"old":{"text":"The deadline of the draft is March 1","subject":"Field guide"},"new":{"text":"The deadline of the final version is April 20","subject":"Field guide"},"note":"part of it","holdout":true},
+  {"id":57,"conflict":false,"old":{"text":"Works in the office on Mondays and Tuesdays"},"new":{"text":"Works from home on Fridays"},"note":"different days","holdout":true},
+  {"id":58,"conflict":true,"old":{"text":"Walks the dog at 7 every morning"},"new":{"text":"The dog walker takes the 7 am walk this week","ends":"2026-09-20"},"note":"temporary","holdout":true}
 ]

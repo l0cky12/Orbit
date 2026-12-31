@@ -14,6 +14,14 @@ if (!model || !['development', 'holdout'].includes(split)) throw new Error('Supp
 const read = (name) => JSON.parse(readFileSync(new URL(name, import.meta.url)));
 const chosen = (rows) => rows.filter((row) => !!row.holdout === (split === 'holdout')).flatMap((row) => Array.from({ length: Number(repeats) }, (_, index) => ({ ...row, repeat: index + 1 })));
 
+// An example in a prompt is one that the model has seen, so it proves nothing about new facts.
+if (split === 'holdout') {
+  const examples = ['checks', 'lookup'].flatMap((name) => [...readFileSync(new URL(`../../src/memories/${name}.ts`, import.meta.url), 'utf8').matchAll(/"([^"\n]+)"/g)].map(([, text]) => text.toLowerCase()).filter((text) => text.split(' ').length > 2));
+  const textsOf = (value) => (typeof value === 'string' ? [value.toLowerCase()] : value && typeof value === 'object' ? Object.values(value).flatMap(textsOf) : []);
+  const seen = ['sharing', 'pairs', 'lookups'].flatMap((name) => chosen(read(`${name}.json`)).filter((row) => textsOf(row).some((text) => text.split(' ').length > 2 && examples.some((example) => text.includes(example) || example.includes(text)))).map(({ id }) => `${name} ${id}`));
+  if (seen.length > 0) throw new Error(`These holdout cases are examples in a prompt: ${seen.join(', ')}`);
+}
+
 const work = join(homedir(), '.cache', 'skydocked-memory-trials');
 mkdirSync(work, { recursive: true });
 const file = join(work, 'answers.jsonl');
