@@ -3547,7 +3547,7 @@ function freshInstall() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   const openai = (configured) => ({
     provider: "openai", problem: configured ? null : "openai has no API key",
-    key: { name: "OPENAI_API_KEY", configured, source: configured ? "secrets.json" : null, shadowedBy: null },
+    key: { name: "OPENAI_API_KEY", configured, source: configured ? "provider-keys.enc" : null, shadowedBy: null },
     models: [], modelsProblem: null,
   });
   let hasKey = localStorage.getItem("test:key") !== null;
@@ -4739,7 +4739,7 @@ function localVoice() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
   const refuse = (message) => { throw { kind: "refused", message }; };
-  const key = (name, configured) => ({ name, configured, source: configured ? "secrets.json" : null, shadowedBy: null });
+  const key = (name, configured) => ({ name, configured, source: configured ? "provider-keys.enc" : null, shadowedBy: null });
   const provider = (id, model, name) => ({ id, model, key: key(name, false) });
   const voice = {
     installed: [], spoken: "Hello from my microphone", refused: null, held: false, checking: false, crash: null, lost: null,

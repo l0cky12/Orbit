@@ -75,7 +75,7 @@ const cli = (provider: Cli, name: string, methods: readonly LoginMethod[], npmPa
   ...found,
 });
 
-const key = (name: string, configured: boolean): KeyStatus => ({ name, configured, source: configured ? "secrets.json" : null, shadowedBy: null });
+const key = (name: string, configured: boolean): KeyStatus => ({ name, configured, source: configured ? "provider-keys.enc" : null, shadowedBy: null });
 
 const api = (provider: string, status: KeyStatus | null, found: Partial<ApiProvider> = {}): ApiProvider => ({
   provider, key: status, problem: null, models: [], modelsProblem: null, ...found,

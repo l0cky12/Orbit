@@ -155,8 +155,11 @@ Notes and captions are local text in the daemon database. Anyone who can read th
 
 ### Secrets
 
-The API keys of the **Providers** page are in `~/.agentd/secrets.json`. Only your user can read the file, and it is not encrypted.
-What you save in **Settings > Vault** is in `~/.agentd/vault.enc`, encrypted with AES-256-GCM. The key is in the keyring of your desktop. Without a keyring, the key is in `~/.agentd/keychain/`, which protects a copy of `vault.enc` but not a copy of the whole folder.
+The API keys of the **Providers** page and of the speech providers are in `~/.agentd/provider-keys.enc`, encrypted with AES-256-GCM. No Bot can use them by name.
+`agentd` moves the keys that an older version saved in `~/.agentd/secrets.json` when it starts. If the keyring does not open for the move, they stay in that file, and the **Providers** page says so. A backup of the computer from before the move can still hold them as text.
+The tokens of connectors and the Google client are still in `secrets.json`. Only your user can read the file, and it is not encrypted.
+What you save in **Settings > Vault** is in `~/.agentd/vault.enc`, encrypted with AES-256-GCM.
+Each of the two files has its own key in the keyring of your desktop. Without a keyring, the keys are in `~/.agentd/keychain/`, which protects a copy of one file but not a copy of the whole folder.
 The model sees only the name of a secret. `agentd` fills in the value when an approved tool runs, and removes known secrets from tool output, stored conversations, and its log.
 Skydocked saves form answers in the same encrypted Vault. Backups include the current fields and omit replaced values.
 

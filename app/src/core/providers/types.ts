@@ -52,7 +52,7 @@ export interface CliStatus {
 export interface KeyStatus {
   readonly name: string;
   readonly configured: boolean;
-  readonly source: "environment" | "secrets.json" | null;
+  readonly source: "environment" | "provider-keys.enc" | "secrets.json" | null;
   readonly shadowedBy: string | null;
 }
 

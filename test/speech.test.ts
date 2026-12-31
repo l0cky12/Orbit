@@ -58,7 +58,7 @@ describe('speech providers', () => {
     expect(await partsOf(xai)).toEqual({ names: ['model', 'file'], model: 'grok-voice-transcribe-2.0', sound: SOUND });
   });
 
-  it('keeps each key in secrets.json, never shows it, and shares the OpenAI and xAI keys with the chat models', async ({ expect }) => {
+  it('keeps each key encrypted, never shows it, and shares the OpenAI and xAI keys with the chat models', async ({ expect }) => {
     const { url } = await startServer();
     const models = ['anthropic', 'gemini', 'ollama', 'openai', 'openrouter', 'xai'].map((kind) => ({ kind, baseURL: url }));
     const home = makeHome({ providers: models }, { GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id' });
@@ -66,10 +66,11 @@ describe('speech providers', () => {
     const saved = () => JSON.parse(readFileSync(join(home.path, 'secrets.json'), 'utf8')) as Record<string, string>;
     for (const id of IDS) {
       const view = await save(id);
-      expect(view).toMatchObject({ id, key: { name: NAMES[id], configured: true, source: 'secrets.json' } });
+      expect(view).toMatchObject({ id, key: { name: NAMES[id], configured: true, source: 'provider-keys.enc' } });
       expect(JSON.stringify(view)).not.toContain(keyOf(id));
+      expect(readFileSync(join(home.path, 'provider-keys.enc'), 'utf8')).not.toContain(keyOf(id));
     }
-    expect(saved()).toEqual({ GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id', ...Object.fromEntries(IDS.map((id) => [NAMES[id], keyOf(id)])) });
+    expect(saved()).toEqual({ GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id' });
     const chat = await api.call<{ api: { provider: string; key: { configured: boolean } | null }[] }>('GET', '/v1/providers');
     expect(chat.api.filter(({ provider, key }) => ['openai', 'xai'].includes(provider) && key?.configured)).toHaveLength(2);
     for (const id of IDS) await api.call('DELETE', `/v1/speech-providers/${id}/key`);

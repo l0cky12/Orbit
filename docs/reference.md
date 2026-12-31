@@ -8,13 +8,14 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 |---|---|
 | `config.json` | Your configuration. Optional. |
 | `vault.enc` | The entries of the Vault, encrypted. The key is in the Secret Service, or in `keychain/`. |
-| `secrets.json` | The API keys of providers, the Google client, and your connectors. Optional. Must have mode `0600`. |
+| `provider-keys.enc` | The API keys of model and speech providers, encrypted. The key is in the Secret Service, or in `keychain/`. |
+| `secrets.json` | The Google client and your connectors. You can add API keys here, and the daemon encrypts them when it starts. Optional. Must have mode `0600`. |
 | `google-accounts.json`, `google-accounts-<client hash>.json` | Google accounts, their services, and each service’s default account. The packaged Google client has a separate file and keychain entries. Tokens stay in the keychain. |
 | `google-meet/` | Chrome profiles for [Google Meet](google-meet.md). Each Bot has its own saved profile. Guest profiles last for one call. |
 | `vault-in-use` | A marker for older forms. Skydocked removes it after moving those forms into `vault.enc`. |
 | `slack-workspaces.json` | The Slack workspaces and their delivery channels, without any token. The daemon writes it. |
 | `slack.sqlite` | The Slack triggers, the events that matched them in the last seven days, the keys of the events from the last two days, and the replies that still have to be posted. |
-| `keychain/` | The [logins for websites](#logins-for-websites), the refresh tokens of Google accounts, Slack tokens, webhook secrets, and the Vault encryption key in an encrypted file, if the system has no Secret Service. |
+| `keychain/` | The [logins for websites](#logins-for-websites), the refresh tokens of Google accounts, Slack tokens, webhook secrets, and the encryption keys of the Vault and `provider-keys.enc` in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
 | `agentd.sqlite` | Events, memories, meeting notes and captions, the shared dictionary, cron jobs, routines, the runs of both, trigger events, your choices about [provider skills](#skills-from-your-providers), with their categories and summaries, and [downloaded skill packs](#skill-packs-and-bot-templates). |
@@ -94,7 +95,7 @@ This example adds a file server and gives another server a secret:
 
 ## Secrets
 
-Save secrets in **Settings > Vault**. You can also put them in `secrets.json`: a name has only letters, digits, and underscores, and a value has at least 8 characters. When `agentd` starts, it moves them to the Vault as API keys, and the names stay the same. The keys of providers, the Google client, and a value over 60,000 characters stay in the file. So does a name that the Vault already has with another value: the Vault's value is the one in use.
+Save secrets in **Settings > Vault**. You can also put them in `secrets.json`: a name has only letters, digits, and underscores, and a value has at least 8 characters. When `agentd` starts, it moves them to the Vault as API keys, and the names stay the same. The API keys of providers move to `provider-keys.enc`, where they replace a saved key of the same name, and no Bot can use them. The Google client and a value over 60,000 characters stay in the file. So does a name that the Vault already has with another value: the Vault's value is the one in use.
 
 The model sees only the names. It writes `{{secret:NAME}}` in a tool argument, and the daemon puts the value in when the tool runs.
 Auto-review checks saved secrets against the recent request and the intended service. See [Approvals](../SECURITY.md#approvals).

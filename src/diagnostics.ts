@@ -5,11 +5,11 @@ import { join } from 'node:path';
 import { parseEnv, promisify } from 'node:util';
 import Database from 'better-sqlite3';
 import { z } from 'zod';
-import { CONNECTORS_KEY, defaultHome, readEndpoint, workspaceDirectory } from './config.js';
+import { CONNECTORS_KEY, defaultHome, KEYS_FILE, readEndpoint, workspaceDirectory } from './config.js';
 import { MIN_SECRET_LENGTH, Secrets } from './secrets.js';
 import { windowsHelper } from './windows-storage.js';
 import { hasJournal, logFolder, readJournal } from './journal.js';
-import { cleanFields, type CleanFields } from './log-fields.js';
+import { cleanFields, cleanText, type CleanFields } from './log-fields.js';
 import { ownVersion } from './version.js';
 
 const REDACTED = '[redacted]';
@@ -129,6 +129,7 @@ const OldFields = z.object({
 });
 export type LogEntry = z.infer<typeof OldFields> & Omit<CleanFields, keyof typeof OldFields.shape>;
 
+const STACK_LINE = /^\s*at .*:\d+:\d+\)?$/;
 const CRASH_LINE = /^agentd: |^\s*(?:✖|→ at|at) |^[\w.]*Error\b.*:|^Node\.js v/;
 // JSON.parse repeats a piece of its input in its error, and that input can be a message.
 const QUOTED_INPUT = /(?:\.\.\.)?"[\s\S]*"(?:\.\.\.)?(?= is not valid JSON)|(?<=Unexpected token )'?[\s\S]'?(?=,)/g;
@@ -143,12 +144,20 @@ export function readJournalLine(line: string): LogEntry | null {
   return head ? { ...head, ...cleanFields(raw as Record<string, unknown>).clean } : null;
 }
 
-/** A log can come from an older version, which wrote more in the first fields. */
-export function readLogLine(line: string): LogEntry | null {
-  if (!line.startsWith('{')) return CRASH_LINE.test(line) ? { message: withoutInput(line) } : null;
+/**
+ * A log can come from an older version, which wrote more in the first fields. Such a text can quote a saved API key. A reader of
+ * the log does not open the keychain, so it does not know the keys in the encrypted file, and then an old line gets the rules of a new one.
+ */
+export function readLogLine(line: string, home: string): LogEntry | null {
+  const hasUnknownKeys = existsSync(join(home, KEYS_FILE));
+  if (!line.startsWith('{')) {
+    if (!CRASH_LINE.test(line)) return null;
+    return { message: hasUnknownKeys && !STACK_LINE.test(line) ? cleanText(line) : withoutInput(line) };
+  }
   const raw = attempt(() => JSON.parse(line) as unknown);
   const old = OldFields.safeParse(raw).data;
   if (!old) return null;
+  if (hasUnknownKeys) return { time: old.time, level: old.level, source: old.source, message: cleanText(old.message), ...cleanFields(raw as Record<string, unknown>).clean };
   const more = Object.fromEntries(Object.entries(raw as object).filter(([name]) => !Object.hasOwn(OldFields.shape, name)));
   return { ...old, ...(old.error !== undefined && { error: withoutInput(old.error) }), ...(old.reason !== undefined && { reason: withoutInput(old.reason) }), ...cleanFields(more).clean };
 }
@@ -180,12 +189,12 @@ function readFolder(folder: string, maxLines: number): LogReport | null {
   return { path: folder, entries: [...(start !== -1 && start < from ? entries.slice(start, start + 1) : []), ...entries.slice(from)], omittedLines: 0 };
 }
 
-function readLog(path: string, maxLines: number): LogReport | null {
+function readLog(path: string, home: string, maxLines: number): LogReport | null {
   const text = readTail(path);
   if (text === null) return null;
   const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '');
   const recent = lines.slice(Math.max(0, lines.length - maxLines));
-  const entries = recent.flatMap((line) => readLogLine(line) ?? []);
+  const entries = recent.flatMap((line) => readLogLine(line, home) ?? []);
   return { path, entries, omittedLines: recent.length - entries.length };
 }
 
@@ -278,11 +287,11 @@ export async function collectDiagnostics(options: DiagnosticsOptions = {}): Prom
     os: { platform: platform(), name: attempt(() => parseEnv(readFileSync('/etc/os-release', 'utf8')).PRETTY_NAME) ?? null, kernel: release(), arch: arch() },
     bwrap: await findBwrap(env.PATH),
     daemon: describeDaemon(home),
-    log: (options.logFile === undefined ? readFolder(logFolder(home), maxLogLines) : null) ?? readLog(options.logFile ?? join(home, 'agentd.log'), maxLogLines),
+    log: (options.logFile === undefined ? readFolder(logFolder(home), maxLogLines) : null) ?? readLog(options.logFile ?? join(home, 'agentd.log'), home, maxLogLines),
   };
   const redact = createRedactor(options, knownSecrets(home));
   return JSON.parse(JSON.stringify(report), (_, value: unknown) => (typeof value === 'string' ? redact(value) : value)) as DiagnosticsReport;
 }
 
-/** Hides what `collectDiagnostics` hides, including the token and the saved secrets of the home. */
+/** Hides what `collectDiagnostics` hides, including the token and the secrets that `secrets.json` and `config.json` hold. */
 export const createHomeRedactor = (home: string, options: RedactionOptions = {}) => createRedactor(options, knownSecrets(home));
