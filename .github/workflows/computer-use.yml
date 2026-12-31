@@ -28,8 +28,19 @@ jobs:
           persist-credentials: false
       - run: |
           sudo apt-get update
-          sudo apt-get install --yes python3-gi python3-pil python3-xlib python3-pytest gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base xvfb xauth xdotool x11-utils x11-xserver-utils openbox sway xcompmgr
+          sudo apt-get install --yes python3-gi python3-pil python3-xlib python3-pytest gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base xvfb xauth xdotool x11-utils x11-xserver-utils openbox awesome sway xcompmgr mousepad dbus-daemon python3-gi-cairo gir1.2-gtklayershell-0.1
       - run: xvfb-run -a /usr/bin/python3 -m pytest -q sidecar/computer_use/tests
         env:
           ORBIT_TEST_XVFB: '1'
           PYTHONPATH: sidecar:sidecar/computer_use
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          py -3.12 -m pip install Pillow
+          py -3.12 sidecar/computer_use/tests/windows_desktop.py
