@@ -2049,12 +2049,12 @@ check("a chosen model survives reload until Use Bot defaults clears the override
   equal(prefs.picksModel, true, "automatic selection after reload");
 }, SAVED_THEME);
 
-check("the model selector sits between the text and Dictate in all three looks", async (t) => {
+check("the model selector sits below the draft and before Dictate in all three looks", async (t) => {
   for (const look of ["a", "b", "c"]) {
     await t.open(`${page}?theme=dark&selector=${look}`);
     await t.until(`document.querySelector('.composer .picker-trigger[data-look="${look}"]')`);
-    const [text, trigger, dictate] = await t.evaluate(`["textarea", ".picker-trigger", '[data-action="dictate"]'].map((each) => { const { left, right } = document.querySelector(".composer " + each).getBoundingClientRect(); return { left, right }; })`);
-    equal(text.right <= trigger.left && trigger.right <= dictate.left, true, `the order in look ${look}`);
+    const [text, trigger, dictate] = await t.evaluate(`["textarea", ".picker-trigger", '[data-action="dictate"]'].map((each) => { const { top, bottom, left, right } = document.querySelector(".composer " + each).getBoundingClientRect(); return { top, bottom, left, right }; })`);
+    equal(text.bottom <= trigger.top && trigger.right <= dictate.left && trigger.top < dictate.bottom && trigger.bottom > dictate.top, true, `the order in look ${look}`);
   }
   await t.open(`${page}?theme=dark`);
   await t.until(`document.querySelector('.composer .picker-trigger[data-look="c"]')`);

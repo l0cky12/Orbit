@@ -21,6 +21,7 @@ import "./styles/overlays.css";
 import "./styles/dialogs.css";
 import "./styles/routines.css";
 import "./styles/responsive.css";
+import "./styles/bot-chat.css";
 import "./styles/app.css";
 import "./styles/quick.css";
 import "./styles/models.css";

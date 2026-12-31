@@ -56,7 +56,7 @@ const actionMasks = cssVars({
   "--action-more": actionMask("more"),
 });
 
-export function Transcript({ bot, items, offer, inert }: { bot: Bot; items: readonly Item[]; offer?: ShownOffer | null; inert?: boolean }) {
+export function Transcript({ bot, items, offer, inert, showEmpty }: { bot: Bot; items: readonly Item[]; offer?: ShownOffer | null; inert?: boolean; showEmpty?: boolean }) {
   const ready = useWorld((world) => world.conversations[bot.id]?.phase === "ready");
   return (
     <div className="chat-scroll" id={SCROLLER_ID} tabIndex={-1} inert={inert}>
@@ -64,6 +64,13 @@ export function Transcript({ bot, items, offer, inert }: { bot: Bot; items: read
         {ready ? <Messages botId={bot.id} items={items} key={bot.id}
           after={offer ? { itemId: offer.replyId, content: <RoutineSuggestion shown={offer} /> } : undefined}
         /> : <Loading label="Loading conversation" bot={bot} />}
+        {ready && showEmpty && !items.length && (
+          <div className="chat-empty">
+            <Avatar bot={bot} size="58px" />
+            <strong>{bot.name}</strong>
+            Send a message or attach a file to start.
+          </div>
+        )}
         {ready && <RoutineSetup botId={bot.id} />}
       </div>
     </div>
@@ -72,6 +79,7 @@ export function Transcript({ bot, items, offer, inert }: { bot: Bot; items: read
 
 function BotChat({ bot }: { bot: Bot }) {
   const fill = useFill(bot);
+  const accent = useView((v) => v.prefs.accent);
   const items = useChatItems(bot.id);
   const offer = useChatRoutineOffer(bot.id);
   const ready = useWorld((world) => world.conversations[bot.id]?.phase === "ready");
@@ -90,10 +98,10 @@ function BotChat({ bot }: { bot: Bot }) {
   useReading();
 
   return (
-    <main className="chat" id="chat" style={fill}>
+    <main className="chat bot-chat" id="chat" data-accent={accent} style={fill}>
       <Head bot={bot} inert={isStage} />
       <Find matches={matches} />
-      <Transcript bot={bot} items={items} offer={offer} inert={isStage} />
+      <Transcript bot={bot} items={items} offer={offer} inert={isStage} showEmpty={!setup.noProvider && !setup.question && !bot.routines.length} />
       <div className="dock" id="dock">
         {pageId && (
           <button className="page-return" onClick={closePage} aria-label="Return to chat">

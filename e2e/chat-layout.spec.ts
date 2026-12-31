@@ -272,3 +272,27 @@ for (const width of [550, 1440]) {
     await expect(page.locator("#reply-bar")).toBeVisible();
   });
 }
+
+test("jumping to latest keeps the last reply above a growing draft", async ({ page }) => {
+  await openLongChat(page);
+  const chat = page.locator("#chat-scroll");
+  const latest = page.getByRole("button", { name: "Jump to latest" });
+  await chat.evaluate((el) => { el.scrollTop = 0; });
+  await expect(latest).toBeVisible();
+  await latest.click();
+  await expect(latest).toBeHidden();
+  const draft = page.locator("#composer-input");
+  await draft.fill("One\nTwo\nThree\nFour\nFive");
+  await expect.poll(() => chat.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
+  const reply = page.locator('[data-id="row199"] .bubble');
+  await expect(reply).toBeInViewport({ ratio: 1 });
+  const bottom = await reply.evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(bottom).toBeLessThanOrEqual(await draft.evaluate((el) => el.getBoundingClientRect().top));
+});
+
+test("the message field draws the only focus ring in the composer", async ({ page }) => {
+  await openApp(page);
+  await page.locator("#composer-input").focus();
+  await expect(page.locator("#composer-input")).toHaveCSS("outline-style", "solid");
+  await expect(page.locator("#composer")).toHaveCSS("outline-style", "none");
+});

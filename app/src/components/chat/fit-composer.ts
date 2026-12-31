@@ -14,5 +14,6 @@ export function fitComposer() {
   const css = getComputedStyle(document.documentElement);
   const size = (name: string) => parseFloat(css.getPropertyValue(name));
   const rest = size("--composer-height") + size("--composer-bottom");
+  if (dock.closest(".bot-chat")) document.body.style.setProperty("--bot-dock-height", `${dock.offsetHeight}px`);
   document.getElementById("chat")?.style.setProperty("--dock-grow", `${dock.offsetHeight - rest}px`);
 }

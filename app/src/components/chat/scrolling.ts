@@ -13,7 +13,7 @@ function toEnd(el: Element, behavior: ScrollBehavior) {
   void el.scrollTo({ top: el.scrollHeight, behavior: params.frozen ? "instant" : behavior });
 }
 
-const isNearEnd = (el: Element) => el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END;
+export const isNearEnd = (el: Element) => el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END;
 
 /** Whether the open chat follows its end. Only one chat is open at a time. */
 let pinned = true;
