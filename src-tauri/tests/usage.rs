@@ -30,3 +30,16 @@ async fn passes_a_changed_limit_on_and_returns_the_new_limits() {
     let changed = daemon.client.change_usage_limits(change.clone()).await.unwrap();
     assert_eq!(changed["limits"][0], change);
 }
+
+#[tokio::test]
+async fn an_update_waits_for_a_working_agentd_and_not_for_one_that_cannot_say() {
+    for (status, answer, working) in [
+        (200, json!({ "working": true }), true),
+        (200, json!({ "working": false }), false),
+        (404, json!({ "error": "no such route" }), false),
+        (500, json!({ "error": "stuck" }), true),
+    ] {
+        let daemon = Daemon::answering(move |line| if line == "GET /v1/working" { (status, answer.clone()) } else { (500, json!({})) }).await;
+        assert_eq!(daemon.client.is_working().await, working, "{status}");
+    }
+}

@@ -153,9 +153,10 @@ it('gives up a message that never arrived, and then takes the next one', async (
 });
 
 it('passes on the answer to a card, and a stop', async ({ expect }) => {
-  const { box, boxApi, pip } = await open({ mode: 'auto' });
+  const { api, box, boxApi, pip } = await open({ mode: 'auto' });
   const { approvals } = await pip.send(`${write('yes.txt')}\n${write('no.txt')}`);
   expect(approvals).toHaveLength(1);
+  expect(await api.call('GET', '/v1/working'), 'a turn on a box goes on without this computer').toEqual({ working: false });
   expect(box.home.read('yes.txt')).toBeNull();
   await pip.decideNext('approve');
   await pip.decideNext('deny');

@@ -150,6 +150,10 @@ export class Meetings {
     return call.meeting;
   }
 
+  get isInCall(): boolean {
+    return this.#calls.size > 0;
+  }
+
   beforeMove() {
     if (this.#calls.size || this.#logins.size) {
       throw new HttpError(409, 'Leave Google Meet and close any Bot sign-in windows before moving to Skydocked Home.');

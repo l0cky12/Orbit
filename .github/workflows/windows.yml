@@ -53,6 +53,9 @@ jobs:
       - run: npm test -- --shard=${{ matrix.shard }}/6 ${{ inputs.nightly && '--retry=1' || '' }}
         env:
           ORBIT_CHROMIUM: C:\Program Files\Google\Chrome\Application\chrome.exe
+          # The default folder is on drive C:, which can hold a write for over 15 seconds. That failed the 10-second identity check of agentd.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
 
   windows-app:
     strategy:
