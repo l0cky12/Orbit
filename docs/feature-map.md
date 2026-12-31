@@ -122,7 +122,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Bots do not share sign-ins | `browser_open` | `npx vitest run test/browser.test.ts -t "keeps the sign-in of a Bot from other Bots, and shares one Chromium"` |
 | Sign in with a saved login, which the Bot never sees | `browser_sign_in` | `npx vitest run test/browser-person.test.ts -t "fill in the page after approval, and the password reaches only the site"` |
 | Take a picture of the page | `browser_screenshot` | `npx vitest run test/browser-person.test.ts -t "reaches the model as a picture, without asking the user"` |
-| Download a browser for the Bots, without a restart, and recover from a failed download | Browser tab or **Add meeting**, `GET /v1/browser/setup`, `POST /v1/browser/setup` | `npm run verify:browser`, `npx vitest run test/managed-chrome.test.ts` |
+| Download a browser for the Bots, without a restart, and recover from a failed download | Browser tab or **+** > **Google Meet**, `GET /v1/browser/setup`, `POST /v1/browser/setup` | `npm run verify:browser`, `npx vitest run test/managed-chrome.test.ts` |
 | Keep that browser up to date, and keep the old version if the new one does not start | `agentd`, once a day | `npx vitest run test/managed-chrome.test.ts -t "updates to a newer version"` |
 | The browser runs only while it is used | `browser.idleMs` | `npx vitest run test/browser.test.ts -t "starts with the first page, stops when idle, and stops with agentd"` |
 | Tools of MCP servers | `mcpServers` | `npm run verify:live -- stop` |
@@ -555,7 +555,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Feature | Reached through | Check |
 |---|---|---|
 | The app opens | `app/dist/index.html` | `npm run verify:live -- app` |
-| [Send a local Bot to Google Meet](google-meet.md) and read its notes | Bot chat, Add meeting or View meeting | `npm --prefix e2e test -- meetings.spec.ts` |
+| [Send a local Bot to Google Meet](google-meet.md) and read its notes | Bot chat, **+** > **Google Meet**, or **View meeting** during a call | `npm --prefix e2e test -- meetings.spec.ts` |
 | Tab from the message field to the visible voice or Send button | Composer, Ctrl I, Tab and Shift Tab | `npm --prefix e2e test -- a11y.spec.ts`, `npm --prefix e2e test -- keyboard.spec.ts` |
 | Send a message and get an answer | Composer, Enter | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Enter sends, Shift Enter does not, and the Bot thinks then answers"` |
 | Unsent messages are kept for each Bot | Composer | `node tools/visual/saving.mjs "every Bot keeps its own unsent message"` |

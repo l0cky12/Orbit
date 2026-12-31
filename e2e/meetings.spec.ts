@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expandDetails, openApp } from "./helpers";
+import { expandDetails, openApp, sendChat } from "./helpers";
 
 const link = "https://meet.google.com/abc-defg-hij";
 const startedAt = "2026-02-12T12:00:00Z";
@@ -8,6 +8,12 @@ const call = {
   chat: "unavailable", count: 0, recent: [] as string[], warning: "",
 };
 const saved = { id: call.id, startedAt, finishedAt: "2026-02-12T12:20:00Z", hasNotes: true, summary: false, notice: "" };
+
+/** The composer menu holds the only way to Google Meet when the Bot is not in a call. */
+async function openMeetings(page: Page) {
+  await page.getByRole("button", { name: "Attach" }).click();
+  await page.getByRole("menuitem", { name: "Google Meet" }).click();
+}
 
 async function setup(page: Page) {
   const data = {
@@ -59,7 +65,7 @@ async function setup(page: Page) {
   const panel = page.getByRole("dialog", { name: "Google Meet" }).and(page.locator(":not(.is-closing)"));
   return {
     data, joins, panel,
-    open: page.getByRole("button", { name: "Add meeting", exact: true }),
+    open: () => openMeetings(page),
     field: panel.getByLabel("Google Meet link"),
     consent: panel.getByRole("checkbox", { name: /I have permission/ }),
     join: panel.getByRole("button", { name: "Join meeting" }),
@@ -68,7 +74,7 @@ async function setup(page: Page) {
 
 test("start a local meeting, reopen it, leave and read or delete plain-text notes", async ({ page }, info) => {
   const { data, joins, panel, open, field, consent, join } = await setup(page);
-  await open.click();
+  await open();
   await expect(panel.getByText("Pip (notes)")).toBeVisible();
   await field.fill(link);
   await expect(join).toBeDisabled();
@@ -133,7 +139,7 @@ test("an active meeting reopens with its captions after a page reload and a coll
 
 test("a signed-in Bot joins with its account unless you choose guest, and the model stays off until you ask", async ({ page }) => {
   const { panel, data, joins, open, field, join, consent } = await setup(page);
-  await open.click();
+  await open();
   await panel.getByRole("button", { name: "Sign in with Google" }).click();
   await expect(panel.getByText(/close the Chrome window/)).toBeVisible();
   await field.fill(link);
@@ -171,14 +177,14 @@ test("a signed-in Bot joins with its account unless you choose guest, and the mo
   data.hasProfile = true;
   await panel.getByRole("button", { name: "Close" }).click();
   await expect(panel).toHaveCount(0);
-  await open.click();
+  await open();
   await expect(profile).toBeChecked();
 });
 
 test("a bad link is editable and the panel fits a small window", async ({ page }, info) => {
   const { open, field, consent, join, panel, data } = await setup(page);
   await page.setViewportSize({ width: 360, height: 570 });
-  await open.click();
+  await open();
   await field.fill("https://example.com/wrong");
   await consent.check();
   await join.click();
@@ -196,10 +202,22 @@ test("a bad link is editable and the panel fits a small window", async ({ page }
   await expect(panel.getByText(/Meet refused entry/)).toBeVisible();
 });
 
+test("a call that the Bot joins from the chat shows in the header", async ({ page }) => {
+  const { data } = await setup(page);
+  const view = page.getByRole("button", { name: "View meeting" });
+  await expect(page.locator("#status .status-label")).toHaveCount(0);
+  await expect(view).toHaveCount(0);
+  data.active = { ...call };
+  await sendChat(page, "Join this meeting");
+  await expect(view).toBeVisible();
+  data.active = null;
+  await expect(view).toHaveCount(0);
+});
+
 test("use excerpts without waiting for a slow summary once the Bot has left", async ({ page }) => {
-  const { panel, data } = await setup(page);
+  const { panel, data, open } = await setup(page);
   data.active = { ...call, status: "finishing", count: 1, useModel: true };
-  await page.getByRole("button", { name: /^(Add|View) meeting$/ }).click();
+  await open();
   await expect(panel.getByText(/Bot has left/)).toBeVisible();
   await expect(panel.getByRole("button", { name: "Leave meeting" })).toHaveCount(0);
   await panel.getByRole("button", { name: "Use saved excerpts" }).click();
@@ -221,7 +239,7 @@ test("the existing calendar suggestion opens Meet without sending a chat message
 test("removing a Google profile is still possible without a browser installed", async ({ page }) => {
   const { panel, data, open } = await setup(page);
   Object.assign(data, { available: false, canSignIn: false, hasProfile: true });
-  await open.click();
+  await open();
   await expect(panel.getByText(/Install Chrome/)).toBeVisible();
   await expect(panel.getByRole("button", { name: "Join meeting" })).toHaveCount(0);
   const remove = panel.getByRole("button", { name: "Remove profile" });
@@ -232,8 +250,10 @@ test("removing a Google profile is still possible without a browser installed", 
 });
 
 test("the meeting button leaves space for a long Bot name beside the drawer button", async ({ page }) => {
-  const { open } = await setup(page);
-  await expect(open).toBeVisible();
+  const { data } = await setup(page);
+  data.active = { ...call };
+  await page.reload();
+  await expect(page.getByRole("button", { name: "View meeting" })).toBeVisible();
   await page.locator(".identity-name").evaluate((title) => { title.textContent = "M".repeat(40); });
   for (const width of [360, 540, 619, 620, 1100]) {
     await page.setViewportSize({ width, height: 720 });
@@ -293,18 +313,21 @@ const startOver = (page: Page) => page.evaluate(async () => {
   await (await import(actions) as { startOver(): Promise<void> }).startOver();
 });
 
-test("Skydocked for Windows leaves out the meeting button", async ({ page }) => {
+test("Skydocked for Windows leaves Google Meet out of the composer menu", async ({ page }) => {
   const header = await openDesktop(page, "Windows NT 10.0; Win64; x64");
   await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
   await page.getByRole("button", { name: "Toggle sidebar" }).click();
-  await expect(header.getByRole("button", { name: "Add meeting" })).toHaveCount(0);
+  await expect(header.getByRole("button", { name: "Share" })).toBeVisible();
+  await page.getByRole("button", { name: "Attach" }).click();
+  await expect(page.getByRole("menuitem", { name: "Use a skill" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Google Meet" })).toHaveCount(0);
 });
 
 test("an open meeting dialog waits while its Bot starts over", async ({ page }) => {
-  const header = await openDesktop(page, "X11; Linux x86_64");
+  await openDesktop(page, "X11; Linux x86_64");
   const send = (name: string) => page.evaluate((type) => window.dispatchEvent(new Event(type)), name);
   await send("register-test-bots");
-  await header.getByRole("button", { name: "Add meeting" }).click();
+  await openMeetings(page);
   const panel = page.getByRole("dialog", { name: "Google Meet" });
   await panel.getByLabel("Google Meet link").fill(link);
   await send("hold-test-bots");
@@ -318,7 +341,7 @@ test("an open meeting dialog waits while its Bot starts over", async ({ page }) 
 test("the header follows a call that starts from an open dialog after Start over is refused", async ({ page }) => {
   const header = await openDesktop(page, "X11; Linux x86_64");
   await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
-  await header.getByRole("button", { name: "Add meeting" }).click();
+  await openMeetings(page);
   await page.evaluate(() => Object.assign(window, { refuseReset: true }));
   await startOver(page);
   const panel = page.getByRole("dialog", { name: "Google Meet" });
@@ -330,12 +353,28 @@ test("the header follows a call that starts from an open dialog after Start over
   await expect(header.getByRole("button", { name: "View meeting" })).toBeVisible();
 });
 
-test("desktop meeting controls wait for registration and fit beside Share", async ({ page }) => {
+test("Google Meet waits for registration, and only a call puts a button in the header", async ({ page }) => {
   const header = await openDesktop(page, "X11; Linux x86_64");
-  const open = header.getByRole("button", { name: "Add meeting" });
-  await expect(open).toHaveCount(0);
+  const attach = page.getByRole("button", { name: "Attach" });
+  const item = page.getByRole("menuitem", { name: "Google Meet" });
+  await attach.click();
+  await expect(page.getByRole("menuitem", { name: "Use a skill" })).toBeVisible();
+  await expect(item).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await page.evaluate(() => window.dispatchEvent(new Event("register-test-bots")));
-  await expect(open).toBeVisible();
+  await expect(async () => {
+    await attach.click();
+    await expect(item).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await expect(header.getByRole("button", { name: /meeting/ })).toHaveCount(0);
+  await item.click();
+  const panel = page.getByRole("dialog", { name: "Google Meet" });
+  await panel.getByLabel("Google Meet link").fill(link);
+  await panel.getByRole("checkbox", { name: /I have permission/ }).check();
+  await panel.getByRole("button", { name: "Join meeting" }).click();
+  await expect(panel.getByText(/Waiting for the host/)).toBeVisible();
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(header.getByRole("button", { name: "View meeting" })).toBeVisible();
   await header.locator(".identity-name").evaluate((title) => { title.textContent = "M".repeat(40); });
   for (const width of [1280, 620, 540, 460, 360, 320]) {
     await page.setViewportSize({ width, height: 720 });
@@ -345,8 +384,6 @@ test("desktop meeting controls wait for registration and fit beside Share", asyn
       return boxes.every((box, i) => !i || box.left >= boxes[i - 1].right);
     })).toBe(true);
   }
-  await open.click();
-  await expect(page.getByLabel("Google Meet link")).toBeVisible();
 });
 
 test("set up the browser from the meeting dialog, retry a failure and go on to join", async ({ page }) => {
@@ -363,7 +400,7 @@ test("set up the browser from the meeting dialog, retry a failure and go on to j
     }
     return route.fulfill({ json: state });
   });
-  await open.click();
+  await open();
   await expect(panel.getByText("separate from the browser you use")).toBeVisible();
   expect(starts).toEqual([]);
   await panel.getByRole("button", { name: "Set up browser" }).click();

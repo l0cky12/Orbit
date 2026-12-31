@@ -121,9 +121,9 @@ For hosted speech, [check the provider options and costs](prototypes/orbit-voice
 
 ## Send a Bot to Google Meet
 
-Open a local Bot’s chat, choose **Add meeting** and paste a Google Meet link. Get permission to take notes before you join. Sign the Bot in with a Google account that the host has invited, because Meet often turns away guest note takers. Keep Skydocked running and your computer awake.
+Open a local Bot’s chat, choose **+** > **Google Meet** and paste a Google Meet link. Get permission to take notes before you join. Sign the Bot in with a Google account that the host has invited, because Meet often turns away guest note takers. Keep Skydocked running and your computer awake.
 
-The Bot groups Meet captions into notes on your computer. To ask questions in the call, turn on **Reply in Meet chat** before joining. Try `@Pip what did we decide?` with your Bot’s name. **View meeting** shows recent captions and lets you leave. Open **Add meeting** again to read, copy or delete saved notes and captions.
+The Bot groups Meet captions into notes on your computer. To ask questions in the call, turn on **Reply in Meet chat** before joining. Try `@Pip what did we decide?` with your Bot’s name. **View meeting** shows recent captions and lets you leave. Choose **+** > **Google Meet** to read, copy or delete saved notes and captions.
 
 [Google Meet setup](docs/google-meet.md) covers Chrome, signing in, what stays on your computer and how to test a call.
 

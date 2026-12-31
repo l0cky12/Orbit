@@ -16,14 +16,14 @@ export function warmUp(bot: Bot) {
   const pack = packOf(voiceOfBot(bot).source);
   void shell.prepareVoiceCall(speechEngine(voiceOf()), microphonesOf()).catch(() => {});
   if (pack) void shell.prepareKokoro(pack).catch(() => {});
-  // The dialog appears first, because this blocks the page.
+  // The page draws first, because this blocks it.
   clearTimeout(sound);
   sound = setTimeout(() => {
     if (!view.get().voiceChat) warmSound();
   }, 50);
 }
 
-/** After a call, or when none started. */
+/** After a call, and when the setting changes. */
 export function standDown() {
   const bot = currentBot();
   if (view.get().prefs.readyCalls && bot) warmUp(bot);
