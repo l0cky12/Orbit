@@ -4,14 +4,14 @@ import type { AppForm, AppFormHandler } from '../cards/vault-form/app-forms.js';
 import { VaultFormProblem } from '../cards/vault-form/form.js';
 import { errorMessage } from '../logger.js';
 import type { Agent } from '../multi-agent/roster.js';
+import { PROVIDER_NAMES } from '../providers.js';
 import { ModelName } from '../selection.js';
 import { defineTool, type BuiltInTool } from '../tools.js';
 import { CLOUDS, CloudId } from './byo-types.js';
-import type { BoxProvider, MovedBots } from './moved-bots.js';
+import type { MovedBots } from './moved-bots.js';
 import { BoxName } from './types.js';
 
 export const USE_CLOUD_COMPUTER = 'use_cloud_computer';
-const PROVIDERS: Record<BoxProvider, string> = { anthropic: 'Anthropic', openai: 'OpenAI', xai: 'xAI', gemini: 'Gemini', openrouter: 'OpenRouter' };
 
 const Move = z.strictObject({
   bot: z.string().trim().min(1).max(200).describe('The id of the Bot. Use your own id from read_settings for yourself.'),
@@ -24,14 +24,14 @@ type Move = z.infer<typeof Move>;
 
 export function moveTool(moved: MovedBots, bots: { resolve(wanted: string): Agent }): { tool: BuiltInTool; forms: [string, AppFormHandler][] } {
   const planOf = ({ bot, cloud, computer, provider, model }: Move) =>
-    `moves ${bots.resolve(bot).name} to ${computer} on ${CLOUDS[cloud].label}, where it uses ${model} from ${PROVIDERS[provider]}`;
+    `moves ${bots.resolve(bot).name} to ${computer} on ${CLOUDS[cloud].label}, where it uses ${model} from ${PROVIDER_NAMES[provider]}`;
 
   const formOf = (input: Move): AppForm => ({
     title: `Move ${bots.resolve(input.bot).name} to ${input.computer}`,
     reason: `This ${planOf(input)}. It keeps working there while this computer is off. New messages and their files are kept on ${input.computer}. Your Vault, memories, skills, files and connected apps stay here.${input.cloud === 'fly' ? ' Fly.io then no longer lets the computer sleep, so it costs the full monthly price.' : ''}`,
     note: `Skydocked sends the key to ${input.computer} and keeps no copy here. The Bot does not see it, but whoever controls ${input.computer} can use it.`,
     button: 'Move',
-    fields: [{ name: 'key', label: `${PROVIDERS[input.provider]} API key. Leave it empty if ${input.computer} has one.`, optional: true }],
+    fields: [{ name: 'key', label: `${PROVIDER_NAMES[input.provider]} API key. Leave it empty if ${input.computer} has one.`, optional: true }],
   });
 
   const tool = defineTool({

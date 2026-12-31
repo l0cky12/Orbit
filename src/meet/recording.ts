@@ -1,122 +1,210 @@
-import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import type { Provider } from '../provider.js';
-import type { Secrets } from '../secrets.js';
-import { asksToLeave, MeetingNotes, spokenQuestions, type Caption } from './notes.js';
-import { recap, type Result } from './recap.js';
+import { askModel } from './ask-model.js';
+import { within } from './report.js';
+import { noNotes, PART, partsOf, takeNotes, type RunningNotes } from './running-notes.js';
+import { asksToStop } from './spoken-stop.js';
+import { sharedOf, type Caption, type Transcript } from './transcript.js';
 
 const CHECK_MS = 5_000;
-/** The desktop app reports at least every few seconds. Count checks, not time, because the computer can sleep in between. */
+/** The recorder reports every second or two. Count checks, not time, because the computer can sleep in between. */
 const MISSED_CHECKS = 9;
-const CHECKPOINT_MS = 10_000;
+/** For the last sentences of a slow speech model. */
+const FINISHES_WITHIN_CHECKS = 12;
+const SAVE_MS = 10_000;
 const LONGEST_MS = 8 * 60 * 60_000;
 const SILENT_MS = 60 * 60_000;
+const RETRY_NOTES_MS = 60_000;
 
+export type Heard = { captions: Caption[]; hearsMeeting: boolean; hearsYou: boolean; gap: boolean; ended: boolean };
+export type RecordingState = 'recording' | 'stopping' | 'over';
 type Options = {
-  name: string;
-  /** The program whose sound is recorded, or null for everything the computer plays. */
+  bot: string;
   app: string | null;
-  model: (() => Provider) | null;
-  secrets: Pick<Secrets, 'redact'>;
-  checkpoint: (notes: string, captions: string) => void;
+  transcript: Transcript;
+  isLocal: boolean;
+  isMuted: boolean;
+  hearsYou: boolean;
+  /** Names from the calendar, which help to write the names in the call. */
+  guests: readonly string[];
+  model(): Provider;
+  save(): void;
 };
-/** What the desktop app heard since its last report. A line with a known id replaces the earlier one. */
-export type Heard = { captions: Caption[]; hearsMeeting: boolean; hearsYou: boolean; gap: boolean };
 
-/** Notes of a call that the user is in. The desktop app records and transcribes it, and only words arrive here. */
+const CATCH_UP = [
+  'Someone missed the last part of a call that still goes on. Tell them what they missed in two to seven short points, the latest and most important first: decisions, tasks with who does them, numbers and dates, and the question that is discussed right now.',
+  'notes covers the call up to a moment, and lines are the words after it. Each line is [speaker, text]. "You" is the person who asks. Name a person only if the notes or the words name them.',
+  'Write only what was said. If nothing worth telling happened, give one point that says so.',
+].join('\n');
+const CaughtUp = z.object({ points: z.array(z.string().trim().min(1).max(400)).min(1).max(8) });
+
+/** One call that is recorded now. The desktop app records and writes down the words, and only those arrive here. */
 export class Recording {
-  readonly id = randomUUID();
-  readonly startedAt = new Date().toISOString();
+  readonly startedAt = Date.now();
+  notes: RunningNotes = noNotes();
+  hasGap = false;
+  /** Words of this call may have reached a model. */
+  hasAsked = false;
+  isMuted = false;
+  isLocal: boolean;
+  state: RecordingState = 'recording';
   readonly #options: Options;
-  readonly #notes: MeetingNotes;
-  #finish!: (notice: string) => void;
-  readonly #ended = new Promise<string>((resolve) => { this.#finish = resolve; });
-  readonly #summary = new AbortController();
-  #status: 'listening' | 'taking_notes' | 'leaving' | 'finishing' = 'listening';
+  readonly #mutes: [from: number, to: number][] = [];
+  /** Words that began before this moment stay on the computer, whatever the user chooses later. */
+  #sharedFrom = 0;
+  #sharing = new AbortController();
+  #taking: Promise<void> | null = null;
+  #retryAt = 0;
   #missed = 0;
-  #hears = { hearsMeeting: true, hearsYou: true };
-  #hasGap = false;
+  #hears: { hearsMeeting: boolean; hearsYou: boolean };
+  #hasHeard = false;
   #lastWords = Date.now();
   #lastSave = Date.now();
-  #isMuted = false;
-  isForgotten = false;
+  #reason = '';
+  #over!: (reason: string) => void;
+  readonly over = new Promise<string>((resolve) => { this.#over = resolve; });
 
   constructor(options: Options) {
     this.#options = options;
-    this.#notes = new MeetingNotes(options.secrets);
+    this.isLocal = options.isLocal;
+    this.mute(options.isMuted);
+    this.#hears = { hearsMeeting: true, hearsYou: options.hearsYou };
+    const timer = setInterval(() => this.#check(), CHECK_MS);
+    timer.unref();
+    void this.over.then(() => clearInterval(timer));
   }
 
-  view() {
-    const { name, app, model } = this.#options;
-    const { hearsMeeting, hearsYou } = this.#hears;
-    return {
-      id: this.id, startedAt: this.startedAt, name, code: '', status: this.#status, recording: { app },
-      chat: 'off', useModel: !!model, muted: this.#isMuted, count: this.#notes.count, recent: this.#notes.recent(),
-      warning: this.#missed > 2 ? 'Waiting for the recorder to respond.'
-        : !hearsMeeting ? `${app ?? 'This computer'} is not playing any sound yet. Join the call there.`
-        : !hearsYou && !this.#isMuted ? 'Your microphone is not available. Skydocked is still recording the others.' : '',
-    };
+  get warning(): string {
+    if (this.state !== 'recording') return '';
+    if (this.#missed > 2) return 'Waiting for the recorder to answer.';
+    if (!this.#hears.hearsMeeting) return this.#hasHeard ? 'No sound comes from the call. If it is over, the recording ends by itself.' : `${this.#options.app ?? 'Your browser'} plays no sound yet. Join the call there.`;
+    return !this.#hears.hearsYou && !this.isMuted ? 'Your microphone is not available. Only the others are recorded.' : '';
   }
 
-  /** False when the recording is over, which tells the desktop app to stop. */
-  hear({ captions, gap, ...hears }: Heard): boolean {
-    if (this.#status !== 'listening' && this.#status !== 'taking_notes') return false;
+  #now = () => Date.now() - this.startedAt;
+
+  /** What the recorder has to do next. */
+  hear({ captions, gap, ended, ...hears }: Heard): { muted: boolean; stopping: boolean } {
     this.#missed = 0;
     this.#hears = hears;
-    this.#hasGap ||= gap;
-    this.#notes.add(captions);
-    const now = Date.now();
-    if (this.#notes.count) this.#status = 'taking_notes';
-    if (this.#notes.full) this.#end('The notes reached their text limit, so the recording stopped.');
-    else if (captions.some(({ text }) => spokenQuestions(this.#options.name, text).some(asksToLeave))) this.#end('Someone in the call asked to stop the recording.');
-    if (captions.length) this.#lastWords = now;
-    if (captions.length && now - this.#lastSave >= CHECKPOINT_MS) {
-      this.#options.checkpoint(this.#notes.excerpts(), this.#notes.transcript());
-      this.#lastSave = now;
+    this.#hasHeard ||= hears.hearsMeeting;
+    this.hasGap ||= gap;
+    const { transcript, save } = this.#options;
+    for (const caption of captions) {
+      const isMuted = caption.speaker === 'You' && this.#mutes.some(([from, to]) => caption.start >= from && caption.start < to);
+      if (!isMuted) transcript.add(caption, !this.isLocal && caption.start >= this.#sharedFrom);
     }
-    return true;
+    const now = Date.now();
+    if (captions.length) this.#lastWords = now;
+    if (captions.length && now - this.#lastSave >= SAVE_MS) {
+      this.#lastSave = now;
+      save();
+    }
+    if (transcript.isFull) this.stop('The transcript reached its limit, so the recording stopped.');
+    else if (ended) this.stop('');
+    else if (captions.some(({ text }) => asksToStop(this.#options.bot, text))) this.stop('Someone in the call asked to stop the recording.');
+    this.#keepNotes();
+    return { muted: this.isMuted, stopping: this.state !== 'recording' };
   }
 
-  leave() {
-    this.#end('');
+  mute(on: boolean): void {
+    if (on === this.isMuted) return;
+    this.isMuted = on;
+    const last = this.#mutes.at(-1);
+    if (on) this.#mutes.push([this.#now(), Infinity]);
+    else if (last) last[1] = this.#now();
   }
 
-  /** The desktop app stops the microphone. This only shows it. */
-  mute(on: boolean): boolean {
-    this.#isMuted = on;
-    return true;
+  /**
+   * From now on, nothing of the call goes to a model. What was said before stays here too, also if the user changes their
+   * mind later, because only words that come after that are theirs to share.
+   */
+  keepLocal(on: boolean): void {
+    if (on === this.isLocal) return;
+    this.isLocal = on;
+    if (on) {
+      this.#sharing.abort();
+      this.notes = noNotes();
+      this.#options.transcript.withhold();
+    } else {
+      this.#sharing = new AbortController();
+      this.#sharedFrom = this.#now();
+    }
+    this.#options.save();
   }
 
-  skipSummary(): boolean {
-    if (this.#status !== 'finishing') return false;
-    this.#summary.abort();
-    return true;
+  /** Ends the listening. The recorder still sends the last sentences. */
+  stop(reason: string): void {
+    if (this.state !== 'recording') return;
+    this.state = 'stopping';
+    this.#missed = 0;
+    this.#reason = reason;
   }
 
-  stop() {
-    this.leave();
-    this.#summary.abort();
+  /** The recorder has sent its last word, or it will never answer. */
+  finish(): void {
+    if (this.state === 'over') return;
+    this.state = 'over';
+    // Nothing waits for a model any more. The report reads all words again.
+    this.#sharing.abort();
+    this.#over(this.#reason);
   }
 
-  #end(notice: string) {
-    if (this.#status === 'leaving' || this.#status === 'finishing') return;
-    this.#status = 'leaving';
-    this.#finish(notice);
+  /** Skydocked closes. The saved words are enough to go on later. */
+  close(): void {
+    this.finish();
   }
 
-  async run(): Promise<Result> {
-    const started = Date.now();
-    const timer = setInterval(() => {
-      const now = Date.now();
-      if (++this.#missed >= MISSED_CHECKS) this.#end('Skydocked lost contact with the recorder. The notes end there.');
-      else if (now - started >= LONGEST_MS) this.#end('The recording stopped after eight hours. Notes cover that time only.');
-      else if (now - this.#lastWords >= SILENT_MS) this.#end('Nobody spoke for an hour, so the recording stopped.');
-    }, CHECK_MS);
-    const reason = await this.#ended;
-    clearInterval(timer);
-    this.#status = 'finishing';
-    const notice = [reason, this.#hasGap && 'Some words may be missing.'].filter(Boolean).join(' ');
-    if (!this.#notes.count) return { notes: '', summary: false, notice: notice || 'Nobody spoke during the recording.' };
-    const { name, model, checkpoint } = this.#options;
-    return recap(this.#notes, notice, { name, model, checkpoint, cancel: this.#summary.signal });
+  #check(): void {
+    this.#missed++;
+    if (this.state === 'stopping') {
+      if (this.#missed >= FINISHES_WITHIN_CHECKS) this.finish();
+    } else if (this.#missed >= MISSED_CHECKS) {
+      this.stop('Skydocked lost contact with the recorder. The transcript ends there.');
+      this.finish();
+    } else if (this.#now() >= LONGEST_MS) this.stop('The recording stopped after eight hours.');
+    else if (Date.now() - this.#lastWords >= SILENT_MS) this.stop('Nobody spoke for an hour, so the recording stopped.');
+  }
+
+  #shared = () => sharedOf(this.#options.transcript.lines());
+
+  /** The words after the notes, once they fill a part. The rest waits, because its last sentences can still change. */
+  #keepNotes(): void {
+    if (this.isLocal || this.#taking || this.state !== 'recording' || Date.now() < this.#retryAt) return;
+    const [part, next] = partsOf(this.#shared().filter(({ start }) => start > this.notes.through), PART);
+    if (!part || !next) return;
+    const { signal } = this.#sharing;
+    this.hasAsked = true;
+    this.#taking = (async () => {
+      try {
+        const { bot, guests, model, save } = this.#options;
+        const notes = await takeNotes(this.notes, part, { bot, people: guests, provider: model(), signal: within(signal) });
+        if (signal.aborted) return;
+        this.notes = notes;
+        save();
+      } catch {
+        // The report reads all words again, so a part that failed is only late.
+        this.#retryAt = Date.now() + RETRY_NOTES_MS;
+      } finally {
+        this.#taking = null;
+      }
+    })();
+  }
+
+  /** Waits for a part that the model still reads, so that no two calls change the notes. */
+  async settled(): Promise<void> {
+    await this.#taking;
+  }
+
+  async catchUp(): Promise<string[]> {
+    const { model } = this.#options;
+    const lines = this.#shared().filter(({ start }) => start > this.notes.through).map(({ speaker, text }) => [speaker, text]);
+    const { topics, notes } = this.notes;
+    if (!lines.length && !notes.length) return ['Nobody has said anything yet.'];
+    const { signal } = this.#sharing;
+    this.hasAsked = true;
+    const { points } = await askModel(model(), CATCH_UP, { notes: { topics, notes }, lines }, CaughtUp, within(signal));
+    signal.throwIfAborted();
+    return points;
   }
 }

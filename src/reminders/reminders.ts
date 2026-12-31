@@ -3,7 +3,7 @@ import type { Server } from 'node:http';
 import { z } from 'zod';
 import type { Db } from '../db.js';
 import { addRoutes, HttpError, ok, param } from '../http.js';
-import type { Meetings } from '../meet/meetings.js';
+import type { Recordings } from '../meet/recordings.js';
 import { isQuiet } from '../notifications/registration.js';
 import { digest, localSlot } from '../routines/suggestion-recipes.js';
 import type { Secrets } from '../secrets.js';
@@ -23,7 +23,7 @@ type Row = {
   id: string; version: number; bot: string; session: string; data: string; previous: string | null; undo_until: number; pending: number;
 };
 type Options = {
-  db: Db; owner: string; secrets: Secrets; sources: Pick<Sources, 'check' | 'binding' | 'choices'>; meetings: Pick<Meetings, 'read'> | null;
+  db: Db; owner: string; secrets: Secrets; sources: Pick<Sources, 'check' | 'binding' | 'choices'>; meetings: Pick<Recordings, 'read'> | null;
   owns(bot: string, session: string): boolean; active(): boolean; failed(): void;
 };
 const stale = () => new HttpError(409, 'This reminder or conversation changed. Review it again.');

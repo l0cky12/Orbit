@@ -67,7 +67,10 @@ import { McpServers } from './mcp.js';
 import { meetBrowser, type MeetBrowser } from './meet/browser.js';
 import { ChatNotes } from './meet/chat-notes.js';
 import { Meetings } from './meet/meetings.js';
-import { meetingTools } from './meet/tools.js';
+import { addRecordingRoutes } from './meet/recording-routes.js';
+import { recordingTools } from './meet/recording-tools.js';
+import { Recordings } from './meet/recordings.js';
+import { SavedProfiles } from './meet/saved-profiles.js';
 import { addMeetRoutes } from './meet/routes.js';
 import { MemoryStore } from './memory.js';
 import { relayUrl } from './pages/relay.js';
@@ -139,6 +142,7 @@ export type Override = {
   browserArgs?: string[];
   browserSource?: string;
   meetBrowser?: MeetBrowser;
+  recordings?: { claimedWithinMs?: number };
   githubUrl?: string;
   openVault?: () => Promise<Keychain>;
   slack?: { settings: SlackSettings; openVault: () => Promise<Keychain> };
@@ -306,24 +310,35 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   releases.push(() => boxHosts.close());
   const botComputers = new BotComputers({ hosts: boxHosts, workspace, attachments, logins: siteLogins });
   const engine = new Engine({ google, workspace, computers: botComputers, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready: readyForBots, holdFollowUps: (id) => followUps.setPaused(id, true) });
+  const news = new ChatNotes(engine, log);
+  releases.push(() => news.close());
+  // The recorder of the desktop app works on Linux only.
+  const recordings = accountId || process.platform === 'win32' ? null : new Recordings({
+    db, providers, tools, google, secrets, logger, reviewer: config.approvalReviewer, profiles: new SavedProfiles(config.home),
+    bots: { get: (id) => team.roster.get(id), list: () => team.roster.list() }, say: news.post.bind(news), ...override.recordings,
+  });
   // Nobody has checked the sign-in window or the profile's permissions on Windows.
   const meetings = accountId || process.platform === 'win32' ? null : new Meetings({
     db, providers, secrets, logger,
     browser: override.meetBrowser ?? meetBrowser({ program: () => chrome.find(true), args: override.browserArgs ?? [], home: config.home, logger, isAllowed: override.isBrowsable ?? isBrowsable }),
   });
   let moved: MovedBots | null = null;
-  const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); meetings?.forget(bot); moved?.forget(bot); }, isOnCall: (sessionId) => voiceCalls.isLive(sessionId) });
+  const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); recordings?.forget(bot); meetings?.forget(bot); moved?.forget(bot); }, isOnCall: (sessionId) => voiceCalls.isLive(sessionId) });
   // Skydocked Home has no single desktop that owns these settings.
   const appSettings = accountId ? null : new AppSettings({ db, bots: team.roster, secrets });
   if (appSettings) tools.add(appSettingsTools(appSettings));
-  if (meetings) {
-    const chat = new ChatNotes(engine, log);
-    releases.push(() => chat.close());
+  if (recordings) {
     const botOf = (sessionId: string) => {
       const agent = team.roster.ofSession(sessionId);
       return agent && !team.rooms.isSeat(sessionId) ? agent : null;
     };
-    tools.add(meetingTools({ meetings, botOf, chat, secrets, outputLimitBytes: config.outputLimitBytes }));
+    const typedIn = (sessionId: string) => {
+      const events = log.read(sessionId);
+      const { turn } = fold(events);
+      const started = events.find((event) => event.kind === 'turn_started' && event.turnId === turn?.turnId);
+      return started?.kind === 'turn_started' && started.userStarted && !started.from && !started.card && !started.voiceCall ? started.text : null;
+    };
+    tools.add(recordingTools({ recordings, botOf, typedIn, secrets, outputLimitBytes: config.outputLimitBytes }));
   }
   const cron = new CronScheduler({
     db,
@@ -356,12 +371,12 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   tools.add([draftTool(draftCards.create.bind(draftCards), secrets, (wanted) => google.draftAddress(wanted))]);
 
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
-  const tasks = new ChatTasks(db, log, engine, team.roster, secrets);
+  const tasks = new ChatTasks(db, log, engine, team.roster, secrets, recordings);
   const profile = new HomeProfile({ db, team, engine, tasks, secrets, selection: providers.selection });
   const storage = { db, profile, log, secrets };
   const moves = new Moves(db, followUps);
   const reminders = new Reminders({
-    db, owner: accountId ?? 'local', secrets, meetings, sources: new Sources(google, tools),
+    db, owner: accountId ?? 'local', secrets, meetings: recordings, sources: new Sources(google, tools),
     owns: (bot, session) => team.roster.get(bot)?.sessionId === session,
     active: () => !moves.frozen, failed: () => logger.error('Could not check a private reminder'),
   });
@@ -389,6 +404,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const calls = new Calls(loopback);
   addCallRoutes(server, { calls, log, token, logger });
   if (meetings) addMeetRoutes(server, meetings, team.roster);
+  if (recordings) addRecordingRoutes(server, recordings);
   addProfileRoutes(server, profile, keys);
   homeRoute?.attach(server, token);
   const url = await listen(server, config.port);
@@ -413,6 +429,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
     moves.addRoutes(server, storage, {
       settle: () => {
         if (voiceCalls.isBusy) throw new HttpError(409, 'Hang up and wait for the report of your last call before moving.');
+        recordings?.beforeMove();
         meetings?.beforeMove();
         return Promise.all([reminders.settled(), pollers.settled(), draftCards.followUps.settled()]).then(() => {});
       },
@@ -424,6 +441,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   writeEndpoint(config.home, url, workspace.root);
   if (!moves.frozen) {
     voiceCalls.recover();
+    recordings?.recover();
     resume();
   }
   const tick = () => {
@@ -456,7 +474,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
       await voiceCalls.close();
       server.close();
       server.closeAllConnections();
-      await Promise.all([tools.settled, reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser.close(), botBrowsers?.close(), chrome.close(), meetings?.close()]);
+      await Promise.all([tools.settled, reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser.close(), botBrowsers?.close(), chrome.close(), meetings?.close(), recordings?.close()]);
       await Promise.all([connectors.close(), google.close()]);
       await cliRunner.close();
       killOwned(config.home);
