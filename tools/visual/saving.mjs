@@ -2898,19 +2898,19 @@ function streamingChat() {
     const append = events => push({ kind: "events", events: events.map(event => ({ at: "2026-11-01T09:00:00.000Z", turnId: "one", ...event })) });
     push({ kind: "opening", lastSeq: 0 });
     append([{ seq: 1, kind: "turn_started", text: "Greet me" }]);
-    const draft = { seq: 1, kind: "assistant_draft", text: "Hello" };
+    const draft = { seq: 1, kind: "assistant_draft", text: `Hello${" world".repeat(50)}` };
     append([draft]);
-    globalThis.finishChat = () => append([draft, { seq: 2, kind: "assistant_message", content: [{ type: "text", text: "Hello world" }] },
+    globalThis.finishChat = () => append([draft, { seq: 2, kind: "assistant_message", content: [{ type: "text", text: `Hello${" world".repeat(50)}, and goodbye` }] },
       { seq: 3, kind: "turn_ended", status: "completed" }]);
   };
 }
 
-check("a paused reply shows its first words and settles into one message", async (t) => {
+check("a long paused reply shows its first words and settles into one message", async (t) => {
   await openUsedDesktop(t, withoutHistory, streamingChat);
   await t.click('#sidebar [data-bot="pip"]');
   await t.see("#messages", "Hello");
   await t.evaluate("finishChat()");
-  await t.see("#messages", "Hello world");
+  await t.see("#messages", "and goodbye");
   equal(await t.evaluate('document.querySelector("#messages").innerText.match(/Hello/g)'), ["Hello"], "one reply");
 });
 
