@@ -784,6 +784,16 @@ impl Client {
         self.call(method, &target, body).await.map(Some)
     }
 
+    /// Whether a restart would cut off a reply, a call or a meeting. An agentd that is off or too old to say does not hold an update back.
+    pub async fn is_working(&self) -> bool {
+        self.endpoint().is_ok()
+            && match self.call(reqwest::Method::GET, "/v1/working", None).await {
+                Ok(answer) => answer["working"] == true,
+                Err(ApiError::Missing(_)) => false,
+                Err(_) => true,
+            }
+    }
+
     pub async fn weekly_usage(&self, start: &str, end: &str) -> Result<Value, ApiError> {
         let query = url::form_urlencoded::Serializer::new(String::new()).append_pair("start", start).append_pair("end", end).finish();
         self.call(reqwest::Method::GET, &format!("/v1/usage?{query}"), None).await
