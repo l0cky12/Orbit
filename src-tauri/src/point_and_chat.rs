@@ -22,6 +22,7 @@ use tokio::{
 
 use crate::{
     Shell,
+    accounts::Accounts,
     agentd::{ApiError, Client},
     providers::Selection,
     windows::{self, POINT_AND_CHAT},
@@ -334,12 +335,13 @@ async fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     });
     *shell.point_and_chat.frame.lock().unwrap() = Some(frame);
 
-    let mut window = windows::builder(app, POINT_AND_CHAT, &[("point", Some("screen"))])
-        .title("Skydocked Point & Chat")
-        .decorations(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .visible(false);
+    let mut window =
+        windows::builder(app, POINT_AND_CHAT, &[("point", Some("screen")), (windows::ACCOUNT, Some(&app.state::<Accounts>().number()))])
+            .title("Skydocked Point & Chat")
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .visible(false);
     if let Some(monitor) = monitor {
         let LogicalPosition { x, y } = monitor.position().to_logical::<f64>(monitor.scale_factor());
         window = window.position(x, y);

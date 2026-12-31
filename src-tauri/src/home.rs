@@ -95,7 +95,7 @@ pub struct Profile {
     bot_by_routine: BTreeMap<String, String>,
 }
 
-/// The running process keeps its original target. Only a restart reads a new selection.
+/// A connection keeps the target that it opened with. `Accounts` opens another one after a sign-in or a sign-out.
 pub struct Connection {
     file: PathBuf,
     saved: Saved,

@@ -1,3 +1,4 @@
+mod accounts;
 pub mod agentd;
 pub mod attachments;
 #[cfg_attr(windows, path = "autostart_windows.rs")]
@@ -61,13 +62,7 @@ pub mod voice;
 pub mod voice_calls;
 mod windows;
 
-use std::{
-    env,
-    error::Error,
-    path::PathBuf,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{env, error::Error, path::PathBuf, sync::Mutex, time::Duration};
 
 use tauri::{
     App, AppHandle, DragDropEvent, Emitter, Manager, RunEvent, Webview, Window, WindowEvent, async_runtime,
@@ -79,7 +74,8 @@ use tokio::{
 };
 
 use crate::{
-    agentd::{Client, Launch, Link},
+    accounts::Accounts,
+    agentd::{Launch, Link},
     attachments::send_drop,
     autostart::Autostart,
     desktop::{Action, Desktop},
@@ -87,8 +83,6 @@ use crate::{
     notify::Notifier,
     point_and_chat::PointAndChat,
     shortcut::Shortcut,
-    subscriptions::Follows,
-    voice::{Voice, downloads::Catalog},
     windows::{MAIN, POINT_AND_CHAT, QUICK_CHAT},
 };
 
@@ -101,9 +95,7 @@ const SETTINGS_WITHIN: Duration = Duration::from_secs(5);
 const TRAY_WITHIN: Duration = Duration::from_secs(10);
 
 struct Shell {
-    client: Arc<Client>,
     autostart: Autostart,
-    launch: Option<Launch>,
     desktop: watch::Sender<Desktop>,
     actions: mpsc::UnboundedSender<Action>,
     tray: watch::Receiver<bool>,
@@ -112,24 +104,8 @@ struct Shell {
     #[cfg(not(windows))]
     hyprland: Option<hyprland::Hyprland>,
     point_and_chat: PointAndChat,
-    voice: Voice,
     kokoro: Kokoro,
-    follows: Follows,
     in_quick_chat: Mutex<Option<String>>,
-}
-
-struct Supervisor {
-    quit: watch::Sender<bool>,
-    task: Mutex<Option<async_runtime::JoinHandle<()>>>,
-}
-
-impl Supervisor {
-    fn finish(&self) {
-        self.quit.send_replace(true);
-        if let Some(task) = self.task.lock().unwrap().take() {
-            let _ = async_runtime::block_on(task);
-        }
-    }
 }
 
 pub fn run() {
@@ -168,9 +144,9 @@ pub fn run() {
         .expect("Skydocked could not start")
         .run(|app, event| {
             if let RunEvent::Exit = event
-                && let Some(supervisor) = app.try_state::<Supervisor>()
+                && let Some(accounts) = app.try_state::<Accounts>()
             {
-                supervisor.finish();
+                async_runtime::block_on(accounts.finish());
                 journal::write(journal::Level::Info, "desktop app stopped", serde_json::json!({}));
             }
         });
@@ -189,13 +165,18 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let data = app.path().app_data_dir()?;
     #[cfg(windows)]
     let data = env::var_os("ORBIT_DATA_DIR").map(PathBuf::from).unwrap_or(data);
-    let connection = Arc::new(home::Connection::open(data.clone(), agentd::home())?);
-    journal::open(connection.logs(), &app.package_info().version.to_string());
-    if connection.data != data {
-        app.manage(windows::WebviewData(connection.data.join("webview")));
-    }
-    let app_id = app.config().identifier.clone();
     let executable = tauri::utils::platform::current_exe()?;
+    let launch = 'launch: {
+        // A legacy desktop shortcut may still export ORBIT_AGENTD. Keep the service and UI together.
+        #[cfg(target_os = "linux")]
+        if updater::image(app.handle()).is_ok() {
+            break 'launch Some(Launch::at(executable.with_file_name("agentd")));
+        }
+        Launch::find()
+    };
+    let accounts = Accounts::open(data.clone(), agentd::home(), launch)?;
+    journal::open(accounts.current().logs(), &app.package_info().version.to_string());
+    let app_id = app.config().identifier.clone();
     #[cfg(windows)]
     let autostart = Autostart::new(&app_id, executable.clone());
     #[cfg(not(windows))]
@@ -220,23 +201,12 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let first = asked_for(env::args());
     let main_first = first.is_none();
 
-    let client = connection.client.clone();
-    let linked = client.link();
-    let (quit, quitting) = watch::channel(false);
+    let linked = accounts.link();
     let (desktop, _) = watch::channel(Desktop::default());
     let (actions, asked) = mpsc::unbounded_channel();
     let (tray_shown, tray) = watch::channel(false);
     let (shortcut_state, shortcut) = watch::channel(Shortcut::Off);
 
-    let launch = connection.local_daemon.as_ref().and_then(|_| {
-        // A legacy desktop shortcut may still export ORBIT_AGENTD. Keep the service and UI together.
-        #[cfg(target_os = "linux")]
-        if updater::image(app.handle()).is_ok() {
-            return Some(Launch::at(executable.with_file_name("agentd")));
-        }
-        Launch::find()
-    });
-    let supervisor = async_runtime::spawn(connection.clone().supervise(launch.clone(), quitting));
     async_runtime::spawn(tray::run(
         #[cfg(windows)]
         app.handle().clone(),
@@ -261,21 +231,13 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     if let Some(action) = first {
         actions.send(action)?;
     }
-    if connection.local_daemon.is_some() {
-        let cleaning = client.clone();
-        async_runtime::spawn(async move { cleaning.clean_up().await });
-    }
     #[cfg(not(windows))]
     let decorated = hyprland.is_none();
     #[cfg(windows)]
     let decorated = true;
-    app.manage(Supervisor { quit, task: Mutex::new(Some(supervisor)) });
-    let voice = Voice::new(connection.data.join("voice-models"), Catalog::of_the_page(), search_path(), client.clone());
-    app.manage(connection);
+    app.manage(accounts);
     app.manage(Shell {
-        client,
         autostart,
-        launch,
         desktop,
         notifier: Notifier::new(app_id, actions.clone()),
         actions,
@@ -284,9 +246,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
         #[cfg(not(windows))]
         hyprland,
         point_and_chat: PointAndChat::default(),
-        voice,
         kokoro: Kokoro::new(data.join("kokoro-heart"), executable),
-        follows: Follows::default(),
         in_quick_chat: Mutex::default(),
     });
     windows::create_main(app.handle(), decorated, main_first)?;
@@ -384,10 +344,11 @@ async fn quit_on_signal(app: AppHandle) {
 fn on_page_load(webview: &Webview, load: &PageLoadPayload<'_>) {
     if webview.label() == MAIN
         && load.event() == PageLoadEvent::Started
-        && let Some(shell) = webview.try_state::<Shell>()
+        && let Some(accounts) = webview.try_state::<Accounts>()
     {
-        shell.voice.stop();
-        shell.voice.downloads.cancel();
+        let current = accounts.current();
+        current.voice.stop();
+        current.voice.downloads.cancel();
     }
 }
 
@@ -397,7 +358,7 @@ fn on_window_event(window: &Window, event: &WindowEvent) {
         (MAIN, WindowEvent::CloseRequested { api, .. }) => {
             api.prevent_close();
             if *shell.tray.borrow() {
-                shell.voice.stop();
+                window.state::<Accounts>().current().voice.stop();
                 let _ = window.emit_to(MAIN, "main-hidden", ());
                 let _ = window.hide();
             } else {
@@ -418,7 +379,7 @@ fn on_window_event(window: &Window, event: &WindowEvent) {
             if label == QUICK_CHAT {
                 *shell.in_quick_chat.lock().unwrap() = None;
             }
-            shell.follows.stop(label, None);
+            window.state::<Accounts>().current().follows.stop(label, None);
         }
         _ => {}
     }

@@ -43,6 +43,10 @@ impl Follows {
         subscription
     }
 
+    pub fn stop_all(&self) {
+        self.0.lock().unwrap().drain().for_each(|(_, task)| task.abort());
+    }
+
     pub fn stop(&self, window: &str, subscription: Option<&str>) {
         self.0.lock().unwrap().retain(|(owner, followed), task| {
             let matches = subscription

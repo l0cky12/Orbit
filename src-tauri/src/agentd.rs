@@ -1,6 +1,5 @@
 use std::{
-    env,
-    fs, io,
+    env, fs, io,
     path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
     thread,
@@ -242,7 +241,9 @@ impl Launch {
     /// An error never quotes what that agentd wrote, because only a finished report is redacted.
     pub async fn diagnostics(&self, home: &Path, log: Option<&Path>) -> Result<String, ApiError> {
         let report = self.ask("diagnostics", home, log).await?;
-        serde_json::from_str::<Map<String, Value>>(&report).map(|_| report).map_err(|_| ApiError::Refused("agentd gave no report".to_owned()))
+        serde_json::from_str::<Map<String, Value>>(&report)
+            .map(|_| report)
+            .map_err(|_| ApiError::Refused("agentd gave no report".to_owned()))
     }
 
     /// The text of a problem report: facts about this computer and the log.

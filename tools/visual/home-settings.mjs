@@ -76,8 +76,8 @@ function desktop(options) {
       metadata: { currentWindow: { label: "main" } },
       transformCallback: (callback) => callbacks.push(callback) - 1,
       unregisterCallback() {},
-      invoke: async (command, args) => {
-        calls.push({ command, args });
+      invoke: async (command, args, request) => {
+        calls.push({ command, args, account: request?.headers?.["x-orbit-account"] });
         if (options.down && ["box_overview", "byo_clouds", "cloud_view", "get_permissions"].includes(command)) throw options.down;
         return answers[command]?.(args) ?? null;
       },

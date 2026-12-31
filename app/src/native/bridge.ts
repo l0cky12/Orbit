@@ -1,5 +1,5 @@
 import type { LocalSpeech, VoicePack } from "../core/voice/local-speech";
-import { Channel, invoke as send, isTauri, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
+import { Channel, invoke as send, isTauri, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { BoxConnection, BoxHost, Detection, NewHost, Placement, Target } from "../core/boxes/types";
@@ -41,7 +41,9 @@ import type { HomeStatus, LoginDetails, Profile, ProfileBot } from "./home";
 import type { TeamAction } from "./roster";
 import type { OfferRef, RoutineReadAccess, Suggested, SuggestionDraft, SuggestionSettings, SuggestionTurn } from "./routine-offer";
 
-const invoke = <T>(command: string, input?: InvokeArgs, options?: InvokeOptions): Promise<T> => logged(command, send<T>(command, input, options));
+/** Names the account of this page, so a command that arrives after a switch cannot reach the next account. */
+const invoke = <T>(command: string, input?: InvokeArgs, headers?: Record<string, string>): Promise<T> =>
+  logged(command, send<T>(command, input, { headers: { ...headers, "x-orbit-account": params.account } }));
 
 /** The offline demo is the browser preview inside the desktop window, so it never reaches agentd or the saved conversations. */
 export const isDemo = isTauri() && params.demo;
@@ -366,7 +368,7 @@ export const shell = {
     invoke<{ messages: MoveFollowUp[] }>("home_move_follow_ups", { cancel: { position, revision } }),
   homeLogin: (details: LoginDetails) => invoke<void>("home_login", { ...details }),
   homeLogout: () => invoke<void>("home_logout", {}),
-  homeRestart: () => invoke<void>("home_restart", {}),
+  homeSwitch: () => invoke<void>("home_switch", {}),
   generateAvatar: (prompt: string) => invoke<{ image: string }>("generate_avatar", { prompt }),
   homeProfile: () => invoke<Profile>("home_profile", {}),
   homeRevision: () => invoke<number>("home_revision", {}),
@@ -522,10 +524,10 @@ export const shell = {
   previewLibraryFile: (path: string) => invoke<FilePreview>("preview_library_file", { path }),
   saveLibraryFile: (path: string) => invoke<string>("save_library_file", { path }),
   saveAttachment: (name: string, data: Uint8Array, picker?: PickerUpload) =>
-    invoke<string>("save_attachment", data, { headers: {
+    invoke<string>("save_attachment", data, {
       "x-attachment-name": encodeURIComponent(name),
       ...(picker && { "x-picker": JSON.stringify({ index: picker.pickedIndex, batch: picker.pickedBatch }) }),
-    } }),
+    }),
   deleteLibraryFile: (path: string) => invoke<void>("delete_library_file", { path }),
 
   previewLink: (url: string) => invoke<PreviewAnswer>("preview_link", { url }),

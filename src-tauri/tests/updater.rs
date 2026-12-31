@@ -438,7 +438,10 @@ async fn an_already_installed_preview_is_discarded() {
 }
 
 /// Sends the package in ten pieces with `gap` between them, like a slow connection.
-async fn slow_download(limit: impl FnOnce(tauri_plugin_updater::UpdaterBuilder) -> tauri_plugin_updater::UpdaterBuilder, gap: Duration) -> (u64, Result<Offer, updater::Problem>) {
+async fn slow_download(
+    limit: impl FnOnce(tauri_plugin_updater::UpdaterBuilder) -> tauri_plugin_updater::UpdaterBuilder,
+    gap: Duration,
+) -> (u64, Result<Offer, updater::Problem>) {
     let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", server.local_addr().unwrap());
     let mut release = manifest("1.2.0", SIGNATURE);
@@ -451,7 +454,10 @@ async fn slow_download(limit: impl FnOnce(tauri_plugin_updater::UpdaterBuilder) 
             }
             let manifest = release.to_string();
             let (body, pieces) = if request.starts_with(b"GET /package ") { (ORBIT_1_2_0, 10) } else { (manifest.as_bytes(), 1) };
-            stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes()).await.unwrap();
+            stream
+                .write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes())
+                .await
+                .unwrap();
             for (index, piece) in body.chunks(body.len().div_ceil(pieces)).enumerate() {
                 if index > 0 {
                     tokio::time::sleep(gap).await;
@@ -464,7 +470,8 @@ async fn slow_download(limit: impl FnOnce(tauri_plugin_updater::UpdaterBuilder) 
     });
     let app = app("1.1.0", shipped_config());
     let endpoint = format!("{url}/latest.json").parse().unwrap();
-    let updater = limit(app.updater_builder().target(TARGET).pubkey(PUBLIC_KEY).no_proxy()).endpoints(vec![endpoint]).unwrap().build().unwrap();
+    let updater =
+        limit(app.updater_builder().target(TARGET).pubkey(PUBLIC_KEY).no_proxy()).endpoints(vec![endpoint]).unwrap().build().unwrap();
     let home = tempfile::tempdir().unwrap();
     let mut done = 0;
     let staged = updater::stage(&updater, &home.path().join("pending"), "1.2.0", |progress| done = progress.done).await;
