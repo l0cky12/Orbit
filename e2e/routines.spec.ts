@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openApp } from "./helpers";
+import { expandDetails, openApp } from "./helpers";
 
 async function openRoutines(page: Page, bot: string) {
   await openApp(page, `/?demo&bot=${bot}`);
+  await expandDetails(page, "Routines");
   await page.locator('[data-action="open-routines"]').click();
   const dialog = page.getByRole("dialog", { name: "Routines" });
   await expect(dialog).toBeVisible();
@@ -13,6 +14,7 @@ test.describe("Skydocked routines", () => {
   test("the preview distinguishes runs within a minute and preserves seconds on save", async ({ page }) => {
     await page.clock.setFixedTime(new Date(2030, 0, 1, 9, 0, 0));
     await openApp(page, "/?demo&bot=quill");
+    await expandDetails(page, "Routines");
     await page.locator('[data-action="add-routine"]').click();
     const editor = page.getByRole("dialog", { name: "New routine" });
     await editor.locator('[name="title"]').fill("Check for jobs");
@@ -105,6 +107,7 @@ test.describe("Skydocked routines", () => {
 
   test("keeps the manual editor available for a Bot without routines", async ({ page }) => {
     await openApp(page, "/?demo&bot=marlow");
+    await expandDetails(page, "More details");
     await expect(page.locator('[data-action="add-routine"]')).toBeVisible();
     await expect(page.locator('[data-action="open-routines"]')).toHaveCount(0);
     await expect(page.locator(".routine[data-routine]")).toHaveCount(0);
@@ -116,6 +119,7 @@ test.describe("Routine setup in chat", () => {
 
   test("creates a morning weather check, reviews the answers and manages it from Activity", async ({ page }) => {
     await openApp(page, "/?demo&bot=marlow");
+    await expandDetails(page, "More details");
     const create = page.getByRole("button", { name: "Create a routine", exact: true });
     await create.click();
     const input = page.getByRole("textbox", { name: "Message", exact: true });
@@ -144,6 +148,7 @@ test.describe("Routine setup in chat", () => {
     await expect(review).toContainText("New York");
     await review.getByRole("button", { name: "Next" }).click();
     await expect(review).toContainText("6:00 AM");
+    await expandDetails(page, "Routines");
     const row = page.getByRole("button", { name: new RegExp(title) });
     await expect(row).toContainText("Every day around 6:00 AM");
     await expect(create).toHaveCount(0);
@@ -154,6 +159,7 @@ test.describe("Routine setup in chat", () => {
     await page.getByRole("menuitem", { name: "Resume" }).click();
     await expect(toggle).toBeChecked();
     await page.reload();
+    await expandDetails(page, "Routines");
     await expect(toggle).toBeChecked();
     await row.press("Shift+F10");
     await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
@@ -171,12 +177,14 @@ test.describe("Routine setup in chat", () => {
     await row.click({ button: "right" });
     await page.getByRole("menuitem", { name: "Delete" }).click();
     await dialog.getByRole("button", { name: "Delete" }).click();
+    await expandDetails(page, "More details");
     await expect(create).toBeVisible();
     await expect(row).toHaveCount(0);
   });
 
   test("replacing the selected starter stays in setup and Skip opens the manual editor", async ({ page }) => {
     await openApp(page, "/?demo&bot=marlow");
+    await expandDetails(page, "More details");
     await page.getByRole("button", { name: "Create a routine", exact: true }).click();
     const input = page.locator("#composer-input");
     await input.fill("Check the weather each morning");
@@ -195,6 +203,7 @@ test.describe("Routine setup in chat", () => {
 
   test("preserves an existing message and supports a custom task and time", async ({ page }) => {
     await openApp(page, "/?demo&bot=marlow");
+    await expandDetails(page, "More details");
     const input = page.locator("#composer-input");
     const create = page.getByRole("button", { name: "Create a routine", exact: true });
     await input.fill("Unfinished message");
@@ -215,6 +224,7 @@ test.describe("Routine setup in chat", () => {
     await other.press("Enter");
     await card.getByRole("radio", { name: "Weekdays" }).click();
     await card.getByRole("button", { name: "Done" }).click();
+    await expandDetails(page, "Routines");
     await expect(page.getByRole("button", { name: /Montréal team.*Weekdays/ })).toBeVisible();
   });
 });

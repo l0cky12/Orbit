@@ -30,11 +30,12 @@ const focusIn = (el: Element | null | undefined, selector: string) => el?.queryS
 function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
   const { key, currentTarget } = event;
   const active = document.activeElement;
-  if (key === "ArrowDown" || key === "ArrowUp") {
+  const horizontal = (key === "ArrowLeft" || key === "ArrowRight") && active?.matches("[data-effort]");
+  if (horizontal || key === "ArrowDown" || key === "ArrowUp") {
     const pane = active?.closest("[data-pane]") ?? currentTarget.querySelector('[data-pane="models"]');
     const stops = [...(pane?.querySelectorAll<HTMLElement>("[data-stop]:not(:disabled)") ?? [])];
     const at = stops.findIndex((stop) => stop === active || active?.closest(".picker-row")?.contains(stop));
-    const next = key === "ArrowDown" ? at + 1 : at - 1;
+    const next = key === "ArrowDown" || key === "ArrowRight" ? at + 1 : at - 1;
     if (next < 0 && pane?.querySelector("input")) focusIn(pane, "input");
     else stops.at(next % stops.length)?.focus();
     return true;

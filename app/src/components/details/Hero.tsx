@@ -11,8 +11,9 @@ function saveName(el: HTMLElement, bot: Bot) {
   if (name !== bot.name) core.updateBot({ botId: bot.id, patch: { name } });
 }
 
-function commitOnEnter(event: KeyboardEvent<HTMLElement>) {
-  if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+function finishEdit(event: KeyboardEvent<HTMLElement>, bot: Bot) {
+  if (event.nativeEvent.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
+  if (event.key === "Escape") event.currentTarget.textContent = bot.name;
   event.preventDefault();
   event.currentTarget.blur();
 }
@@ -43,6 +44,8 @@ export function Hero({ bot }: { bot: Bot }) {
       {/* The browser owns the text during an edit. React writes it only when the saved name changes. */}
       <h2
         ref={name}
+        title={bot.name}
+        dir="auto"
         className="hero-name"
         contentEditable="plaintext-only"
         suppressContentEditableWarning
@@ -50,7 +53,7 @@ export function Hero({ bot }: { bot: Bot }) {
         role="textbox"
         aria-label="Bot name"
         data-input="name"
-        onKeyDown={commitOnEnter}
+        onKeyDown={(event) => finishEdit(event, bot)}
         onBlur={(event) => saveName(event.currentTarget, bot)}
       >
         {bot.name}

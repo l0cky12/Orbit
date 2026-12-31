@@ -541,3 +541,10 @@ body:has(.pending-files) .toast { bottom: 154px; }
 }
 .youtube-card::before { flex: none; width: 2.7em; height: 2.7em; margin: 0; background-size: 62% auto; }
 .youtube-card small { display: block; opacity: .7; }
+
+.card.approval { --text: var(--nav-fg); --text-soft: var(--nav-dim); --text-faint: var(--nav-dim); --menu-separator: var(--nav-line); --menu-hover: var(--nav-hover); --accent: var(--nav-blue); color: var(--text); border: 1px solid var(--nav-line); background: var(--nav-bg); }
+.card.approval .app-icon,.card.approval .is-quiet { background: var(--nav-well); color: var(--nav-fg); }
+.card.approval .is-solid { background: var(--nav-blue); color: var(--nav-on); }
+.card.approval .link-button { color: var(--nav-blue); }
+.card.approval .pill:hover { filter: brightness(1.12); box-shadow: 0 0 0 1px var(--nav-dim); }
+.card.approval :focus-visible { outline-color: var(--nav-blue); }

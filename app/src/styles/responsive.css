@@ -5,9 +5,9 @@
   width: var(--details-width);
   max-width: 100%;
   box-shadow: var(--shadow-menu);
-  transition: transform var(--time-pane) var(--ease-out), visibility var(--time-pane);
+  transition: transform var(--time-pane) var(--ease-out);
 }
-.app.is-narrow:not(.has-details) .details { transform: translateX(100%); visibility: hidden; box-shadow: none; }
+.app.is-narrow:not(.has-details) .details { transition-property: transform, visibility; transform: translateX(100%); visibility: hidden; box-shadow: none; }
 
 .app.has-scrim .scrim { position: absolute; inset: 0; z-index: 5; display: block; border: 0; background: var(--backdrop); }
 

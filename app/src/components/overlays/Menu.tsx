@@ -15,8 +15,10 @@ const boxOf = (anchor: Anchor) =>
 function place(el: HTMLElement, anchor: Anchor, { side = "below", frame, lift, alignEnd = side === "end" }: Pick<MenuOptions, "side" | "frame" | "lift" | "alignEnd">) {
   const box = boxOf(anchor);
   const onElement = anchor instanceof Element;
+  const picker = el.classList.contains("picker-menu");
+  if (picker) el.style.maxWidth = Math.max(236, innerWidth - box.left - EDGE) + "px";
   const { offsetWidth: width, offsetHeight: height } = el;
-  const span = frame ? frame.getBoundingClientRect() : box;
+  const span = frame && !picker ? frame.getBoundingClientRect() : box;
   let left = alignEnd ? span.right - width : span.left;
   let top = box.bottom + (onElement ? 4 : 0);
   if (side === "right") {
@@ -59,7 +61,18 @@ export function Menu({ menu, level }: { menu: OpenMenu; level: number }) {
     place(el, anchor, menu);
     if (focus === "first") focusButton(el, 0);
     else if (focus !== "none") (el.querySelector("input") ?? el).focus({ preventScroll: true });
-  }, [menu, anchor, focus]);
+    if (className !== "picker-menu" || !(anchor instanceof HTMLElement)) return;
+    const reposition = () => place(el, anchor, menu);
+    const observer = new ResizeObserver(reposition);
+    observer.observe(anchor);
+    observer.observe(el);
+    if (menu.frame) observer.observe(menu.frame);
+    window.addEventListener("resize", reposition);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", reposition);
+    };
+  }, [menu, anchor, focus, className]);
 
   const actionAt = (target: EventTarget) => {
     const button = target instanceof Element ? target.closest<HTMLButtonElement>(".menu-item") : null;

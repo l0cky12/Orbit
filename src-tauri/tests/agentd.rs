@@ -766,6 +766,14 @@ async fn a_workspace_file_is_listed_previewed_saved_and_deleted() {
     let shown = serde_json::to_value(client.preview_library_file(path).await.unwrap()).unwrap();
     assert_eq!(shown, json!({ "file": listed["files"][0], "preview": { "kind": "text", "text": "# Answers", "truncated": false } }));
 
+    let pdf = "reports/q&a 1.pdf";
+    fs::write(workspace.join(pdf), b"%PDF-1.4").unwrap();
+    assert_eq!(client.library_document(pdf).await.unwrap(), b"%PDF-1.4");
+    assert!(client.library_document(path).await.is_err());
+    fs::File::create(workspace.join(pdf)).unwrap().set_len(5_000_001).unwrap();
+    assert!(client.library_document(pdf).await.is_err());
+    fs::remove_file(workspace.join(pdf)).unwrap();
+
     let first = client.save_library_file(path, &downloads).await.unwrap();
     fs::write(&first, "mine now").unwrap();
     let second = client.save_library_file(path, &downloads).await.unwrap();

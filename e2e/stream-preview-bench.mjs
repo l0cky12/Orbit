@@ -210,7 +210,7 @@ async function checkEvidence(page) {
   await page.locator(`#messages a.link-card[href="${b}"]`).waitFor({ state: "attached" });
   await assertRendered([b], [a, b]);
 
-  await page.locator('#sidebar [data-action="create-bot"]:visible').first().click();
+  await page.keyboard.press("Control+n");
   await page.locator('dialog[open] input[name="name"]').fill("Second chat");
   await page.locator('dialog[open] [type="submit"]').click();
   const second = await page.locator('#sidebar [data-bot]').filter({ hasText: "Second chat" }).first().getAttribute("data-bot");

@@ -311,3 +311,7 @@
   --chat-line: 20px;
   --option-height: 34px;
 }
+
+/* Shared navigation and approval colors */
+:root { --nav-bg: #101722; --nav-well: #1b2637; --nav-fg: #f5f8ff; --nav-dim: #a6b6ce; --nav-blue: #7ab2ff; --nav-on: #0e2242; --nav-line: #2b394e; --nav-active: #203b61; --nav-hover: #19273a; }
+:root[data-theme=light] { --nav-bg: #edf3fc; --nav-well: white; --nav-fg: #12243b; --nav-dim: #435875; --nav-blue: #175fba; --nav-on: white; --nav-line: #c4d2e6; --nav-active: #c8ddfa; --nav-hover: #dce8f7; }

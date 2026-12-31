@@ -47,10 +47,15 @@ function openBot(botId: string) {
   core.updateBot({ botId, patch: { unread: false } });
 }
 
+// Search and group expansion belong to the Bot, and expire with this window.
+const libraryViews = new Map<string, Pick<View, "query" | "filter" | "expandedGroups">>();
+
 function showBot(botId: string) {
   closeRoom();
   cancelDictation();
-  view.set({ ...freshChat, selected: botId });
+  const { selected, query, filter, expandedGroups } = view.get();
+  libraryViews.set(selected, { query, filter, expandedGroups });
+  view.set({ ...freshChat, ...libraryViews.get(botId), selected: botId });
   core.open(botId);
 }
 
@@ -140,6 +145,7 @@ export function startOver() {
     visits.clear();
     cancelDictation();
     team.set({ drafts: new Map(), outgoing: [] });
+    libraryViews.clear();
     view.set({ ...startView, ...freshChat, routineSetups: {}, replyTargets: {}, followUpAttempts: {}, desktopReports: {} });
     dropPending();
     core.open(startView.selected);
@@ -266,9 +272,14 @@ export function toggleSidebar() {
 export const closePanes = () => view.set({ drawer: null });
 
 export function openFind(query?: string) {
+  // The chat is inert behind the details drawer, so its find field could not take the focus.
+  if (isNarrow() && view.get().drawer === "details") flushSync(closePanes);
   const input = document.getElementById("find-input");
   if (query !== undefined) view.set({ find: { query, index: 0, moved: true } });
-  else if (input instanceof HTMLInputElement) input.select();
+  else if (input instanceof HTMLInputElement) {
+    input.focus();
+    input.select();
+  }
   else view.set({ find: { query: "", index: 0 } });
 }
 export function closeFind() {

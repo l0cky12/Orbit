@@ -164,6 +164,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         kokoro_installed,
         prepare_cleanup,
         prepare_kokoro,
+        library_document,
         library_video_thumbnail,
         list_dictionary,
         list_library_files,
@@ -518,6 +519,11 @@ client_commands! {
     review_draft_card(id: String, draft: Draft, revision: u64) -> Answer<DraftCard> => review_draft_card(&id, &draft, revision);
     send_draft_card(id: String, draft: Draft, revision: u64) -> Answer<DraftCard> => send_draft_card(&id, &draft, revision);
     discard_draft_card(id: String, revision: u64) -> Answer<DraftCard> => discard_draft_card(&id, revision);
+}
+
+#[tauri::command]
+async fn library_document(shell: State<'_, Shell>, path: String) -> Answer<Response> {
+    shell.client.library_document(&path).await.map(Response::new)
 }
 
 #[tauri::command]

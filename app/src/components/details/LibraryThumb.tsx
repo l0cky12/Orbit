@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { isNative, shell } from "../../native/bridge";
 import { Icon } from "../Icon";
 import { Picture } from "../Picture";
+import { documentPreview, hasThumbnail, isDocument, textThumbnail } from "./document-preview";
 import type { Row } from "./groups";
 
 interface Thumbnail {
@@ -24,7 +25,16 @@ async function thumbnail(path: string, type: string): Promise<Thumbnail> {
       ...(duration != null && { duration: timeLabel(duration) }),
     };
   }
+  if (isDocument(path)) {
+    const doc = await documentPreview(path, true);
+    const src = doc.kind === "page" ? doc.src : textThumbnail(type, doc.text);
+    return src ? { src } : {};
+  }
   const { file, preview } = await shell.previewLibraryFile(path);
+  if (preview.kind === "text") {
+    const src = textThumbnail(type, preview.text);
+    return src ? { src } : {};
+  }
   if (preview.kind !== "image") return {};
   const image = new Image();
   image.src = `data:${file.type};base64,${preview.data}`;
@@ -57,7 +67,7 @@ function drain() {
 export function useThumbnail({ path, type, modifiedAt, size }: Row) {
   const ref = useRef<HTMLButtonElement>(null);
   const [loaded, setLoaded] = useState<{ key: string; preview: Thumbnail }>();
-  const key = path && isNative && (type === "Image" || type === "Video") ? JSON.stringify([path, modifiedAt, size, type]) : null;
+  const key = path && isNative && hasThumbnail(type) ? JSON.stringify([path, modifiedAt, size, type]) : null;
   useEffect(() => {
     if (!key || !path || !ref.current) return;
     let active = true;
@@ -94,7 +104,7 @@ export function useThumbnail({ path, type, modifiedAt, size }: Row) {
 export function LibraryThumb({ item, src }: { item: Row; src: string | undefined }) {
   if (src || item.scene || item.type === "Video") {
     return (
-      <span className="library-media" aria-hidden="true">
+      <span className="library-media" data-kind={item.type} aria-hidden="true">
         {src ? <img src={src} alt="" /> : item.scene && <Picture scene={item.scene} />}
         {item.type === "Video" && <Icon name="play" size={19} />}
       </span>
@@ -104,7 +114,8 @@ export function LibraryThumb({ item, src }: { item: Row; src: string | undefined
   const label = (dot > 0 ? item.name.slice(dot + 1) : item.type).toUpperCase();
   return (
     <span className="library-doc" data-tone={item.tone} data-type={item.type} aria-hidden="true">
-      <span>{label.length <= 4 ? label : "FILE"}</span>
+      {item.type === "Audio" && <Icon name="voice" size={13} />}
+      <span>{label.slice(0, 5)}</span>
     </span>
   );
 }

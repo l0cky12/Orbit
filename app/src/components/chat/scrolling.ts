@@ -24,12 +24,20 @@ export function jumpBy(el: Element, top: number) {
   pinned = isNearEnd(el);
 }
 
+/** Native anchoring would add the previous transcript's offset. Find in chat needs it back once the messages are laid out. */
+function restore(el: HTMLElement, position: number) {
+  el.style.overflowAnchor = "none";
+  el.scrollTop = position;
+  requestAnimationFrame(() => requestAnimationFrame(() => { el.style.overflowAnchor = ""; }));
+}
+
 interface Shown {
   botId: string;
   items: readonly Item[];
   ready: boolean;
   status: Status | undefined;
   dockKey: string;
+  rememberPosition?: boolean;
 }
 
 const foldOf = (item: Item | undefined) => (item !== undefined && "expanded" in item ? item.expanded : undefined);
@@ -37,7 +45,10 @@ const foldOf = (item: Item | undefined) => (item !== undefined && "expanded" in 
 const onlyFoldsChanged = (before: readonly Item[], now: readonly Item[]) =>
   before !== now && before.length === now.length && now.every((item, i) => item === before[i] || foldOf(item) !== foldOf(before[i]));
 
-export function useScrolling({ botId, items, ready, status, dockKey }: Shown) {
+export function useScrolling({ botId, items, ready, status, dockKey, rememberPosition = false }: Shown) {
+  // A Bot switch replaces the transcript before layout effects run. Record the
+  // reading position while its own messages are still on screen.
+  const positions = useRef(new Map<string, number>());
   const last = useRef<Shown>(null);
 
   useLayoutEffect(() => {
@@ -46,8 +57,11 @@ export function useScrolling({ botId, items, ready, status, dockKey }: Shown) {
     const before = last.current;
     last.current = { botId, items, ready, status, dockKey };
     if (before?.botId !== botId || before.ready !== ready) {
-      pinned = true;
-      return toEnd(el, "instant");
+      const position = ready && rememberPosition ? positions.current.get(botId) : undefined;
+      pinned = position === undefined;
+      if (position === undefined) return toEnd(el, "instant");
+      restore(el, position);
+      return;
     }
     const known = new Set(before.items.map(({ id }) => id));
     const added = items.some(({ id }) => !known.has(id));
@@ -60,7 +74,7 @@ export function useScrolling({ botId, items, ready, status, dockKey }: Shown) {
       pinned = true;
       toEnd(el, "smooth");
     }
-  }, [botId, items, ready, status, dockKey]);
+  }, [botId, items, ready, status, dockKey, rememberPosition]);
 
   useEffect(() => {
     const el = scroller();
@@ -70,6 +84,11 @@ export function useScrolling({ botId, items, ready, status, dockKey }: Shown) {
       const isNear = isNearEnd(el);
       // On its way down to a new message the end is still far off. Only a scroll up leaves the end.
       if (isNear || el.scrollTop < top) pinned = isNear;
+      const chat = last.current;
+      if (rememberPosition && chat?.ready) {
+        if (isNear) positions.current.delete(chat.botId);
+        else if (!pinned) positions.current.set(chat.botId, el.scrollTop);
+      }
       top = el.scrollTop;
     };
     let frame: number | undefined;
@@ -91,5 +110,5 @@ export function useScrolling({ botId, items, ready, status, dockKey }: Shown) {
       resized.disconnect();
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
-  }, []);
+  }, [rememberPosition]);
 }

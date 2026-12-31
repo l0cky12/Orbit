@@ -70,7 +70,7 @@ const stored = (t, key) => t.evaluate(`localStorage.getItem(${js(key)})`);
 const beforeLoad = (t, source) => t.call("Page.addScriptToEvaluateOnNewDocument", { source });
 
 check("a new Bot keeps its look, its question and its place after a reload", async (t) => {
-  await t.act("create-bot");
+  await t.key("n", { ctrl: true });
   await fill(t, "name", "Beacon");
   await t.click(`${OPEN_DIALOG} [data-shape="gem"]`);
   await t.click(`${OPEN_DIALOG} [data-color="pink"]`);
@@ -99,6 +99,7 @@ check("a reload in the middle of a task ends it and the Bot still answers", asyn
   await reload(t);
   await t.gone(".status:not([hidden])");
   await t.gone("#messages .tool");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.see('.log-entry[data-entry="tool"]', "Stopped");
   await t.send("Hello there");
@@ -263,9 +264,13 @@ check("a new section and its Bots survive a reload", async (t) => {
   await t.gone(".roster-section");
 });
 const repeats = (t, choice) => t.click(`${OPEN_DIALOG} [name="repeat"][value="${choice}"]`);
-const editRoutine = (t, title) => t.mark(`[...document.querySelectorAll(".routine-text")].find((el) => el.innerText.includes(${js(title)}))`);
+const editRoutine = async (t, title) => {
+  await t.reveal(".routine-text");
+  await t.mark(`[...document.querySelectorAll(".routine-text")].find((el) => el.innerText.includes(${js(title)}))`);
+};
 check("routines that are added, edited and switched off survive a reload", async (t) => {
   await t.select_bot("quill");
+  await t.reveal('[data-action="add-routine"]');
   await t.act("add-routine");
   await fill(t, "title", "Reading list");
   await repeats(t, "advanced");
@@ -279,6 +284,7 @@ check("routines that are added, edited and switched off survive a reload", async
   const expected = [["Battery digest\nPaused", "false"], ["Reading list\nSundays at 10:00 AM", "true"]];
   equal(await t.evaluate(routines), expected, "routines");
   await reload(t);
+  await t.reveal(".routine-text");
   equal(await t.evaluate(routines), expected, "routines");
 });
 check("the schedule builder shows the next runs, and a routine opens on its own schedule", async (t) => {
@@ -295,6 +301,7 @@ check("the schedule builder shows the next runs, and a routine opens on its own 
   const writes = (text) => t.until(`document.querySelector(${js(`${OPEN_DIALOG} [name="when"]`)})?.value === ${js(text)}`);
   const day = (value) => t.click(`${OPEN_DIALOG} [name="day"][value="${value}"]`);
   await t.select_bot("quill");
+  await t.reveal('[data-action="add-routine"]');
   await t.act("add-routine");
   await fill(t, "title", "Water the plants");
   await shows("Runs on weekdays at 9:00 AM");
@@ -352,6 +359,7 @@ const outcomes = (t) => t.evaluate(`[...document.querySelectorAll(".run")].map((
 const untilOutcome = (t, outcome) => t.until(`document.querySelector(".run")?.dataset.outcome === "${outcome}"`, 6000);
 async function openRoutine(t) {
   await t.select_bot("pip");
+  await t.reveal('[data-action="open-routines"]');
   await t.act("open-routines");
 }
 check("a reload in the middle of a routine run stops it", async (t) => {
@@ -395,6 +403,7 @@ check("Stop in the chat ends the turn first and the routine run after it, and th
   await untilOutcome(t, "waiting_approval");
   await t.select_bot("pip");
   await t.send("run the tests");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.see(".log-entry", "Running");
   const click = (detail) => `document.querySelector('[data-action="stop"]').dispatchEvent(new MouseEvent("click", { bubbles: true, detail: ${detail} }))`;
@@ -406,7 +415,7 @@ check("Stop in the chat ends the turn first and the routine run after it, and th
   equal([await t.evaluate(press(false)), await t.evaluate(press(true))], [true, false], "a key press and its repeat reach Stop");
   await t.act("stop");
   await t.gone('[data-action="stop"]');
-  const top = await t.evaluate(`[...document.querySelectorAll(".log-entry")].slice(0, 4).map((el) => el.querySelector("small").innerText)`);
+  const top = await t.evaluate(`[...document.querySelectorAll(".log-card .log-entry")].slice(0, 4).map((el) => el.querySelector("small").innerText)`);
   equal(top, ["Stopped", "Stopped", "2s", "Stopped"], "the newest entries in the log");
 });
 check("Stop in the chat still ends the turn while a message is read aloud", async (t) => {
@@ -427,6 +436,7 @@ check("Stop in the chat still ends the turn while a message is read aloud", asyn
 check("an entry of the log in the drawer moves focus to its message", async (t) => {
   await t.select_bot("sprocket");
   await t.act("toggle-details");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.see(".log-entry", "Waiting for your approval");
   await t.evaluate(`document.querySelector('.log-entry[data-entry="approval"]').focus()`);
@@ -438,6 +448,7 @@ check("Stop in the chat withdraws a request that waits, and the log opens the ru
   await t.select_bot("sprocket");
   await t.see("#status", "Waiting for your approval");
   await t.act("stop");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.see(".log-entry", "Stopped");
   await t.gone('[data-action="stop"]');
@@ -451,6 +462,7 @@ check("Stop in the chat withdraws a request that waits, and the log opens the ru
   }
   await t.key("Escape");
   await dialogsGone(t);
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.evaluate(`document.querySelectorAll('.log-entry[data-entry="run"]')[1].click()`);
   await t.see(".dialog-routines", "History");
@@ -473,6 +485,7 @@ check("a blank section or routine name changes nothing", async (t) => {
   equal(await has(t, ".roster-section"), false, "new section");
   await t.select_bot("quill");
   const routines = `[...document.querySelectorAll(".routine")].map((el) => el.innerText.trim())`;
+  await t.reveal(".routine-text");
   const before = await t.evaluate(routines);
   const tryBlank = async () => {
     await fill(t, "title", "   ");
@@ -480,6 +493,7 @@ check("a blank section or routine name changes nothing", async (t) => {
     await t.see(`${OPEN_DIALOG} [role=alert]`, "Enter a routine title.");
     await cancel(t);
   };
+  await t.reveal('[data-action="add-routine"]');
   await t.act("add-routine");
   await tryBlank();
   equal(await t.evaluate(routines), before, "routines after a blank new one");
@@ -562,16 +576,16 @@ check("theme, accent, panes and the chosen tab survive a reload", async (t) => {
   equal(await t.evaluate(`document.documentElement.dataset.theme`), "light", "theme");
   equal(await t.evaluate(BUBBLE), color, "accent");
   await t.until(`document.getElementById("app").matches(".is-compact.has-details")`);
-  await t.until(`document.querySelector('[data-tab="library"]').ariaSelected === "true"`);
+  await t.until(`document.querySelector("#tab-library").ariaSelected === "true"`);
   await t.act("toggle-details");
   await reload(t);
   await t.until(`!document.getElementById("app").matches(".has-details")`);
 }, SAVED_THEME);
 check("Cozy is the first density, and Compact tightens messages and rows at once and after a reload", async (t) => {
-  equal(await spacing(t), { density: "cozy", turnGap: "16px", row: 48 }, "the first look");
+  equal(await spacing(t), { density: "cozy", turnGap: "16px", row: 42 }, "the first look");
   await t.key(",", { ctrl: true });
   await chooseCompactTeal(t);
-  const compact = { density: "compact", turnGap: "10px", row: 44 };
+  const compact = { density: "compact", turnGap: "10px", row: 38 };
   equal([await spacing(t), await t.evaluate(BUBBLE)], [compact, TEAL], "after choosing Compact and Teal");
   await reload(t);
   equal([await spacing(t), await t.evaluate(BUBBLE)], [compact, TEAL], "after a reload");
@@ -999,7 +1013,7 @@ const told = async (t) => {
       .map((el) => "live region: " + el.innerText),
   ]`);
 };
-const raiseUpdate = `document.querySelector('[data-action="open-update"]').click()`;
+const raiseUpdate = `Orbit.toast(${js(UPDATE)})`;
 const pressSettings = `document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true, bubbles: true }))`;
 check("a notice that a dialog covers at once is announced once", async (t) => {
   await record(t);
@@ -1057,10 +1071,12 @@ check("a held key announces its notice once and does not delay the next one", as
 });
 check("a notice that comes back after it is gone is announced again", async (t) => {
   await record(t);
-  await t.act("open-update");
+  await t.act("account-menu");
+  await t.pick("Updates");
   await seesToast(t, UPDATE);
   await t.until(`!document.querySelector(".toast")`, 4000);
-  await t.act("open-update");
+  await t.act("account-menu");
+  await t.pick("Updates");
   equal(await told(t), [UPDATE, UPDATE], "announcements");
 });
 check("a notice that arrives while a dialog closes is announced once", async (t) => {
@@ -1157,7 +1173,8 @@ check("going back to the sample announces nothing", async (t) => {
   equal(await told(t), [], "announcements");
 });
 check("a notice on the page stays in place when Settings replaces the palette", async (t) => {
-  await t.click('[data-action="open-update"]');
+  await t.act("account-menu");
+  await t.pick("Updates");
   await t.until(`getComputedStyle(document.querySelector(".toast")).opacity === "1"`);
   await t.key("k", { ctrl: true });
   await t.type("settings");
@@ -1250,6 +1267,7 @@ check("messages, Bots and routines can be made over plain HTTP from another comp
   await t.see(".msg", "Hello there");
   await createBot(t, "Beacon");
   await t.select_bot("quill");
+  await t.reveal('[data-action="add-routine"]');
   await t.act("add-routine");
   await fill(t, "title", "Morning check");
   await submit(t);
@@ -1361,7 +1379,7 @@ check("changing the Bot while its conversation loads shows the right messages", 
 }, SLOW);
 check("a new Bot does not wait for a conversation to load", async (t) => {
   await t.until(`document.querySelector(".msg")`);
-  await t.act("create-bot");
+  await t.key("n", { ctrl: true });
   await fill(t, "name", "Beacon");
   await submit(t);
   equal(await has(t, ".loading"), false, "loading state");
@@ -1414,7 +1432,7 @@ check("photo avatars survive creation, cancel, replacement and removal", async (
     return t.evaluate('document.querySelector(".create-face img").src');
   }
   const current = 'document.querySelector(\'#sidebar [aria-current="true"] .avatar img\')';
-  await t.act("create-bot");
+  await t.key("n", { ctrl: true });
   await fill(t, "name", "Photo");
   const first = await upload("red");
   if (!first.startsWith("data:image/jpeg;base64,") || first.length > 24000) throw new Error("Invalid thumbnail");
@@ -1467,6 +1485,7 @@ check("Manage saves the name and description without example switches", async (t
     if (again) await reload(t);
     await t.see("#sidebar", "Marla");
     await t.see(".hero-name", "Marla");
+    await t.reveal(".about");
     await t.see(".about", "Paints signs.");
     await t.act("manage");
     await cancel(t);
@@ -1549,6 +1568,7 @@ check("a running task stays out of chat and its steps open in the Activity log",
   await t.send("run the tests");
   await t.until(`document.querySelector("#status")?.innerText.includes("Working")`, 6000);
   await t.gone("#messages .tool, .log-entry");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   const row = '.log-entry[data-entry="tool"]';
   await t.see(row, "Running");
@@ -2111,7 +2131,61 @@ check("the picker fits a narrow window", async (t) => {
   equal(await t.evaluate(OUTSIDE), 0, "parts outside the window");
 }, { width: 380, height: 420 });
 
-const logRows = (t) => t.evaluate(`[...document.querySelectorAll(".log-entry")].map((el) => [el.dataset.entry, el.querySelector("small").innerText])`);
+check("the model picker stays over its trigger with both side panels closed", async (t) => {
+  await t.click("#identity");
+  await t.click("#sidebar-toggle");
+  await t.until('document.querySelector("#app.is-compact:not(.has-details)")');
+  await t.until('!document.querySelector("#app").getAnimations({ subtree: true }).some(a => a.transitionProperty === "width")');
+  await openPicker(t);
+  await t.until('Math.abs(document.querySelector(".picker-menu").getBoundingClientRect().left - document.querySelector(".picker-trigger").getBoundingClientRect().left) < 1');
+  equal(await t.evaluate(OUTSIDE), 0, "parts outside the window");
+  await t.key("Escape");
+  await t.until('document.activeElement.matches(".picker-trigger")');
+});
+
+check("the details tabs and Library keep each Bot's search separate", async (t) => {
+  await t.select_bot("sprocket");
+  await t.see(".pending", "Waiting for your approval");
+  await t.click("#tab-activity");
+  await t.key("ArrowRight");
+  await t.until('document.activeElement.id === "tab-library"');
+  await t.click("#library-search");
+  await t.type("tide");
+  await t.click("#tab-browser");
+  await t.key("ArrowLeft");
+  await t.until('document.querySelector("#library-search")?.value === "tide"');
+  await t.select_bot("quill");
+  await t.until('document.querySelector("#library-search")?.value === ""');
+  await t.select_bot("sprocket");
+  await t.until('document.querySelector("#library-search")?.value === "tide"');
+});
+
+check("a Bot keeps the draft and reading position through a trip to another Bot", async (t) => {
+  await t.select_bot("sprocket");
+  await t.click("#identity");
+  await t.click("#composer-input");
+  await t.type("Check the tide table");
+  await t.until('document.querySelector("#chat-scroll").scrollTop > 100');
+  await t.evaluate('document.querySelector("#chat-scroll").scrollTop = 70');
+  await t.wait(100);
+  await t.click("#identity");
+  await t.click("#tab-library");
+  await t.select_bot("quill");
+  await t.select_bot("sprocket");
+  await t.click('#details [data-action="toggle-details"]');
+  await t.wait(300);
+  equal(await composer(t), "Check the tide table", "draft after returning");
+  equal(await t.evaluate('document.querySelector("#chat-scroll").scrollTop'), 70, "reading position after returning");
+}, { width: 1440, height: 800 });
+
+check("phone details give the keyboard back to the Bot name", async (t) => {
+  await t.click("#identity");
+  await t.until('document.activeElement.id === "tab-activity" && document.querySelector("#chat").inert');
+  await t.key("Escape");
+  await t.until('document.activeElement.id === "identity" && document.querySelector("#details").inert');
+}, { width: 390, height: 844 });
+
+const logRows = (t) => t.evaluate(`[...document.querySelectorAll(".log-card .log-entry")].map((el) => [el.dataset.entry, el.querySelector("small").innerText])`);
 const logStatus = (t) => t.evaluate(`document.querySelector('.log-summary [role="status"]').innerText`);
 const kindChip = (kind) => `[data-action="activity-kind"][data-filter="${kind}"]`;
 const outcomeChip = (outcome) => `[data-action="activity-outcome"][data-filter="${outcome}"]`;
@@ -2120,6 +2194,7 @@ const searchesLog = (t) => t.until(`document.activeElement.matches('[data-input=
 
 check("the Activity log filters by kind and by approval outcome", async (t) => {
   await t.select_bot("sprocket");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   equal([await pressedChips(t), await logStatus(t), await has(t, outcomeChip("allowed"))], [["all"], "", false], "the log before a filter");
   for (const kind of ["tool", "run", "approval"]) {
@@ -2141,6 +2216,7 @@ check("the Activity log filters by kind and by approval outcome", async (t) => {
 
 check("the Activity log is searched and cleared, and a found tool opens its steps", async (t) => {
   await t.select_bot("pip");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   const all = await logRows(t);
   await t.click('[data-input="activity"]');
@@ -2167,11 +2243,12 @@ check("the Activity log is searched and cleared, and a found tool opens its step
   equal([await pressedChips(t), await logStatus(t), await logRows(t)], [["all"], "", all], "the log after Clear filters");
 
   await t.select_bot("quill");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.click('[data-input="activity"]');
   await t.type("3 reports");
   await t.see('.log-summary [role="status"]', "Showing 1 entry");
-  await t.click(".log-entry");
+  await t.click(".log-card .log-entry");
   await t.see(".log .steps", "Opened Harbor Cell field study.pdf");
   await t.until(`document.activeElement.matches(".log-entry") && document.activeElement.ariaExpanded === "true"`);
 });
@@ -2181,15 +2258,16 @@ check("the Activity log keeps the keyboard when the opened entry leaves the list
   await t.act("run-routine");
   await untilOutcome(t, "waiting_approval");
   await t.key("Escape");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.click(kindChip("approval"));
   await t.click(outcomeChip("waiting"));
   await t.see('.log-summary [role="status"]', "Showing 1 entry");
-  await t.click(".log-entry");
+  await t.click(".log-card .log-entry");
   await t.until(`document.querySelector(".run")`);
   await t.key("Escape");
   await t.until(`document.activeElement.matches(".log-entry")`);
-  await t.click(".log-entry");
+  await t.click(".log-card .log-entry");
   await t.click(`${OPEN_DIALOG} [data-action="approval-allow"]`);
   await untilOutcome(t, "completed");
   await t.key("Escape");
@@ -2199,6 +2277,7 @@ check("the Activity log keeps the keyboard when the opened entry leaves the list
 
 check("the Activity log of a Bot that did nothing says so and has no filters", async (t) => {
   await t.select_bot("juno");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.see(".log-none", "No activity yet");
   equal([await has(t, '[data-input="activity"]'), await has(t, ".log-filters")], [false, false], "a search field and filters");
@@ -2892,9 +2971,10 @@ check("MCP calls stay in Activity and a sent message leaves one receipt, live an
     equal(await t.evaluate(`document.querySelectorAll("#messages .tool, .msg-handoff button").length`), 0, mode);
     equal(await t.evaluate(`document.querySelector('[data-key="t6"]').dataset.gap`), "tight", mode);
   }
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.see(".log-entry", "mcp__tailscale__status");
-  await t.mark(`[...document.querySelectorAll(".log-entry")].find((row) => row.innerText.includes("mcp__"))`);
+  await t.mark(`[...document.querySelectorAll(".log-card .log-entry")].find((row) => row.innerText.includes("mcp__"))`);
   await t.see(".log .steps", "internal network details");
   await t.gone("#messages .tool");
 });
@@ -2941,8 +3021,9 @@ function longHistory() {
 check("a filter on the desktop reads older runs before it says that nothing matches", async (t) => {
   await openUsedDesktop(t, longHistory);
   await t.click('#sidebar [data-bot="pip"]');
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
-  await t.until(`document.querySelectorAll(".log-entry").length === 6`);
+  await t.until(`document.querySelectorAll(".log-card .log-entry").length === 6`);
   await t.until("runReads.length === 6");
   await t.evaluate("answerRuns()");
   await t.until("runReads.length === 8");
@@ -2957,7 +3038,7 @@ check("a filter on the desktop reads older runs before it says that nothing matc
   await t.act("activity-more");
   await t.see('.log-summary [role="status"]', "Showing 12 entries");
   await t.act("activity-clear");
-  await t.until(`document.querySelectorAll(".log-entry").length === 6`);
+  await t.until(`document.querySelectorAll(".log-card .log-entry").length === 6`);
   equal(await t.evaluate("runReads.length"), 8, "runs read for the newest entries");
   await t.click(kindChip("approval"));
   await t.click(outcomeChip("allowed"));
@@ -3016,6 +3097,7 @@ const runRows = (t) => t.evaluate(`[...document.querySelectorAll(".run")].map((e
 async function openTimeline(t) {
   await openUsedDesktop(t, routineTimeline);
   await t.click('#sidebar [data-bot="pip"]');
+  await t.reveal('[data-action="open-routines"]');
   await t.act("open-routines");
   await t.until(`document.querySelectorAll(".run").length > 0`);
 }
@@ -3070,13 +3152,15 @@ check("the Activity log says when it cannot read activity", async (t) => {
   const away = { state: "unavailable", reason: "agentd stopped." };
   await openUsedDesktop(t, agentdSwitch, longHistory, pipChat);
   await t.click('#sidebar [data-bot="marlow"]');
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.see(".log-none", "No activity yet");
   await t.evaluate(`setAgentd(${js(away)})`);
   await t.see(".log-none", "Skydocked is not connected");
   await t.click('#sidebar [data-bot="pip"]');
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
-  await t.until(`document.querySelectorAll(".log-entry").length === 6`);
+  await t.until(`document.querySelectorAll(".log-card .log-entry").length === 6`);
   await t.click(kindChip("approval"));
   await t.see('.log-summary [role="status"]', "Skydocked is not connected, so some activity is missing");
   await t.click(kindChip("run"));
@@ -3537,6 +3621,15 @@ async function openWorkspaceLibrary(t) {
   await t.see('.library [role="alert"]', "Skydocked cannot reach agentd");
 }
 const libraryRows = `[...document.querySelectorAll(".library-open")].map((row) => row.dataset.name).join()`;
+
+check("the desktop Library draws text thumbnails and labels unsupported files", async (t) => {
+  await openWorkspaceLibrary(t);
+  await t.evaluate(`workspace.files = ["Page.html", "Costs.csv", "Values.json", "Backup.bin"].map(path =>
+    ({ path, type: "application/octet-stream", size: 120, modifiedAt: "2026-01-01T12:00:00Z" }))`);
+  await t.act("library-retry");
+  await t.until(`["HTML", "CSV", "JSON"].every(type => document.querySelector('.library-media[data-kind="' + type + '"] img')?.naturalWidth > 0)`);
+  await t.see('[data-name="Backup.bin"] .library-doc', "BIN");
+});
 
 check("the desktop Library shows image and video thumbnails and reuses only unchanged previews", async (t) => {
   await openWorkspaceLibrary(t);
@@ -4765,6 +4858,7 @@ check("Debug mode turns on without a restart, and goes back when it cannot be sa
 async function openComputerView(t, report, agentd) {
   await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(agentd)});`);
   await t.open(installed);
+  await t.reveal('[data-action="open-computer"]');
   await t.act("open-computer");
 }
 check("the computer view shows this computer and a running agentd, and Refresh checks again", async (t) => {
@@ -4803,6 +4897,7 @@ check("the computer view says when agentd is stopped, and when diagnostics fail"
 });
 check("the computer view in the browser preview says that live status needs the desktop app", async (t) => {
   await reload(t);
+  await t.reveal('[data-action="open-computer"]');
   await t.act("open-computer");
   await t.see(COMPUTER, "Live status needs the desktop app");
   equal(await has(t, `${COMPUTER} [data-action="refresh-computer"], ${COMPUTER} [data-action="copy-diagnostics"]`), false, "live actions in the preview");
@@ -5508,12 +5603,15 @@ check("voice models install, cancel, retry and are removed, and a Bot that loses
   await t.until('document.body.innerText.includes("Ready in")');
   equal(await t.evaluate("voice.spokenLocally.voice"), "kristin", "the first voice of the model in use");
   await closeSettings(t);
+  await t.reveal('[data-action="voice-menu"]');
   await t.act("voice-menu");
   await pickCard(t, "kitten/Luna");
   await chosenCard(t, "kitten/Luna");
   await t.key("Escape");
   await t.see('[data-action="voice-menu"]', "Luna");
   await t.open(installed);
+  await t.until(`document.querySelector('[data-action="voice-menu"]')`);
+  await t.reveal('[data-action="voice-menu"]');
   await t.see('[data-action="voice-menu"]', "Luna");
   await readReply(t, "Nice to meet you.");
   await t.until("voice.spokenLocally");
@@ -5541,6 +5639,7 @@ check("Conversation shows only the nine local picks and keeps Paradee Puck disti
   await t.evaluate(`for (const pack of ["kokoro", "paradee", "pico", "northern", "supertonic"]) localStorage.setItem("pack:" + pack, "installed");
     window.dispatchEvent(new Event("focus"))`);
   await closeSettings(t);
+  await t.reveal('[data-action="voice-menu"]');
   await t.act("voice-menu");
   await t.until('document.querySelectorAll(".voice-card").length === 33');
   await t.evaluate('[...document.querySelectorAll(".voice-filters button")].find(b => b.textContent === "Conversation").click()');
@@ -5568,6 +5667,7 @@ check("a sample plays without a choice, one at a time, and Tab reaches one card 
   await useSpokenWords(t);
   await t.evaluate(`localStorage.setItem("pack:kokoro", "installed"); window.dispatchEvent(new Event("focus"))`);
   await closeSettings(t);
+  await t.reveal('[data-action="voice-menu"]');
   await t.act("voice-menu");
   await t.until(`document.querySelectorAll(".voice-card").length === 26`);
   equal(await t.evaluate("document.activeElement.type"), "range", "focus when the picker opens");
@@ -5606,6 +5706,7 @@ check("the voices of xAI are there when only a named default account has a key",
   await useSpokenWords(t);
   await beforeLoad(t, `(${xaiAccount})();`);
   await t.open(installed);
+  await t.reveal('[data-action="voice-menu"]');
   await t.act("voice-menu");
   await pickCard(t, "xai/rex");
   await chosenCard(t, "xai/rex");
@@ -5616,6 +5717,7 @@ check("a hosted voice gets the text of the reply only, and says why it fails", a
   await saveVoiceKey(t, "xai");
   await seesToast(t, "Saved the xAI Grok key");
   await closeSettings(t);
+  await t.reveal('[data-action="voice-menu"]');
   await t.act("voice-menu");
   await pickCard(t, "xai/rex");
   await t.key("Escape");
@@ -6103,10 +6205,10 @@ check("focus moves to the toggle when the control that has it leaves the sidebar
   await pressB(t, 2);
   await t.until(sidebarWidth(88));
   equal(await t.evaluate(focused), "sidebar-toggle", "focus after a collapse from Search");
-  await focus('#sidebar .only-compact [data-action="create-bot"]');
+  await focus('#sidebar .only-compact[data-action="open-palette"]');
   await pressB(t, 2);
   await t.until(sidebarWidth(280));
-  equal(await t.evaluate(focused), "sidebar-toggle", "focus after an expansion from Create Bot");
+  equal(await t.evaluate(focused), "sidebar-toggle", "focus after an expansion from Search");
   await t.resize(800, 912);
   await t.until(sidebarWidth(88));
   await pressB(t, 2);

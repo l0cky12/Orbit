@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openApp } from "./helpers";
+import { expandDetails, openApp } from "./helpers";
 
 const link = "https://meet.google.com/abc-defg-hij";
 const startedAt = "2026-02-12T12:00:00Z";
@@ -212,6 +212,7 @@ test("the existing calendar suggestion opens Meet without sending a chat message
   const { panel } = await setup(page);
   const details = page.locator("#identity");
   if ((await details.getAttribute("aria-expanded")) === "false") await details.click();
+  await expandDetails(page, "More details");
   await page.getByRole("button", { name: "Add to meeting" }).click();
   await expect(panel).toBeVisible();
   await expect(page.locator("#messages")).not.toContainText("Add to meeting");
