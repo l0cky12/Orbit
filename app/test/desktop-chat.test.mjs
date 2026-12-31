@@ -300,6 +300,7 @@ test("a Windows follow-up preserves browser scope, never relaunches, and repeats
   Object.defineProperty(navigator, "userAgent", { value: "Windows NT 10.0", configurable: true });
   submit("Open Google in Helium and search for trees");
   await settled();
+  assert.equal(chat.previewsDesktop(botId, "Scroll down"), true);
   const initial = calls.at(-1).chat;
   assert.ok(initial.browser.url);
   submit("Scroll down");
@@ -329,6 +330,7 @@ test("a link or an expired task cannot give a follow-up desktop access", async (
   const now = Date.now;
   try {
     Date.now = () => now() + 121_000;
+    assert.equal(chat.previewsDesktop(botId, "Click the second one"), false);
     assert.equal(submit("Click the second one"), false);
     await settled();
     assert.equal(calls.length, before + 1);

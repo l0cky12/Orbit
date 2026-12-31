@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
-import { cancelDesktopMode, decision, desktopChat, leaveDesktopChat, offerDesktop } from "../../ui/desktop-chat";
-import { desktopRoute } from "../../core/desktop-intent";
+import { cancelDesktopMode, decision, desktopChat, leaveDesktopChat, offerDesktop, previewsDesktop } from "../../ui/desktop-chat";
 import type { Bot } from "../../core/types";
 import { QUESTIONS } from "../../core/interview";
 import { cloudNameOf } from "../../core/voice/config";
@@ -50,7 +49,7 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
   useEffect(() => () => leaveDesktopChat(bot.id), [bot.id]);
   useEffect(() => { if (setup) cancelDesktopMode(bot.id); }, [setup, bot.id]);
   const automatic = isNative && !armed && mode === "idle" && !setup && !files.length && !bot.shared
-    && desktopRoute(draft).kind === "desktop";
+    && previewsDesktop(bot.id, draft);
   const followUps = useChatFollowUps(bot, draft);
   const showSend = mode === "idle" && (alwaysShowSend || draft.trim().length > 0 || files.length > 0);
   const canSend = !followUps.isRetry || !followUps.busy;

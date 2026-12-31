@@ -91,6 +91,15 @@ chatChange.subscribe(() => {
   if (recent && changingChat(recent.botId)) recent = undefined;
 });
 
+function recentTask(botId: string) {
+  return recent?.botId === botId && recent.until > Date.now()
+    && recent.after === itemsOf(botId).at(-1)?.id ? recent : undefined;
+}
+
+export function previewsDesktop(botId: string, text: string) {
+  return continuation(text) ? Boolean(recentTask(botId)) : desktopRoute(text).kind === "desktop";
+}
+
 // Called before attachments, quotes and agent-generated content can be spliced into a draft.
 export function offerDesktop(bot: Bot, text: string) {
   if (!isNative || !isMainWindow || isInterviewing(bot.id)) return false;
@@ -108,8 +117,7 @@ export function offerDesktop(bot: Bot, text: string) {
   if (!text.trim()) return false;
   const epoch = ++generation;
   const follow = armed ? null : continuation(text);
-  const previous = follow && recent?.botId === botId && recent.until > Date.now()
-    && recent.after === itemsOf(botId).at(-1)?.id ? recent : undefined;
+  const previous = follow ? recentTask(botId) : undefined;
   recent = undefined;
   if (follow && !previous && /computer use|on my computer/i.test(text)) {
     toast("What should I do on your computer? Describe the task and the app.");
