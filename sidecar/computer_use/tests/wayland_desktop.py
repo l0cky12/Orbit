@@ -142,7 +142,8 @@ def exercise(person, picture=None):
             send(action=dict(kind="type", text="z" * 250))
             assert not select.select([session.stdout], [], [], 1)[0], "It stopped before the person did anything"
             person("move")
-            assert "you used the mouse" in receive("finished")
+            message = receive("finished")
+            assert "you used the mouse" in message, message
             assert session.wait(timeout=10) == 0
             person("x")
             person("ctrl+s")

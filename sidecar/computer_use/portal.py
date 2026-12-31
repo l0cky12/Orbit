@@ -23,14 +23,21 @@ BUS, PATH = "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop"
 PORTAL = "org.freedesktop.portal."
 APP_ID = "io.github.l0cky12.Orbit"
 KEYBOARD, POINTER, MONITOR, CURSOR_IN_PICTURE = 1, 2, 1, 2
+# How to undo the orientation that a desktop attaches to its frames.
+TURNS = {"rotate-90": Image.ROTATE_270, "rotate-180": Image.ROTATE_180, "rotate-270": Image.ROTATE_90,
+         "flip-rotate-0": Image.FLIP_LEFT_RIGHT, "flip-rotate-90": Image.TRANSVERSE,
+         "flip-rotate-180": Image.FLIP_TOP_BOTTOM, "flip-rotate-270": Image.TRANSPOSE}
 ANSWER_S = 120.0  # how long the person may take with a permission dialog
 
 
 class Session:
     """The D-Bus side: one portal session with its requests and signals."""
 
-    def __init__(self) -> None:
+    def __init__(self, tick: Callable[[], None] = lambda: None) -> None:
+        """`tick` runs while a dialog is open."""
         from gi.repository import Gio, GLib
+
+        self.tick = tick
 
         self.Gio, self.GLib = Gio, GLib
         self.closed = False
@@ -76,6 +83,7 @@ class Session:
                 if time.monotonic() > deadline:
                     raise WaylandUnsupported("The desktop's permission dialog was not answered.")
                 self.pump()
+                self.tick()
                 time.sleep(0.01)
         finally:
             self.bus.signal_unsubscribe(subscription)
@@ -89,8 +97,8 @@ class Session:
 class RemoteDesktop:
     """A portal session that may see every shared monitor and send input."""
 
-    def __init__(self) -> None:
-        self.session = s = Session()
+    def __init__(self, session: Session) -> None:
+        self.session = s = session
         text = lambda value: s.GLib.Variant("s", value)  # noqa: E731
         number = lambda value: s.GLib.Variant("u", value)  # noqa: E731
         self.handle = s.request("RemoteDesktop", "CreateSession", "(a{sv})",
@@ -190,6 +198,10 @@ class Capturer:
                 image = Image.frombytes("RGB", (w, h), bytes(data.data), "raw", "RGB", (w * 3 + 3) & ~3, 1)
             finally:
                 buffer.unmap(data)
+            tags = pipe.get_by_name("out").get_static_pad("sink").get_sticky_event(self.Gst.EventType.TAG, 0)
+            turn = TURNS.get(tags.parse_tag().get_string("image-orientation")[1]) if tags else None
+            if turn is not None:
+                image = image.transpose(turn)
             self.last[output.wl] = image if image.size == (output.w, output.h) else image.resize((output.w, output.h))
         elif first:
             raise WaylandError("The desktop shared a screen but sent no picture.")
@@ -236,8 +248,14 @@ class Keyboard:
         self.remote, self.sleep, self.tick, self.typeable = remote, sleep, tick, typeable
         self.down: list[int] = []
 
+    # COSMIC does not apply a modifier that is sent as a symbol.
+    MODIFIERS = {0xFFE3: 29, 0xFFE1: 42, 0xFFE9: 56, 0xFFEB: 125}
+
     def _key(self, sym: int, down: bool) -> None:
-        self.remote.notify("NotifyKeyboardKeysym", "iu", sym, int(down))
+        if sym in self.MODIFIERS:
+            self.remote.notify("NotifyKeyboardKeycode", "iu", self.MODIFIERS[sym], int(down))
+        else:
+            self.remote.notify("NotifyKeyboardKeysym", "iu", sym, int(down))
         self.down.append(sym) if down else self.down.remove(sym)
 
     def warm_up(self) -> None:
@@ -370,7 +388,8 @@ class KWinWindows:
     def guard_input(self, x=None, y=None) -> None:
         for (window, app), title in self._all().items() if x is not None else ():
             info = self.session.call("org.kde.KWin", "getWindowInfo", "(s)", window[2:], bus="org.kde.KWin", path="/KWin")[0]
-            if protected(info.get("pid"), app, title) and not info.get("minimized") \
+            # Our own border and pill are in the list too. They let clicks through or only offer to stop.
+            if info.get("pid") != os.getpid() and protected(info.get("pid"), app, title) and not info.get("minimized") \
                     and info["x"] <= x < info["x"] + info["width"] and info["y"] <= y < info["y"] + info["height"]:
                 raise WaylandError("Skydocked cannot send input to its own windows.")
 
@@ -434,8 +453,10 @@ def window_list(conn, session: Session):
         return None  # GNOME keeps its list private. The bot can still click its way to another window.
 
 
-def layout_has_key() -> Callable[[str], bool]:
-    """Whether the person's keyboard layout can produce a character."""
+def typeable(idle) -> Callable[[str], bool]:
+    """Whether the desktop can type a character. GNOME only types what the person's keyboard layout has."""
+    if not isinstance(idle, MutterIdle):
+        return lambda char: True
     from gi.repository import Gdk
 
     keymap = Gdk.Keymap.get_for_display(Gdk.Display.get_default())

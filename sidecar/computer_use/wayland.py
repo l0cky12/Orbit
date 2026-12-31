@@ -65,6 +65,7 @@ DRIFT_TOLERANCE = 4.0  # px of movement we did not make that counts as a human
 KEEP_STOP_S = 1.0  # how often to check that the stop shortcut is still bound
 FOCUS_S = 1.0  # how long a compositor may take to bring a window to the front
 LATE_S = 0.05  # the desktop goes quiet at most this much late if only the bot was active
+BUSY_S = 3.0  # a desktop that stays busy this long counts as used by the person
 GRACE_S = 0.03  # input arriving this soon after our last event is treated as ours
 
 
@@ -119,6 +120,8 @@ class Wayland:
         self.touch_stops = False  # Set for a hands-free session once the person has let go.
         self._keep_at = 0.0
         self._alone_s = 0.0
+        self._person_seen = False
+        self._ours_silent = False  # COSMIC only counts our clicks as activity, so while we type it is the person's.
 
         self.conn = Connection(opts.socket_path)
         try:
@@ -160,20 +163,23 @@ class Wayland:
 
     def _setup_portal(self, opts: WaylandOptions) -> None:
         """GNOME, KDE Plasma and COSMIC keep the wlroots protocols to themselves and offer portals instead."""
-        remote = portal.RemoteDesktop()
-        self._parts.append(remote)
-        self._portal = session = remote.session
-        self._ipc = portal.window_list(self.conn, session)
-        self._capturer = portal.Capturer(remote)
-        self._parts.append(self._capturer)
+        session = portal.Session(self._look)
         seat = self.conn.bind("wl_seat", max_version=7)
         self._idle = portal.idle_watcher(self.conn, seat, session, opts.idle_timeout_ms, self._on_resumed)
         self._parts.append(self._idle)
+        remote = portal.RemoteDesktop(session)
+        # Answering the dialog took the person a click or a key.
+        self._person_seen, self._pause = self._pause, False
+        self._parts.append(remote)
+        self._portal = session
+        self._ipc = portal.window_list(self.conn, session)
+        self._capturer = portal.Capturer(remote)
+        self._parts.append(self._capturer)
         self._pointer = Pointer(self.conn, seat, self._sleep, self._tick,
                                 portal.PointerDevice(remote, self._capturer.layout()))
         self._pointer.on_moved = self._after_move
         self._pointer.before_press = self._before_press
-        self._keyboard = portal.Keyboard(remote, self._sleep, self._tick, portal.layout_has_key())
+        self._keyboard = portal.Keyboard(remote, self._sleep, self._tick, portal.typeable(self._idle))
         self._parts += [self._pointer, self._keyboard]
         self._acting = True
         self._keyboard.warm_up()
@@ -198,28 +204,41 @@ class Wayland:
         self._wait_until(lambda: self._idle.idle, opts.idle_timeout_ms / 1000 + 0.2)
         if stopper.touch:
             self._prove_touch()
-        self._pause = False  # Late echoes of our own checks.
+        self._pause = False
 
     def _prove_touch(self) -> None:
         """Without a stop shortcut, noticing the person is the stop. Check it with a motion of our own."""
         if not self._idle.input_only:
             raise WaylandUnsupported(f"{NOT_HERE} (It can miss your input while a video plays.)")
-        waits = []
-        for _ in range(3):
-            self._wait_until(lambda: self._idle.idle, 5.0)
-            self._acting = True
-            for _ in range(16):  # As many requests as a burst of typing.
-                self._pointer.dev.motion(now_ms(), 0.0, 0.0)
+        def wiggle():  # As many requests as a burst of typing. The pointer ends where it was.
+            for step in range(16):
+                self._pointer.dev.motion(now_ms(), 1.0 if step % 2 else -1.0, 0.0)
                 self._pointer.dev.frame()
-            noticed = self._wait_until(lambda: not self._idle.idle, 1.0)
-            start = time.monotonic()
-            self._wait_until(lambda: self._idle.idle, 1.0)
-            waits.append(time.monotonic() - start)
-            self._acting = False
-            if not noticed:
+
+        def tap():
+            for _ in range(4):
+                self._keyboard.chord([resolve_key("Control")])
+
+        waits = []
+        self._pause = False  # Echoes of our own first keys.
+        for burst in (wiggle, tap):
+            for _ in range(3):
+                self._wait_until(lambda: self._idle.idle, 5.0)
+                self._acting = True
+                burst()
+                noticed = self._wait_until(lambda: not self._idle.idle, 0.5)
+                if noticed:
+                    waits.append(self._quiet_after(1.0)[1])
+                self._acting = False
+                if not noticed:
+                    break
+        if not waits:
+            if not self._person_seen:
                 raise WaylandUnsupported("This desktop does not report input, so nothing could stop Computer Use.")
+            self._ours_silent = True
+            waits = [self._opts.idle_timeout_ms / 1000]
         # How soon quiet returns after our own input. A slow computer needs more time.
-        self._alone_s = max(waits) + LATE_S
+        self._alone_s = max(*waits, self._opts.idle_timeout_ms / 1000) + LATE_S
         self._grace_until = time.monotonic() + GRACE_S
 
     @property
@@ -327,7 +346,7 @@ class Wayland:
 
     def _on_resumed(self) -> None:
         # Input after the desktop had gone quiet, outside our own bursts: a person.
-        if not self._acting and time.monotonic() >= self._grace_until:
+        if self._ours_silent and self._typing or not self._acting and time.monotonic() >= self._grace_until:
             self._latch_pause("keyboard or mouse used by someone else")
 
     def _lost(self, err: Exception) -> None:
@@ -376,6 +395,11 @@ class Wayland:
                 return
             self.conn.dispatch(min(left, 0.02))
 
+    def _look(self) -> None:
+        """Let the idle watcher notice the person."""
+        self.conn.dispatch(0)
+        self._idle.idle
+
     def _wait_until(self, check, limit: float) -> bool:
         return self.conn.wait_until(check, limit, self._idle.poll_s)
 
@@ -389,10 +413,24 @@ class Wayland:
     def _wait_idle_alone(self) -> bool:
         """Wait for quiet after our own input. Where touching is the stop, quiet that comes late means that
         the person was active too, because their input and ours look the same."""
-        start = time.monotonic()
-        quiet = self._wait_idle(self._opts.idle_timeout_ms / 1000 + self._opts.settle_slack_s)
-        late = time.monotonic() - start > self._alone_s
-        return quiet and not (self._stopper.touch and late)
+        limit = self._opts.idle_timeout_ms / 1000 + self._opts.settle_slack_s
+        if not self._stopper.touch:
+            return self._wait_idle(limit)
+        quiet, waited = self._quiet_after(limit)
+        return quiet and waited <= self._alone_s
+
+    def _quiet_after(self, limit: float) -> tuple[bool, float]:
+        """Whether the desktop went quiet, and how long that took. A compositor that is drawing handles
+        input late. Its answers are late too, so that time is left out."""
+        start, busy = time.monotonic(), 0.0
+        while True:
+            asked = time.monotonic()
+            self.conn.roundtrip()
+            busy += max(0.0, time.monotonic() - asked - 0.005)
+            quiet = self._wait_idle(0.01)
+            waited = time.monotonic() - start - busy
+            if quiet or waited > limit or waited + busy > BUSY_S or self._stop or self._pause:
+                return quiet, waited
 
     def _ready(self) -> None:
         """Pre-flight: a working stop shortcut, no stop, no pause, and the desktop is quiet."""
