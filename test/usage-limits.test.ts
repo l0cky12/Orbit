@@ -54,12 +54,13 @@ async function paidServer(rule: Rule = () => ({ text: 'paid' })) {
 }
 
 /** Behaves as Ollama 0.40 does: it refuses a prompt that is larger than the context, when the request forbids it to cut one. */
-async function ollama(rule: Rule = () => ({ text: 'local' }), { promptTokens: tokens = 50, contextLength = 40_960, remote = false }: { promptTokens?: number | ((asked: Asked) => number); contextLength?: number; remote?: boolean } = {}) {
+async function ollama(rule: Rule = () => ({ text: 'local' }), { promptTokens: tokens = 50, contextLength = 40_960, remote = false, isRefused = false }: { promptTokens?: number | ((asked: Asked) => number); contextLength?: number; remote?: boolean; isRefused?: boolean } = {}) {
   const requests: Asked[] = [];
   const url = await serve((path, asked) => {
     if (path === '/api/tags') return { text: JSON.stringify({ models: [{ name: 'small:4b', capabilities: ['completion', 'tools'] }, { name: 'mute:1b', capabilities: ['completion'] }, { name: 'big:120b-cloud', capabilities: ['completion', 'tools'] }] }) };
     if (path === '/api/show') return { text: JSON.stringify({ capabilities: ['completion', 'tools'], ...(remote && { remote_host: 'https://ollama.com' }), model_info: { 'general.architecture': 'small', 'small.context_length': contextLength } }) };
     requests.push(asked);
+    if (isRefused) return { status: 401, text: JSON.stringify({ error: 'unauthorized' }) };
     if (path === '/v1/chat/completions') return compatible(rule(asked), `local_${requests.length}`);
     const promptTokens = typeof tokens === 'number' ? tokens : tokens(asked);
     const isFull = promptTokens + 100 > (asked.options?.num_ctx ?? 0);
@@ -163,6 +164,18 @@ describe.concurrent('weekly limits', () => {
     await Pip!.send('one');
     expect((await Pip!.send('two')).lastTurn).toMatchObject({ status: 'failed', reason: 'This Bot reached its weekly limit of 100 tokens. Raise it, or choose a local model to go on with, in Settings > Usage.' });
     expect([paid.requests.length, local.requests.length]).toEqual([1, 0]);
+  });
+
+  it('does not blame the account of the Bot when the local model refuses', async ({ expect }) => {
+    const local = await ollama(undefined, { isRefused: true });
+    const { api } = await startInProcess(homeWith(await paidServer(), local), null);
+    const { Pip } = await enlist(api, 'Pip');
+    await useLocal(api);
+    await limit(api, 'bot', 'bot-pip', 100);
+    await Pip!.send('one');
+    expect((await Pip!.send('two')).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('weekly limit is used up') });
+    expect(local.requests).toHaveLength(1);
+    expect((await Pip!.events()).at(-1)).not.toHaveProperty('access');
   });
 
   it('stops when Ollama is closed, or when the model turns out to run in the cloud', async ({ expect }) => {

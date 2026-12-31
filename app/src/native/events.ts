@@ -407,7 +407,8 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
       }
       case "turn_ended":
         if (event.status !== "completed") {
-          items.push({ id: `end${event.seq}`, kind: "note", label: endLabel(event) });
+          const failed = event.turnId ?? turnId;
+          items.push({ id: `end${event.seq}`, kind: "note", label: endLabel(event), ...(event.access && { failure: { access: event.access, turnId: failed, at } }) });
         }
         active.delete(event.turnId ?? turnId ?? "");
         turnId = null;

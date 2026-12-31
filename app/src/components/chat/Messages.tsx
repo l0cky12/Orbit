@@ -27,6 +27,7 @@ import { openMessageMenu, openReactMenu, replyTo } from "./menus";
 import { VaultFormCard } from "../cards/vault-form/VaultFormCard";
 import { useComments } from "../reminders/Reminders";
 import { CallLine } from "./CallLine";
+import { AccessCard } from "./AccessCard";
 import { SharedLine } from "./SharedLine";
 import { canReply } from "./resend";
 import { ReplyActions } from "./ReplyActions";
@@ -99,6 +100,8 @@ export const Messages = memo(function Messages({ botId, items, after }: {
   const list = build.simulated && !quiet ? [SIMULATED, ...shown] : shown;
   const drawn = useDrawn(list.length);
   const start = Math.max(0, list.length - drawn);
+  // Once the user has written again, an earlier failure is history.
+  const lastAsked = list.findLastIndex((item) => item.kind === "text" && item.from === "user");
   const evidence = useMemo(() => vouchedUrls(items), [items]);
   const [vouched, setVouched] = useState(evidence);
   if (evidence !== vouched && (evidence.size !== vouched.size || ![...evidence].every((url) => vouched.has(url)))) {
@@ -108,7 +111,7 @@ export const Messages = memo(function Messages({ botId, items, after }: {
     <VouchedUrls value={vouched}>
       {list.slice(start).map((item, i) => (
         <Fragment key={item.id}>
-          <Entry item={item} gap={gapBefore(item, list[start + i - 1])} isNew={!known.has(item.id)} botId={botId} />
+          <Entry item={item} gap={gapBefore(item, list[start + i - 1])} isNew={!known.has(item.id)} isPast={start + i < lastAsked} botId={botId} />
           {comments.beside.get(item.id)}
           {after?.itemId === item.id && after.content}
         </Fragment>
@@ -122,16 +125,18 @@ interface EntryProps {
   item: Item;
   gap: string;
   isNew: boolean;
+  isPast: boolean;
   botId: string;
 }
 
-const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
+const Entry = memo(function Entry({ item, gap, isNew, isPast, botId }: EntryProps) {
   const frame = { "data-gap": gap, "data-key": item.id };
   const entering = isNew && "is-new";
   switch (item.kind) {
     case "time":
       return <div className={cx("msg-time", entering)} {...frame}>{timeLabel(item)}</div>;
     case "note":
+      if (item.failure && !isPast) return <article className={cx("msg from-bot", entering)} {...frame}><div className="msg-body"><AccessCard failure={item.failure} botId={botId} /></div></article>;
       return <div className={cx("msg-note", entering)} {...frame}>{item.label}</div>;
     case "event":
       if (item.callId) return <CallLine item={item} callId={item.callId} botId={botId} className={cx("msg-event", entering)} {...frame} />;

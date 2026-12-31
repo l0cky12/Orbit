@@ -3,6 +3,8 @@ import { KITTEN_SPEAKERS, PACKS, SPEAKERS, type KittenSpeaker, type Speaker, typ
 import { flag, list, number, object, oneOf, record, text, type Parse } from "../lib/parse";
 import { QUICK_LAYOUTS, type QuickLayout } from "../native/bridge";
 import { parseModelChoice } from "../core/providers/catalog";
+import type { Plans } from "../core/providers/defaults";
+import type { SetUp } from "../core/providers/readiness";
 import type { ModelChoice } from "../core/providers/types";
 import type { RoomPlace, SidebarLayout } from "../core/arrangement";
 import type { Color } from "../core/types";
@@ -71,6 +73,10 @@ export interface Prefs {
   readonly model?: ModelChoice;
   /** A new Skydocked picks the model from the providers it finds, until the user picks one. A Skydocked from before this has no such note, and follows agentd. */
   readonly picksModel?: boolean;
+  /** The automatic pick follows the plan. A Skydocked from before this keeps the pick it had. */
+  readonly fitsPlan?: boolean;
+  readonly setUp?: SetUp;
+  readonly plans?: Plans;
   readonly favorites?: readonly string[];
   readonly voice?: VoiceConfig;
   readonly dictionary?: readonly string[];
@@ -222,6 +228,9 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     computerUseColor: parseColor,
     model: parseModelChoice,
     picksModel: flag,
+    fitsPlan: flag,
+    setUp: object<SetUp>({ provider: text }, { model: text }),
+    plans: record(text),
     favorites: list(text),
     voice: parseVoice,
     dictionary: list(text),

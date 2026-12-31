@@ -1,5 +1,5 @@
-import { existsSync, writeFileSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, it } from 'vitest';
 import { CliInstalls, type InstallView } from '../src/cli-install.js';
@@ -93,17 +93,23 @@ describe.concurrent('installing a CLI', () => {
     expect(stubs.running()).toEqual([]);
   });
 
-  it('says that npm is missing', ({ expect }) => {
+  it('runs its own npm on a computer without one', async ({ expect }) => {
     const home = makeHome();
     const stubs = installStubs(home, {}, 'npm');
-    const installs = new CliInstalls(new CliRunner(home.path, [stubs.directory]));
-    expect(installs.start(openCodeCli)).toMatchObject({ state: 'failed', output: '', error: 'cannot find npm, which installs OpenCode: install Node.js from https://nodejs.org, then try again' });
+    // A finished download is used again, so this test needs no network.
+    const script = join(home.path, 'npm', '11.21.3', 'package', 'bin', 'npm-cli.js');
+    mkdirSync(dirname(script), { recursive: true });
+    writeFileSync(script, 'console.log(`own npm ${process.argv.slice(2).join(" ")}`);');
+    const installs = new CliInstalls(new CliRunner(home.path, [stubs.directory]), home.path);
+    installs.start(openCodeCli);
+    const ended = await until('the installation to end', () => installs.view(openCodeCli)?.state !== 'pending' && installs.view(openCodeCli));
+    expect(ended).toMatchObject({ state: 'completed', error: null, output: expect.stringMatching(/^own npm install --global --prefix .*\.local @opencode\/cli@2\n$/) });
   });
 
   it('ends an installation that takes too long, and keeps only the end of a long output', async ({ expect }) => {
     const home = makeHome();
     const stubs = installStubs(home, { npm: { install: { stdout: `${'x'.repeat(50_000)}the end`, hang: true } } });
-    const installs = new CliInstalls(new CliRunner(home.path, [stubs.directory]), 3_000);
+    const installs = new CliInstalls(new CliRunner(home.path, [stubs.directory]), home.path, 3_000);
     installs.start(openCodeCli);
     const ended = await until('the installation to time out', () => installs.view(openCodeCli)?.state !== 'pending' && installs.view(openCodeCli));
     expect(ended).toMatchObject({ state: 'timed_out', error: 'the installation did not finish in time', output: expect.stringMatching(/^x+the end\n$/) });

@@ -84,6 +84,10 @@ pub struct Overview {
     cli: Vec<CliStatus>,
     #[serde(skip_serializing_if = "Option::is_none")]
     accounts: Option<Vec<Account>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    connected: Option<Vec<String>>,
+    #[serde(rename = "setAside", default)]
+    set_aside: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -93,6 +97,8 @@ struct Account {
     id: String,
     label: String,
     is_default: bool,
+    #[serde(default)]
+    is_new: bool,
     key: Option<KeyStatus>,
     login: Option<Login>,
 }
@@ -128,6 +134,8 @@ struct Configured {
     provider: String,
     model: Option<String>,
     effort: Option<Effort>,
+    #[serde(rename = "isStock", default)]
+    is_stock: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -142,6 +150,9 @@ struct CliStatus {
     works_signed_out: bool,
     models: Vec<Model>,
     problem: Option<String>,
+    plan: Option<String>,
+    #[serde(default)]
+    uses_api_key: bool,
     #[serde(default)]
     methods: Vec<LoginMethod>,
     login: Option<Login>,
@@ -195,6 +206,43 @@ pub struct Install {
     started_at: String,
 }
 
+#[derive(Debug, Deserialize, Serialize)]
+struct LocalGpu {
+    name: String,
+    memory: u64,
+}
+
+/// What Ollama can do on this computer, and how far its setup is.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalAi {
+    memory: u64,
+    gpu: Option<LocalGpu>,
+    server: String,
+    plan: Option<String>,
+    model: Option<String>,
+    ready: Option<String>,
+    is_slow: bool,
+    download: Option<u64>,
+    has_room: bool,
+    run: Option<LocalAiRun>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalAiRun {
+    state: String,
+    step: String,
+    model: Option<String>,
+    received: u64,
+    total: Option<u64>,
+    #[serde(deserialize_with = "https_only")]
+    sign_in_url: Option<String>,
+    error: Option<String>,
+    result: Option<String>,
+    wait_seconds: Option<u64>,
+}
+
 #[derive(Deserialize)]
 pub(crate) struct LoginAnswer {
     pub login: Option<Login>,
@@ -204,4 +252,31 @@ pub(crate) struct LoginAnswer {
 fn https_only<'de, D: Deserializer<'de>>(source: D) -> Result<Option<String>, D::Error> {
     let link = Option::<String>::deserialize(source)?;
     Ok(link.filter(|link| url::Url::parse(link).is_ok_and(|url| url.scheme() == "https")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Overview;
+    use serde_json::json;
+
+    #[test]
+    fn the_overview_keeps_which_accounts_exist() {
+        let answer = json!({
+            "configured": { "provider": "claude-cli", "model": null, "effort": null, "isStock": true },
+            "api": [],
+            "cli": [],
+            "accounts": [{ "provider": "claude-cli", "id": "primary", "label": "Work", "isDefault": true, "isNew": true, "key": null, "login": null }],
+            "connected": ["ollama"],
+            "setAside": ["openai"],
+        });
+        let overview: Overview = serde_json::from_value(answer.clone()).unwrap();
+        assert_eq!(serde_json::to_value(overview).unwrap(), answer);
+    }
+
+    #[test]
+    fn an_older_agentd_does_not_say_who_is_connected() {
+        let answer = json!({ "configured": { "provider": "fake", "model": null, "effort": null }, "cli": [] });
+        let overview: Overview = serde_json::from_value(answer).unwrap();
+        assert!(serde_json::to_value(overview).unwrap().get("connected").is_none());
+    }
 }

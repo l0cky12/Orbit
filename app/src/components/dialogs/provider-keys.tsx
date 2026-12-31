@@ -3,7 +3,7 @@ import { brands, type Brand, type BrandId } from "../../core/providers/catalog";
 import type { ApiProvider, KeyStatus } from "../../core/providers/types";
 import { troubleOf } from "../../native/bridge";
 import { copyText } from "../../ui/actions";
-import { providers } from "../../ui/models";
+import { aimAt, providers } from "../../ui/models";
 import { toast } from "../../ui/overlay-state";
 import { textIn } from "./form";
 
@@ -57,7 +57,7 @@ export function SetupSteps({ brand: { id, name }, api }: { brand: KeyBrand; api:
   );
 }
 
-function sourceOf({ configured, source, shadowedBy }: KeyStatus) {
+export function sourceOf({ configured, source, shadowedBy }: KeyStatus) {
   if (shadowedBy) return `${shadowedBy} in the environment of agentd wins over the key you saved. Remove the variable to use the saved key.`;
   if (source === "environment") return "The key comes from the environment of agentd. It wins over a key you save here.";
   if (source === "secrets.json") return "The key is in secrets.json on the computer that runs agentd, without encryption.";
@@ -73,7 +73,8 @@ interface KeyFormProps {
   /** What to expect while there is no key. */
   hint: string;
   onSave: (value: string) => Promise<void>;
-  onDelete: () => Promise<void>;
+  /** Missing when the key is removed as an account. */
+  onDelete?: () => Promise<void>;
 }
 
 export function KeyForm({ brand: { id, name }, status, problem, hint, onSave, onDelete }: KeyFormProps) {
@@ -102,7 +103,7 @@ export function KeyForm({ brand: { id, name }, status, problem, hint, onSave, on
       <form className="login-code" onSubmit={onSubmit}>
         <input type="password" name="key" aria-label={`${name} API key`} placeholder={saved ? "Paste a new key" : "Paste the key"} autoComplete="off" spellCheck={false} required />
         <button className="pill is-solid" disabled={busy}>{saved ? "Replace key" : "Save key"}</button>
-        {saved && (
+        {saved && onDelete && (
           <button type="button" className="pill is-quiet" disabled={busy} onClick={() => void change(onDelete(), `Deleted the ${name} key`)}>
             Delete key
           </button>
@@ -117,6 +118,9 @@ export function KeyForm({ brand: { id, name }, status, problem, hint, onSave, on
 export const ModelKeyForm = ({ brand, status, problem }: { brand: KeyBrand; status: KeyStatus; problem: string | null }) => (
   <KeyForm
     brand={brand} status={status} problem={problem} hint={`The ${brand.name} models show up in the model menu once the key works.`}
-    onSave={(value) => providers.saveKey(brand.id, value)} onDelete={() => providers.deleteKey(brand.id)}
+    onSave={(value) => {
+      aimAt(brand.id);
+      return providers.saveKey(brand.id, value);
+    }} onDelete={() => providers.deleteKey(brand.id)}
   />
 );

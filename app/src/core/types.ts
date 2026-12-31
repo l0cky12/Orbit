@@ -1,3 +1,4 @@
+import type { AccessNeeded } from "./providers/types";
 import type { VoiceSource } from "./voice/voices";
 import type { IconName } from "../lib/icon-paths";
 import type { VaultForm } from "./cards/vault-form";
@@ -159,6 +160,8 @@ export interface TimeItem extends ItemBase<"time"> {
 
 export interface NoteItem extends ItemBase<"note"> {
   readonly label: string;
+  /** The turn failed until the user signs in or changes the key. */
+  readonly failure?: { readonly access: AccessNeeded; readonly turnId: string | null; readonly at: number };
 }
 
 export interface EventItem extends ItemBase<"event"> {

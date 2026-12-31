@@ -135,7 +135,7 @@ describe.concurrent('API keys', () => {
     const fromEnvironment = { name: keyName, configured: true, source: 'environment', shadowedBy: null };
     expect((await list(daemon.api)).find(({ provider }) => provider === kind)?.key).toEqual(fromEnvironment);
     expect((await save(daemon.api, kind, SECOND)).key).toEqual({ ...fromEnvironment, shadowedBy: variable });
-    expect(saved(home)).toEqual({});
+    expect(saved(home)).not.toHaveProperty(keyName);
     const session = await Session.create(daemon.api);
     expect(await ask(daemon.api, session)).toMatchObject({ status: 'completed' });
     expect(keySent(server)).toBe(FIRST);
@@ -317,7 +317,6 @@ describe.concurrent('named provider accounts', () => {
     await expect(first.api.call('POST', path, { ...add, label: ' WORK ' })).rejects.toThrow('different name');
     await first.api.call('POST', path, { action: 'default', id });
     await first.api.call('POST', path, { action: 'rename', id, label: 'Office' });
-    await expect(first.api.call('POST', path, { action: 'remove', id })).rejects.toThrow('another default');
     await first.kill('SIGTERM');
     expectPrivateFile(join(home.path, 'secrets.json'));
     const daemon = await start(home, env);

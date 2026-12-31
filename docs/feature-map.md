@@ -426,6 +426,8 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 | OpenCode and the services it is signed in to | `provider.kind`: `opencode-cli` | `npx vitest run test/cli-providers.test.ts -t "runs the tools of agentd through"` |
 | Read the CLI status, models and efforts | `GET /v1/providers` | `npx vitest run test/cli-providers.test.ts -t "lists each CLI with its version, sign-in state, models and efforts"` |
 | Manage provider accounts, choose a default and pin an account to a chat or Bot | Settings → Providers, `POST /v1/providers/:provider/accounts` | `npx vitest run test/api-keys.test.ts -t "accounts, defaults and explicit selections across restarts"`, `npx vitest run test/cli-providers.test.ts -t "logins and turns in separate profiles"`, `node tools/visual/saving.mjs "provider accounts"` |
+| See an account only after signing in or saving a key, and remove every account | Settings → Providers, `GET /v1/providers` | `npx vitest run test/provider-accounts.test.ts`, `npm run verify:live -- provider-accounts` |
+| Sign in again or paste a new key in the chat after a message failed, then send it again | The card below the message, `access` of `turn_ended` | `npm run verify:live -- provider-accounts` |
 | Sign in to a CLI | `POST /v1/providers/:provider/login`, `GET /v1/providers/:provider/login` | `npx vitest run test/cli-providers.test.ts -t "reports a Codex sign-in that completes and one that fails"` |
 | Paste the code of a sign-in | `POST /v1/providers/:provider/login/code` | `npx vitest run test/cli-providers.test.ts -t "signs in to Claude Code with a pasted code, one sign-in at a time"` |
 | Cancel a sign-in | `POST /v1/providers/:provider/login/cancel` | `npx vitest run test/cli-providers.test.ts -t "shows the link and code of a Codex device sign-in, and cancels it"` |
@@ -537,6 +539,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Skip the interview | Skip interview, above the composer | `node tools/visual/saving.mjs "a skipped interview gives the composer back" "skipping the interview works while"` |
 | Tell setup your name, name your Bot, choose its look and pick topics, or skip all of it | First start of the desktop app | `npm --prefix e2e test -- onboarding.spec.ts`, `node --test app/test/introduction.test.mjs` |
 | See whether Skydocked can answer, and connect an AI account on one screen | First start of the desktop app, after Continue | `npm --prefix e2e test -- onboarding.spec.ts` |
+| Set up an AI service with one button, and get a model that fits the plan | Setup, **Set up** next to a service | `npm --prefix e2e test -- onboarding.spec.ts`, `node --test app/test/model-defaults.test.mjs`, `npx vitest run test/cli-providers.test.ts -t "reads the plan of each subscription"` |
+| Set up Ollama with the best model for the computer | Setup, **Set up** next to Ollama, `GET /v1/local-ai`, `POST /v1/local-ai/setup`, `POST /v1/local-ai/cancel` | `npm --prefix e2e test -- onboarding.spec.ts`, `npx vitest run test/local-ai.test.ts` |
 | Open setup again | Settings, General, Set up Skydocked | `npm --prefix e2e test -- onboarding.spec.ts` |
 | See why Bots can't run commands, and chat without them | Setup, below the AI accounts | `npm --prefix e2e test -- onboarding.spec.ts`, `node --test app/test/onboarding.test.mjs` |
 | Look around in the offline demo, then go back to setup | Setup, Try the offline demo | `node tools/visual/saving.mjs "one click opens the offline demo"` |

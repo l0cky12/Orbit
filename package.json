@@ -86,6 +86,7 @@
           "tools/visual/*.mjs",
           "scripts/*.mjs",
           "scripts/verify/slack-daemon.mjs",
+          "scripts/model-defaults/{evaluate,summary,assistant-server}.mjs",
           "scripts/lint/*.test.mjs"
         ],
         "project": [

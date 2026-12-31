@@ -12,7 +12,7 @@ import { isSameTarget } from './boxes/placement.js';
 import type { Target } from './boxes/types.js';
 import type { AppForm } from './cards/vault-form/app-forms.js';
 import { ASK_QUESTION, type SettledCard } from './cards/question/card.js';
-import { isRestricted, wordsOfUser, type AgentEvent, type Decision, type EventBody, type EventLog, type ModelCall, type Persona, type RestrictedOrigin, type SessionOrigin, type ToolStatus, type TurnSource } from './events.js';
+import { isRestricted, wordsOfUser, type AccessNeeded, type AgentEvent, type Decision, type EventBody, type EventLog, type ModelCall, type Persona, type RestrictedOrigin, type SessionOrigin, type ToolStatus, type TurnSource } from './events.js';
 import type { GoogleApps } from './google/apps.js';
 import { calendarWrite, checkCalendar, isOwnEvent } from './google/calendar.js';
 import { LOCAL_CHAT_TOKENS } from './local-model.js';
@@ -25,7 +25,7 @@ import { askReason, MemorySharing, saveSettled, type SharingDecision } from './m
 import { renderText } from './output.js';
 import { appBlocked, decide, defaults, reviewAction, reviewKey, reviewReason, type Review } from './permissions.js';
 import { approvalReason, deniedByRule, type Gated } from './policy.js';
-import { estimateTokens, isToolUse, RateLimited, RequestRejected, type AssistantBlock, type Message, type ModelReply, type Provider, type ToolSpec, type ToolUseBlock } from './provider.js';
+import { AccessRefused, estimateTokens, isToolUse, RateLimited, RequestRejected, type AssistantBlock, type Message, type ModelReply, type Provider, type ToolSpec, type ToolUseBlock } from './provider.js';
 import type { ReadEvidence, RoutineSuggestions } from './routines/suggestions.js';
 import type { Secrets } from './secrets.js';
 import type { Selection } from './selection.js';
@@ -82,7 +82,7 @@ export type CallHooks = {
   hungUp(callId: string, turnId: string): string | null;
 };
 
-type ProviderChoice = { readonly configured: string; defaultAccount?(provider: string): string | undefined; resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider; isFree(selection: Selection | null): boolean; standIn(model: string): Provider; reviewerFor(selection: Selection | null): Selection | null; small?(selection: Selection | null): Provider | null };
+type ProviderChoice = { readonly configured: string; defaultAccount?(provider: string): string | undefined; accessNeeded?(selection: Selection | null, refusal: AccessRefused): AccessNeeded; resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider; isFree(selection: Selection | null): boolean; hasSizedContext?(selection: Selection | null): boolean; standIn(model: string): Provider; reviewerFor(selection: Selection | null): Selection | null; small?(selection: Selection | null): Provider | null };
 /** Where a model call goes: the selection of the turn, or the daemon default for null. */
 type Route = { sessionId: string; selection: Selection | null; voiceCall: VoiceCall | undefined; standIn?: string | undefined };
 type CalendarReview = {
@@ -464,7 +464,7 @@ export class Engine {
   #nextStep(sessionId: string, state: SessionState, events: AgentEvent[]): Step {
     const expectedTools = state.turn && !isRestricted(state.origin) ? this.#hooks?.toolsFor(sessionId) : undefined;
     let limits = this.#limits;
-    if (state.turn?.standIn) {
+    if (state.turn?.standIn || this.#providers.hasSizedContext?.(state.turn?.selection ?? state.selection)) {
       // A summary cannot shorten the instructions and the tools, so they do not count.
       const segment = events.findLast((event) => event.kind === 'segment_started');
       const fixed = segment ? estimateTokens(segment.system + JSON.stringify(segment.tools)) : 0;
@@ -559,16 +559,16 @@ export class Engine {
       if (stopped) return [stopped];
     }
     if (isRestricted(origin) && (step.kind === 'start_segment' || step.kind === 'call_model')) {
-      return this.#withModel(turnId, signal, () => this.#restrictedTurn(sessionId, turn, origin, events, signal, step.kind), turn.standIn ? NO_STAND_IN : 'Google routine failed', undefined, { sessionId, kind: 'routine' });
+      return this.#withModel(turnId, { selection: null, standIn: turn.standIn }, signal, () => this.#restrictedTurn(sessionId, turn, origin, events, signal, step.kind), turn.standIn ? NO_STAND_IN : 'Google routine failed', undefined, { sessionId, kind: 'routine' });
     }
     const route = { sessionId, selection: turn.selection, voiceCall, standIn: turn.standIn };
     const about = { sessionId, provider: this.#providerOf(route), kind: step.kind, ...(voiceCall && { mode: voiceCall }) };
     const failure = turn.standIn ? NO_STAND_IN : undefined;
     switch (step.kind) {
       case 'start_segment':
-        return this.#withModel(turnId, signal, () => this.#startSegment(route, events, turn, step.summarizeThrough, signal), failure, origin.kind === 'task' ? events : undefined, about);
+        return this.#withModel(turnId, route, signal, () => this.#startSegment(route, events, turn, step.summarizeThrough, signal), failure, origin.kind === 'task' ? events : undefined, about);
       case 'call_model':
-        return this.#withModel(turnId, signal, async () => {
+        return this.#withModel(turnId, route, signal, async () => {
           const provider = this.#modelFor(route);
           // Capture the default alongside the provider. It may change while the reply streams.
           const providerId = this.#providerOf(route);
@@ -749,7 +749,7 @@ export class Engine {
     return this.#recordReply(sessionId, events, turn, reply, provider, signal);
   }
 
-  async #withModel(turnId: string, signal: AbortSignal, work: () => Promise<EventBody[]>, failure = 'model call failed', events?: AgentEvent[], about: LogFields = {}): Promise<EventBody[]> {
+  async #withModel(turnId: string, route: Pick<Route, 'selection' | 'standIn'>, signal: AbortSignal, work: () => Promise<EventBody[]>, failure = 'model call failed', events?: AgentEvent[], about: LogFields = {}): Promise<EventBody[]> {
     const log = startAttempt(this.#logger, 'model request', { turnId, ...about });
     try {
       const bodies = await untilAborted(signal, this.#ready().then(work));
@@ -767,7 +767,10 @@ export class Engine {
       }
       return [
         ...(error instanceof RequestRejected ? [{ kind: 'request_rejected' as const, turnId }] : []),
-        { kind: 'turn_ended', turnId, status: 'failed', reason: `${failure}: ${errorMessage(error)}` },
+        {
+          kind: 'turn_ended', turnId, status: 'failed', reason: `${failure}: ${errorMessage(error)}`,
+          ...(error instanceof AccessRefused && !route.standIn && this.#providers.accessNeeded && { access: this.#providers.accessNeeded(route.selection, error) }),
+        },
       ];
     }
   }
