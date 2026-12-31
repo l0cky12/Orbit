@@ -1358,7 +1358,7 @@ describe('presets', () => {
     expect(listed.find(({ id }) => id === 'vercel')).toMatchObject({ fields: [], cli: null, setupUrl: 'https://vercel.com/docs/agent-resources/vercel-mcp' });
     expect(new Set(listed.map(({ id }) => id)).size).toBe(listed.length);
     expect(listed).toContainEqual(expect.objectContaining({ id: 'linear', category: 'Productivity', fields: [], cli: null }));
-    expect(listed.map(({ id }) => id)).toEqual(expect.arrayContaining(['canva', 'paypal', 'scholar-gateway', 'webflow']));
+    expect(listed.map(({ id }) => id)).toEqual(expect.arrayContaining(['canva', 'gitlab', 'paypal', 'scholar-gateway', 'webflow']));
     for (const { id, fields, cli, category } of listed.filter(({ id }) => !special.includes(id))) {
       expect(fields).toEqual([]);
       expect(cli).toBeNull();

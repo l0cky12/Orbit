@@ -57,6 +57,7 @@ async fn the_overview_shows_every_kind_of_server() {
             },
         ],
         "connectors": servers.iter().map(connector).collect::<Vec<_>>(),
+        "viaHome": true,
     });
     sent["connectors"][5]["login"] = json!({ "state": "pending", "url": null, "error": null, "attempt": "attempt-1" });
     let answer = sent.clone();
