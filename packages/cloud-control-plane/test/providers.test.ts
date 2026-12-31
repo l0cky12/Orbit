@@ -218,4 +218,11 @@ describe('Hetzner', () => {
     const home = JSON.parse(cloudInit('h1', 'h1.boxes.orbit.test', box, account).replace('#cloud-config\n', '')).write_files[1].content as string;
     expect(home.split('\n')).toContain(`ORBIT_HOME_ACCOUNT_ID=${account}`);
   });
+
+  it('turns on CLI subscriptions only for a Home, and only when the operator asks', () => {
+    const optedIn = { ...box, homeCli: true };
+    expect(newBoxEnv('h1', optedIn, account)).toHaveProperty('ORBIT_PRIVATE_HOME_CLI', '1');
+    expect(newBoxEnv('b1', optedIn)).not.toHaveProperty('ORBIT_PRIVATE_HOME_CLI');
+    expect(newBoxEnv('h1', box, account)).not.toHaveProperty('ORBIT_PRIVATE_HOME_CLI');
+  });
 });
