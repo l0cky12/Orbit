@@ -171,7 +171,9 @@ async function publish() {
   for (const [target, name] of Object.entries(files)) {
     const signature = readFileSync(`updater/${name}.sig`, 'utf8').trim();
     if (!signature) throw new Error('Missing signature');
-    assets.push(`updater/${name}`, `updater/${name}.sig`);
+    assets.push(`updater/${name}`);
+    // The manifest holds the signature that the app checks. Nightly leaves out the separate file to keep its download list short.
+    if (stable) assets.push(`updater/${name}.sig`);
     platforms[target] = { url: `https://github.com/${repo}/releases/download/${tag}/${name}`, signature };
   }
   const manifest = `updater/${manifestName}`;
@@ -213,8 +215,9 @@ async function publish() {
   await prune();
 }
 
-// Retain 64 builds per platform without exhausting the release asset limit.
+// Keep the newest builds of each platform, so that people can go back from a bad one.
 // Only remove versioned Nightly files, and only after checking the live manifest.
+const KEPT_BUILDS = 3;
 async function prune() {
   const latest = await previousRelease();
   if (latest?.version !== process.env.VERSION) throw new Error('Published manifest did not match the new build');
@@ -222,15 +225,14 @@ async function prune() {
   const patterns = [/^Skydocked-\d+\.\d+\.\d+-nightly\.\d+\.\d+-x64-setup\.exe$/,
     /^Skydocked-\d+\.\d+\.\d+-(rolling\.)?nightly\.\d+\.\d+-x86_64\.AppImage$/];
   const packages = patterns.flatMap(pattern => release.assets.filter(({ name }) => pattern.test(name))
-    .sort((a, b) => b.id - a.id).slice(64));
-  for (const { name } of packages) {
-    if (name.includes(latest.version)) continue;
-    for (const asset of release.assets.filter((file) => file.name === name || file.name === name + '.sig')) {
-      const result = await fetch(`https://api.github.com/repos/${repo}/releases/assets/${asset.id}`, {
-        method: 'DELETE', headers: { Authorization: `Bearer ${GH_TOKEN}` },
-      });
-      if (!result.ok) throw new Error('Could not retire an old Nightly');
-    }
+    .sort((a, b) => b.id - a.id).slice(KEPT_BUILDS)).filter(({ name }) => !name.includes(latest.version));
+  // Earlier releases uploaded a signature next to each package.
+  const signatures = release.assets.filter(({ name }) => name.endsWith('.sig') && patterns.some(pattern => pattern.test(name.slice(0, -4))));
+  for (const { id } of [...packages, ...signatures]) {
+    const result = await fetch(`https://api.github.com/repos/${repo}/releases/assets/${id}`, {
+      method: 'DELETE', headers: { Authorization: `Bearer ${GH_TOKEN}` },
+    });
+    if (!result.ok) throw new Error('Could not retire an old Nightly');
   }
 }
 
