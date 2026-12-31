@@ -17,8 +17,8 @@ use super::{
 
 mod silero;
 mod speech;
-pub(super) use speech::{Ear, silero as hear_speech};
 use speech::{Detection, Detector, FRAME_BYTES};
+pub(super) use speech::{Ear, silero as hear_speech};
 
 #[cfg(all(test, unix))]
 mod tests;
