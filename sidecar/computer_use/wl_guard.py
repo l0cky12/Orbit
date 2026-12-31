@@ -473,6 +473,7 @@ class IdleWatcher:
     """Wraps ext-idle-notify. `idle` is True once input has been quiet for the timeout."""
 
     poll_s = 0.05
+    last_input = None  # Not reported. MutterIdle knows it.
 
     def __init__(self, conn: Connection, seat: Proxy, timeout_ms: int, on_resumed: Callable[[], None]):
         notifier = conn.bind("ext_idle_notifier_v1", max_version=2)

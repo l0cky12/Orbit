@@ -139,7 +139,7 @@ def exercise(person, picture=None):
             until(lambda: (folder / name).read_text().strip() == text, f"{name} is {text!r}, not {(folder / name).read_text()!r}", 5)
 
         def stopped_by_touch():
-            send(action=dict(kind="type", text="z" * 250))
+            send(action=dict(kind="type", text="z" * 2000))
             assert not select.select([session.stdout], [], [], 1)[0], "It stopped before the person did anything"
             person("move")
             message = receive("finished")
@@ -148,8 +148,8 @@ def exercise(person, picture=None):
             person("x")
             person("ctrl+s")
             note = until(lambda: "z" in (t := (folder / "Second.txt").read_text()) and t, "the note is saved")
-            assert note.strip().endswith("x") and 0 < note.count("z") < 250, note
-            print(f"ok   stops when the person moves the mouse, after {note.count('z')} of 250 letters", flush=True)
+            assert note.strip().endswith("x") and 0 < note.count("z") < 2000, note
+            print(f"ok   stops when the person moves the mouse, after {note.count('z')} of 2000 letters", flush=True)
 
         send(draft="Write two notes", selection={}, direct_desktop=True)
         if dialog := os.environ.get("DIALOG"):
@@ -158,9 +158,10 @@ def exercise(person, picture=None):
         print("apps:", seen.get("apps"), flush=True)
         if not seen.get("apps"):  # GNOME keeps its window list private. The last window is in front.
             act(kind="click", x=.5, y=.5)
-            act(kind="type", text="Thursday, 9:30 é€")
+            text = os.environ.get("TEXT", "Thursday, 9:30 é€")  # Cinnamon and Pantheon only type what the layout has.
+            act(kind="type", text=text)
             act(kind="key", keys=["Control", "s"])
-            saved("Second.txt", "Thursday, 9:30 é€")
+            saved("Second.txt", text)
             print("ok   clicks, types and saves", flush=True)
             return stopped_by_touch()
         for name, text in (("First.txt", "Friday, 9:30 é"), ("Second.txt", "Thursday")):

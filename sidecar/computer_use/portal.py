@@ -1,4 +1,5 @@
-"""Desktop control through xdg-desktop-portal, for GNOME, KDE Plasma, COSMIC and others.
+"""Desktop control through xdg-desktop-portal, for GNOME, KDE Plasma and COSMIC, and through
+the service below it for Cinnamon and Pantheon.
 
 The desktop shows its own permission dialog at the start of every session. Pictures come from
 ScreenCast over PipeWire, input goes through RemoteDesktop. Only the parts that differ from the
@@ -15,7 +16,7 @@ from typing import Callable
 from PIL import Image
 
 from .wl_capture import Layout, Output
-from .wl_guard import IdleWatcher, StopChannel, TouchStop, WlrWindows, protected
+from .wl_guard import IdleWatcher, WlrWindows, protected
 from .wl_keys import Key, resolve_key
 from .wl_wire import WaylandError, WaylandUnsupported
 
@@ -28,6 +29,12 @@ TURNS = {"rotate-90": Image.ROTATE_270, "rotate-180": Image.ROTATE_180, "rotate-
          "flip-rotate-0": Image.FLIP_LEFT_RIGHT, "flip-rotate-90": Image.TRANSVERSE,
          "flip-rotate-180": Image.FLIP_TOP_BOTTOM, "flip-rotate-270": Image.TRANSPOSE}
 ANSWER_S = 120.0  # how long the person may take with a permission dialog
+
+
+class Unsent(WaylandError):
+    """Nothing reached the application. The model hears why and can try something else."""
+
+    reason = "unsent"
 
 
 class Session:
@@ -141,6 +148,84 @@ class RemoteDesktop:
             pass  # The person already ended it.
 
 
+class MutterDesktop:
+    """Cinnamon and Pantheon have no RemoteDesktop portal. Their window managers, relatives of GNOME's Mutter,
+    offer the service underneath it. Same interface as RemoteDesktop. The desktop shows no dialog here.
+    GNOME has this service too, but there the portal's dialog is the person's protection, so it is not used."""
+
+    clipboard = False
+    SIGNATURES = {"NotifyPointerButton": "ib", "NotifyKeyboardKeycode": "ub"}
+
+    def __init__(self, session: Session, name: str):
+        self.session, self.name = session, name
+        GLib = session.GLib
+        self.handle = self._call("RemoteDesktop", "CreateSession")[0]
+        about = session.call("org.freedesktop.DBus.Properties", "Get", "(ss)", f"{name}.RemoteDesktop.Session",
+                             "SessionId", bus=f"{name}.RemoteDesktop", path=self.handle)[0]
+        cast = self._call("ScreenCast", "CreateSession", "(a{sv})", {"remote-desktop-session-id": GLib.Variant("s", about)})[0]
+        _, monitors, _, _ = self._call("DisplayConfig", "GetCurrentState")
+        self.paths: dict[int, str] = {}
+        nodes: dict[str, int] = {}
+        for (connector, *_), *_ in monitors:
+            path = self._call("ScreenCast.Session", "RecordMonitor", "(sa{sv})", connector,
+                              {"cursor-mode": GLib.Variant("u", 1)}, path=cast)[0]
+            session.bus.signal_subscribe(
+                f"{name}.ScreenCast", f"{name}.ScreenCast.Stream", "PipeWireStreamAdded", path, None,
+                session.Gio.DBusSignalFlags.NONE, lambda *a: nodes.__setitem__(a[2], a[5].unpack()[0]))
+            self.paths[len(self.paths)] = path
+        self._call("RemoteDesktop.Session", "Start", path=self.handle)
+        deadline = time.monotonic() + 5.0
+        while len(nodes) < len(self.paths):
+            if time.monotonic() > deadline:
+                raise WaylandError("The desktop did not share its picture. Is PipeWire running?")
+            session.pump()
+            time.sleep(0.01)
+        self.paths = {nodes[path]: path for path in self.paths.values()}
+        self.streams = [(node, session.call("org.freedesktop.DBus.Properties", "Get", "(ss)", f"{name}.ScreenCast.Stream",
+                                            "Parameters", bus=f"{name}.ScreenCast", path=path)[0])
+                        for node, path in self.paths.items()]
+
+    def _call(self, interface: str, method: str, signature: str = "()", *args, path: str | None = None):
+        service = interface.split(".")[0]
+        return self.session.call(f"{self.name}.{interface}", method, signature, *args, bus=f"{self.name}.{service}",
+                                 path=path or "/" + f"{self.name}.{service}".replace(".", "/"))
+
+    def _levels(self, sym: int) -> tuple[int, ...]:
+        """Cinnamon presses the right key for a symbol, but not Shift or AltGr."""
+        if self.name != "org.cinnamon.Muffin":
+            return ()
+        from gi.repository import Gdk
+
+        found, entries = Gdk.Keymap.get_for_display(Gdk.Display.get_default()).get_entries_for_keyval(sym)
+        return {1: (42,), 2: (100,), 3: (42, 100)}.get(min(entry.level for entry in entries), ()) if found else ()
+
+    def notify(self, method: str, signature: str, *args) -> None:
+        if method == "NotifyKeyboardKeysym":
+            down, levels = bool(args[1]), self._levels(args[0])
+            symbol = lambda: self._call("RemoteDesktop.Session", method, "(ub)", args[0], down, path=self.handle)  # noqa: E731
+            if not down:
+                symbol()
+            for code in levels:
+                self._call("RemoteDesktop.Session", "NotifyKeyboardKeycode", "(ub)", code, down, path=self.handle)
+            return symbol() if down else None
+        if method == "NotifyPointerMotion":
+            method = "NotifyPointerMotionRelative"
+        elif method == "NotifyPointerMotionAbsolute":
+            signature, args = "sdd", (self.paths[args[0]], *args[1:])
+        elif method in self.SIGNATURES:
+            signature, args = self.SIGNATURES[method], (args[0], bool(args[1]))
+        self._call("RemoteDesktop.Session", method, f"({signature})", *args, path=self.handle)
+
+    def pipewire(self) -> None:
+        return None  # The person's own PipeWire.
+
+    def close(self) -> None:
+        try:
+            self._call("RemoteDesktop.Session", "Stop", path=self.handle)
+        except WaylandError:
+            pass
+
+
 class Capturer:
     """The newest frame of every shared monitor, placed as on the desktop."""
 
@@ -164,8 +249,10 @@ class Capturer:
         self.last: dict[int, Image.Image] = {}
         for node, info in remote.streams:
             (x, y), (w, h) = info.get("position", (0, 0)), info["size"]
+            fd = remote.pipewire()
+            source = "pipewiresrc" if fd is None else f"pipewiresrc fd={fd}"
             pipe = Gst.parse_launch(
-                f"pipewiresrc fd={remote.pipewire()} path={node} always-copy=true do-timestamp=true ! videoconvert ! "
+                f"{source} path={node} always-copy=true do-timestamp=true ! videoconvert ! "
                 "video/x-raw,format=RGB ! appsink name=out max-buffers=1 drop=true sync=false")
             pipe.set_state(Gst.State.PLAYING)
             self.pipes.append(pipe)
@@ -272,6 +359,9 @@ class Keyboard:
             self.release_all()
 
     def type_text(self, text: str, gap: Callable[[], None]) -> None:
+        lacking = next((c for c in text if c not in "\n\t" and not self.typeable(c)), None)
+        if lacking and not self.remote.clipboard:
+            raise Unsent(f"The person's keyboard layout has no key for {lacking!r}.")
         # Split into runs that the layout has and runs that it lacks.
         runs = re.findall(r"\x01+|[^\x01]+", "".join(c if c in "\n\t" or self.typeable(c) else "\x01" for c in text))
         at = 0
@@ -296,8 +386,6 @@ class Keyboard:
                     self.sleep(self.GAP)
 
     def _paste(self, text: str) -> None:
-        if not self.remote.clipboard:
-            raise WaylandError(f"Your keyboard layout has no key for {text[0]!r}, and the clipboard is not shared.")
         s, clipboard = self.remote.session, PORTAL + "Clipboard"
         served: list[int] = []
 
@@ -339,14 +427,19 @@ class MutterIdle:
     input_only = True
     poll_s = 0.005  # It has to be asked. ext-idle-notify reports by itself.
 
-    def __init__(self, session: Session, timeout_ms: int, on_resumed: Callable[[], None]):
-        self.session, self.timeout_ms, self.on_resumed = session, timeout_ms, on_resumed
+    def __init__(self, session: Session, timeout_ms: int, on_resumed: Callable[[], None], name: str = "org.gnome.Mutter"):
+        self.session, self.timeout_ms, self.on_resumed, self.name = session, timeout_ms, on_resumed, name
         self.was_idle = False
         self._read()
 
     def _read(self) -> int:
-        name = "org.gnome.Mutter.IdleMonitor"
-        return self.session.call(name, "GetIdletime", "()", bus=name, path="/org/gnome/Mutter/IdleMonitor/Core")[0]
+        name = f"{self.name}.IdleMonitor"
+        return self.session.call(name, "GetIdletime", "()", bus=name, path="/" + name.replace(".", "/") + "/Core")[0]
+
+    def last_input(self) -> float:
+        """When the desktop last had input, on the clock of time.monotonic()."""
+        asked = time.monotonic()
+        return asked - self._read() / 1000
 
     @property
     def idle(self) -> bool:
@@ -394,37 +487,9 @@ class KWinWindows:
                 raise WaylandError("Skydocked cannot send input to its own windows.")
 
 
-class PortalStop(StopChannel):
-    """Ctrl+Alt+Escape through the GlobalShortcuts portal."""
-
-    def __init__(self, session: Session):
-        super().__init__()
-        self.session = session
-        text = lambda value: session.GLib.Variant("s", value)  # noqa: E731
-        self.handle = session.request("GlobalShortcuts", "CreateSession", "(a{sv})",
-                                      session_handle_token=text(f"skydockedstop{os.getpid()}"))["session_handle"]
-        session.listen(PORTAL + "GlobalShortcuts", "Activated", PATH, self._pressed)
-        shortcut = ("emergency-stop", {"description": text("Stop Computer Use"), "preferred_trigger": text("CTRL+ALT+Escape")})
-        bound = session.request("GlobalShortcuts", "BindShortcuts", "(oa(sa{sv})sa{sv})", self.handle, [shortcut], "")
-        if not bound.get("shortcuts"):
-            raise WaylandUnsupported("The desktop did not bind the stop shortcut.")
-
-    def _pressed(self, handle: str, name: str, *_) -> None:
-        if handle == self.handle and name == "emergency-stop":
-            self.triggered = True
-
-    def prove(self, press: Callable[[], None]) -> None:
-        press()
-        deadline = time.monotonic() + 2.0
-        while not self.triggered:
-            if time.monotonic() > deadline:
-                raise WaylandUnsupported("The desktop did not deliver the stop shortcut.")
-            self.session.pump()
-            time.sleep(0.01)
-        self.triggered = False
-
-
 def idle_watcher(conn, seat, session: Session, timeout_ms: int, on_resumed: Callable[[], None]):
+    if name := relative_of_mutter():
+        return MutterIdle(session, timeout_ms, on_resumed, name)
     if conn.has_global("ext_idle_notifier_v1"):
         return IdleWatcher(conn, seat, timeout_ms, on_resumed)
     try:
@@ -432,14 +497,6 @@ def idle_watcher(conn, seat, session: Session, timeout_ms: int, on_resumed: Call
     except WaylandError:
         raise WaylandUnsupported("This desktop does not report when you use the mouse or keyboard, "
                                  "so Computer Use could not step aside. Log in to an X11 session.") from None
-
-
-def stop_channel(session: Session) -> StopChannel:
-    """A real shortcut if the desktop and the person allow one. Otherwise touching anything is the stop."""
-    try:
-        return PortalStop(session)
-    except WaylandError:
-        return TouchStop()
 
 
 def window_list(conn, session: Session):
@@ -453,9 +510,9 @@ def window_list(conn, session: Session):
         return None  # GNOME keeps its list private. The bot can still click its way to another window.
 
 
-def typeable(idle) -> Callable[[str], bool]:
-    """Whether the desktop can type a character. GNOME only types what the person's keyboard layout has."""
-    if not isinstance(idle, MutterIdle):
+def typeable(idle, remote) -> Callable[[str], bool]:
+    """Whether the desktop can type a character. GNOME and its relatives only type what the person's layout has."""
+    if not isinstance(idle, MutterIdle) and not isinstance(remote, MutterDesktop):
         return lambda char: True
     from gi.repository import Gdk
 
@@ -463,9 +520,15 @@ def typeable(idle) -> Callable[[str], bool]:
     return lambda char: keymap.get_entries_for_keyval(Gdk.unicode_to_keyval(ord(char)))[0]
 
 
+def relative_of_mutter() -> str | None:
+    """The service name on Cinnamon and Pantheon."""
+    desktops = os.environ.get("XDG_CURRENT_DESKTOP", "").split(":")
+    return "org.cinnamon.Muffin" if "X-Cinnamon" in desktops else "org.gnome.Mutter" if "Pantheon" in desktops else None
+
+
 def offered() -> bool:
     from . import wl_portal
 
-    report = wl_portal.probe()
+    report = wl_portal.probe(25000)  # The first request of a login starts the service.
     return report.capabilities.get("remote_desktop", 0) & 3 == 3 and report.capabilities.get("screencast", 0) & 1 == 1
 

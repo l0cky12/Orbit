@@ -65,6 +65,8 @@ DRIFT_TOLERANCE = 4.0  # px of movement we did not make that counts as a human
 KEEP_STOP_S = 1.0  # how often to check that the stop shortcut is still bound
 FOCUS_S = 1.0  # how long a compositor may take to bring a window to the front
 LATE_S = 0.05  # the desktop goes quiet at most this much late if only the bot was active
+TURN_S = 0.01  # how long to listen before looking at the clock again
+EXCUSED_S = 0.3  # how much delay may be blamed on a slow computer
 BUSY_S = 3.0  # a desktop that stays busy this long counts as used by the person
 GRACE_S = 0.03  # input arriving this soon after our last event is treated as ours
 
@@ -136,7 +138,7 @@ class Wayland:
         conn = self.conn
         missing = [g for g in REQUIRED_GLOBALS if not conn.has_global(g)]
         if missing:
-            if not portal.offered():
+            if not portal.relative_of_mutter() and not portal.offered():
                 raise WaylandUnsupported(f"{NOT_HERE} (It lacks {', '.join(missing)} and the RemoteDesktop portal.)")
             return self._setup_portal(opts)
         self._ipc = opts.ipc or (wl_guard.detect(conn) if opts.detect_ipc else None)
@@ -167,7 +169,8 @@ class Wayland:
         seat = self.conn.bind("wl_seat", max_version=7)
         self._idle = portal.idle_watcher(self.conn, seat, session, opts.idle_timeout_ms, self._on_resumed)
         self._parts.append(self._idle)
-        remote = portal.RemoteDesktop(session)
+        relative = portal.relative_of_mutter()
+        remote = portal.MutterDesktop(session, relative) if relative else portal.RemoteDesktop(session)
         # Answering the dialog took the person a click or a key.
         self._person_seen, self._pause = self._pause, False
         self._parts.append(remote)
@@ -179,18 +182,13 @@ class Wayland:
                                 portal.PointerDevice(remote, self._capturer.layout()))
         self._pointer.on_moved = self._after_move
         self._pointer.before_press = self._before_press
-        self._keyboard = portal.Keyboard(remote, self._sleep, self._tick, portal.typeable(self._idle))
+        self._keyboard = portal.Keyboard(remote, self._sleep, self._tick, portal.typeable(self._idle, remote))
         self._parts += [self._pointer, self._keyboard]
         self._acting = True
         self._keyboard.warm_up()
         self._acting = False
-        stopper = opts.stop_channel or portal.stop_channel(session)
-        try:
-            self._arm(stopper, opts)
-        except WaylandUnsupported:
-            if stopper.touch:
-                raise
-            self._arm(portal.TouchStop(), opts)
+        # A global shortcut would need a second permission dialog. Touching anything is the stop here.
+        self._arm(opts.stop_channel or wl_guard.TouchStop(), opts)
 
     def _arm(self, stopper: StopChannel, opts: WaylandOptions) -> None:
         conn = self.conn
@@ -420,16 +418,21 @@ class Wayland:
         return quiet and waited <= self._alone_s
 
     def _quiet_after(self, limit: float) -> tuple[bool, float]:
-        """Whether the desktop went quiet, and how long that took. A compositor that is drawing handles
-        input late. Its answers are late too, so that time is left out."""
-        start, busy = time.monotonic(), 0.0
+        """Whether the desktop went quiet, and how long that took. Time in which the compositor was busy
+        drawing, or this process did not get to run, is left out up to a limit. Both delay the news of our
+        own input, but a person who moves the mouse keeps the compositor busy too."""
+        start = turn = time.monotonic()
+        busy = 0.0
         while True:
-            asked = time.monotonic()
             self.conn.roundtrip()
-            busy += max(0.0, time.monotonic() - asked - 0.005)
-            quiet = self._wait_idle(0.01)
-            waited = time.monotonic() - start - busy
-            if quiet or waited > limit or waited + busy > BUSY_S or self._stop or self._pause:
+            quiet = self._wait_idle(TURN_S)
+            now = time.monotonic()
+            busy = min(EXCUSED_S, busy + max(0.0, now - turn - TURN_S - 0.005))
+            turn = now
+            waited = now - start - busy
+            if quiet or waited > limit or now - start > BUSY_S or self._stop or self._pause:
+                if quiet and self._idle.last_input:
+                    waited = max(0.0, self._idle.last_input() - start) + self._opts.idle_timeout_ms / 1000
                 return quiet, waited
 
     def _ready(self) -> None:

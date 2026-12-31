@@ -102,8 +102,8 @@ def setup(draft, selection, direct_desktop=False):
         elif WAYLAND:
             hint.set_text("On Wayland, Skydocked shares your mouse. With review, you approve each input. "
                           "Hands-free lets Skydocked click and type in any app without asking again this session. "
-                          "It waits while you use the mouse or keyboard. "
-                          "Stay nearby. Ctrl+Alt+Escape stops control.")
+                          "Stay nearby. Ctrl+Alt+Escape stops control on Hyprland and Sway. "
+                          "On other desktops, touching the mouse or keyboard does.")
         else:
             hint.set_text("Skydocked uses its own pointer. With review, you approve each input. "
                           "Hands-free lets Skydocked click and type "
