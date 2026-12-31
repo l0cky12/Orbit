@@ -12,6 +12,7 @@ import type { Found, Source } from './event.js';
 import { GitHubCursor, pollGitHub, type GitHubApi } from './github.js';
 import { GmailCursor, pollGmail } from './gmail.js';
 import type { Triggers } from './triggers.js';
+import { describeError } from '../log-fields.js';
 
 const POLL_MS = 60_000;
 const MAX_WAIT_MS = 15 * POLL_MS;
@@ -105,6 +106,9 @@ export class Pollers {
         saveCursor(this.#db, id, cursor);
         successfulCheck(this.#db, id, now.toISOString());
       })();
+      const failed = this.#states.get(id)?.failures ?? 0;
+      if (failed > 0) this.#logger.info('a trigger can read its source again', { routineId: id, kind: source.kind, tries: failed });
+      this.#logger.debug?.('a trigger read its source', { routineId: id, kind: source.kind, count: found.length });
       this.#states.set(id, { version, nextAt: now.getTime() + POLL_MS, failures: 0, problem: null });
     } catch (error) {
       if (routineChanged() || error instanceof ConnectionChanged) return;
@@ -113,7 +117,7 @@ export class Pollers {
       const failures = before?.version === version ? before.failures : 0;
       const problem = problemWith(source.kind, error);
       this.#states.set(id, { version, nextAt: this.#clock().getTime() + Math.min(POLL_MS * 2 ** failures, MAX_WAIT_MS), failures: failures + 1, problem });
-      if (failures === 0) this.#logger.error('a trigger could not read its source; it tries again', { routineId: id, source: source.kind, error: problem });
+      if (failures === 0) this.#logger.error('a trigger could not read its source; it tries again', { routineId: id, kind: source.kind, ...describeError(error) });
     }
   }
 

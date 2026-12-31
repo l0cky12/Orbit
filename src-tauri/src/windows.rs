@@ -165,7 +165,7 @@ pub async fn open_google_sign_in(address: &str) -> std::io::Result<()> {
 pub fn open_web_page(url: &Url) {
     if route(Request::NewWindow, url) == Route::Browser {
         if let Err(error) = open_in_browser(url) {
-            eprintln!("orbit: cannot open the browser: {error}");
+            crate::journal::error("the browser could not open a link", &error);
         }
     } else {
         eprintln!("orbit: did not open a link that is not a plain web address");

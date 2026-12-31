@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from '../db.js';
 import type { Engine, PendingApproval } from '../engine.js';
 import type { AgentEvent, EventLog, TurnStatus } from '../events.js';
-import { errorMessage, type Logger } from '../logger.js';
+import type { Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
 import type { PendingCard, PendingCards } from '../pending-cards.js';
 import type { Secrets } from '../secrets.js';
 import { fold } from '../session.js';
@@ -139,7 +140,7 @@ export class Subagents {
     const { db, engine, inbox, log, logger, turns } = this.#deps;
     for (const worker of db.prepare<[], Row>(`SELECT ${COLUMNS} FROM subagents WHERE status = 'running'`).all()) {
       if (worker.stopping !== null && turns.isRunning(worker.sessionId)) {
-        engine.stopTurn(worker.sessionId).catch((error: unknown) => logger.error('a background worker could not be stopped', { subagentId: worker.id, error: errorMessage(error) }));
+        engine.stopTurn(worker.sessionId).catch((error: unknown) => logger.error('a background worker could not be stopped', { subagentId: worker.id, ...describeError(error) }));
         continue;
       }
       log.transaction(() => {

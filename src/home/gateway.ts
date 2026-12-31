@@ -5,6 +5,8 @@ import { ApiClient } from '../client.js';
 import { isHomeEgress } from '../home-route.js';
 import { listen } from '../http.js';
 import type { loadAccount } from './account.js';
+import type { Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
 
 const READ_ONLY = new Set(['health', 'stream', 'agents', 'providers', 'speech-providers', 'tools', 'search', 'link-preview', 'routine-runs', 'usage']);
 const WORKSPACE = new Set([
@@ -99,7 +101,7 @@ export async function forwardHome(api: ApiClient, request: IncomingMessage, resp
   else await pipeline(upstream, response);
 }
 
-export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, daemon: { url: string; token: string }): Promise<null | { url: string; accountId: string; close(): void }> {
+export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, daemon: { url: string; token: string }, logger?: Logger): Promise<null | { url: string; accountId: string; close(): void }> {
   if (!owner) return null;
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(daemon.url)) throw new Error('Skydocked Home requires a loopback daemon.');
   const api = new ApiClient(daemon.url, daemon.token);
@@ -149,7 +151,8 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
     response.setHeader('x-content-type-options', 'nosniff');
     // A transfer can reuse the previous connection. Every request still authenticates its device.
     if (!request.url?.startsWith('/v1/library') && !request.url?.startsWith('/v1/attachments')) response.setHeader('connection', 'close');
-    handle(request, response).catch(() => {
+    handle(request, response).catch((error: unknown) => {
+      logger?.error('Skydocked Home could not answer a request', describeError(error));
       if (response.headersSent || response.destroyed) response.destroy();
       else answer(response, 502, { error: 'Skydocked Home is unavailable.' });
     });

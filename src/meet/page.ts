@@ -199,6 +199,10 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     return { captions, overflow };
   }
 
+  const joinButton = () => button(/^(ask to join|join now|join the call now|join here too)$/i) ||
+    Array.from(document.querySelectorAll('[role=menuitem]')).find((node) => visible(node) && /^join here too$/i.test(label(node)));
+  const nameField = () => first('input[aria-label="Your name" i],input[aria-label="Enter your name" i],input[placeholder="Your name" i]');
+
   function lobby() {
     const text = document.body?.innerText || '';
     if (/denied your request|request to join (?:was|has been) denied|no one responded|not allowed to join|you (?:were|have been) removed/i.test(text))
@@ -224,12 +228,11 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     if (active(noMedia)) { press(noMedia, false); return { state: asked ? 'waiting' : 'opening' }; }
     if (/asking to join|waiting for (?:the host|someone)|you['’]ll join .*lets you in/i.test(text))
       return { state: 'waiting' };
-    const join = button(/^(ask to join|join now|join the call now|join here too)$/i) ||
-      Array.from(document.querySelectorAll('[role=menuitem]')).find((node) => visible(node) && /^join here too$/i.test(label(node)));
+    const join = joinButton();
     if (asked) return { state: active(join) ? 'opening' : 'waiting' };
     const dismiss = button(/^(?:dismiss|got it)$/i);
     if (active(dismiss)) { press(dismiss); return { state: 'opening' }; }
-    const field = first('input[aria-label="Your name" i],input[aria-label="Enter your name" i],input[placeholder="Your name" i]');
+    const field = nameField();
     if (signedIn && field) return { state: 'login' };
     if (!signedIn) {
       if (!active(field)) return { state: 'opening' };
@@ -278,6 +281,7 @@ export const MEET_PAGE = String.raw`function (code, name, signedIn, replies, max
     host: location.host, fields: document.querySelectorAll('textarea,[contenteditable]').length, isNamed: !!input(),
     messages: document.querySelectorAll('[data-message-id]').length, frames: document.querySelectorAll('iframe').length,
     hasChatButton: !!chatButton(), width: innerWidth, controls: controls().length, people: people() ?? 0,
+    hasNameField: !!nameField(), hasJoinButton: !!joinButton(),
   });
   const chatButton = () => button(/^(chat with (?:everyone|others)|open chat|in-call messages|chat)\b/i) ||
     first('button[data-panel-id="2"],[role="button"][data-panel-id="2"]');

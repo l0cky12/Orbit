@@ -25,8 +25,9 @@ import "./styles/app.css";
 import "./styles/quick.css";
 import "./styles/models.css";
 import "./components/point-and-chat/point-and-chat.css";
-import { isNative } from "./native/bridge";
+import { isNative, shell } from "./native/bridge";
 import { runMainWindow } from "./native/desktop";
+import { followDebug, watchErrors } from "./native/log";
 import { watchTemplates } from "./native/templates";
 import { QuickChat } from "./native/QuickChat";
 import { onQuickKeyDown, quickLayout, runQuickChat } from "./native/quick-chat";
@@ -44,6 +45,10 @@ const isQuickChat = isNative && quickLayout !== undefined;
 const isPointAndChat = params.point !== null;
 
 if (!isNative) attachInspector();
+else {
+  watchErrors();
+  if (!isQuickChat && !isPointAndChat) void shell.debugLogging().then(followDebug, () => {});
+}
 if (isPointAndChat) void openPointAndChat();
 else if (mode.kind !== "error") {
   document.addEventListener("keydown", isQuickChat ? onQuickKeyDown : onKeyDown);
