@@ -16,12 +16,21 @@ use crate::{
 
 static ACTIVE: LazyLock<Mutex<HashSet<uuid::Uuid>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
+// Opaque Windows window, process and tab identity. Never sent to the planner or webview.
+struct Binding {
+    request: uuid::Uuid,
+    session: String,
+    identity: Value,
+}
+static LAST_WINDOW: Mutex<Option<Binding>> = Mutex::const_new(None);
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ChatTask {
     bot_id: String,
     session_id: String,
     request_id: uuid::Uuid,
+    resume: Option<uuid::Uuid>,
     target: Option<String>,
     browser: Option<Page>,
 }
@@ -40,9 +49,16 @@ impl ChatTask {
 enum Event {
     /// The controller has noted the open tabs and waits for the new one.
     OpenPage,
-    Plan { observation: Value },
-    Finished { message: String },
-    Failed { message: String },
+    Plan {
+        observation: Value,
+    },
+    Finished {
+        message: String,
+        binding: Option<Value>,
+    },
+    Failed {
+        message: String,
+    },
 }
 
 pub async fn start(
@@ -56,10 +72,7 @@ pub async fn start(
 ) -> Result<String, ApiError> {
     let mut used = ACTIVE.try_lock().map_err(|_| ApiError::Busy("Computer Use is already open.".into()))?;
     client.require_local_controller()?;
-    // Linux binds the chat to the full desktop. Window and browser targeting are Windows-only.
-    let unsupported = chat.as_ref().is_some_and(|task| {
-        !direct_desktop || !(cfg!(windows) || (cfg!(target_os = "linux") && task.target.is_none() && task.browser.is_none()))
-    });
+    let unsupported = chat.is_some() && (!direct_desktop || !cfg!(any(windows, target_os = "linux")));
     if window.label() != "main" || unsupported {
         return Err(ApiError::Refused("Start Computer Use from the local main window.".into()));
     }
@@ -81,6 +94,25 @@ pub async fn start(
         window.show().map_err(|error| ApiError::Refused(error.to_string()))?;
     }
     result
+}
+
+#[cfg(target_os = "linux")]
+fn launch_linux_app(name: &str) -> Result<(), ApiError> {
+    // No shell, user-provided path, arguments or executable search through PATH.
+    let candidates: &[&str] = match name {
+        "Calculator" => &["gnome-calculator", "kcalc", "qalculate-gtk", "galculator", "xcalc"],
+        "Editor" => &["gnome-text-editor", "mousepad", "kate", "kwrite", "gedit", "xed"],
+        "Files" => &["nautilus", "dolphin", "thunar", "nemo", "pcmanfm"],
+        "Discord" => &["discord"],
+        "Spotify" => &["spotify"],
+        _ => return Err(ApiError::Refused("That app cannot be launched here. Open it first or name a Linux app.".into())),
+    };
+    let program =
+        candidates.iter().map(|file| std::path::Path::new("/usr/bin").join(file)).find(|path| path.is_file()).ok_or_else(|| {
+            ApiError::Refused(format!("No supported {name} application found. Open the app first and ask me to switch to it."))
+        })?;
+    std::process::Command::new(program).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -125,6 +157,15 @@ async fn run(
             return Err(ApiError::Refused("The original chat changed.".into()));
         }
     }
+    // Linux observes the entire desktop. Windows waits for the supervisor to request the tab.
+    #[cfg(target_os = "linux")]
+    if let Some(task) = &chat {
+        if let (Some(browser), Some(url)) = (&browser, task.browser.as_ref().and_then(|page| page.url.as_ref())) {
+            browser.open(url)?;
+        } else if let Some(name) = &task.target {
+            launch_linux_app(name)?;
+        }
+    }
     let folder = tempfile::tempdir()?;
     let package = folder.path().join("computer_use");
     std::fs::create_dir(&package)?;
@@ -149,15 +190,23 @@ async fn run(
     child.id().map(user_browser::let_raise_windows);
     let mut input = child.stdin.take().expect("piped stdin");
     let mut events = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
-    let mut page_url = chat.as_ref().and_then(|task| task.browser.as_ref()?.url.clone());
+    let mut page_url = if cfg!(windows) { chat.as_ref().and_then(|task| task.browser.as_ref()?.url.clone()) } else { None };
     let mut setup = json!({ "draft": draft, "selection": selection, "direct_desktop": direct_desktop, "color": color });
     // The Linux supervisor passes these keys directly to session.setup().
     if cfg!(windows) {
+        let last = LAST_WINDOW.lock().await.take();
+        if let Some(task) = &chat
+            && let Some(request) = task.resume
+        {
+            let bound = last
+                .filter(|item| item.request == request && item.session == task.session_id)
+                .ok_or_else(|| ApiError::Refused("The previous window is no longer available.".into()))?;
+            setup["resume"] = bound.identity;
+        }
         setup["chat"] = json!(chat.is_some());
         setup["target"] = json!(chat.as_ref().and_then(|task| task.target.as_deref()));
-        setup["browser"] = json!(browser.as_ref().map(|browser| {
-            json!({ "name": browser.name, "path": browser.path, "opens": page_url.is_some() })
-        }));
+        setup["browser"] =
+            json!(browser.as_ref().map(|browser| { json!({ "name": browser.name, "path": browser.path, "opens": page_url.is_some() }) }));
     }
     input.write_all(format!("{setup}\n").as_bytes()).await?;
     while let Some(line) = events.next_line().await? {
@@ -188,8 +237,11 @@ async fn run(
                     }
                 }
             }
-            Event::Finished { message } => {
+            Event::Finished { message, binding } => {
                 child.wait().await?;
+                if let (Some(task), Some(identity)) = (&chat, binding) {
+                    *LAST_WINDOW.lock().await = Some(Binding { request: task.request_id, session: task.session_id.clone(), identity });
+                }
                 return Ok(message);
             }
             Event::Failed { message } => {
@@ -208,7 +260,14 @@ mod tests {
     #[test]
     fn binds_request_to_one_chat_once() {
         let mut used = HashSet::new();
-        let task = ChatTask { bot_id: "bot".into(), session_id: "original".into(), request_id: uuid::Uuid::new_v4(), target: None, browser: None };
+        let task = ChatTask {
+            bot_id: "bot".into(),
+            session_id: "original".into(),
+            request_id: uuid::Uuid::new_v4(),
+            resume: None,
+            target: None,
+            browser: None,
+        };
         assert!(task.claim(&mut used, "different").is_err());
         assert!(task.claim(&mut used, "original").is_ok());
         assert!(task.claim(&mut used, "original").is_err());

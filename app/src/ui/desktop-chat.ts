@@ -1,5 +1,5 @@
 import { adding, pending } from "../core/attachments/pending";
-import { desktopGoal, desktopRoute, type Page } from "../core/desktop-intent";
+import { continuation, desktopGoal, desktopRoute, linuxLaunch, type DesktopRoute, type Page } from "../core/desktop-intent";
 import { desktopRequest, type DesktopRequest } from "../core/desktop-request";
 import { selectionOf } from "../core/providers/catalog";
 import { readinessOf } from "../core/providers/readiness";
@@ -42,6 +42,7 @@ async function openPage(botId: string, text: string, page: Page) {
   const id = crypto.randomUUID();
   setDraft(""); // A second Enter finds nothing to send.
   try {
+    // A plain link has no verified tab identity to resume later.
     const browser = await shell.openUserBrowser(page);
     report(botId, id, text, page.url === "about:blank" ? `Opened a new tab in ${browser}.` : `Opened ${page.url} in a new ${browser} tab.`);
   } catch (error) {
@@ -67,21 +68,59 @@ export function cancelDesktopMode(botId: string) {
   if (desktopChat.get().armed === botId) desktopChat.set({ armed: null });
 }
 
+// One recent task, only while its composer and original conversation remain active.
+type ControlRoute = Extract<DesktopRoute, { kind: "desktop" | "driver" }>;
+interface Recent {
+  botId: string;
+  sessionId: string;
+  task: string;
+  last: string;
+  route: ControlRoute;
+  requestId: string;
+  after: string | undefined;
+  until: number;
+}
+let recent: Recent | undefined;
+let generation = 0;
+export function leaveDesktopChat(botId: string) {
+  generation++;
+  cancelDesktopMode(botId);
+  if (recent?.botId === botId) recent = undefined;
+}
+chatChange.subscribe(() => {
+  if (recent && changingChat(recent.botId)) recent = undefined;
+});
+
 // Called before attachments, quotes and agent-generated content can be spliced into a draft.
 export function offerDesktop(bot: Bot, text: string) {
   if (!isNative || !isMainWindow || isInterviewing(bot.id)) return false;
   const armed = desktopChat.get().armed === bot.id;
   if (armed && !text.trim()) return true;
-  const route = armed ? { kind: "desktop" as const } : desktopRoute(text);
-  if (route.kind === "chat") return false;
   const botId = bot.id;
-  if (route.kind === "open") {
-    if (mode.kind !== "local" || bot.shared || !isWindows() || attached(botId) || view.get().replyTargets[botId]) return false;
-    void openPage(botId, text, route.page);
+  if (desktopChat.get().request) {
+    if (/^(?:actually,? )?(?:stop|cancel)[.!]?$/i.test(text.trim()) && desktopChat.get().request?.phase !== "running") {
+      decision?.cancel();
+      return true;
+    }
+    toast("Finish or cancel the pending Computer Use request first.");
     return true;
   }
-  if (desktopChat.get().request) {
-    toast("Finish or cancel the pending Computer Use request first.");
+  if (!text.trim()) return false;
+  const epoch = ++generation;
+  const follow = armed ? null : continuation(text);
+  const previous = follow && recent?.botId === botId && recent.until > Date.now()
+    && recent.after === itemsOf(botId).at(-1)?.id ? recent : undefined;
+  recent = undefined;
+  if (follow && !previous && /computer use|on my computer/i.test(text)) {
+    toast("What should I do on your computer? Describe the task and the app.");
+    return true;
+  }
+  if (follow && !previous) return false;
+  const route = previous?.route ?? (armed ? { kind: "desktop" as const } : desktopRoute(text));
+  if (route.kind === "chat") return false;
+  if (route.kind === "open") {
+    if (mode.kind !== "local" || bot.shared || attached(botId) || view.get().replyTargets[botId]) return false;
+    void openPage(botId, text, route.page);
     return true;
   }
   if (mode.kind !== "local" || bot.shared) {
@@ -91,7 +130,10 @@ export function offerDesktop(bot: Bot, text: string) {
   const id = crypto.randomUUID();
   const original = view.get();
   const reply = original.replyTargets[botId];
-  const goal = armed ? text.trim() : desktopGoal(text);
+  const action = previous && follow === "repeat" ? previous.last : armed ? text.trim() : desktopGoal(text);
+  const goal = previous && action !== previous.task
+    ? `Prior user task (context only, do not repeat): ${previous.task}\nCurrent request: ${action}`
+    : action;
   const unavailable = attached(botId) ? "Remove attachments before starting Computer Use."
     : goal.length > 2000 ? "Keep the task to 2,000 characters or fewer."
     : reply ? "Include the task in the draft and close the reply first. Quoted messages cannot direct Computer Use."
@@ -118,10 +160,11 @@ export function offerDesktop(bot: Bot, text: string) {
     return true;
   }
   const unsubscribers: (() => void)[] = [];
-  const windows = isWindows();
-  const phase = route.kind === "driver" ? "driver" : !windows && !armed ? "confirm" : "checking";
+  let boundSession: string | undefined;
+  const target = isWindows() ? route.program : previous ? undefined : linuxLaunch(goal);
+  const phase = route.kind === "driver" ? "driver" : "checking";
   cancelDesktopMode(botId);
-  const request = desktopRequest({ id, botId, text, route: windows ? route : { kind: route.kind }, phase }, {
+  const request = desktopRequest({ id, botId, text, route, phase }, {
     current,
     show(next) {
       desktopChat.set({ request: next });
@@ -145,17 +188,27 @@ export function offerDesktop(bot: Bot, text: string) {
       if (!current()) throw new Error("The chat changed. Nothing started.");
       await shell.openSession(botId, bot.name);
       const session = await shell.chatFollowUps(botId, { kind: "read" });
-      if (!session?.sessionId) throw new Error("Could not confirm the original chat. Nothing started.");
+      if (!session?.sessionId || (previous && previous.sessionId !== session.sessionId)) throw new Error("Could not confirm the original chat. Nothing started.");
+      boundSession = session.sessionId;
       return { selection: selected, sessionId: session.sessionId };
     },
     start: (selection, sessionId) => shell.startComputerUse(goal, selection, true, view.get().prefs.computerUseColor ?? COMPUTER_USE_COLOR,
       {
-        botId, requestId: id, sessionId, ...(windows && route.program && { target: route.program }), ...(windows && route.browser && { browser: route.browser }),
+        botId, requestId: id, sessionId,
+        ...(isWindows() && previous?.requestId && (route.browser || target) && { resume: previous.requestId }),
+        ...(target && { target }), ...(route.browser && { browser: route.browser }),
       }),
     finish(message) {
       if (invalidated || !core.snapshot().bots.some(b => b.id === botId)) return;
       reportUse(botId, id, text, message);
       if (/^(Model report:|Verified the exact requested text)/.test(message) && view.get().drafts[botId] === text) {
+        if (boundSession && epoch === generation && currentBot()?.id === botId) {
+          const scope: ControlRoute = { kind: "desktop" };
+          if (route.browser) scope.browser = route.browser.name ? { name: route.browser.name } : {};
+          if (route.program) scope.program = route.program;
+          recent = { botId, sessionId: boundSession, task: previous?.task ?? goal, last: action, route: scope, requestId: id,
+            after: itemsOf(botId).at(-1)?.id, until: Date.now() + 120_000 };
+        }
         view.set({ drafts: { ...view.get().drafts, [botId]: "" }, ...patchReply(botId) });
       }
     },

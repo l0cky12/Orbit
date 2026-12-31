@@ -96,9 +96,9 @@ mod on_windows {
     pub(crate) fn find(name: Option<Name>) -> Result<Browser, ApiError> {
         let mut browsers = installed().into_iter();
         let Some(name) = name else {
-            let path = default_path().filter(|path| path.is_file()).ok_or_else(|| {
-                ApiError::Refused("Windows has no default browser. Choose one in Settings, Apps, Default apps.".into())
-            })?;
+            let path = default_path()
+                .filter(|path| path.is_file())
+                .ok_or_else(|| ApiError::Refused("Windows has no default browser. Choose one in Settings, Apps, Default apps.".into()))?;
             let label = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
             return Ok(browsers.find(|browser| is_same(&browser.path, &path)).unwrap_or(Browser { name: label, path }));
         };
@@ -131,14 +131,29 @@ mod on_windows {
 pub(crate) use on_windows::{find, let_raise_windows};
 
 #[cfg(not(windows))]
-pub(crate) fn find(_: Option<Name>) -> Result<Browser, ApiError> {
-    Err(ApiError::Refused("Opening your browser from chat needs the Windows app.".into()))
+pub(crate) fn find(name: Option<Name>) -> Result<Browser, ApiError> {
+    if !cfg!(target_os = "linux") || !matches!(name, None | Some(Name::Helium)) {
+        return Err(ApiError::Refused("That browser is unavailable for this desktop task.".into()));
+    }
+    let path = ["/usr/bin/helium-browser", "/usr/bin/helium", "/usr/local/bin/helium"]
+        .into_iter()
+        .map(std::path::PathBuf::from)
+        .find(|path| path.is_file())
+        .ok_or_else(|| ApiError::Refused("Could not find Helium on this computer.".into()))?;
+    Ok(Browser { name: "Helium".into(), path })
 }
 
 #[cfg(not(windows))]
 impl Browser {
     pub(crate) fn open(&self, url: &Url) -> Result<(), ApiError> {
-        may_open(url)
+        may_open(url)?;
+        std::process::Command::new(&self.path)
+            .arg(url.as_str())
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()?;
+        Ok(())
     }
 }
 

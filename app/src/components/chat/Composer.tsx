@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
-import { cancelDesktopMode, decision, desktopChat, offerDesktop } from "../../ui/desktop-chat";
+import { cancelDesktopMode, decision, desktopChat, leaveDesktopChat, offerDesktop } from "../../ui/desktop-chat";
+import { desktopRoute } from "../../core/desktop-intent";
 import type { Bot } from "../../core/types";
 import { QUESTIONS } from "../../core/interview";
 import { cloudNameOf } from "../../core/voice/config";
 import { cx } from "../../lib/cx";
-import { isWindows } from "../../native/bridge";
+import { isNative, isWindows } from "../../native/bridge";
 import { useStore } from "../../lib/store";
 import { heightOf } from "../../core/voice/loudness";
 import { dictationLevels } from "../../native/dictation";
@@ -46,8 +47,10 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
   const files = usePending(bot.id);
   const setup = useView(v => v.routineSetups?.[bot.id]);
   const armed = useStore(desktopChat, state => state.armed === bot.id);
-  useEffect(() => () => cancelDesktopMode(bot.id), [bot.id]);
+  useEffect(() => () => leaveDesktopChat(bot.id), [bot.id]);
   useEffect(() => { if (setup) cancelDesktopMode(bot.id); }, [setup, bot.id]);
+  const automatic = isNative && !armed && mode === "idle" && !setup && !files.length && !bot.shared
+    && desktopRoute(draft).kind === "desktop";
   const followUps = useChatFollowUps(bot, draft);
   const showSend = mode === "idle" && (alwaysShowSend || draft.trim().length > 0 || files.length > 0);
   const canSend = !followUps.isRetry || !followUps.busy;
@@ -79,6 +82,9 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
       {setup && !setup.request && <div className="setup-mode">
         {setup.edit ? "Edit routine" : "Create routine"}
         <button type="button" onClick={() => cancelSetup(bot.id)}>Cancel</button>
+      </div>}
+      {automatic && <div className="setup-mode" role="status">
+        Sending starts Computer Use. Your model may see all monitors and window titles.
       </div>}
       {armed && <div className="setup-mode" role="status">
         <span>Computer Use · Full desktop</span>
@@ -115,10 +121,7 @@ function DesktopDecision({ botId }: { botId: string }) {
   const page = browser && (browser.url === undefined ? "the open tab" : browser.url === "about:blank" ? "a new tab" : new URL(browser.url).host);
   const where = program ?? (browser ? `${page} in ${browser.name ?? "your browser"}` : "your desktop");
   return <div className="chat-follow-ups" role="status">
-    {phase === "confirm" ? <>
-      <p>Computer Use can click and type without asking again. Your model receives screenshots of all monitors and open app titles.</p>
-      <button type="button" className="pill is-quiet" onClick={() => void decision?.run()}>Start Computer Use</button>
-    </> : phase === "driver" ? <>
+    {phase === "driver" ? <>
       <p>This build cannot invoke $cua-driver. No action was taken.</p>
       <button type="button" className="pill is-quiet" onClick={() => void decision?.run()}>Use native Computer Use instead</button>
     </> : <p>{phase === "running" ? `${selection?.model} is working in ${where}. Press ${isWindows() ? "Esc" : "Ctrl+Alt+Escape"} to stop.` : `Starting Computer Use in ${where}…`}</p>}

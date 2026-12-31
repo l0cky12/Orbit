@@ -8,7 +8,7 @@ export interface DesktopRequest {
   route: Extract<DesktopRoute, { kind: "desktop" | "driver" }>;
   selection?: Selection;
   sessionId?: string;
-  phase: "confirm" | "driver" | "checking" | "running";
+  phase: "driver" | "checking" | "running";
 }
 
 interface Checks {
@@ -44,7 +44,7 @@ export function desktopRequest(initial: DesktopRequest, checks: Checks) {
     }
   }
   return {
-    begin: () => initial.phase === "driver" || initial.phase === "confirm" ? show(initial) : run(),
+    begin: () => initial.phase === "driver" ? show(initial) : run(),
     run,
     cancel: () => {
       if (request?.phase !== "running") finish("Computer Use canceled before it started. Your draft is unchanged.");

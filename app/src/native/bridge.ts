@@ -645,7 +645,7 @@ export const shell = {
   capturedRegion: () => invoke<Region | null>("captured_region"),
   capturedPicture: () => invoke<ArrayBuffer>("captured_picture"),
   startComputerUse: (draft: string, selection: Selection, directDesktop: boolean, color: string,
-    chat?: { botId: string; sessionId: string; requestId: string; target?: string; browser?: { name?: string; url?: string } }) =>
+    chat?: { botId: string; sessionId: string; requestId: string; resume?: string; target?: string; browser?: { name?: string; url?: string } }) =>
     invoke<string>("start_computer_use", { draft, selection, directDesktop, color, ...(chat && { chat }) }),
   /** Answers with the name of the browser that got the new tab. */
   openUserBrowser: (page: { name?: string; url: string }) => invoke<string>("open_user_browser", { page }),

@@ -34,6 +34,19 @@ class WindowsChat(unittest.TestCase):
         vars(desktop).update(fields)
         return desktop
 
+    def test_resume_requires_the_same_window_process_and_selected_tab(self):
+        desktop = self.desktop(apps=Mock(return_value=[self.window]), focus_app=Mock())
+        browser = {"path": str(self.path)}
+        with patch.object(windows, "selected_tab", return_value=(1, 2)):
+            with self.assertRaisesRegex(RuntimeError, "tab changed"):
+                desktop.resume([801, 77, [1, 3]], None, browser)
+            with self.assertRaisesRegex(RuntimeError, "no longer available"):
+                desktop.resume([801, 78, [1, 2]], None, browser)
+            desktop.focus_app.assert_not_called()
+            desktop.resume([801, 77, [1, 2]], None, browser)
+        desktop.focus_app.assert_called_once_with((801, 77))
+        desktop.verify_window.assert_called_once()
+
     def test_only_escape_from_the_keyboard_of_the_user_stops(self):
         def packet(key, message=0x100, tag=0):
             return [1, 40, 0, 0, 0, 0, 1, key << 16, message, tag, 0, 0]

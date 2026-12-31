@@ -535,6 +535,23 @@ class Desktop:
             seen = target
         raise RuntimeError(f"Asked {browser['name']} for the page once but could not find its new tab. Check the browser.")
 
+    def resume(self, binding, name, browser):
+        self.chat = True
+        hwnd, process, tab = binding
+        identity = (hwnd, process)
+        path = windows_apps.image_path(process)
+        if (identity not in dict(self.apps(include_minimized=True)) or not path
+                or not (path == Path(browser["path"]) if browser else name and windows_apps.matches(name, path))):
+            raise RuntimeError("The original app is no longer available.")
+        if browser and not tab:
+            raise RuntimeError("Could not identify the original browser tab.")
+        self.bound = identity
+        self.tab = tuple(tab) if tab else None
+        if self.tab and selected_tab(hwnd) != self.tab:
+            raise RuntimeError("The selected tab changed. No further input sent.")
+        self.focus_app(identity)
+        self.verify_window()
+
     def prepare(self, name, goal, browser=None):
         self.chat = True
         if not name and not browser:
@@ -831,7 +848,9 @@ def main():
             raise Stopped()
     desktop = Desktop(direct, overlay.parse_color(setup.get("color")))
     try:
-        if setup.get("chat"):
+        if setup.get("resume"):
+            desktop.resume(setup["resume"], setup.get("target"), setup.get("browser"))
+        elif setup.get("chat"):
             desktop.prepare(setup.get("target"), goal, setup.get("browser"))
         desktop.preparing = False
     except Stopped:
@@ -840,12 +859,13 @@ def main():
     except BaseException:
         desktop.close()
         raise
-    return run(desktop, desktop, goal, "window" if desktop.bound else "desktop", desktop.plan, lambda _: [])
+    message = run(desktop, desktop, goal, "window" if desktop.bound else "desktop", desktop.plan, lambda _: [])
+    return dict(message=message, binding=[*desktop.bound, desktop.tab] if desktop.bound else None)
 
 
 if __name__ == "__main__":
     try:
-        emit("finished", message=main())
+        emit("finished", **main())
     except Stopped:
         emit("finished", message="Computer Use stopped.")
     except Exception as error:

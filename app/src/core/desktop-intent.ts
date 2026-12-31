@@ -52,8 +52,8 @@ const staysPut = /\b(?:switch to|focus|activate|to the front|(?:existing|current
 const startsFresh = /\b(?:open|launch|fire up|start|search|look up|find|go to|visit|navigate|browse|new tab)\b/i;
 // Work that can follow "open x.com and". "Open Netflix and Chill meme ideas" has none.
 const doing = /^(?:go|scroll|like|post|reply|log|sign|play|watch|check|see|make|create|add|send|message|follow|unfollow|download|upload|fill|submit|select|choose|pick|change|set|delete|remove|copy|look|compare|book|order|buy|draft|sort|filter|tap|hit|close|refresh|expand|get|save|turn|mute|pause|subscribe|move|wait|try|start|repost|bookmark|clear|edit)\b/i;
-const APPS = "spotify|discord|slack|(?:microsoft )?(?:teams|word|excel|powerpoint|outlook|onenote)|steam|zoom|(?:windows |file )explorer|notion|obsidian|obs(?: studio)?|vlc|photoshop|blender|(?:vs|visual studio) code|visual studio|snipping tool|photos|itunes|whatsapp|telegram|signal";
-const opensApp = new RegExp(String.raw`^(?:(?:${open}|switch to|focus|activate|bring up|pull up) (?:the |my )?(?:${APPS})(?: app| application| window)?|(?:open(?: up)?|launch|switch to|activate|bring up|pull up) (?:the |my )?(?!(?:the|my|our|your|an?|new|this|that|app|application|window)\b)(?:[\w.+-]+ ){1,3}(?:app|application|window))(?=$|[,.;!?]| (?:and|then|to)\b)`, "i");
+const APPS = "text editor|file manager|spotify|discord|slack|(?:microsoft )?(?:teams|word|excel|powerpoint|outlook|onenote)|steam|zoom|(?:windows |file )explorer|notion|obsidian|obs(?: studio)?|vlc|photoshop|blender|(?:vs|visual studio) code|visual studio|snipping tool|photos|itunes|whatsapp|telegram|signal";
+const opensApp = new RegExp(String.raw`^(?:(?:${open}|switch to|focus|activate|bring up|pull up) (?:the |my |a )?(?:${APPS})(?: app| application| window)?|(?:open(?: up)?|launch|switch to|activate|bring up|pull up) (?:the |my )?(?!(?:the|my|our|your|an?|new|this|that|app|application|window)\b)(?:[\w.+-]+ ){1,3}(?:app|application|window))(?=$|[,.;!?]| (?:and|then|to)\b)`, "i");
 const pressesKey = /^press (?:the )?(?:enter|return|escape|esc|tab|space(?:bar)?|backspace|delete|f\d{1,2}|(?:ctrl|control|alt|shift|win(?:dows)?)\b.*|(?:[\w-]+ ){1,4}(?:button|key))(?=$|[,.;!?]| (?:and|then|on|in|to)\b)/i;
 const clicks = /^(?:[Dd]ouble.|[Rr]ight.)?[Cc]lick (?:(?:on|the|that|this|my)\b|[A-Z"“])/;
 const reading = /^(?:tell me|summari[sz]e|read|explain|what|give me|list|find out|let me know)\b/i;
@@ -124,10 +124,21 @@ export function desktopTarget(text: string): Browser | Program | undefined {
 const isBrowser = (name: string | undefined): name is Browser => (BROWSERS as readonly string[]).includes(name ?? "");
 
 export function desktopRoute(text: string): DesktopRoute {
-  const request = written(text);
+  if (text.length > 2000) return { kind: "chat" };
+  const normalized = written(text).replace(/ +/g, " ")
+    .replace(/^(can|could|would) (?:ya|u) /i, "$1 you ")
+    .replace(/^(please )?opne /i, "$1open ");
+  const request = normalized.includes("://") ? normalized : normalized.replace(/[!?.,]+$/, "");
   const isDriver = /^\$cua-driver\s/i.test(request);
   const goal = plain(desktopGoal(request));
   if (!goal || /[\r\n]|^(?:["'“‘>]|how\b|why\b|what\b|explain\b|describe\b|tell me\b|never\b|don't\b|do not\b|avoid\b|use the [\w-]+ skill:)|\x60/i.test(goal)) return { kind: "chat" };
+  if (/\b(?:if|unless|until|after i|after you|once i|once you|ask me|with my (?:permission|approval|confirmation)|not yet|wait|never mind|cancel that|hold off|don't actually|do not actually)\b/i.test(goal)
+    || /(?:^|[,;:—–] |\s- )(?:how|what|why|which|where|when|who|explain|translate|describe|summari[sz]e|is (?:this|that|it)|does)\b/i.test(goal)
+    || /\b(?:translate|paraphrase|rewrite) (?:this|that|the phrase)\b/i.test(goal)) return { kind: "chat" };
+  // Asking about an instruction is never consent to execute it.
+  if (/^(?:write|generate|create|give me|draft|show me)\b.*\b(?:code|script|tutorial|example|instructions?|guide|prompt|essay|article|poem|story)\b/i.test(goal)
+    || /\b(?:is|as) (?:an? |the )?(?:example|title|quote|phrase|metaphor|sentence)\b/i.test(goal)
+    || /\b(?:do not|don't|never|without) (?:open|launch|click|type|press|use)\b/i.test(goal)) return { kind: "chat" };
   const task = plain(goal.replace(viaComputerUse, ""));
   const page = pagePart(task);
   const isPage = page.url !== undefined || page.usesBrowser;
@@ -135,7 +146,7 @@ export function desktopRoute(text: string): DesktopRoute {
     return { kind: "open", page: { ...(page.name && { name: page.name }), url: page.url ?? BLANK } };
   }
 
-  const target = desktopTarget(task);
+  const target = desktopTarget(task) ?? (/^(?:open(?: up)?|launch|switch to|start) (?:my |a |the )?text editor\b/i.test(task) ? "Notepad" : undefined);
   const named = page.name ?? (isBrowser(target) ? target : undefined);
   const program = PROGRAMS.find(name => name === target);
   const usesBrowser = !program && (isPage || named !== undefined || /\b(?:my|the|default|web) browser\b/i.test(task));
@@ -146,11 +157,34 @@ export function desktopRoute(text: string): DesktopRoute {
   };
   if (isDriver) return { kind: "driver", ...wanted };
   const desktop: DesktopRoute = { kind: "desktop", ...wanted };
-  if (explicit.test(goal)) return desktop;
+  if (explicit.test(goal) || /^(?:go back|switch) to (?:the |my )?previous window\b/i.test(goal)) return desktop;
   // Reading a public page needs no window, unless the user asked to see it.
   if (page.url && page.onlyVisits && !page.usesBrowser && !method.test(goal) && page.rest.every(part => reading.test(part))) return { kind: "chat" };
   if (isPage) return page.rest.some(part => action.test(part) || doing.test(part) || reading.test(part)) ? desktop : { kind: "chat" };
   if (!action.test(goal) || /^(?:find|show|look up|search)\b.*\b(?:how to|how (?:can|do) i|example:|means? to)\b/i.test(goal)) return { kind: "chat" };
   if (target || method.test(goal)) return desktop;
   return opensApp.test(goal) || pressesKey.test(goal) || clicks.test(goal) ? desktop : { kind: "chat" };
+}
+
+/** Only direct user drafts can supply context. Never replay assistant text or web content. */
+export function continuation(text: string) {
+  const goal = plain(written(text).replace(/[.!?]+$/, ""));
+  if (/^(?:use computer use to )?do (?:it|that)(?: again| for me)?(?: on my computer)?$/i.test(goal)) return "repeat";
+  if (/^(?:go back|scroll (?:up|down)|click (?:the )?(?:first|second|third|next|last) one|type that into (?:the |my )?editor|add (?:another|a) line(?: .*)?)$/i.test(goal)) return "continue";
+  return null;
+}
+
+/** Focus requests must not start a second copy of an app. */
+export function linuxLaunch(text: string) {
+  const task = plain(written(text).replace(/[.!?]+$/, "")).replace(viaComputerUse, "");
+  const app = /^(?:open(?: up)?|launch|start|bring up) (?:the |my |a )?(calculator|text editor|file manager|files app|discord|spotify)(?: app)?(?=$|[,;.]| (?:and|then|to)\b)/i.exec(task)?.[1]?.toLowerCase();
+  switch (app) {
+    case "calculator": return "Calculator";
+    case "text editor": return "Editor";
+    case "discord": return "Discord";
+    case "files app":
+    case "file manager": return "Files";
+    case "spotify": return "Spotify";
+    default: return undefined;
+  }
 }
