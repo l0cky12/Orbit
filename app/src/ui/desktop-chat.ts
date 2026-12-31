@@ -96,8 +96,12 @@ function recentTask(botId: string) {
     && recent.after === itemsOf(botId).at(-1)?.id ? recent : undefined;
 }
 
-export function previewsDesktop(botId: string, text: string) {
-  return continuation(text) ? Boolean(recentTask(botId)) : desktopRoute(text).kind === "desktop";
+/** Answers whether there was a request to stop. */
+export function stopDesktop() {
+  const { request } = desktopChat.get();
+  if (request?.phase === "running") void shell.stopComputerUse().catch((error: unknown) => toast(troubleOf(error)));
+  else decision?.cancel();
+  return Boolean(request);
 }
 
 // Called before attachments, quotes and agent-generated content can be spliced into a draft.
@@ -107,10 +111,7 @@ export function offerDesktop(bot: Bot, text: string) {
   if (armed && !text.trim()) return true;
   const botId = bot.id;
   if (desktopChat.get().request) {
-    if (/^(?:actually,? )?(?:stop|cancel)[.!]?$/i.test(text.trim()) && desktopChat.get().request?.phase !== "running") {
-      decision?.cancel();
-      return true;
-    }
+    if (/^(?:actually,? )?(?:stop|cancel)[.!]?$/i.test(text.trim())) return stopDesktop();
     toast("Finish or cancel the pending Computer Use request first.");
     return true;
   }

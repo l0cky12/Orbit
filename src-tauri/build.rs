@@ -189,6 +189,7 @@ const COMMANDS: &[&str] = &[
     "start_box",
     "start_cloud_box",
     "start_computer_use",
+    "stop_computer_use",
     "start_connector_login",
     "start_dictation",
     "start_google_login",

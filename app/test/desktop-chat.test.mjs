@@ -25,6 +25,7 @@ const { pending } = await load("/src/core/attachments/pending.ts");
 const { desktopRoute } = await load("/src/core/desktop-intent.ts");
 const { openComputerUse } = await load("/src/ui/computer-use.ts");
 const chat = await load("/src/ui/desktop-chat.ts");
+const { onKeyDown, stopOnEscape } = await load("/src/ui/keyboard.ts");
 await start();
 const botId = core.createBot({ name: "Test", color: "purple", shape: "crest" });
 selectBot(botId);
@@ -139,6 +140,20 @@ test("an unavailable driver starts nothing until the user picks the native one",
   assert.deepEqual(sends, []);
 });
 
+test("Escape cancels the chosen mode, and closes a menu before the notice about a missing driver", async () => {
+  const press = handler => handler({ key: "Escape", target: null, preventDefault() {}, stopPropagation() {} });
+  chat.desktopChat.set({ armed: botId });
+  press(onKeyDown);
+  assert.equal(chat.desktopChat.get().armed, null);
+
+  submit("$cua-driver " + task);
+  press(stopOnEscape);
+  assert.equal(request()?.phase, "driver", "a menu still gets the key");
+  press(onKeyDown);
+  assert.equal(request(), null);
+  await settled();
+});
+
 test("a delayed provider cannot revive a canceled request", async () => {
   const lookup = Promise.withResolvers();
   answers.provider_overview = () => lookup.promise;
@@ -151,6 +166,49 @@ test("a delayed provider cannot revive a canceled request", async () => {
   assert.equal(request(), null);
   assert.deepEqual(calls, []);
   providers.set({ overview });
+});
+
+test("Escape cancels a request that is starting and stops one that runs", async () => {
+  const stopped = [];
+  answers.stop_computer_use = () => void stopped.push(true);
+  const press = (key, isComposing = false) => {
+    const event = { key, isComposing, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+    stopOnEscape(event);
+    return event.defaultPrevented;
+  };
+  assert.equal(press("Escape"), false, "Escape keeps its other uses while nothing runs");
+
+  const lookup = Promise.withResolvers();
+  const placement = answers.box_placement;
+  answers.box_placement = () => lookup.promise;
+  submit(task);
+  assert.equal(request()?.phase, "checking");
+  assert.equal(press("a"), false);
+  assert.equal(press("Escape", true), false, "Escape closes an input method first");
+  assert.equal(press("Escape"), true);
+  assert.equal(request(), null);
+  lookup.resolve(placement());
+  answers.box_placement = placement;
+  await settled();
+  assert.deepEqual(calls, [], "a canceled request never starts");
+  assert.deepEqual(stopped, []);
+
+  const original = answers.start_computer_use;
+  const session = Promise.withResolvers();
+  answers.start_computer_use = () => session.promise;
+  submit(task);
+  await settled();
+  assert.equal(request()?.phase, "running");
+  assert.equal(press("Escape"), true);
+  await settled();
+  assert.deepEqual(stopped, [true]);
+  assert.equal(view.get().drafts[botId], task);
+  assert.ok(submit("stop"), "the word stops it too");
+  assert.deepEqual(stopped, [true, true]);
+  session.resolve("Computer Use stopped.");
+  await settled();
+  assert.equal(request(), null);
+  answers.start_computer_use = original;
 });
 
 test("attachments, missing model, changes of model and switched chat fail closed", async () => {
@@ -300,7 +358,6 @@ test("a Windows follow-up preserves browser scope, never relaunches, and repeats
   Object.defineProperty(navigator, "userAgent", { value: "Windows NT 10.0", configurable: true });
   submit("Open Google in Helium and search for trees");
   await settled();
-  assert.equal(chat.previewsDesktop(botId, "Scroll down"), true);
   const initial = calls.at(-1).chat;
   assert.ok(initial.browser.url);
   submit("Scroll down");
@@ -330,7 +387,6 @@ test("a link or an expired task cannot give a follow-up desktop access", async (
   const now = Date.now;
   try {
     Date.now = () => now() + 121_000;
-    assert.equal(chat.previewsDesktop(botId, "Click the second one"), false);
     assert.equal(submit("Click the second one"), false);
     await settled();
     assert.equal(calls.length, before + 1);

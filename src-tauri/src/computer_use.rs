@@ -1,11 +1,11 @@
-use std::{collections::HashSet, process::Stdio, sync::LazyLock};
+use std::{collections::HashSet, process::Stdio, sync::LazyLock, time::Duration};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::Command,
-    sync::Mutex,
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
+    process::{Child, ChildStdin, ChildStdout, Command},
+    sync::{Mutex, watch},
 };
 
 use crate::{
@@ -15,6 +15,16 @@ use crate::{
 };
 
 static ACTIVE: LazyLock<Mutex<HashSet<uuid::Uuid>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
+static STOP: LazyLock<watch::Sender<()>> = LazyLock::new(Default::default);
+const STOPPED: &str = "Computer Use stopped.";
+/// How long the supervisor may take to let go of held keys, remove its shortcut and close the pill.
+const CLEANUP: Duration = Duration::from_secs(3);
+
+/// Ends the running session, also while it starts. Without a session it does nothing.
+pub fn stop() {
+    STOP.send_replace(());
+}
 
 // Opaque Windows window, process and tab identity. Never sent to the planner or webview.
 struct Binding {
@@ -49,6 +59,8 @@ impl ChatTask {
 enum Event {
     /// The controller has noted the open tabs and waits for the new one.
     OpenPage,
+    /// The desktop does not tell where windows are, so the bot could click on Skydocked.
+    HideWindow,
     Plan {
         observation: Value,
     },
@@ -70,6 +82,7 @@ pub async fn start(
     chat: Option<ChatTask>,
     color: String,
 ) -> Result<String, ApiError> {
+    let mut stopped = STOP.subscribe();
     let mut used = ACTIVE.try_lock().map_err(|_| ApiError::Busy("Computer Use is already open.".into()))?;
     client.require_local_controller()?;
     let unsupported = chat.is_some() && (!direct_desktop || !cfg!(any(windows, target_os = "linux")));
@@ -86,11 +99,16 @@ pub async fn start(
         }
         None => None,
     };
-    if direct_desktop || cfg!(windows) {
-        window.hide().map_err(|error| ApiError::Refused(error.to_string()))?;
-    }
-    let result = run(client, draft, selection, direct_desktop, chat, browser, color).await;
-    if direct_desktop || cfg!(windows) {
+    let setup = json!({ "draft": draft, "selection": selection, "direct_desktop": direct_desktop, "color": color });
+    let mut supervisor = tokio::select! {
+        _ = stopped.changed() => return Ok(STOPPED.into()),
+        supervisor = launch(client, &selection, chat.as_ref(), browser.as_ref()) => supervisor?,
+    };
+    let result = tokio::select! {
+        _ = stopped.changed() => Ok(STOPPED.into()),
+        result = supervisor.serve(client, window, setup, &selection, chat.as_ref(), browser.as_ref()) => result,
+    };
+    if supervisor.close().await {
         window.show().map_err(|error| ApiError::Refused(error.to_string()))?;
     }
     result
@@ -137,16 +155,22 @@ fn windows_python() -> Result<std::path::PathBuf, ApiError> {
     Err(ApiError::Refused("Computer Use needs 64-bit Python 3.11–3.14 from python.org and Pillow.".into()))
 }
 
-async fn run(
+struct Supervisor {
+    process: Child,
+    input: ChildStdin,
+    events: Lines<BufReader<ChildStdout>>,
+    hid_window: bool,
+    // Python loads its modules from here.
+    _folder: tempfile::TempDir,
+}
+
+async fn launch(
     client: &Client,
-    draft: String,
-    selection: Selection,
-    direct_desktop: bool,
-    chat: Option<ChatTask>,
-    browser: Option<Browser>,
-    color: String,
-) -> Result<String, ApiError> {
-    if let Some(task) = &chat {
+    selection: &Selection,
+    chat: Option<&ChatTask>,
+    browser: Option<&Browser>,
+) -> Result<Supervisor, ApiError> {
+    if let Some(task) = chat {
         if !client.box_placement().await?.runs_locally(&task.bot_id) {
             return Err(ApiError::Refused("Computer Use needs a Bot running on this PC.".into()));
         }
@@ -159,8 +183,8 @@ async fn run(
     }
     // Linux observes the entire desktop. Windows waits for the supervisor to request the tab.
     #[cfg(target_os = "linux")]
-    if let Some(task) = &chat {
-        if let (Some(browser), Some(url)) = (&browser, task.browser.as_ref().and_then(|page| page.url.as_ref())) {
+    if let Some(task) = chat {
+        if let (Some(browser), Some(url)) = (browser, task.browser.as_ref().and_then(|page| page.url.as_ref())) {
             browser.open(url)?;
         } else if let Some(name) = &task.target {
             launch_linux_app(name)?;
@@ -179,7 +203,7 @@ async fn run(
     command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
     #[cfg(not(windows))]
     let (mut command, module) = (Command::new("/usr/bin/python3"), "computer_use.session");
-    let mut child = command
+    let mut process = command
         .args(["-E", "-B", "-u", "-X", "utf8", "-m", module])
         .current_dir(folder.path())
         .stdin(Stdio::piped())
@@ -187,70 +211,102 @@ async fn run(
         .kill_on_drop(true)
         .spawn()?;
     #[cfg(windows)]
-    child.id().map(user_browser::let_raise_windows);
-    let mut input = child.stdin.take().expect("piped stdin");
-    let mut events = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
-    let mut page_url = if cfg!(windows) { chat.as_ref().and_then(|task| task.browser.as_ref()?.url.clone()) } else { None };
-    let mut setup = json!({ "draft": draft, "selection": selection, "direct_desktop": direct_desktop, "color": color });
-    // The Linux supervisor passes these keys directly to session.setup().
-    if cfg!(windows) {
-        let last = LAST_WINDOW.lock().await.take();
-        if let Some(task) = &chat
-            && let Some(request) = task.resume
-        {
-            let bound = last
-                .filter(|item| item.request == request && item.session == task.session_id)
-                .ok_or_else(|| ApiError::Refused("The previous window is no longer available.".into()))?;
-            setup["resume"] = bound.identity;
-        }
-        setup["chat"] = json!(chat.is_some());
-        setup["target"] = json!(chat.as_ref().and_then(|task| task.target.as_deref()));
-        setup["browser"] =
-            json!(browser.as_ref().map(|browser| { json!({ "name": browser.name, "path": browser.path, "opens": page_url.is_some() }) }));
-    }
-    input.write_all(format!("{setup}\n").as_bytes()).await?;
-    while let Some(line) = events.next_line().await? {
-        let event = serde_json::from_str(&line).map_err(|_| ApiError::Refused("Invalid Computer Use event.".into()))?;
-        match event {
-            Event::OpenPage => {
-                let (Some(browser), Some(url)) = (&browser, page_url.take()) else {
-                    return Err(ApiError::Refused("Computer Use asked for a page that this task does not have.".into()));
-                };
-                browser.open(&url)?;
-                input.write_all(b"{}\n").await?;
+    process.id().map(user_browser::let_raise_windows);
+    let input = process.stdin.take().expect("piped stdin");
+    let events = BufReader::new(process.stdout.take().expect("piped stdout")).lines();
+    Ok(Supervisor { process, input, events, hid_window: false, _folder: folder })
+}
+
+impl Supervisor {
+    /// Runs the session to its end.
+    async fn serve(
+        &mut self,
+        client: &Client,
+        window: &tauri::WebviewWindow,
+        mut setup: Value,
+        selection: &Selection,
+        chat: Option<&ChatTask>,
+        browser: Option<&Browser>,
+    ) -> Result<String, ApiError> {
+        let mut page_url = if cfg!(windows) { chat.and_then(|task| task.browser.as_ref()?.url.clone()) } else { None };
+        // The Linux supervisor passes these keys directly to session.setup().
+        if cfg!(windows) {
+            let last = LAST_WINDOW.lock().await.take();
+            if let Some(task) = chat
+                && let Some(request) = task.resume
+            {
+                let bound = last
+                    .filter(|item| item.request == request && item.session == task.session_id)
+                    .ok_or_else(|| ApiError::Refused("The previous window is no longer available.".into()))?;
+                setup["resume"] = bound.identity;
             }
-            Event::Plan { mut observation } => {
-                if let Some(task) = &chat {
-                    if client.session_of(&task.bot_id)? != task.session_id {
-                        return Err(ApiError::Refused("The original chat changed.".into()));
+            setup["chat"] = json!(chat.is_some());
+            setup["target"] = json!(chat.and_then(|task| task.target.as_deref()));
+            setup["browser"] =
+                json!(browser.map(|browser| { json!({ "name": browser.name, "path": browser.path, "opens": page_url.is_some() }) }));
+        }
+        self.input.write_all(format!("{setup}\n").as_bytes()).await?;
+        while let Some(line) = self.events.next_line().await? {
+            let event = serde_json::from_str(&line).map_err(|_| ApiError::Refused("Invalid Computer Use event.".into()))?;
+            match event {
+                Event::OpenPage => {
+                    let (Some(browser), Some(url)) = (browser, page_url.take()) else {
+                        return Err(ApiError::Refused("Computer Use asked for a page that this task does not have.".into()));
+                    };
+                    browser.open(&url)?;
+                    self.input.write_all(b"{}\n").await?;
+                }
+                Event::HideWindow => {
+                    self.hid_window = true;
+                    window.hide().map_err(|error| ApiError::Refused(error.to_string()))?;
+                    self.input.write_all(b"{}\n").await?;
+                }
+                Event::Plan { mut observation } => {
+                    if let Some(task) = chat {
+                        if client.session_of(&task.bot_id)? != task.session_id {
+                            return Err(ApiError::Refused("The original chat changed.".into()));
+                        }
+                    }
+                    observation["selection"] = json!(selection);
+                    let response = tokio::select! {
+                        // Read the final failed/finished event even if the helper has exited.
+                        _ = self.process.wait() => continue,
+                        result = client.plan_on_device(observation) => result?,
+                    };
+                    if let Err(error) = self.input.write_all(format!("{response}\n").as_bytes()).await {
+                        if error.kind() != std::io::ErrorKind::BrokenPipe {
+                            return Err(error.into());
+                        }
                     }
                 }
-                observation["selection"] = json!(selection);
-                let response = tokio::select! {
-                    // Read the final failed/finished event even if the helper has exited.
-                    _ = child.wait() => continue,
-                    result = client.plan_on_device(observation) => result?,
-                };
-                if let Err(error) = input.write_all(format!("{response}\n").as_bytes()).await {
-                    if error.kind() != std::io::ErrorKind::BrokenPipe {
-                        return Err(error.into());
+                Event::Finished { message, binding } => {
+                    self.process.wait().await?;
+                    if let (Some(task), Some(identity)) = (chat, binding) {
+                        *LAST_WINDOW.lock().await = Some(Binding { request: task.request_id, session: task.session_id.clone(), identity });
                     }
+                    return Ok(message);
                 }
-            }
-            Event::Finished { message, binding } => {
-                child.wait().await?;
-                if let (Some(task), Some(identity)) = (&chat, binding) {
-                    *LAST_WINDOW.lock().await = Some(Binding { request: task.request_id, session: task.session_id.clone(), identity });
+                Event::Failed { message } => {
+                    self.process.wait().await?;
+                    return Err(ApiError::Refused(message));
                 }
-                return Ok(message);
-            }
-            Event::Failed { message } => {
-                child.wait().await?;
-                return Err(ApiError::Refused(message));
             }
         }
+        Err(ApiError::Refused("Computer Use closed unexpectedly. Check Python and Pillow, plus GTK on Linux.".into()))
     }
-    Err(ApiError::Refused("Computer Use closed unexpectedly. Check Python and Pillow, plus GTK on Linux.".into()))
+
+    /// A killed supervisor would leave its shortcut in the compositor, so it gets time to end by itself.
+    /// Answers whether the window has to come back.
+    async fn close(self) -> bool {
+        let Self { mut process, input, hid_window, .. } = self;
+        drop(input);
+        #[cfg(unix)]
+        if let Some(pid) = process.id().and_then(|id| rustix::process::Pid::from_raw(id as i32)) {
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+        }
+        let _ = tokio::time::timeout(CLEANUP, process.wait()).await;
+        hid_window
+    }
 }
 
 #[cfg(test)]
