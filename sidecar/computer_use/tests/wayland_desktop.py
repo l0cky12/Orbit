@@ -104,11 +104,14 @@ def exercise(person, picture=None):
     folder = Path(tempfile.mkdtemp())
     editors = []
     try:
-        for name in ("First.txt", "Second.txt"):
+        unseen = open_titles() is None
+        # Without any window list, a slow first editor could open over the second one unnoticed. KDE has a list of its own.
+        alone = unseen and "KDE" not in os.environ.get("XDG_CURRENT_DESKTOP", "")
+        for name in ("Second.txt",) if alone else ("First.txt", "Second.txt"):
             (folder / name).write_text("")
             editors.append(subprocess.Popen(["mousepad", "--disable-server", str(folder / name)]))
-            if open_titles() is None:
-                time.sleep(float(os.environ.get("OPENS_IN", 5)))
+            if unseen:
+                time.sleep(float(os.environ.get("OPENS_IN", 10)))
             else:
                 until(lambda: name in open_titles(), f"{name} opens", 40)
         time.sleep(1)
@@ -167,7 +170,7 @@ def exercise(person, picture=None):
             subprocess.Popen(shlex.split(dialog))
         seen = receive()
         print("apps:", seen.get("apps"), flush=True)
-        if not seen.get("apps"):  # GNOME keeps its window list private. The last window is in front.
+        if not seen.get("apps"):  # GNOME keeps its window list private.
             act(kind="click", x=.5, y=.5)
             text = os.environ.get("TEXT", "Thursday, 9:30 é€")  # Cinnamon and Pantheon only type what the layout has.
             act(kind="type", text=text)
