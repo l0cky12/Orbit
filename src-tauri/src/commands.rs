@@ -1025,8 +1025,7 @@ async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String
         #[cfg(windows)]
         {
             drop(progress);
-            refuse_while_working(&app).await?;
-            updater::install_windows(&source, &updater::cache(&app, channel)?, &version)?;
+            updater::install_windows(&source, &updater::cache(&app, channel)?, &version, async || refuse_while_working(&app).await).await?;
         }
         #[cfg(not(windows))]
         updater::install(&source, &version, |step| drop(progress.send(step))).await?;

@@ -239,9 +239,15 @@ fn read_pending(updater: &Updater, path: &Path) -> Result<Option<(Update, Vec<u8
 }
 
 #[cfg(windows)]
-pub fn install_windows(updater: &Updater, path: &Path, version: &str) -> Result<(), Problem> {
+pub async fn install_windows(
+    updater: &Updater,
+    path: &Path,
+    version: &str,
+    check: impl AsyncFnOnce() -> Result<(), Problem>,
+) -> Result<(), Problem> {
     let (update, bytes) =
         read_pending(updater, path)?.filter(|(update, bytes)| update.version == version && bytes.starts_with(b"MZ")).ok_or_else(changed)?;
+    check().await?;
     update.install(bytes)?;
     Ok(())
 }
