@@ -98,6 +98,7 @@ export class ProviderAccounts {
     if (input.action === 'add') group.push({ provider, id, label: input.label, isDefault: false });
     if (input.action === 'remove' && this.#find(provider, id).isDefault) throw new Error('Choose another default before removing this account.');
     if ('value' in input && input.value) await this.#keys.set(accountKeyName(id), input.value);
+    if (input.action === 'replace') return id;
     if (input.action === 'remove') await this.#keys.delete(accountKeyName(id));
     const next = group.filter((each) => input.action !== 'remove' || each.id !== id).map((each) => {
       if (input.action === 'default') return { ...each, isDefault: each.id === id };

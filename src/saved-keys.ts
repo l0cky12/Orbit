@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { ApiKeyValue } from './api-keys.js';
 import { ACCOUNTS_KEY, readSecretsFile, writePrivateJson, writeSecretsFile } from './config.js';
 import type { Keychain } from './keychain.js';
 import { errorMessage, type Logger } from './logger.js';
@@ -14,7 +15,7 @@ const KEY_NAME = 'provider-keys-key';
 const CONTEXT = 'agentd-provider-keys-v1';
 const KeysFile = z.object({ version: z.literal(1), sealed: Sealed });
 const Contents = z.array(z.tuple([z.string(), z.string()]));
-const PlainAccounts = z.array(z.looseObject({ id: z.string(), value: z.string().optional() })).default([]);
+const PlainAccounts = z.array(z.looseObject({ id: z.string(), value: ApiKeyValue.optional() })).default([]);
 
 export type SavedKey = { value: string; source: typeof FILE | 'secrets.json' };
 

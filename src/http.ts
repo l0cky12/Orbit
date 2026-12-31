@@ -203,6 +203,7 @@ const BrowserAction = z.strictObject({ page: z.string().max(200).nullable(), act
 /** The user can do something about these failures, such as unlock the keyring, so they get the message. */
 const orRefuse = <Result>(work: Promise<Result>): Promise<Result> =>
   work.catch((error: unknown) => {
+    if (error instanceof KeysLocked) throw error;
     throw new HttpError(409, errorMessage(error));
   });
 
@@ -211,6 +212,7 @@ async function orBadGateway<Result>(work: () => Result | Promise<Result>): Promi
   try {
     return await work();
   } catch (error) {
+    if (error instanceof KeysLocked) throw error;
     throw new HttpError(502, errorMessage(error));
   }
 }
@@ -472,6 +474,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       '/v1/sessions/:id/approvals/:callId',
       async (request) => {
         const { decision, note } = await request.body(DecideApproval);
+        await request.canStoreText();
         const refusal = decision === 'approve' ? approvalRefusal?.(param(request, 'id'), param(request, 'callId')) : null;
         if (refusal) throw new HttpError(409, refusal);
         const result = engine.decide(param(request, 'id'), param(request, 'callId'), decision, note);
@@ -693,6 +696,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       '/v1/cron',
       async (request) => {
         const job = await request.body(CreateCronJob);
+        await request.canStoreText();
         try {
           return ok(cron.add(job), 201);
         } catch (error) {
@@ -721,6 +725,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       '/v1/routines',
       async (request) => {
         const routine = await request.body(CreateRoutine);
+        await request.canStoreText();
         if (routine.schedule.kind === 'event') requireLocalEvents();
         if (routine.botId && !hasBot(routine.botId)) throw new HttpError(404, 'there is no such Bot');
         return ok(routines.create(routine), 201);
@@ -732,6 +737,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       '/v1/routines/:id',
       async (request) => {
         const { baseUpdatedAt, ...change } = await request.body(UpdateRoutine);
+        await request.canStoreText();
         const before = routineBeforeChange(request, baseUpdatedAt);
         if (change.schedule?.kind === 'event' || (!change.schedule && before.schedule.kind === 'event' && change.paused === false)) requireLocalEvents();
         const after = known(routines.update(before.id, change));
@@ -863,7 +869,11 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       },
     ],
     ['GET', '/v1/dictionary', () => ok({ words: dictionary.list() })],
-    ['POST', '/v1/dictionary', async (request) => ok({ words: dictionary.add((await request.body(AddWords)).words) }, 201)],
+    ['POST', '/v1/dictionary', async (request) => {
+      const { words } = await request.body(AddWords);
+      await request.canStoreText();
+      return ok({ words: dictionary.add(words) }, 201);
+    }],
     ['DELETE', '/v1/dictionary/:word', (request) => removed(dictionary.remove(param(request, 'word')), 'word')],
     [
       'POST',
@@ -900,6 +910,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       '/v1/voice/cleanup',
       async (request) => {
         const { selection: chosen, voiceCall, ...spoken } = await request.body(CleanUp);
+        await request.canStoreText();
         try {
           return ok({ text: await cleanTranscript(providers.resolve(chosen ?? null, voiceCall), secrets, spoken, request.signal) });
         } catch (error) {
@@ -913,6 +924,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       '/v1/voice/cleanup/prepare',
       async (request) => {
         const { selection: chosen, ...asked } = await request.body(PrepareCleanUp);
+        await request.canStoreText();
         try {
           await prepareCleanup(providers.resolve(chosen ?? null), secrets, asked);
           return ok({ ok: true });
@@ -926,6 +938,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       '/v1/voice/speech',
       async (request) => {
         const { text, ...asked } = await request.body(SpeechRequest);
+        await request.canStoreText();
         const wanted = { ...asked, text: secrets.redact(text) };
         if (request.url.searchParams.get('stream') === '1') {
           const parts = await orBadGateway(() => speech.speakInParts(providers, wanted, request.signal));
@@ -950,7 +963,9 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       'POST',
       '/v1/memories',
       async (request) => {
-        const saved = memory.save(await request.body(AddMemory), { sessionId: 'api', callId: randomUUID(), scope: null });
+        const asked = await request.body(AddMemory);
+        await request.canStoreText();
+        const saved = memory.save(asked, { sessionId: 'api', callId: randomUUID(), scope: null });
         return ok(saved.memory, saved.isNew ? 201 : 200);
       },
     ],
@@ -967,11 +982,16 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       '/v1/skills',
       async (request) => {
         const { slug, ...text } = await request.body(SkillDraft);
+        await request.canStoreText();
         return ok(await skills.save(slug, text, { mustBeNew: true }), 201);
       },
     ],
     ['GET', '/v1/skills/:slug', async (request) => ok((await availableSkills.load(param(request, 'slug'), request.url.searchParams.get('botId'))).skill)],
-    ['PUT', '/v1/skills/:slug', async (request) => ok(await skills.save(param(request, 'slug'), await request.body(SkillText)))],
+    ['PUT', '/v1/skills/:slug', async (request) => {
+      const text = await request.body(SkillText);
+      await request.canStoreText();
+      return ok(await skills.save(param(request, 'slug'), text));
+    }],
     ['DELETE', '/v1/skills/:slug', async (request) => removed(await skills.remove(param(request, 'slug')), 'skill')],
     ['GET', '/v1/pulled-skills', async () => ok(await pulledSkills.overview())],
     [

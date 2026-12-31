@@ -27,7 +27,7 @@ afterEach(() => void vi.restoreAllMocks());
 describe('API keys that an older version saved as text', () => {
   it('encrypts them at the start, and leaves everything else in secrets.json', async () => {
     const home = makeHome();
-    writeSecrets(home, { OPENAI_API_KEY: ` ${FIRST}\n`, GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id', 'provider-accounts': [{ ...ACCOUNT, value: SECOND }] });
+    writeSecrets(home, { OPENAI_API_KEY: ` ${FIRST}\n`, GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id', 'provider-accounts': [{ ...ACCOUNT, value: `${SECOND}\n` }] });
     const { api, daemon } = await startInProcess(home);
     expect(await keyOf(api, 'openai')).toMatchObject({ configured: true, source: 'provider-keys.enc' });
     expect(inSecretsFile(home)).toEqual({ GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id', 'provider-accounts': [ACCOUNT] });
@@ -89,6 +89,13 @@ describe('a locked keyring', () => {
     await expect(Session.create(api)).rejects.toThrow('503: The saved API keys are locked');
     await expect(api.call('GET', '/v1/providers')).rejects.toThrow('503: The saved API keys are locked');
     await expect(api.call('GET', '/v1/speech-providers')).rejects.toThrow('503: The saved API keys are locked');
+    const texts: [string, object][] = [
+      ['/v1/memories', { text: FIRST }],
+      ['/v1/dictionary', { words: [FIRST] }],
+      ['/v1/cron', { expression: '0 9 * * *', prompt: FIRST }],
+      ['/v1/voice/cleanup', { transcript: FIRST }],
+    ];
+    for (const [path, body] of texts) await expect(api.call('POST', path, body), path).rejects.toThrow('503: The saved API keys are locked');
     expect(provider.requests).toEqual([]);
     locked.mockRestore();
     expect(await keyOf(api, 'openai')).toMatchObject({ configured: true });
