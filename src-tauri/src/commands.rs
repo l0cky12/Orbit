@@ -253,6 +253,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         start_box,
         start_cloud_box,
         start_computer_use,
+        stop_computer_use,
         open_user_browser,
         start_connector_login,
         start_dictation,
@@ -912,6 +913,12 @@ async fn start_computer_use(
     color: String,
 ) -> Answer<String> {
     crate::computer_use::start(&shell.client, &window, draft, selection, direct_desktop, chat, color).await
+}
+
+#[tauri::command]
+async fn stop_computer_use() -> Answer {
+    crate::computer_use::stop();
+    Ok(())
 }
 
 #[tauri::command]

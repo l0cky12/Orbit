@@ -604,9 +604,10 @@ check("Computer Use starts the full desktop from a draft and keeps setup in sett
     globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
       if (command === "box_placement") return { defaultBox: null, assignments: [], privateBoxes: [] };
       if (command === "chat_follow_ups") return { sessionId: "desktop-test", messages: [], paused: false };
+      if (command === "stop_computer_use") return globalThis.endReview("Computer Use stopped.");
       if (command !== "start_computer_use") return invoke(command, args);
       globalThis.review = args;
-      return "Computer Use stopped.";
+      return new Promise((resolve) => (globalThis.endReview = resolve));
     };
   });
   await t.act("skip-interview");
@@ -623,6 +624,10 @@ check("Computer Use starts the full desktop from a draft and keeps setup in sett
   await t.click("#composer-input");
   await t.type("Open the editor");
   await t.key("Enter");
+  await t.see(".chat-follow-ups", "Press Esc to stop.");
+  await t.evaluate(`review.chat.steps.onmessage("Typing in Inbox - Firefox")`);
+  await t.see(".chat-follow-ups", "Typing in Inbox - Firefox");
+  await t.key("Escape");
   await t.see(".msg", "Computer Use stopped.");
   equal(await t.evaluate("review.chat.sessionId"), "desktop-test", "bound to the local chat");
   equal(await t.evaluate("review.directDesktop"), true, "hands-free desktop");

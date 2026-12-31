@@ -191,6 +191,7 @@
     "allow-start-box",
     "allow-start-cloud-box",
     "allow-start-computer-use",
+    "allow-stop-computer-use",
     "allow-open-user-browser",
     "allow-start-connector-login",
     "allow-start-dictation",

@@ -2,8 +2,9 @@
 
 Start it from that session with Mousepad installed. The bot's part is scripted. A second set of virtual
 devices plays the person. In a virtual machine, PERSON can name a command that uses the emulated keyboard
-and mouse instead. It takes "move" or keys such as "ctrl+alt+Escape". On a desktop with portals, DIALOG
-names a command that answers the permission dialog.
+and mouse instead. It takes "move" or keys such as "ctrl+s". In a nested session, PERSON_DISPLAY can name the
+display around it, and the devices there play the person. On a desktop with portals, DIALOG names a command
+that answers the permission dialog.
 """
 
 import json
@@ -81,7 +82,7 @@ def virtual_person():
         conn.roundtrip()
         time.sleep(seconds)
 
-    conn = Connection()
+    conn = Connection(os.environ.get("PERSON_DISPLAY"))
     seat = conn.bind("wl_seat", max_version=7)
     pointer, keyboard = (device(conn, seat, sleep, lambda: None) for device in (Pointer, Keyboard))
 
@@ -103,11 +104,14 @@ def exercise(person, picture=None):
     folder = Path(tempfile.mkdtemp())
     editors = []
     try:
-        for name in ("First.txt", "Second.txt"):
+        unseen = open_titles() is None
+        # Without any window list, a slow first editor could open over the second one unnoticed. KDE has a list of its own.
+        alone = unseen and "KDE" not in os.environ.get("XDG_CURRENT_DESKTOP", "")
+        for name in ("Second.txt",) if alone else ("First.txt", "Second.txt"):
             (folder / name).write_text("")
             editors.append(subprocess.Popen(["mousepad", "--disable-server", str(folder / name)]))
-            if open_titles() is None:
-                time.sleep(float(os.environ.get("OPENS_IN", 5)))
+            if unseen:
+                time.sleep(float(os.environ.get("OPENS_IN", 10)))
             else:
                 until(lambda: name in open_titles(), f"{name} opens", 40)
         time.sleep(1)
@@ -120,7 +124,12 @@ def exercise(person, picture=None):
 
         def receive(expected="plan"):
             assert select.select([session.stdout], [], [], 40)[0], "Supervisor timed out"
-            event = json.loads(session.stdout.readline())
+            while (event := json.loads(session.stdout.readline()))["event"] == "step":
+                assert event["text"], "Every step has a line for the chat"
+            if event["event"] == "hideWindow":
+                assert not HYPRLAND and not SWAY, "Skydocked has to stay visible here"
+                send()
+                return receive(expected)
             assert event["event"] == expected, event.get("message")
             return event.get("observation") or event["message"]
 
@@ -140,6 +149,8 @@ def exercise(person, picture=None):
 
         def stopped_by_touch():
             send(action=dict(kind="type", text="z" * 2000))
+            step = json.loads(session.stdout.readline())
+            assert step["event"] == "step", step  # The bot is typing now.
             assert not select.select([session.stdout], [], [], 1)[0], "It stopped before the person did anything"
             person("move")
             moved = time.monotonic()
@@ -159,7 +170,7 @@ def exercise(person, picture=None):
             subprocess.Popen(shlex.split(dialog))
         seen = receive()
         print("apps:", seen.get("apps"), flush=True)
-        if not seen.get("apps"):  # GNOME keeps its window list private. The last window is in front.
+        if not seen.get("apps"):  # GNOME keeps its window list private.
             act(kind="click", x=.5, y=.5)
             text = os.environ.get("TEXT", "Thursday, 9:30 é€")  # Cinnamon and Pantheon only type what the layout has.
             act(kind="type", text=text)
@@ -198,7 +209,8 @@ def exercise(person, picture=None):
         receive()
         send(action=dict(kind="type", text="z" * 250))
         time.sleep(1.5)
-        person("ctrl+alt+Escape")
+        # Escape of a virtual keyboard is the bot's.
+        person("Escape" if "PERSON_DISPLAY" in os.environ or "PERSON" in os.environ else "ctrl+alt+Escape")
         assert receive("finished") == "Computer Use stopped."
         assert session.wait(timeout=10) == 0
         print("ok   stops while typing, after a configuration reload", flush=True)

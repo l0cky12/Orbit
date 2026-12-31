@@ -118,7 +118,7 @@ if __name__ == "__main__":
     def plan(observation):
         if len(observation['history']) == 2:
             start = time.monotonic()
-            subprocess.Popen(["xdotool", "key", "ctrl+alt+Escape"])
+            subprocess.Popen(["xdotool", "key", "Escape"])
             try:
                 ui.wait(2)
             except Stopped:

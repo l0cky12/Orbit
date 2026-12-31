@@ -1,10 +1,9 @@
 import { useEffect, useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
-import { cancelDesktopMode, decision, desktopChat, leaveDesktopChat, offerDesktop, previewsDesktop } from "../../ui/desktop-chat";
+import { cancelDesktopMode, decision, desktopChat, leaveDesktopChat, offerDesktop, stopDesktop } from "../../ui/desktop-chat";
 import type { Bot } from "../../core/types";
 import { QUESTIONS } from "../../core/interview";
 import { cloudNameOf } from "../../core/voice/config";
 import { cx } from "../../lib/cx";
-import { isNative, isWindows } from "../../native/bridge";
 import { useStore } from "../../lib/store";
 import { heightOf } from "../../core/voice/loudness";
 import { dictationLevels } from "../../native/dictation";
@@ -48,8 +47,6 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
   const armed = useStore(desktopChat, state => state.armed === bot.id);
   useEffect(() => () => leaveDesktopChat(bot.id), [bot.id]);
   useEffect(() => { if (setup) cancelDesktopMode(bot.id); }, [setup, bot.id]);
-  const automatic = isNative && !armed && mode === "idle" && !setup && !files.length && !bot.shared
-    && previewsDesktop(bot.id, draft);
   const followUps = useChatFollowUps(bot, draft);
   const showSend = mode === "idle" && (alwaysShowSend || draft.trim().length > 0 || files.length > 0);
   const canSend = !followUps.isRetry || !followUps.busy;
@@ -82,9 +79,6 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
         {setup.edit ? "Edit routine" : "Create routine"}
         <button type="button" onClick={() => cancelSetup(bot.id)}>Cancel</button>
       </div>}
-      {automatic && <div className="setup-mode" role="status">
-        Sending starts Computer Use. Your model may see all monitors and window titles.
-      </div>}
       {armed && <div className="setup-mode" role="status">
         <span>Computer Use · Full desktop</span>
         <button type="button" onClick={() => { cancelDesktopMode(bot.id); focusComposer(); }}>Cancel</button>
@@ -116,15 +110,16 @@ function DesktopDecision({ botId }: { botId: string }) {
     if (desktopChat.get().request?.botId === botId) decision?.cancel();
   }, [botId]);
   if (!request || request.botId !== botId) return null;
-  const { phase, selection, route: { program, browser } } = request;
+  const { phase, selection, step, route: { program, browser } } = request;
   const page = browser && (browser.url === undefined ? "the open tab" : browser.url === "about:blank" ? "a new tab" : new URL(browser.url).host);
   const where = program ?? (browser ? `${page} in ${browser.name ?? "your browser"}` : "your desktop");
   return <div className="chat-follow-ups" role="status">
     {phase === "driver" ? <>
       <p>This build cannot invoke $cua-driver. No action was taken.</p>
       <button type="button" className="pill is-quiet" onClick={() => void decision?.run()}>Use native Computer Use instead</button>
-    </> : <p>{phase === "running" ? `${selection?.model} is working in ${where}. Press ${isWindows() ? "Esc" : "Ctrl+Alt+Escape"} to stop.` : `Starting Computer Use in ${where}…`}</p>}
-    {phase !== "running" && <button type="button" className="pill is-bare" onClick={() => decision?.cancel()}>Cancel</button>}
+    </> : <p>{phase === "running" ? `${selection?.model} is working in ${where}. Press Esc to stop.` : `Starting Computer Use in ${where}…`}</p>}
+    {step && <p className="desktop-step" title={step}>{step}</p>}
+    <button type="button" className="pill is-bare" onClick={() => { stopDesktop(); focusComposer(); }}>{phase === "running" ? "Stop" : "Cancel"}</button>
   </div>;
 }
 

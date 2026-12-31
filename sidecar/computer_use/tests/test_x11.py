@@ -863,15 +863,25 @@ def test_stop_shortcut_with_right_hand_modifiers(stage):
         assert x.interrupted() == "stop"
 
 
-def test_escape_alone_or_ctrl_escape_is_not_stop(stage):
+@pytest.mark.parametrize("keys", ["Escape", "ctrl+Escape", "shift+Escape"])
+def test_escape_of_the_person_stops_with_any_modifier(stage, keys):
     with desk(stage) as x:
+        stage.run("xdotool", "key", keys)
+        time.sleep(0.2)
+        assert x.interrupted() == "stop"
+
+
+def test_escape_of_the_bot_does_not_stop_and_reaches_the_app(stage):
+    p = stage.probe()
+    p.focus()
+    with desk(stage) as x:
+        x.perform({"kind": "key", "keys": ["Escape"]})
+        time.sleep(0.3)
+        assert x.interrupted() is None
+        assert 0xff1b in keysyms(p, True)
         stage.run("xdotool", "key", "Escape")
         time.sleep(0.2)
-        assert x.interrupted() == "pause"
-        x.reset()
-        stage.run("xdotool", "key", "ctrl+Escape")
-        time.sleep(0.2)
-        assert x.interrupted() == "pause"
+        assert x.interrupted() == "stop"
 
 
 def test_interrupt_in_the_middle_of_a_drag_releases_the_button(stage):
@@ -932,8 +942,7 @@ def test_stop_shortcut_interrupts_a_running_action(stage):
     p = stage.probe()
     p.focus()
     with desk(stage) as x:
-        t = later(0.4, lambda: stage.run("xdotool", "keydown", "ctrl", "keydown", "alt", "key", "Escape",
-                                         "keyup", "alt", "keyup", "ctrl"))
+        t = later(0.4, lambda: stage.run("xdotool", "key", "Escape"))
         with pytest.raises(X11Interrupted) as exc:
             x.perform({"kind": "type", "text": "z" * 400})
         t.join()
@@ -984,10 +993,8 @@ def test_real_device_events_are_classified_as_physical(stage):
         x.reset()
         x._on_xi(Ev(x11._RAW_MOTION, xtest[0], 0))  # XTEST motion is judged by position, not here
         assert x._pause is False
-        # the physical Ctrl+Alt+Escape: keys down from a physical keyboard
         x.reset()
-        for kc in (37, 64, 9):
-            x._on_xi(Ev(x11._RAW_KEY_PRESS, physical_kb[0], kc))
+        x._on_xi(Ev(x11._RAW_KEY_PRESS, physical_kb[0], 9))  # Escape
         assert x.interrupted() == "stop"
 
 
@@ -1056,8 +1063,9 @@ def test_pointer_actions_on_orbit_windows_are_refused(stage):
             act = {"kind": kind, **norm(ox + 40, oy + 40)}
             if kind == "scroll":
                 act["dy"] = 2
-            with pytest.raises(X11Error, match="protected"):
+            with pytest.raises(X11Error, match="protected") as refused:
                 x.perform(act)
+            assert refused.value.reason == "unsent"
         with pytest.raises(X11Error, match="protected"):  # drag that ends on it
             x.perform({"kind": "drag", **norm(90, 90), "toX": (ox + 20) / W, "toY": (oy + 20) / H})
         with pytest.raises(X11Error, match="protected"):  # drag that starts on it

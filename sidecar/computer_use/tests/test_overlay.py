@@ -55,6 +55,12 @@ class OverlayTest(unittest.TestCase):
         self.assertEqual(overlay.caption(dict(kind="focus", title="Inbox - Mail"), "Inbox - Mail"), "Opening Mail")
         self.assertEqual(overlay.caption(typing, ""), "Working")
 
+    def test_step_names_the_window_and_never_the_typed_text(self):
+        typing = dict(kind="type", text="my password")
+        self.assertEqual(overlay.step(typing, "Inbox - Firefox"), "Typing in Inbox - Firefox")
+        self.assertEqual(overlay.step(dict(kind="click", x=0.5, y=0.5), "Inbox - Firefox"), "Clicking in Inbox - Firefox")
+        self.assertEqual(overlay.step(typing, ""), "Working")
+
 
 if __name__ == "__main__":
     unittest.main()

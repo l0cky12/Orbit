@@ -3,6 +3,7 @@
 import json
 import os
 import select
+import signal
 import sys
 import time
 
@@ -102,13 +103,13 @@ def setup(draft, selection, direct_desktop=False):
         elif WAYLAND:
             hint.set_text("On Wayland, Skydocked shares your mouse. With review, you approve each input. "
                           "Hands-free lets Skydocked click and type in any app without asking again this session. "
-                          "Stay nearby. Ctrl+Alt+Escape stops control on Hyprland and Sway. "
+                          "Stay nearby. On Hyprland and Sway, the keys on the pill stop control, usually Esc. "
                           "On other desktops, touching the mouse or keyboard does.")
         else:
             hint.set_text("Skydocked uses its own pointer. With review, you approve each input. "
                           "Hands-free lets Skydocked click and type "
                           "in any app without asking again this session. It keeps going when you move your mouse. "
-                          "Stay nearby. Ctrl+Alt+Escape stops control.")
+                          "Stay nearby. Esc stops control.")
         ready()
 
     goal.connect("changed", ready)
@@ -328,7 +329,8 @@ class Monitor:
         box.pack_start(self.mark, False, False, 0)
         self.status = Gtk.Stack(name="status")
         target = "Chrome tab" if scope == "tab" else scope.title()
-        self.label = Gtk.Label(label="Working" if self.hands_free else target, xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        stop = f"{getattr(backend, 'stop_keys', 'Esc')} to stop"
+        self.label = Gtk.Label(label=stop if self.hands_free else target, xalign=0, ellipsize=Pango.EllipsizeMode.END)
         self.status.add_named(self.label, "active")
         if not self.hands_free:
             self.status.add_named(Gtk.Label(label="Paused", xalign=0), "paused")
@@ -371,10 +373,11 @@ class Monitor:
             backend.stack_border()
 
     def announce(self, action):
-        """Say in the pill what the bot does next."""
+        """Say in the pill and in the chat what the bot does next."""
         if self.hands_free:
             title = action["title"] if action["kind"] == "focus" else self.backend.front()
             self.label.set_text(overlay.caption(action, title))
+            emit("step", text=overlay.step(action, title))
 
     def finish(self, word):
         """Show how the session ended, then leave the screen."""
@@ -402,6 +405,9 @@ class Monitor:
 
     def set_state(self, state):
         self.state = state
+
+    def halt(self):
+        self.set_state("stop")
 
     def pause(self):
         if self.state == "active":
@@ -547,16 +553,39 @@ def connect(scope, target):
     return X11(target)
 
 
+def hide_app():
+    """Ask the parent to hide its window where the bot cannot tell that window from others."""
+    emit("hideWindow")
+    if not sys.stdin.readline():
+        raise Stopped()
+
+
 def main():
+    running = []
+
+    def quit(*_):
+        for part in running:
+            part.halt()
+        if not running:
+            raise Stopped()
+
+    signal.signal(signal.SIGTERM, quit)
     options = json.loads(sys.stdin.readline())
     color = overlay.parse_color(options.pop("color", None))
     if Gdk.Display.get_default() is None:
         raise RuntimeError("Computer Use could not show its controls. Without layer surfaces it needs Xwayland.")
     goal, scope, target, hands_free = setup(**options)
     pump()
+    if WAYLAND and hands_free:
+        from .wl_guard import places_windows
+        if not places_windows():
+            hide_app()
     backend = connect(scope, target)
+    if hasattr(backend, "halt"):
+        running.append(backend)
     try:
         ui = Monitor(backend, scope, hands_free=hands_free, color=color)
+        running.append(ui)
         ui.wait(0.4)
         ui.wait_for_hands_off()
     except BaseException:

@@ -1,3 +1,6 @@
+import contextlib
+import io
+import json
 import os
 import time
 import unittest
@@ -118,8 +121,11 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual([control.get_accessible().get_name() for control in monitor.buttons], ["Stop"])
         monitor.wait(0.1)
         size = monitor.window.get_size()
-        monitor.announce(dict(kind="type", text="secret"))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            monitor.announce(dict(kind="type", text="secret"))
         self.assertEqual(monitor.label.get_text(), "Typing in Notepad")
+        self.assertEqual(json.loads(output.getvalue()), {"event": "step", "text": "Typing in Notes.txt - Notepad"})
         monitor.wait(0.1)
         self.assertEqual(monitor.window.get_size(), size)
         monitor.approve(dict(kind="click", x=0.5, y=0.5), Image.new("RGB", (640, 480)))

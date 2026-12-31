@@ -30,7 +30,7 @@ async function runAxe(page: Parameters<typeof openApp>[0], name: string) {
 }
 
 test.describe("Skydocked accessibility", () => {
-  test("tabs through the main chrome with visible focus rings", async ({ page }) => {
+  test("tabs through the main chrome with visible focus rings, except in the message field", async ({ page }) => {
     await openApp(page);
     await page.locator("body").click({ position: { x: 4, y: 4 } });
 
@@ -40,15 +40,17 @@ test.describe("Skydocked accessibility", () => {
     expect(search.outlineWidth).toBe("2px");
 
     await tabUntil(page, async () => (await page.evaluate(() => document.activeElement?.id === "composer-input")));
+    const composer = await focusedDescriptor(page);
+    expect(composer.id).toBe("composer-input");
+    expect(composer.outlineStyle).toBe("none");
+    // The field shows focus with a grey border, which is not a ring.
     for (const theme of ["dark", "light"]) {
       await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
-      const composer = await focusedDescriptor(page);
-      expect(composer.id).toBe("composer-input");
-      expect(composer.outlineStyle, theme).toBe("solid");
-      expect(parseFloat(composer.outlineWidth!), theme).toBeGreaterThanOrEqual(2);
-      const fill = await page.locator("#composer").evaluate((el) => getComputedStyle(el).backgroundColor);
-      expect(composer.outlineColor, theme).toMatch(/^rgb\(/);
-      expect(contrastRatio(parseRgb(composer.outlineColor!)!, parseRgb(fill)!), theme).toBeGreaterThanOrEqual(3);
+      const border = () => page.locator("#composer").evaluate((el) => getComputedStyle(el).borderTopColor);
+      const focused = await border();
+      await page.locator("#composer-input").evaluate((el) => el.blur());
+      expect(focused, theme).not.toBe(await border());
+      await page.locator("#composer-input").focus();
     }
   });
 

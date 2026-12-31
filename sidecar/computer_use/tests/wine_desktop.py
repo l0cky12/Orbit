@@ -46,7 +46,8 @@ def exercise(server, python, stop):
 
     def receive(expected="plan"):
         assert select.select([session.stdout], [], [], 8)[0], "Supervisor timed out"
-        event = json.loads(session.stdout.readline())
+        while (event := json.loads(session.stdout.readline()))["event"] == "step":
+            pass
         assert event["event"] == expected, event.get("message")
         return event.get("observation")
 
@@ -82,7 +83,7 @@ def exercise(server, python, stop):
     if stop == "button":
         mouse("mousemove", str(1280 // 2 + 85), str(800 - 58 - 19), "click", "1")
     else:
-        mouse("key", "ctrl+alt+Escape")
+        mouse("key", "Escape")
     receive("finished")
     assert session.wait(timeout=5) == 0
 

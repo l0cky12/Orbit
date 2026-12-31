@@ -33,7 +33,7 @@ import { watchTemplates } from "./native/templates";
 import { QuickChat } from "./native/QuickChat";
 import { onQuickKeyDown, quickLayout, runQuickChat } from "./native/quick-chat";
 import { keepCallsReady } from "./ui/call-line";
-import { onKeyDown } from "./ui/keyboard";
+import { onKeyDown, stopOnEscape } from "./ui/keyboard";
 import { params } from "./ui/params";
 import { mode, start } from "./ui/session";
 
@@ -52,6 +52,7 @@ else {
 }
 if (isPointAndChat) void openPointAndChat();
 else if (mode.kind !== "error") {
+  if (!isQuickChat) document.addEventListener("keydown", stopOnEscape, true);
   document.addEventListener("keydown", isQuickChat ? onQuickKeyDown : onKeyDown);
   document.addEventListener("pointermove", followPointer);
   const started = start();

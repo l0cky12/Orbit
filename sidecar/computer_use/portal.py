@@ -16,7 +16,7 @@ from typing import Callable
 from PIL import Image
 
 from .wl_capture import Layout, Output
-from .wl_guard import IdleWatcher, WlrWindows, protected
+from .wl_guard import OWN_WINDOW, IdleWatcher, Unsent, WlrWindows, protected
 from .wl_keys import Key, resolve_key
 from .wl_wire import WaylandError, WaylandUnsupported
 
@@ -29,12 +29,6 @@ TURNS = {"rotate-90": Image.ROTATE_270, "rotate-180": Image.ROTATE_180, "rotate-
          "flip-rotate-0": Image.FLIP_LEFT_RIGHT, "flip-rotate-90": Image.TRANSVERSE,
          "flip-rotate-180": Image.FLIP_TOP_BOTTOM, "flip-rotate-270": Image.TRANSPOSE}
 ANSWER_S = 120.0  # how long the person may take with a permission dialog
-
-
-class Unsent(WaylandError):
-    """Nothing reached the application. The model hears why and can try something else."""
-
-    reason = "unsent"
 
 
 class Session:
@@ -488,7 +482,7 @@ class KWinWindows:
             # Our own border and pill are in the list too. They let clicks through or only offer to stop.
             if info.get("pid") != os.getpid() and protected(info.get("pid"), app, title) and not info.get("minimized") \
                     and info["x"] <= x < info["x"] + info["width"] and info["y"] <= y < info["y"] + info["height"]:
-                raise WaylandError("Skydocked cannot send input to its own windows.")
+                raise Unsent(OWN_WINDOW)
 
 
 def idle_watcher(conn, seat, session: Session, timeout_ms: int, on_resumed: Callable[[], None]):

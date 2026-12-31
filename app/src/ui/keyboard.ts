@@ -11,6 +11,7 @@ import { openShortcuts } from "../components/dialogs/shortcuts";
 import {
   cancelDictation, closeFind, closePanes, finishDictation, focusComposer, openFind, revisit, selectBot, startDictation, toggleDetails, toggleMute, toggleSidebar,
 } from "./actions";
+import { cancelDesktopMode, desktopChat, stopDesktop } from "./desktop-chat";
 import { moveInList, stepRegion } from "./focus";
 import { closeMenus, menuOpen, toast, topDialog } from "./overlay-state";
 import { core, currentBot, home, patchReply, view } from "./session";
@@ -73,11 +74,23 @@ const isEditable = (target: EventTarget | null) =>
 
 function dismiss() {
   const { find, recording, replyTargets, selected, drawer } = view.get();
+  const { armed, request } = desktopChat.get();
   if (find) closeFind();
   else if (recording) cancelDictation();
+  else if (request) stopDesktop();
+  else if (armed) cancelDesktopMode(armed);
   else if (!team.get().open && replyTargets[selected]) view.set(patchReply(selected));
   else if (pageIsOpen()) closePage();
   else if (drawer) closePanes();
+}
+
+/** Runs before every menu, dialog and field, because Escape has to stop Computer Use wherever the focus is. */
+export function stopOnEscape(event: KeyboardEvent) {
+  const phase = desktopChat.get().request?.phase;
+  if (event.key !== "Escape" || event.isComposing || !phase || phase === "driver") return;
+  event.preventDefault();
+  event.stopPropagation();
+  stopDesktop();
 }
 
 export function onKeyDown(event: KeyboardEvent) {
