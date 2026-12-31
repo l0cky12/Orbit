@@ -11,8 +11,8 @@ const MAX_MODEL_INFO_BYTES = 1_000_000;
 /** Ollama takes the memory for the whole context when it loads a model, so a call asks for the smallest that fits. */
 const CONTEXT_SIZES = [16_384, 32_768, 65_536];
 const ROOM_FOR_REPLY = 4_096;
-/** A local model gets a summary of a longer chat. */
-export const LOCAL_COMPACT_AT = 24_000;
+/** A local model gets a summary of a chat that adds more than this to its instructions and tools. */
+export const LOCAL_CHAT_TOKENS = 16_000;
 
 const ModelInfo = z.object({
   capabilities: z.array(z.string()),
@@ -32,6 +32,15 @@ const Part = z.object({
 
 const bearer = (key: string) => ({ authorization: `Bearer ${key}` });
 export const isCloudModel = (model: string) => /[:-]cloud(?=[:/]|$)/i.test(model.replace(/:local$/i, ''));
+
+/** Whether a provider address is an Ollama on this computer. One at another address can cost money. */
+export function isOnThisComputer(baseURL: string | undefined): boolean {
+  try {
+    return baseURL !== undefined && loopbackUrl(baseURL) !== null;
+  } catch {
+    return false;
+  }
+}
 
 export type LocalServer = { baseURL: string; key: ApiKey | undefined };
 

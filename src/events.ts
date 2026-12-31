@@ -36,8 +36,8 @@ export type EventBody =
   | ({ kind: 'chat_pending'; notice?: string; clarify?: import('./chat-routing.js').Clarification } & ChatInput)
   | { kind: 'review_started'; turnId: string }
   | { kind: 'model_deferred'; turnId: string; retryAt: number }
-  /** The rest of the turn runs on this model of the user's own computer. */
-  | { kind: 'limit_reached'; turnId: string; limit: Pick<UsageLimit, 'kind' | 'tokens'>; model: string }
+  /** The rest of the turn runs on this model of the user's own computer. `instead` is the account that would have got the request. */
+  | { kind: 'limit_reached'; turnId: string; limit: Pick<UsageLimit, 'kind' | 'tokens'>; model: string; instead: { provider: string; account?: string } }
   | { kind: 'chat_cancel'; turnId: string }
   | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }
   | { kind: 'segment_started'; packRevision?: string; skillRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; summaryCall?: ModelCall; memory?: string; offline?: true }
@@ -338,7 +338,7 @@ export class EventLog {
       SELECT e.seq, e.session_id, e.body, e.created_at
       FROM events e CROSS JOIN chat_tasks t ON t.session_id=e.session_id
       WHERE e.seq>=? AND e.seq<? AND t.parent=? AND t.bot IS ? AND t.call=0
-        AND e.kind IN ('session_created','turn_started','turn_steered','assistant_message','tool_call','turn_ended')
+        AND e.kind IN ('session_created','turn_started','turn_steered','limit_reached','assistant_message','tool_call','turn_ended')
       ORDER BY e.seq`).all(before - 256, before, origin.parentSessionId, origin.botId ?? null);
     return this.#load(rows);
   }

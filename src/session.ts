@@ -241,8 +241,9 @@ const FORMAT_ANSWER = /^(?:please )?(?:rewrite|reformat|format|turn|put|convert|
 
 // A new task can see finished dialogue, never the state that produced it. Require
 // the session start in the window so we know its account and full tool history.
-export function recentDialogue(events: AgentEvent[], provider: string, account: string): Message[] {
-  type Exchange = { id: string; text: string; account?: string | undefined; answer?: string };
+// `reader` is the account that gets the text. A model on this computer has none, and sends it to nobody.
+export function recentDialogue(events: AgentEvent[], reader: { provider: string; account: string } | null): Message[] {
+  type Exchange = { id: string; text: string; account?: string | undefined; instead?: { provider: string; account?: string }; answer?: string };
   const sessions = new Map<string, { selection: Selection | undefined; turn?: Exchange }>();
   const excerpt = (text: string) => cut(text.trim(), 600, '…');
   const messages: Message[] = [];
@@ -257,7 +258,7 @@ export function recentDialogue(events: AgentEvent[], provider: string, account: 
     if (event.kind === 'turn_started') {
       const selection = event.selection ?? session.selection;
       if (!event.userStarted || event.from || event.card || event.voiceCall || event.assisted || event.isRemote ||
-          ATTACHED_FILE.test(event.text) || (selection && selection.provider !== provider)) {
+          ATTACHED_FILE.test(event.text) || (reader && selection && selection.provider !== reader.provider)) {
         sessions.delete(id);
       } else {
         session.turn = { id: event.turnId, text: excerpt(event.text), account: selection?.account };
@@ -266,7 +267,13 @@ export function recentDialogue(events: AgentEvent[], provider: string, account: 
     }
     const turn = session.turn;
     if (!turn || !('turnId' in event) || event.turnId !== turn.id) continue;
-    if (event.kind === 'assistant_message' && event.provider === provider && (event.providerAccount ?? turn.account) === account &&
+    if (event.kind === 'limit_reached') {
+      turn.instead = event.instead;
+      continue;
+    }
+    // A stand-in answered what the user wrote to the account that it stood in for, so that account may read it.
+    const source = event.kind === 'assistant_message' ? turn.instead ?? { provider: event.provider, account: event.providerAccount ?? turn.account } : undefined;
+    if (event.kind === 'assistant_message' && (!reader || (source?.provider === reader.provider && source.account === reader.account)) &&
         event.stopReason === 'end_turn' &&
         !event.content.some(isToolUse) && turn.answer === undefined) {
       turn.answer = excerpt(event.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join(''));

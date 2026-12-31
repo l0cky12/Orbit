@@ -308,7 +308,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   releases.push(() => boxHosts.close());
   const botComputers = new BotComputers({ hosts: boxHosts, workspace, attachments, logins: siteLogins });
   const usage = new UsageHistory(db, secrets);
-  const usageLimits = new UsageLimits(db, usage);
+  const usageLimits = new UsageLimits(db, usage, (selection) => providers.isFree(selection));
   const engine = new Engine({ google, workspace, usageLimits, computers: botComputers, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready: readyForBots, holdFollowUps: (id) => followUps.setPaused(id, true) });
   // Nobody has checked the sign-in window or the profile's permissions on Windows.
   const meetings = accountId || process.platform === 'win32' ? null : new Meetings({

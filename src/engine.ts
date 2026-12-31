@@ -15,14 +15,14 @@ import { ASK_QUESTION, type SettledCard } from './cards/question/card.js';
 import { isRestricted, wordsOfUser, type AgentEvent, type Decision, type EventBody, type EventLog, type ModelCall, type Persona, type RestrictedOrigin, type SessionOrigin, type ToolStatus, type TurnSource } from './events.js';
 import type { GoogleApps } from './google/apps.js';
 import { calendarWrite, checkCalendar, isOwnEvent } from './google/calendar.js';
-import { LOCAL_COMPACT_AT } from './local-model.js';
+import { LOCAL_CHAT_TOKENS } from './local-model.js';
 import { errorMessage, type Logger } from './logger.js';
 import { NOTHING_TO_REPORT } from './notifications/alerts.js';
 import type { MemoryStore, Scope } from './memory.js';
 import { renderText } from './output.js';
 import { appBlocked, decide, defaults, reviewAction, reviewKey, reviewReason, type Review } from './permissions.js';
 import { approvalReason, deniedByRule, type Gated } from './policy.js';
-import { isToolUse, RateLimited, RequestRejected, type AssistantBlock, type Message, type ModelReply, type Provider, type ToolSpec, type ToolUseBlock } from './provider.js';
+import { estimateTokens, isToolUse, RateLimited, RequestRejected, type AssistantBlock, type Message, type ModelReply, type Provider, type ToolSpec, type ToolUseBlock } from './provider.js';
 import type { ReadEvidence, RoutineSuggestions } from './routines/suggestions.js';
 import type { Secrets } from './secrets.js';
 import type { Selection } from './selection.js';
@@ -421,7 +421,7 @@ export class Engine {
     const last = events.at(-1);
     if (!last) return null;
     const state = fold(events);
-    const step = this.#nextStep(sessionId, state).kind;
+    const step = this.#nextStep(sessionId, state, events).kind;
     return {
       id: sessionId,
       title: state.title,
@@ -442,9 +442,15 @@ export class Engine {
     return sessions.flatMap((sessionId) => this.view(sessionId)?.approvals ?? []);
   }
 
-  #nextStep(sessionId: string, state: SessionState): Step {
+  #nextStep(sessionId: string, state: SessionState, events: AgentEvent[]): Step {
     const expectedTools = state.turn && !isRestricted(state.origin) ? this.#hooks?.toolsFor(sessionId) : undefined;
-    const limits = state.turn?.standIn ? { ...this.#limits, compactAtTokens: Math.min(this.#limits.compactAtTokens, LOCAL_COMPACT_AT) } : this.#limits;
+    let limits = this.#limits;
+    if (state.turn?.standIn) {
+      // A summary cannot shorten the instructions and the tools, so they do not count.
+      const segment = events.findLast((event) => event.kind === 'segment_started');
+      const fixed = segment ? estimateTokens(segment.system + JSON.stringify(segment.tools)) : 0;
+      limits = { ...limits, compactAtTokens: Math.min(limits.compactAtTokens, fixed + LOCAL_CHAT_TOKENS) };
+    }
     return nextStep(state, limits, (name) => this.#tools.find(name) !== null, expectedTools);
   }
 
@@ -470,7 +476,7 @@ export class Engine {
         await untilAborted(signal, this.#ready().catch(() => {}));
         const events = readEvents();
         const state = fold(events);
-        const step = this.#nextStep(sessionId, state);
+        const step = this.#nextStep(sessionId, state, events);
         if (state.turn?.isRemote) {
           remoteTurn = state.turn.turnId;
           await this.#remote?.run(sessionId, state.turn, signal);
@@ -552,11 +558,11 @@ export class Engine {
             return this.#startSegment(route, events, turn, null, signal);
           }
           const conversation = buildConversation(events);
-          if (account && origin.kind === 'task' && origin.original === turnId && turn.byUser && !turn.isRemote && !voiceCall) {
+          if ((account || turn.standIn) && origin.kind === 'task' && origin.original === turnId && turn.byUser && !turn.isRemote && !voiceCall) {
             const start = events.find((event) => event.kind === 'turn_started');
             if (start?.kind === 'turn_started' && !start.card && !start.assisted) {
               const history = this.#log.recentChat(origin, start.seq);
-              conversation.messages.unshift(...recentDialogue(history, providerId, account));
+              conversation.messages.unshift(...recentDialogue(history, account ? { provider: providerId, account } : null));
             }
           }
           const chat = origin.kind === 'chat' ? sessionId : origin.kind === 'task' ? origin.parentSessionId : null;
@@ -644,18 +650,20 @@ export class Engine {
     if (!limit) return null;
     const model = this.#usageLimits?.model;
     if (!model) return { kind: 'turn_ended', turnId, status: 'failed', reason: cannotGoOn(limit) };
-    return { kind: 'limit_reached', turnId, limit: { kind: limit.kind, tokens: limit.tokens }, model };
+    const provider = this.#providerOf(turn);
+    const account = selection?.account ?? this.#providers.defaultAccount?.(provider);
+    return { kind: 'limit_reached', turnId, limit: { kind: limit.kind, tokens: limit.tokens }, model, instead: { provider, ...(account && { account }) } };
   }
 
-  #usedUp({ sessionId, selection, voiceCall }: Route, bot?: string): UsageLimit | null {
+  #usedUp({ sessionId, selection, voiceCall }: Route, more?: { bot?: string; unlogged?: number }): UsageLimit | null {
     if (voiceCall === 'offline') return null;
-    const limit = this.#usageLimits?.reached(sessionId, bot);
+    const limit = this.#usageLimits?.reached(sessionId, more);
     return limit && !this.#providers.isFree(selection) ? limit : null;
   }
 
   /** The same choice for a model call outside a turn. */
   #withinLimit(route: Route, bot?: string): Route {
-    const limit = this.#usedUp(route, bot);
+    const limit = this.#usedUp(route, { ...(bot !== undefined && { bot }) });
     if (!limit) return route;
     const model = this.#usageLimits?.model;
     if (!model) throw new Error(cannotGoOn(limit));
@@ -811,7 +819,8 @@ export class Engine {
         }
       });
       const ready = prepared.flatMap(item => item.error === undefined ? [item.block] : []);
-      const reviews = await this.#reviews(sessionId, turn, ready, events, signal);
+      const spent = this.#providers.isFree(turn.selection) || turn.standIn ? 0 : reply.usage.contextTokens + reply.usage.outputTokens;
+      const reviews = await this.#reviews(sessionId, turn, ready, events, signal, spent);
       const admitted: EventBody[] = [message];
       let index = 0;
       for (const { block, error } of prepared) {
@@ -892,7 +901,7 @@ export class Engine {
     }
   }
 
-  async #reviews(sessionId: string, turn: Turn, calls: ToolUseBlock[], events: AgentEvent[], signal: AbortSignal) {
+  async #reviews(sessionId: string, turn: Turn, calls: ToolUseBlock[], events: AgentEvent[], signal: AbortSignal, unlogged = 0) {
     if (turn.voiceCall === 'offline') return [];
     const pending = calls.map(block => this.#gate(block.name, block.input, turn, undefined, isComputerTool(block.name) && this.#computerOf(turn) !== null).pending);
     if (!pending.some(Boolean)) return [];
@@ -902,11 +911,11 @@ export class Engine {
       const check = pending[index];
       if (!check) return undefined;
       const { settings, key, secret } = check;
-      // The user did not pick the stand-in to judge what is safe, and a hosted reviewer would go over the limit.
-      if (turn.standIn && !(settings.reviewer && this.#providers.isFree(settings.reviewer))) return { key, verdict: 'unclear' };
       const action = { name: block.name, input: this.#secrets.redactDeep(block.input), secret };
       try {
         const selection = settings.reviewer ?? (settings.reviewer === null || turn.voiceCall ? turn.selection : this.#providers.reviewerFor(turn.selection));
+        // A review is another model call, so a hosted one stops at the limit too. Nobody picked the stand-in to judge what is safe.
+        if (!this.#providers.isFree(selection) && (turn.standIn || this.#usedUp({ sessionId, selection, voiceCall: turn.voiceCall }, { unlogged }))) return { key, verdict: 'unclear' };
         const provider = this.#providers.resolve(selection, turn.voiceCall);
         const rules = this.#secrets.redactDeep(settings);
         const verdict = await reviewAction(provider, rules, action, this.#secrets.redactDeep(messages), signal);

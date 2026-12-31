@@ -1,9 +1,10 @@
 import type { Db } from './db.js';
-import { isCloudModel } from './local-model.js';
+import type { Selection } from './selection.js';
 import type { UsageHistory } from './usage.js';
 
 export type LimitKind = 'bot' | 'routine';
 export type UsageLimit = { kind: LimitKind; id: string; tokens: number };
+type IsFree = (selection: Selection) => boolean;
 type Totals = { start: string; through: number; used: Map<string, number> };
 
 const keyOf = (kind: LimitKind, id: string) => `${kind}:${id}`;
@@ -15,16 +16,18 @@ export function usageWeekOf(now: Date): { start: string; end: string } {
   return { start: day(0), end: day(7) };
 }
 
-/** Weekly token limits. A call to a model on the user's own Ollama is free, so it never counts. */
+/** Weekly token limits. A call to a model on this computer is free, so it never counts. */
 export class UsageLimits {
   readonly #db: Db;
   readonly #usage: UsageHistory;
+  readonly #isFree: IsFree;
   readonly #now: () => Date;
   #totals: Totals | undefined;
 
-  constructor(db: Db, usage: UsageHistory, now: () => Date = () => new Date()) {
+  constructor(db: Db, usage: UsageHistory, isFree: IsFree, now: () => Date = () => new Date()) {
     this.#db = db;
     this.#usage = usage;
+    this.#isFree = isFree;
     this.#now = now;
     db.exec(`
       CREATE TABLE IF NOT EXISTS usage_limits (
@@ -59,11 +62,14 @@ export class UsageLimits {
     return limits.map((limit) => ({ ...limit, used: used.get(keyOf(limit.kind, limit.id)) ?? 0 }));
   }
 
-  /** The used-up limit that stops the next hosted model call of this session. A worker counts for the Bot and the routine that started it. */
-  reached(sessionId: string, bot?: string): UsageLimit | null {
+  /**
+   * The used-up limit that stops the next hosted model call of this session. A worker counts for the Bot and the routine that started it.
+   * `unlogged` is what a reply used that is not in the log yet.
+   */
+  reached(sessionId: string, { bot, unlogged = 0 }: { bot?: string | undefined; unlogged?: number } = {}): UsageLimit | null {
     if (!this.#db.prepare('SELECT 1 FROM usage_limits LIMIT 1').get()) return null;
     const { botId = bot, routineId } = this.#usage.ownerOf(sessionId);
-    return this.list().find(({ kind, id, tokens, used }) => used >= tokens && id === (kind === 'bot' ? botId : routineId)) ?? null;
+    return this.list().find(({ kind, id, tokens, used }) => used + unlogged >= tokens && id === (kind === 'bot' ? botId : routineId)) ?? null;
   }
 
   /** The log only grows, so each look adds the calls since the last one. */
@@ -73,7 +79,7 @@ export class UsageLimits {
     const used = new Map(kept?.used);
     const through = this.#db.prepare<[], number>('SELECT COALESCE(max(seq), 0) FROM events').pluck().get() ?? 0;
     for (const { botId, routineId, provider, model, tokens } of this.#usage.calls(week, kept?.through)) {
-      if (tokens === null || (provider === 'ollama' && !isCloudModel(model ?? ''))) continue;
+      if (tokens === null || (provider !== null && this.#isFree({ provider, ...(model !== null && { model }) }))) continue;
       for (const key of [botId !== null && keyOf('bot', botId), routineId !== null && keyOf('routine', routineId)]) {
         if (key) used.set(key, (used.get(key) ?? 0) + tokens);
       }
