@@ -296,3 +296,18 @@ test("the message field draws the only focus ring in the composer", async ({ pag
   await expect(page.locator("#composer-input")).toHaveCSS("outline-style", "solid");
   await expect(page.locator("#composer")).toHaveCSS("outline-style", "none");
 });
+
+test("Ctrl+F closes the details drawer and puts the focus in find", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await openApp(page);
+  const find = page.locator("#find-input");
+  for (const query of ["one", "two"]) {
+    await page.locator("#identity").click();
+    await expect(page.locator("#tab-activity")).toBeFocused();
+    await page.keyboard.press("Control+f");
+    await expect(find).toBeFocused();
+    await expect(page.locator("#chat")).toHaveJSProperty("inert", false);
+    await page.keyboard.type(query);
+    await expect(find).toHaveValue(query);
+  }
+});

@@ -272,9 +272,14 @@ export function toggleSidebar() {
 export const closePanes = () => view.set({ drawer: null });
 
 export function openFind(query?: string) {
+  // The chat is inert behind the details drawer, so its find field could not take the focus.
+  if (isNarrow() && view.get().drawer === "details") flushSync(closePanes);
   const input = document.getElementById("find-input");
   if (query !== undefined) view.set({ find: { query, index: 0, moved: true } });
-  else if (input instanceof HTMLInputElement) input.select();
+  else if (input instanceof HTMLInputElement) {
+    input.focus();
+    input.select();
+  }
   else view.set({ find: { query: "", index: 0 } });
 }
 export function closeFind() {
