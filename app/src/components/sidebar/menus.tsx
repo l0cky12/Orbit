@@ -76,7 +76,6 @@ export function openBotMenu(anchor: Anchor, bot: Bot) {
       ...stepEntries(botEntry(bot)),
       ...roomEntries(bot),
       ...(place ? [{ label: `Bring back from ${place.box}`, icon: "terminal" as const, run: () => void bringBack(bot.id) }] : []),
-      { label: bot.unread ? "Mark as read" : "Mark as unread", icon: "bell", run: update({ unread: !bot.unread }) },
       { label: "New window", icon: "window", run: () => toast(build.notes.newWindow) },
       "-",
       { label: "Copy conversation ID", icon: "copy", run: () => copyText(build.conversationId(bot.id), "Copied conversation ID") },

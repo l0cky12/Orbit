@@ -47,7 +47,10 @@ const commands: Record<CommandId, () => void> = {
   find: () => openFind(),
   unread() {
     const bot = currentBot();
-    if (bot && !team.get().open) core.updateBot({ botId: bot.id, patch: { unread: !bot.unread } });
+    if (!bot || team.get().open) return;
+    const unread = !bot.unread;
+    core.updateBot({ botId: bot.id, patch: { unread } });
+    toast(unread ? "Marked as unread" : "Marked as read");
   },
   dictate: () => (view.get().recording ? finishDictation() : startDictation()),
   previous: () => step(-1),
