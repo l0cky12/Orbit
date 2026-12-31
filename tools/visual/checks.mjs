@@ -1,5 +1,27 @@
-import { availableParallelism } from "node:os";
+import { createServer } from "node:net";
+import { availableParallelism, userInfo } from "node:os";
+import { setTimeout as delay } from "node:timers/promises";
 import { launch } from "./browser.mjs";
+
+/** How many browsers all check runs on this computer share, on top of the first browser of each run. */
+const SHARED_BROWSERS = 8;
+
+/**
+ * Takes one of the shared browser slots and returns its release, or null when every slot is taken.
+ * A slot is an abstract socket, which only Linux has. The kernel frees it when its process dies.
+ */
+export async function takeSlot(pool = `orbit-visual-${userInfo().uid}`, size = SHARED_BROWSERS) {
+  if (process.platform !== "linux") return async () => {};
+  for (let slot = 0; slot < size; slot++) {
+    const server = createServer();
+    const taken = await new Promise((resolve, reject) => {
+      server.once("error", (error) => error.code === "EADDRINUSE" ? resolve(false) : reject(error));
+      server.listen(`\0${pool}-${slot}`, () => resolve(true));
+    });
+    if (taken) return () => new Promise((resolve) => server.close(resolve));
+  }
+  return null;
+}
 
 function helpers(tab, url) {
   const until = async (expression, ms = 2500) => {
@@ -78,7 +100,7 @@ export function suite(page) {
     const queue = matches.filter((_, i) => i % count === index - 1);
     const total = queue.length;
     const failures = [];
-    async function worker() {
+    async function drain() {
       const browser = await launch();
       try {
         for (let next = queue.shift(); next; next = queue.shift()) {
@@ -90,6 +112,20 @@ export function suite(page) {
         }
       } finally {
         await browser.close();
+      }
+    }
+    // The first browser needs no slot, so a run always makes progress while other runs hold them all.
+    async function worker(_, index) {
+      if (index === 0) return drain();
+      let release = await takeSlot();
+      while (!release && queue.length) {
+        await delay(250);
+        release = await takeSlot();
+      }
+      try {
+        if (queue.length) await drain();
+      } finally {
+        await release?.();
       }
     }
     const browserCount = Math.min(total, process.platform === "win32" ? 2 : 8, availableParallelism());
