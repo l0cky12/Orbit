@@ -1,6 +1,6 @@
 use std::{fs, path::Path, time::Duration};
 
-use orbit_desktop::{
+use skydocked_desktop::{
     agentd::{ApiError, Client, Launch, Link, supervise},
     pages::{Format, Theme},
     store::Sessions,

@@ -49,7 +49,7 @@ pub async fn run(
             let _ = desktop.wait_for(|desktop| !desktop.shortcut).await;
         };
         if let Err(problem) = hold(switched_off, &actions, &state, refused).await {
-            state.send_replace(Shortcut::Unavailable { reason: format!("{problem} Bind a key to orbit --quick-chat instead.") });
+            state.send_replace(Shortcut::Unavailable { reason: format!("{problem} Bind a key to skydocked --quick-chat instead.") });
             if desktop.wait_for(|desktop| !desktop.shortcut).await.is_err() {
                 return;
             }

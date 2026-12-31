@@ -2,7 +2,7 @@ mod stand_in;
 
 use std::collections::HashMap;
 
-use orbit_desktop::agentd::ApiError;
+use skydocked_desktop::agentd::ApiError;
 use serde_json::json;
 use stand_in::Daemon;
 

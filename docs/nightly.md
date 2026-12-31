@@ -18,7 +18,7 @@ In **Settings → General → Updates**, choose **Nightly** and enable **Downloa
 
 ## Test a branch on Arch Linux
 
-For changes that haven't reached `main`, open [Actions → Package](https://github.com/l0cky12/Skydocked/actions/workflows/release.yml), choose **Run workflow**, select the trusted branch and leave both release boxes unchecked. Once the run succeeds, [open the orbit-desktop artifact with the included script](install.md#try-a-build-without-installing-it). Keep the resume command it prints to return to that test profile.
+For changes that haven't reached `main`, open [Actions → Package](https://github.com/l0cky12/Skydocked/actions/workflows/release.yml), choose **Run workflow**, select the trusted branch and leave both release boxes unchecked. Once the run succeeds, [open the skydocked artifact with the included script](install.md#try-a-build-without-installing-it). Keep the resume command it prints to return to that test profile.
 
 ## Record a test
 

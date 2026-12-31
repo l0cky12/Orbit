@@ -54,38 +54,25 @@
       "x-scheme-handler/orbit(-bot)?\\b",
       "\\borbit-bot-links\\b",
       "Classes\\\\+orbit(-bot)?\\b",
-      "\\borbit:\\\\/\\\\/",
       "'ORBIT://",
       "'orbit-evil://"
     ]
   },
   {
     "group": "kept for compatibility",
-    "why": "The command, its package and its install folder. Shortcuts, start at login and updates call them by path.",
+    "why": "The old command, package and install folder. Shortcuts, services and package managers call them by name.",
     "names": [
       "/usr/(bin|lib|share/doc)/orbit\\b",
       "\\busr/(bin|lib)/orbit\\b",
-      "\\borbit\\.exe\\b",
       "\\borbit-desktop\\b",
       "\\borbit --(quick-chat|point-and-chat|at-login)\\b",
-      "\\.\\./lib/orbit\\b",
-      "\\bExec=orbit\\b",
-      "\\bCARGO_BIN_EXE_orbit\\b",
-      "\\bapt-get remove --yes orbit\\b",
-      "\\bpgrep .*-x orbit\\b",
-      "\\btarget/release/orbit\\b",
-      "WEBKIT_\\w+=1 orbit\\b",
       "\\bdebug/orbit\\b",
-      "^- `orbit` is the desktop app\\.$",
-      "\\b(run|start it with) `orbit`\\.",
-      "`orbit` or `orbit-desktop`"
-    ]
-  },
-  {
-    "group": "kept for compatibility",
-    "why": "The Rust crate. Every open Rust branch imports it and no user sees it.",
-    "names": [
-      "\\borbit_desktop\\b"
+      "`orbit` or `orbit-desktop`",
+      "packaging/bin/orbit\\b",
+      "The old command `orbit` still works",
+      "'skydocked\\|orbit'",
+      "\\bprogram=orbit;",
+      "\\['orbit', false\\]"
     ]
   },
   {
@@ -154,7 +141,6 @@
       "\\borbit_telemetry\\b",
       "\\bX-Orbit-(Install-Id|Decision|Bucket)\\b",
       "__Host-orbit_oauth_",
-      "\\borbit_account\\b",
       "\\borbit-customer-"
     ]
   },
@@ -177,16 +163,11 @@
     "group": "kept for compatibility",
     "why": "The command and package names inside build files.",
     "files": [
-      "src-tauri/Cargo.toml",
-      "src-tauri/Cargo.lock",
       "src-tauri/tauri.conf.json",
-      "src-tauri/tests/launch.ps1",
-      "src-tauri/tests/side-by-side.ps1",
       "scripts/smoke-deb/**"
     ],
     "names": [
       "\\\"orbit\\\"",
-      "'orbit'",
       "\\borbit or orbit-desktop",
       "\\(skydocked orbit orbit-desktop\\)"
     ]
@@ -223,8 +204,7 @@
       "scripts/verify/memory-flow.mjs",
       "docs/architecture.md",
       "e2e/**",
-      "tools/visual/**",
-      "prototype/scripts/**"
+      "tools/visual/**"
     ],
     "names": [
       "[\\\"']orbit[\\\"']",
@@ -234,7 +214,6 @@
       "\\bshell:orbit\\b",
       "\\{ orbit(?=[,: ])",
       "\\bdocuments\\??\\.orbit\\b",
-      "\\bsaved\\.orbit\\b",
       "\\b(doc|test):orbit\\b",
       "\\banswer\\.orbit\\b",
       "\\)\\)\\.orbit\\b",
@@ -329,13 +308,6 @@
   },
   {
     "group": "kept for compatibility",
-    "why": "Workflow artifacts that the release runbook downloads by name.",
-    "names": [
-      "\\borbit-(linux|windows)\\b"
-    ]
-  },
-  {
-    "group": "kept for compatibility",
     "why": "The name in the login entries that old versions wrote. An update looks for it.",
     "files": [
       "src-tauri/src/autostart.rs"
@@ -343,6 +315,25 @@
     "names": [
       "\\bOLD_NAME: &str = \"Orbit\"",
       "\"Name=Orbit\""
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "The Windows update replaces orbit.exe, its login entry and its shortcut. A test makes an Orbit first.",
+    "files": [
+      "src-tauri/windows-installer.nsh",
+      "src-tauri/tests/launch.ps1"
+    ],
+    "names": [
+      "\\borbit\\.exe\\b",
+      "Skydocked was Orbit,",
+      "look like Orbit,",
+      "\\bSet-Orbit\\b",
+      "\\bTest-OrbitIsReplaced\\b",
+      "'update from Orbit'",
+      "\\bagentd of Orbit\\b",
+      "\\bleft Orbit running\\b",
+      "\\bGet-Process orbit\\b"
     ]
   },
   {

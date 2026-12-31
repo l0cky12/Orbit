@@ -13,7 +13,7 @@ use std::{
 };
 
 use base64::{Engine as _, prelude::BASE64_STANDARD};
-use orbit_desktop::{
+use skydocked_desktop::{
     agentd::{Client, Link},
     store::Sessions,
     voice::{Check, Engine, Voice, downloads::Catalog},

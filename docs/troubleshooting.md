@@ -244,7 +244,7 @@ The icon is tested in the Xfce panel. It is not tested in a Hyprland bar yet.
 **General**, **Open at login** in the settings writes the file `~/.config/autostart/io.github.l0cky12.Orbit.desktop`, or the same file under `$XDG_CONFIG_HOME` if you set it. Your desktop reads that file when you log in.
 
 - After a login, Skydocked starts in the tray and opens no window. If there is no tray after 10 to 15 seconds, the window opens minimized. A compositor that cannot minimize windows, such as Sway, shows it as a normal window.
-- On Hyprland and other compositors without a desktop environment, nothing may read the autostart folder. Start Skydocked from the configuration of the compositor instead, with the command `orbit --at-login`.
+- On Hyprland and other compositors without a desktop environment, nothing may read the autostart folder. Start Skydocked from the configuration of the compositor instead, with the command `skydocked --at-login`.
 - If you move the AppImage or replace it with a new version, start it once yourself. Skydocked then writes the new location into the file.
 
 ## Quick Chat on Wayland
@@ -252,7 +252,7 @@ The icon is tested in the Xfce panel. It is not tested in a Hyprland bar yet.
 **The shortcut does nothing.** Skydocked asks the desktop portal for a global shortcut. Some desktops have no portal for shortcuts, and some refuse a program without an installed desktop file. The note under **General**, **Keyboard shortcut** has the reason. Bind a key to this command in the settings of your desktop instead:
 
 ```sh
-orbit --quick-chat
+skydocked --quick-chat
 ```
 
 **The window opens in the wrong place.** A Wayland program cannot choose the position of its window. On Hyprland, **General** in the settings has an example that you can copy. Skydocked never changes your Hyprland configuration. With a `hyprland.lua` file, the example has the key and a window rule. With the older `hyprland.conf` syntax, it has only the key, so write a rule yourself that makes the window with the title `Skydocked Quick Chat` floating and pinned.
@@ -266,7 +266,7 @@ On Hyprland, the main window has no title bar. That is intended.
 Some NVIDIA drivers have problems with the way that WebKitGTK shares graphics memory. Start Skydocked with that turned off:
 
 ```sh
-WEBKIT_DISABLE_DMABUF_RENDERER=1 orbit
+WEBKIT_DISABLE_DMABUF_RENDERER=1 skydocked
 ```
 
 ## Report a problem

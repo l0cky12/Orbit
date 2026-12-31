@@ -79,7 +79,7 @@ check_metadata() {
   # The checks below know a folder by its last slash, which packages built by Tauri leave out.
   paths=$(dpkg-deb --contents "$deb" | sed -E -e '/^d/s/\/*$/\//' -e '/^l/s/ -> .*//' -e '/^h/s/ link to .*//' -e 's/^([^ ]+ +){5}//' -e 's/^\.?\/?/\//')
   note "files: $(grep -vc '/$' <<<"$paths" || true)"
-  for file in /usr/bin/orbit /usr/bin/agentd; do
+  for file in /usr/bin/skydocked /usr/bin/orbit /usr/bin/agentd; do
     if ships "$file"; then pass "contains $file"; else fail "does not contain $file"; fi
   done
   if grep -qE '^/usr/share/applications/[^/]+\.desktop$' <<<"$paths"; then

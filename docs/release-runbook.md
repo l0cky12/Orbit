@@ -78,8 +78,8 @@ A tag that starts with `v` starts the `Package` workflow in `.github/workflows/r
 
 | Artifact | Contents |
 |---|---|
-| `orbit-desktop` | Arch package and the preview script |
-| `orbit-linux` | The tested `.deb` and `AppImage` |
+| `skydocked-arch` | Arch package and the preview script |
+| `skydocked-linux` | The tested `.deb` and `AppImage` |
 | `updater` | Package signatures and `latest.json` when signing is configured. An unsigned run only supplies `latest.unsigned.json` and cannot be released. |
 
 Maintainers create and sign `SHA256SUMS` after staging the downloads.
@@ -181,7 +181,7 @@ A published tag is final. If you find a mistake after you publish, release a new
 
 	```sh
 	grep -x "version = \"$VERSION\"" src-tauri/Cargo.toml
-	grep -A1 -x 'name = "orbit-desktop"' src-tauri/Cargo.lock | grep -x "version = \"$VERSION\""
+	grep -A1 -x 'name = "skydocked-desktop"' src-tauri/Cargo.lock | grep -x "version = \"$VERSION\""
 	grep -x "pkgver=$VERSION" packaging/arch/PKGBUILD
 	```
 
@@ -203,8 +203,8 @@ A published tag is final. If you find a mistake after you publish, release a new
 	test -n "$run"
 	stage=$(mktemp -d)
 	printf 'Run %s, staging in %s\n' "$run" "$stage"
-	gh run download "$run" --name orbit-desktop --dir "$stage/arch"
-	gh run download "$run" --name orbit-linux --dir "$stage/linux"
+	gh run download "$run" --name skydocked-arch --dir "$stage/arch"
+	gh run download "$run" --name skydocked-linux --dir "$stage/linux"
 	gh run download "$run" --name updater --dir "$stage/updater"
 	```
 
@@ -333,7 +333,7 @@ To go back, stop both programs again and install the older package. On Arch Linu
 | The tag started no workflow | The name of the tag does not start with `v`. | Before you publish, delete the tag and push the right one. |
 | `makepkg` says that a file did not pass the validity check | `_nodever` and `sha256sums` in the `PKGBUILD` do not belong together, or the download is damaged. | Take the checksum from `SHASUMS256.txt` of that Node version on `nodejs.org`. Do not skip the check. |
 | The Arch package has old code | `makepkg` builds the last commit and ignores other changes. | Commit, then run `makepkg -Csf`. |
-| `does not contain /usr/bin/agentd` | The `.deb` comes from a plain `tauri build`, which packs only the app. | Use the `.deb` from `orbit-linux`. |
+| `does not contain /usr/bin/agentd` | The `.deb` comes from a plain `tauri build`, which packs only the app. | Use the `.deb` from `skydocked-linux`. |
 | `Could not locate the bindings file` | `better-sqlite3` was built for another version of Node. | Use the Node version from `package.json`, and run `npm rebuild better-sqlite3`. |
 | Daemon tests time out in different places | The computer is busy. | Run them again while nothing else runs. A test that fails alone is a real failure. |
 

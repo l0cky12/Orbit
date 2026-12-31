@@ -1,10 +1,13 @@
-pkgname=orbit-desktop
+pkgname=skydocked
 pkgver=0.2.0
 pkgrel=1
 pkgdesc='Desktop app for personal AI Bots, with the agentd daemon'
 arch=('x86_64')
 url='https://github.com/l0cky12/grok-bot-clone'
 license=('LicenseRef-none')
+provides=("orbit-desktop=$pkgver")
+conflicts=('orbit-desktop')
+replaces=('orbit-desktop')
 # Chrome for Bots needs alsa-lib and nss, and arrives packed with xz.
 depends=('alsa-lib' 'bubblewrap' 'ca-certificates' 'gcc-libs' 'glibc' 'gst-plugin-pipewire' 'gst-plugins-base' 'gtk-layer-shell' 'gtk3' 'hicolor-icon-theme' 'nss' 'python-cairo' 'python-gobject' 'python-pillow' 'python-xlib' 'webkit2gtk-4.1' 'xdg-utils' 'xz')
 optdepends=('ffmpeg: Library video thumbnails and durations')
@@ -42,8 +45,8 @@ build() {
 }
 
 package() {
-  local lib="$pkgdir/usr/lib/orbit" id=io.github.l0cky12.Orbit
-  install -Dm755 target/release/orbit -t "$pkgdir/usr/bin"
+  local lib="$pkgdir/usr/lib/skydocked" id=io.github.l0cky12.Orbit
+  install -Dm755 target/release/skydocked -t "$pkgdir/usr/bin"
   install -Dm755 "$_node/bin/node" -t "$lib"
   install -Dm644 "$_node/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/node"
 
@@ -55,6 +58,9 @@ package() {
   install -Dm755 node_modules/better-sqlite3/build/Release/better_sqlite3.node -t "$sqlite/build/Release"
 
   install -Dm755 packaging/bin/{agentd,agentctl} -t "$pkgdir/usr/bin"
+  # Shortcuts, scripts and services from before the rename still use the old name.
+  ln -s skydocked "$pkgdir/usr/bin/orbit"
+  ln -s skydocked "$pkgdir/usr/lib/orbit"
   install -Dm644 packaging/agentd.service -t "$pkgdir/usr/lib/systemd/user"
   install -Dm644 "packaging/$id.desktop" -t "$pkgdir/usr/share/applications"
   install -Dm644 src-tauri/icons/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/$id.png"

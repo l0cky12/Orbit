@@ -1,6 +1,6 @@
 mod stand_in;
 
-use orbit_desktop::skills::PackAction;
+use skydocked_desktop::skills::PackAction;
 use serde_json::{Value, json};
 use stand_in::Daemon;
 

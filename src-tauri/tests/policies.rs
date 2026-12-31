@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 
-use orbit_desktop::{
+use skydocked_desktop::{
     agentd::{ApiError, Client, Link, supervise},
     policies::{HistoryFormat, Rule},
     store::Sessions,

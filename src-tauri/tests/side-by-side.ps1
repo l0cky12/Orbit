@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 
 $links = 'HKCU:\Software\Classes\orbit-bot\shell\open\command'
 $apps = @{
-	Stable  = @{ Name = 'Skydocked'; Program = 'orbit'; Id = 'io.github.l0cky12.Orbit'; Home = "$env:USERPROFILE\.agentd" }
+	Stable  = @{ Name = 'Skydocked'; Program = 'skydocked'; Id = 'io.github.l0cky12.Orbit'; Home = "$env:USERPROFILE\.agentd" }
 	Nightly = @{ Name = 'Skydocked Nightly'; Program = 'skydocked-nightly'; Id = 'io.github.l0cky12.Orbit.Nightly'; Home = "$env:USERPROFILE\.agentd-nightly" }
 }
 foreach ($app in $apps.Values) {

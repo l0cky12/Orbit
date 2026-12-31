@@ -20,22 +20,22 @@ function run(command, args, options) {
 }
 
 /* Two apps open web links, and the one that is not the default comes first, as ChatGPT does on Arch. */
-function setUp(folder, configHome) {
+function setUp(folder, name, configHome) {
   const home = join(folder, "a tester's home");
   const share = join(folder, 'share');
   mkdirSync(home);
-  for (const name of ['other', 'default']) {
-    const program = join(folder, 'browsers', name);
-    write(program, `#!/bin/sh\necho "${name}|$1|$HOME|\${XDG_CONFIG_HOME-unset}|\${XDG_DATA_HOME-unset}|\${AGENTD_HOME-unset}"\n`, 0o755);
-    write(join(share, 'applications', `${name}.desktop`), `[Desktop Entry]\nType=Application\nName=${name}\nExec=${program} %U\nMimeType=x-scheme-handler/http;x-scheme-handler/https;\n`);
+  for (const browser of ['other', 'default']) {
+    const program = join(folder, 'browsers', browser);
+    write(program, `#!/bin/sh\necho "${browser}|$1|$HOME|\${XDG_CONFIG_HOME-unset}|\${XDG_DATA_HOME-unset}|\${AGENTD_HOME-unset}"\n`, 0o755);
+    write(join(share, 'applications', `${browser}.desktop`), `[Desktop Entry]\nType=Application\nName=${browser}\nExec=${program} %U\nMimeType=x-scheme-handler/http;x-scheme-handler/https;\n`);
   }
   write(join(share, 'applications/mimeinfo.cache'), '[MIME Cache]\nx-scheme-handler/http=other.desktop;default.desktop;\nx-scheme-handler/https=other.desktop;default.desktop;\n');
   write(join(configHome ?? join(home, '.config'), 'mimeapps.list'), '[Default Applications]\nx-scheme-handler/http=default.desktop\nx-scheme-handler/https=default.desktop\n');
 
   write(join(folder, 'bin/pgrep'), '#!/bin/sh\nexit 1\n', 0o755);
-  write(join(folder, 'package/usr/bin/orbit'), `#!/bin/sh\necho "app|$HOME"\nxdg-open '${LINK}'\n`, 0o755);
-  write(join(folder, 'package/usr/lib/orbit/dist/main.js'), '');
-  const archive = join(folder, 'orbit-desktop.pkg.tar.zst');
+  write(join(folder, 'package/usr/bin', name), `#!/bin/sh\necho "app|$HOME"\nxdg-open '${LINK}'\n`, 0o755);
+  write(join(folder, 'package/usr/lib', name, 'dist/main.js'), '');
+  const archive = join(folder, 'skydocked.pkg.tar.zst');
   run('tar', ['--zstd', '-cf', archive, '-C', join(folder, 'package'), 'usr']);
 
   const env = {
@@ -49,12 +49,12 @@ function setUp(folder, configHome) {
   return { archive, env, home };
 }
 
-for (const custom of [false, true]) {
-  test(`a web link opens in the default browser with its real profile${custom ? ' in a custom XDG_CONFIG_HOME' : ''}`, (t) => {
+for (const [name, custom] of [['skydocked', false], ['skydocked', true], ['orbit', false]]) {
+  test(`a web link from the ${name} program opens in the default browser with its real profile${custom ? ' in a custom XDG_CONFIG_HOME' : ''}`, (t) => {
     const folder = mkdtempSync(join(tmpdir(), 'skydocked-test-build-'));
     t.after(() => rmSync(folder, { recursive: true, force: true }));
     const configHome = custom ? join(folder, 'my config') : undefined;
-    const { archive, env, home } = setUp(folder, configHome);
+    const { archive, env, home } = setUp(folder, name, configHome);
     const browser = `default|${LINK}|${home}|${configHome ?? 'unset'}|unset|unset`;
 
     const first = run('bash', [SCRIPT, archive], { env });

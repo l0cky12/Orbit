@@ -605,7 +605,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 
 | Feature | Reached through | Check |
 |---|---|---|
-| Ask about the screen and see drawings on it | Super Shift Space, tray menu, `orbit --point-and-chat` | `node tools/visual/saving.mjs "a question about the screen is answered with drawings on it"` |
+| Ask about the screen and see drawings on it | Super Shift Space, tray menu, `skydocked --point-and-chat` | `node tools/visual/saving.mjs "a question about the screen is answered with drawings on it"` |
 | Turn a 3D model | Drag or arrow keys on its card | `node tools/visual/saving.mjs "a 3D model turns with the mouse and the arrow keys"` |
 | Clear the drawings | Clear | `node tools/visual/saving.mjs "Clear removes the drawings and keeps the screen"` |
 | Dismiss Point & Chat | Escape | `node tools/visual/saving.mjs "Escape dismisses Point & Chat at once, also while it answers"` |
@@ -691,7 +691,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Save a conversation as a web page | Settings, Backup and import | `node tools/visual/saving.mjs "a conversation is saved as a web page"` |
 | See the state of this computer and agentd | Details, Computer | `node tools/visual/saving.mjs "the computer view shows this computer and a running agentd" "the computer view says when agentd is stopped"`, `npx vitest run test/diagnostics.test.ts -t "names the workspace that config.json chooses"` |
 | Open on the default Bot after the window closes or Skydocked quits, and choose that Bot | Settings, Bot | `node tools/visual/saving.mjs "closing the desktop window" "the default Bot"` |
-| Chat in a small window in one of four layouts | Super Space, tray menu, `orbit --quick-chat`; the layout is in Settings, Quick Chat | `node tools/visual/saving.mjs "the picker fits every Quick Chat window"` |
+| Chat in a small window in one of four layouts | Super Space, tray menu, `skydocked --quick-chat`; the layout is in Settings, Quick Chat | `node tools/visual/saving.mjs "the picker fits every Quick Chat window"` |
 | Choose whether to send crash and health reports | Settings | `node tools/visual/saving.mjs "crash and health reports are off until the user turns them on"` |
 | Choose the Stable or Nightly update channel, check for an update, read its notes, and update and restart | Settings, Updates | `node tools/visual/saving.mjs "the desktop Updates section shows the installed version" "notes as text and installs with progress" "an update check that fails says why" "updates apply only to the desktop app"` |
 | Add, search and delete saved facts | Settings, Memory | `node tools/visual/saving.mjs "the Memory page adds, finds and deletes a fact"` |

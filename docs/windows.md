@@ -2,7 +2,7 @@
 
 ## Open the desktop preview
 
-Open the release folder and double-click **orbit.exe**. Keep **node.exe** and the **agentd** folder beside it. Skydocked starts its own local daemon. You can close the provider setup prompt and open **Library** without a model account. To chat, add a provider under **Settings**.
+Open the release folder and double-click **skydocked.exe**. Keep **node.exe** and the **agentd** folder beside it. Skydocked starts its own local daemon. You can close the provider setup prompt and open **Library** without a model account. To chat, add a provider under **Settings**.
 
 Closing the window normally puts Skydocked in the notification area. Right-click its icon and choose **Quit Skydocked** to stop the app and the daemon it started. With **Show in system tray** off, closing the window quits.
 
@@ -36,7 +36,7 @@ The build embeds the interface, compiles the daemon and Go helpers, and installs
 
 To rebuild just the Tailscale helper, run `npm.cmd run build:tailnet:windows`.
 
-To check the Windows build on GitHub, open **Actions**, choose **Windows**, and select **Run workflow**. Pull requests do not start it. It runs the tests on Windows, and its `orbit-windows` artifact holds the installer. For a quick build, select **Build and check only the installer**. It skips the other tests, so run them before you share the installer.
+To check the Windows build on GitHub, open **Actions**, choose **Windows**, and select **Run workflow**. Pull requests do not start it. It runs the tests on Windows, and its `skydocked-windows` artifact holds the installer. For a quick build, select **Build and check only the installer**. It skips the other tests, so run them before you share the installer.
 
 For development, run `npm.cmd --prefix app run tauri -- dev --no-watch -- --locked`. It builds and loads the local interface. Quit and restart to pick up edits.
 

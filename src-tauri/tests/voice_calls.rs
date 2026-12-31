@@ -1,6 +1,6 @@
 mod stand_in;
 
-use orbit_desktop::{
+use skydocked_desktop::{
     agentd::ApiError,
     voice_calls::{NewCall, Turn},
 };

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+# Services from before the rename start /usr/lib/orbit/dist/main.js.
+if [ "$1" = configure ] && [ ! -e /usr/lib/orbit ]; then
+  ln -sfn skydocked /usr/lib/orbit
+fi

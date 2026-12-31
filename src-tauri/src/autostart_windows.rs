@@ -58,6 +58,6 @@ impl Autostart {
 
 #[test]
 fn startup_quotes_the_entire_program_path() {
-    let startup = Autostart::new("test", r"C:\Program Files\Skydocked\orbit.exe".into());
-    assert_eq!(startup.command, r#""C:\Program Files\Skydocked\orbit.exe" --at-login"#);
+    let startup = Autostart::new("test", r"C:\Program Files\Skydocked\skydocked.exe".into());
+    assert_eq!(startup.command, r#""C:\Program Files\Skydocked\skydocked.exe" --at-login"#);
 }
