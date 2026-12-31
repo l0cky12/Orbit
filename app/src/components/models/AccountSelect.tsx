@@ -1,3 +1,4 @@
+import { accountsOf } from "../../core/providers/catalog";
 import { useProviders } from "../../ui/models";
 
 /** An empty value follows the provider default. A specific choice stays pinned across default changes. */
@@ -7,7 +8,7 @@ export function AccountSelect({ provider, account, onChange }: {
   onChange: (value: string) => void;
 }) {
   const { overview } = useProviders();
-  const accounts = overview?.accounts?.filter((each) => each.provider === provider) ?? [];
+  const accounts = overview ? accountsOf(overview, provider) : [];
   if (accounts.length < 2 && !account) return null;
   const active = accounts.find((each) => each.isDefault);
   const missing = account && !accounts.some((each) => each.id === account);

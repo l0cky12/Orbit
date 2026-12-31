@@ -1,3 +1,4 @@
+import type { AccessNeeded } from "./providers/types";
 import type { Settlement } from "./question-card";
 
 interface EventBase {
@@ -40,7 +41,7 @@ type ShownEvent =
       readonly status: "ok" | "error" | "denied" | "interrupted" | "cancelled";
       readonly output: string;
     })
-  | (EventBase & { readonly kind: "turn_ended"; readonly status: "completed" | "failed" | "cancelled"; readonly reason: string });
+  | (EventBase & { readonly kind: "turn_ended"; readonly status: "completed" | "failed" | "cancelled"; readonly reason: string; readonly access?: AccessNeeded });
 
 type ShownCall = EventBase & { readonly kind: "call_ended"; readonly callId: string; readonly startedAt: string; readonly endedAt: string };
 

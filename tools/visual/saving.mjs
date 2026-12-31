@@ -1920,7 +1920,7 @@ check("the model picker opens above the composer, takes the focus and closes wit
   await openPicker(t);
   await t.until(`document.activeElement.matches(".picker-search input")`);
   await t.until(`document.querySelector(".picker-menu").getBoundingClientRect().bottom <= document.querySelector(".composer").getBoundingClientRect().top`);
-  equal(await inPicker(t, "shelf"), ["favorites", "openai", "anthropic", "ollama", "gemini", "openrouter", "xai", "opencode"], "the rail");
+  equal(await inPicker(t, "shelf"), ["favorites", "anthropic", "ollama", "gemini", "openrouter"], "the rail, without the providers that have no account");
   await t.key("Escape");
   await t.gone(".picker");
   await t.until(`document.activeElement.matches(".picker-trigger")`);
@@ -1932,30 +1932,34 @@ check("the model picker opens above the composer, takes the focus and closes wit
 check("the picker searches the models of every provider", async (t) => {
   await openPicker(t);
   await t.type("6.2-SOL");
+  await t.see(".picker-notice", "No matching models");
+  await t.evaluate(`document.querySelector(".picker-search input").select()`);
+  await t.type("HAIKU 5");
   await t.until(`document.querySelectorAll(".picker [data-model]").length === 1`);
-  equal(await inPicker(t, "model"), ["codex-cli:gpt-6.2-sol"], "the match");
+  equal(await inPicker(t, "model"), ["claude-cli:claude-haiku-5-5"], "the match");
   await t.key("Enter");
-  await seesChoice(t, "GPT-6.2-Sol, Medium reasoning");
-  await t.see(".picker-notice", "Codex is signed out");
+  await seesChoice(t, "Haiku 5.5, Medium reasoning");
   await t.type(" nothing like it");
   await t.see(".picker-notice", "No matching models");
 });
 
+const saveSignedOutCodex = (t) => t.evaluate(`Orbit.replaceProviders({ ...Orbit.providers.overview, accounts: [
+  ...Orbit.providers.overview.accounts, { provider: "codex-cli", id: "work", label: "Work", isDefault: true, login: null, key: null },
+] })`);
+
 check("the provider rail filters the models and says why a provider has none", async (t) => {
   await openPicker(t);
+  await saveSignedOutCodex(t);
   await press(t, '[data-shelf="openai"]');
   await t.until(`document.querySelectorAll('.picker [data-model^="codex-cli:"]').length === 3`);
   equal((await inPicker(t, "model")).length, 3, "models of the shelf");
   await t.see(".picker-notice", "Codex is signed out");
   await press(t, '[data-shelf="ollama"]');
   await t.until(`document.querySelector('.picker [data-model="ollama:qwen2.5:0.5b"]')`);
-  const reasons = { gemini: "Gemini did not accept the API key.", xai: "Grok is not installed", opencode: "OpenCode is not installed" };
-  for (const [shelf, reason] of Object.entries(reasons)) {
-    await press(t, `[data-shelf="${shelf}"]`);
-    await t.see(".picker-notice", reason);
-    await t.see(".picker-notice", "Open provider settings");
-    equal(await inPicker(t, "model"), [], `models of ${shelf}`);
-  }
+  await press(t, '[data-shelf="gemini"]');
+  await t.see(".picker-notice", "Gemini did not accept the API key.");
+  await t.see(".picker-notice", "Open provider settings");
+  equal(await inPicker(t, "model"), [], "models of gemini");
   await press(t, '[data-action="manage-providers"]');
   await t.see(`${OPEN_DIALOG} h2`, "Providers");
 });
@@ -2085,7 +2089,7 @@ check("arrows move through one pane of the picker and Tab stays inside", async (
   await t.evaluate(`document.querySelector('[data-shelf="favorites"]').focus()`);
   await t.key("ArrowDown");
   await t.key("ArrowDown");
-  equal(await focused(), "anthropic", "the third stop of the rail");
+  equal(await focused(), "ollama", "the third stop of the rail");
   await t.evaluate(`document.querySelector('[data-shelf="favorites"]').focus()`);
   await t.key("Tab", { shift: true });
   await t.until(`document.activeElement.matches(".picker-reasoning button")`);
@@ -3120,7 +3124,7 @@ check("provider accounts keep the Bot pin through a default change and offer a c
   await openProvider(t, "anthropic");
   await press(t, '[aria-label="Set Studio as default"]');
   await t.see(`[data-account="${studio}"]`, "Default");
-  await press(t, '[aria-label="Set Main as default"]');
+  await press(t, '[aria-label="Set Saved key as default"]');
   await t.see('[data-account="primary"]', "Default");
   await cancel(t);
   await openPicker(t);
@@ -3142,7 +3146,7 @@ check("provider accounts stay searchable on a narrow screen with a long list and
     ...Orbit.providers.overview.accounts,
     ...Array.from({ length: 22 }, (_, i) => ({ id: "team" + i, label: "North American operations · Project " + (i+1), isDefault: false, provider: "codex-cli", login: null, key: null })),
   ] })`);
-  await t.see(row("codex-cli"), "23 accounts");
+  await t.see(row("codex-cli"), "22 accounts");
   equal(await t.evaluate(`[...document.querySelectorAll(".account-summary")].every(el => el.lastElementChild.getBoundingClientRect().right <= el.closest(".setting-card").getBoundingClientRect().right)`), true, "chevrons inside the list");
   await openProvider(t, "codex-cli");
   await press(t, '[aria-label="Find an account"]');
@@ -3156,10 +3160,7 @@ check("provider accounts stay searchable on a narrow screen with a long list and
   await t.see(".login-device", "SAMP-LE12");
   equal(await t.evaluate(`document.querySelector(".login-device").getBoundingClientRect().bottom <= document.querySelector(".account-list").getBoundingClientRect().bottom`), true, "device code in view");
   await press(t, ".account-options .pill");
-  await t.see(".login-panel", "cancelled");
-  await press(t, ".remove-account");
-  await press(t, ".account-form [type=submit]");
-  await t.until('document.querySelectorAll("[data-account]").length === 23');
+  await t.until('document.querySelectorAll("[data-account]").length === 22');
 }, { width: 370, height: 820 });
 
 check("the Providers page shows each state of a CLI", async (t) => {
@@ -3172,8 +3173,9 @@ check("the Providers page shows each state of a CLI", async (t) => {
   await t.see(detail("claude-cli"), "4 models");
   await t.see(detail("claude-cli", " .pill.is-quiet"), "Reconnect");
   await openProvider(t, "codex-cli");
-  await t.see(detail("codex-cli"), "Signed out");
-  await t.see(detail("codex-cli", " .pill.is-quiet"), "Sign in");
+  await t.see(detail("codex-cli", " .provider-chip"), "0 accounts");
+  await t.see(detail("codex-cli", " .account-heading .pill"), "Sign in");
+  equal(await has(t, detail("codex-cli", " [data-account]")), false, "an account before any sign-in");
   await openProvider(t, "grok-cli");
   await t.see(detail("grok-cli", " .provider-chip"), "Not installed");
   await t.see(detail("grok-cli"), "Install runs");
@@ -3183,6 +3185,7 @@ check("the Providers page shows each state of a CLI", async (t) => {
   await t.evaluate(`Orbit.replaceProviders({ ...Orbit.providers.overview, cli: Orbit.providers.overview.cli.map((each) => each.provider === "claude-cli" ? { ...each, signedIn: null } : { ...each, path: "/bin/old", problem: "This version is too old.", signedIn: null, models: [] }) })`);
   await openProvider(t, "claude-cli");
   await t.see(detail("claude-cli", " .provider-chip"), "Unknown");
+  await press(t, ".account-name");
   await t.see(detail("claude-cli", " .pill.is-quiet"), "Sign in");
   await openProvider(t, "codex-cli");
   await t.see(detail("codex-cli", " .provider-chip"), "Not usable");
@@ -3232,17 +3235,25 @@ check("signing in to Claude Code takes the pasted code and never keeps it", asyn
 check("signing in to Codex shows a device code and ends by itself", async (t) => {
   await openProviders(t);
   await openProvider(t, "codex-cli");
-  await press(t, detail("codex-cli", " .cli-device"));
+  await press(t, detail("codex-cli", " .account-heading .pill"));
+  await fill(t, "label", "Work");
+  await selectOption(t, "select[name=method]", "device");
+  await press(t, ".account-form [type=submit]");
   await t.see(detail("codex-cli", " .login-device"), "SAMP-LE12");
   equal(await has(t, detail("codex-cli", " .login-code")), false, "a field for a code");
   await t.until(`document.querySelector(${js(detail("codex-cli", " .provider-chip"))}).innerText === "Signed in"`, 9000);
   await t.gone(detail("codex-cli", " .login-panel"));
+  equal(await has(t, ".account-default"), false, "a default label on the only account");
+  await press(t, ".account-back");
+  await t.see(row("codex-cli"), "1 account");
 });
 
 check("a sign-in can be cancelled, and is only polled while the page is open", async (t) => {
   await openProviders(t);
   await openProvider(t, "codex-cli");
-  await press(t, detail("codex-cli", " .pill.is-quiet"));
+  await press(t, detail("codex-cli", " .account-heading .pill"));
+  await fill(t, "label", "Work");
+  await press(t, ".account-form [type=submit]");
   await t.see(detail("codex-cli", " .login-panel"), "Open the sign-in page");
   await press(t, `${OPEN_DIALOG} [data-action="close-dialog"]`);
   await t.gone("dialog[open]");
@@ -3250,17 +3261,17 @@ check("a sign-in can be cancelled, and is only polled while the page is open", a
   await openProviders(t);
   await openProvider(t, "codex-cli");
   await t.see(detail("codex-cli", " .provider-chip"), "Signing in");
-  await press(t, detail("codex-cli", " .pill.is-quiet"));
-  await t.see(detail("codex-cli", " .login-panel"), "Sign-in cancelled.");
-  await t.see(detail("codex-cli", " .provider-chip"), "Signed out");
+  await press(t, detail("codex-cli", " .account-options .pill.is-quiet"));
+  await t.gone(detail("codex-cli", " [data-account]"));
+  await t.see(detail("codex-cli", " .provider-chip"), "0 accounts");
 });
 
 check("the API key rows show what agentd uses and how to set up a key", async (t) => {
   await openProviders(t);
   const rows = await t.evaluate(`[...document.querySelectorAll(".account-directory .provider")].map((el) => [el.dataset.provider, el.querySelector(".account-summary small").innerText])`);
   equal(rows, [
-    ["codex-cli", "Connect"], ["claude-cli", "1 account"], ["grok-cli", "Connect"], ["opencode-cli", "Connect"],
-    ["openai", "Connect"], ["anthropic", "1 account"], ["gemini", "1 account"], ["openrouter", "1 account"], ["xai", "Connect"], ["ollama", "Running"],
+    ["codex-cli", "0 accounts"], ["claude-cli", "1 account"], ["grok-cli", "0 accounts"], ["opencode-cli", "0 accounts"],
+    ["openai", "0 accounts"], ["anthropic", "1 account"], ["gemini", "Check setup"], ["openrouter", "1 account"], ["xai", "0 accounts"], ["ollama", "Running"],
   ], "the provider summaries");
   await openProvider(t, "anthropic");
   await t.see(detail("anthropic"), "Claude Opus 5.6 · Medium");
@@ -3268,9 +3279,62 @@ check("the API key rows show what agentd uses and how to set up a key", async (t
   await t.see(detail("gemini", " .provider-chip"), "Check setup");
   await t.see(detail("gemini"), "Gemini did not accept the API key.");
   await openProvider(t, "xai");
-  await t.see("#setup-xai", "No key is set.");
-  await t.see("#setup-xai", "Save key");
-  await t.evaluate(`Orbit.replaceProviders({ ...Orbit.providers.overview, api: undefined, accounts: [] })`);
+  await t.see(detail("xai", " .provider-chip"), "0 accounts");
+  await t.see(detail("xai", " .account-heading .pill"), "Add API key");
+});
+
+check("every account can be removed, the next one becomes the default, and the provider leaves the picker with the last one", async (t) => {
+  await openProviders(t);
+  await openProvider(t, "claude-cli");
+  await t.see('[data-account="primary"]', "This computer");
+  for (const label of ["Work", "Home"]) {
+    await press(t, ".account-heading .is-solid");
+    await fill(t, "label", label);
+    await press(t, ".account-form [type=submit]");
+    await press(t, ".login-code input");
+    await t.type("good-code");
+    await t.key("Enter");
+    await t.until(`Orbit.providers.overview.accounts.some((each) => each.label === ${js(label)} && !each.isNew)`);
+  }
+  const remove = async (label) => {
+    if (await has(t, '.account-name[aria-expanded="true"]')) await press(t, '.account-name[aria-expanded="true"]');
+    await t.evaluate(`[...document.querySelectorAll(".account-name")].find((el) => el.innerText === ${js(label)}).click()`);
+    await press(t, ".remove-account");
+    await press(t, ".account-form [type=submit]");
+    await t.until(`![...document.querySelectorAll(".account-name")].some((el) => el.innerText === ${js(label)})`);
+  };
+  await remove("This computer");
+  await t.see(detail("claude-cli"), "Use the Claude Code sign-in of this computer");
+  equal(await t.evaluate(`document.querySelector(".account-default").closest("li").querySelector(".account-name").innerText`), "Work", "the next default");
+  await remove("Work");
+  await t.gone(".account-default");
+  await remove("Home");
+  await t.see(detail("claude-cli", " .provider-chip"), "0 accounts");
+  await cancel(t);
+  await openPicker(t);
+  equal(await t.evaluate(`document.querySelectorAll('.picker [data-model^="claude-cli:"]').length`), 0, "models of a provider without an account");
+  await t.key("Escape");
+  await openProviders(t);
+  await openProvider(t, "claude-cli");
+  await t.evaluate(`[...document.querySelectorAll(".account-help button")].at(0).click()`);
+  await t.see('[data-account="primary"]', "This computer");
+});
+
+check("without any provider the picker leads to Providers", async (t) => {
+  await t.evaluate(`Orbit.replaceProviders({ ...Orbit.providers.overview, accounts: [], cli: Orbit.providers.overview.cli.map((cli) => ({ ...cli, signedIn: false })),
+    api: Orbit.providers.overview.api.map((api) => ({ ...api, models: [], key: api.key && { ...api.key, configured: false, source: null } })) })`);
+  await seesChoice(t, "Connect a provider");
+  await openPicker(t);
+  await t.see(".picker-notice", "No providers connected");
+  equal(await has(t, ".picker-rail"), false, "a rail without providers");
+  await press(t, ".picker-notice .pill");
+  await t.see(`${OPEN_DIALOG} h2`, "Providers");
+});
+
+check("an older agentd that reports no accounts keeps its Providers page", async (t) => {
+  await openDesktop(t);
+  await t.key(",", { ctrl: true });
+  await press(t, '[data-page="providers"]');
   await press(t, '[aria-label="Set up xAI"]');
   await t.see("#setup-xai", "XAI_API_KEY");
   await t.see("#setup-xai", "secrets.json");

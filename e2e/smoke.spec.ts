@@ -12,7 +12,7 @@ test.describe("Skydocked smoke", () => {
     await expect(page.locator('[data-action="model-picker"]')).toBeVisible();
   });
 
-  test("walks through onboarding and starts chatting", async ({ page }) => {
+  test("walks through onboarding and reaches the chat", async ({ page }) => {
     await openOnboarding(page);
     const wizard = page.getByRole("dialog", { name: "Set up Skydocked" });
     await expect(wizard.getByRole("heading", { name: "Welcome to Skydocked" })).toBeVisible();
@@ -21,7 +21,7 @@ test.describe("Skydocked smoke", () => {
     await wizard.getByRole("button", { name: "Continue" }).click();
     await expect(wizard.getByRole("heading", { name: "Sam" })).toBeVisible();
     await expect(wizard.locator(".onboarding-status")).toContainText("This preview simulates the answers. No model is connected.");
-    await wizard.getByRole("button", { name: "Start chatting" }).click();
+    await wizard.getByRole("button", { name: "Set up later" }).click();
     await expect(wizard).toHaveCount(0);
     await expect(page.locator("#composer-input")).toBeVisible();
     await expect(page.locator("#composer-input")).toBeFocused();
@@ -78,13 +78,13 @@ test.describe("Skydocked smoke", () => {
     await expect(settings.getByRole("heading", { name: "Providers", exact: true })).toBeVisible();
     await expect(settings.getByRole("heading", { name: "Subscriptions" })).toBeVisible();
     await expect(settings.getByText("4 accounts", { exact: true })).toBeVisible();
-    await expect(settings.getByRole("button", { name: "Codex Connect" })).toBeVisible();
+    await expect(settings.getByRole("button", { name: "Codex 0 accounts" })).toBeVisible();
     await expect(settings.getByRole("button", { name: "Claude Code 1 account" })).toBeVisible();
     await expect(settings.getByRole("heading", { name: "API keys" })).toBeVisible();
     await settings.getByRole("button", { name: "Anthropic 1 account" }).click();
     await expect(settings.locator(".account-summary")).toHaveCount(0);
     await expect(settings.getByRole("button", { name: "All providers" })).toBeFocused();
-    await settings.getByRole("button", { name: "Main", expanded: false }).click();
+    await settings.getByRole("button", { name: "Saved key", expanded: false }).click();
     await expect(settings.locator("#setup-anthropic")).toBeVisible();
     await expect(settings.getByRole("button", { name: "Check again" })).toBeVisible();
     await settings.getByRole("button", { name: "Add account" }).click();
@@ -94,7 +94,7 @@ test.describe("Skydocked smoke", () => {
     await expect(settings.getByText("Key saved", { exact: true })).toBeVisible();
     await settings.getByRole("button", { name: "Set Work as default" }).click();
     await expect(settings.getByRole("button", { name: "Work", expanded: false })).toBeFocused();
-    await expect(settings.getByRole("button", { name: "Set Main as default" })).toBeVisible();
+    await expect(settings.getByRole("button", { name: "Set Saved key as default" })).toBeVisible();
     await settings.getByRole("button", { name: "All providers" }).click();
     await expect(settings.getByText("5 accounts", { exact: true })).toBeVisible();
     await expect(settings.getByText("Work", { exact: true })).toHaveCount(0);
@@ -102,7 +102,7 @@ test.describe("Skydocked smoke", () => {
     await expect(anthropic).toBeFocused();
     await anthropic.press("Enter");
     await expect(settings.getByRole("button", { name: "Work", expanded: false })).toBeVisible();
-    await expect(settings.getByRole("button", { name: "Set Main as default" })).toBeVisible();
+    await expect(settings.getByRole("button", { name: "Set Saved key as default" })).toBeVisible();
     await settings.getByRole("button", { name: "All providers" }).click();
     const list = settings.locator(".settings-page");
     const position = await list.evaluate((el) => {

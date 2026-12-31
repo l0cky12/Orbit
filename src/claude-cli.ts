@@ -12,6 +12,7 @@ const Result = z.object({
   structured_output: z.unknown().optional(),
   stop_reason: z.string().nullish(),
   api_error_type: z.string().nullish(),
+  api_error: z.string().nullish(),
   usage: z.object({ output_tokens: z.number() }),
   modelUsage: z.record(z.string(), z.unknown()).default({}),
 });
@@ -24,6 +25,13 @@ const STREAMED = ['-p', '--input-format', 'stream-json', '--output-format', 'str
 const ISOLATED = ['--tools', '', '--safe-mode', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence'];
 const INITIALIZE = `${JSON.stringify({ type: 'control_request', request_id: 'models', request: { subtype: 'initialize' } })}\n`;
 const REJECTED_MODEL = /^There's an issue with the selected model \((.+?)\)\./;
+
+/** `claude auth status` says `loggedIn` until a request finds out that the sign-in expired. Claude Code then empties it, and an expired sign-in has no error type. */
+function signInTrouble({ is_error, api_error_type, api_error, result = '' }: z.infer<typeof Result>) {
+  if (!is_error) return undefined;
+  if (api_error_type === 'authentication_error' || result.startsWith('Failed to authenticate')) return 'refused';
+  return api_error === 'no_credential' ? 'missing' : undefined;
+}
 
 const isAlias = (saved: string, id: string) => id.includes(`claude-${saved}-`);
 
@@ -85,6 +93,7 @@ export const claudeCli: CliTool = {
       answer: form === 'structured' ? data.structured_output : { text: data.result, tool_calls: [] },
       failure: data.is_error ? (data.result ?? 'no reason given') : undefined,
       refused: data.stop_reason === 'refusal',
+      signIn: signInTrouble(data),
       rejectedModel: data.is_error && data.api_error_type === 'not_found_error' ? REJECTED_MODEL.exec(data.result ?? '')?.[1] : undefined,
       outputTokens: data.usage.output_tokens,
       model: Object.keys(data.modelUsage)[0],

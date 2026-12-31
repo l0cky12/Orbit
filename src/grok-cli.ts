@@ -78,9 +78,11 @@ export const grokCli: CliTool = {
   readTurn(stdout, stderr) {
     const data = Result.safeParse(parseJson(stdout)).data;
     const failed = data?.type === 'error' || data?.is_error === true;
+    const failure = failed ? (data.message ?? data.text ?? 'no reason given') : undefined;
     return {
       answer: data?.structuredOutput ?? parseJson(data?.text ?? ''),
-      failure: TOOLS_ARE_ON.test(stderr) ? 'this version kept its own tools on, which agentd does not allow' : failed ? (data.message ?? data.text ?? 'no reason given') : undefined,
+      failure: TOOLS_ARE_ON.test(stderr) ? 'this version kept its own tools on, which agentd does not allow' : failure,
+      signIn: failure?.startsWith('Not signed in') ? 'missing' : undefined,
       refused: data?.stopReason === 'refusal',
       outputTokens: data?.usage?.output_tokens ?? 0,
       model: Object.keys(data?.modelUsage ?? {})[0],

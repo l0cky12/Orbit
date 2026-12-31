@@ -38,6 +38,7 @@
 .account-options { padding: 0 var(--inset) 14px calc(var(--inset) + 17px); }
 .account-options .key-steps { margin-bottom: 10px; }
 .account-actions { flex-wrap: wrap; }
+.account-new { display: flex; padding: 0 14px 12px; }
 .account-connected { color: var(--good); font-size: var(--label-size); }
 .account-actions .link-button { min-height: 30px; padding: 0 4px; }
 .providers .account-actions .remove-account, .providers .account-actions .remove-account:hover { color: var(--danger); }

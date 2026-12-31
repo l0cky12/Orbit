@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ApiKey } from './provider.js';
+import { AccessRefused, type ApiKey } from './provider.js';
 import type { SavedKey, SavedKeys } from './saved-keys.js';
 import { MIN_SECRET_LENGTH, type Secrets } from './secrets.js';
 
@@ -14,7 +14,7 @@ export const ApiKeyValue = z
   .max(MAX_KEY_LENGTH, `must have at most ${MAX_KEY_LENGTH} characters`)
   .regex(/^[\x21-\x7e]*$/, 'must have only characters that an HTTP header can carry');
 
-export const noKey = (provider: string, name: string) => `${provider} has no API key: set ${name} in the daemon environment or in secrets.json`;
+export const noKey = (provider: string, name: string) => new AccessRefused('no_account', `${provider} has no API key: set ${name} in the daemon environment or in secrets.json`);
 
 export type KeyOwner = { kind: string; apiKeyName?: string | undefined };
 

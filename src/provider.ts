@@ -19,6 +19,12 @@ export type ModelRequest = { system: string; tools: ToolSpec[]; messages: Messag
 export type ModelReply = { content: AssistantBlock[]; stopReason: StopReason; stopDetail: string; usage: Usage; model: string };
 
 export class RequestRejected extends Error {}
+/** `no_account` means that nobody has signed in or saved a key. The other two mean that the provider did not accept what is saved. */
+export type AccessTrouble = 'no_account' | 'sign_in' | 'api_key';
+/** Only the user can end this failure, by signing in or with another key. */
+export class AccessRefused extends Error {
+  constructor(readonly trouble: AccessTrouble, message: string) { super(message); }
+}
 export class RateLimited extends Error {
   constructor(message: string, readonly retryAfterMs: number = 1000) { super(message); }
 }
@@ -61,7 +67,7 @@ export function parseJson(text: string): unknown {
 
 function failureFrom(host: string, key: ApiKey | undefined, status: number | undefined, message = '', retryAfter: string | null = null): Error {
   if (status === 401 || (status === 400 && BAD_KEY.test(message))) {
-    return new Error(key ? `${host} rejected the API key in ${key.name}` : `${host} needs an API key: set apiKeyName in the provider config`);
+    return key ? new AccessRefused('api_key', `${host} rejected the API key in ${key.name}`) : new AccessRefused('no_account', `${host} needs an API key: set apiKeyName in the provider config`);
   }
   if (status === 402) return new Error(`${host} reported insufficient credits or requires payment`);
   const limited = `is limiting requests${retryAfter === null ? '' : `, retry after ${retryAfter}`}`;

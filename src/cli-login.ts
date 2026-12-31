@@ -69,6 +69,13 @@ export class CliLogins {
     return login.view;
   }
 
+  /** Resolves when the latest sign-in of this account is over. */
+  async ended(tool: CliTool): Promise<LoginView | null> {
+    const login = this.#logins.get(tool.account ?? tool.kind);
+    await login?.done;
+    return login?.view ?? null;
+  }
+
   submitCode(tool: CliTool, code: string): boolean {
     const login = this.#pending(tool);
     if (!login?.view.acceptsCode || !login.input) return false;

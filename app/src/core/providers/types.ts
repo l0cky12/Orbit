@@ -70,6 +70,8 @@ export interface ProviderAccount {
   readonly id: string;
   readonly label: string;
   readonly isDefault: boolean;
+  /** Its first sign-in is not over, so it does not count yet. */
+  readonly isNew?: boolean;
   readonly login: Login | null;
   readonly key: KeyStatus | null;
 }
@@ -78,6 +80,8 @@ export type AccountAction =
   | { action: "add"; label: string; method?: LoginMethod; value?: string }
   | { action: "rename"; id: string; label: string }
   | { action: "default" | "remove" | "status" | "cancel"; id: string }
+  /** Uses the computer's own sign-in or key again, after it was removed. */
+  | { action: "restore" }
   | { action: "login"; id: string; method: LoginMethod }
   | { action: "submit"; id: string; code: string }
   | { action: "replace"; id: string; value: string };
@@ -87,8 +91,19 @@ export interface AccountAnswer {
   readonly login: Login | null;
 }
 
+/** Why a turn could not reach its provider. `account` is missing when there is none. */
+export interface AccessNeeded {
+  readonly trouble: "no_account" | "sign_in" | "api_key";
+  readonly provider: string;
+  readonly account?: { readonly id: string; readonly label: string };
+}
+
 export interface Overview {
   readonly accounts?: readonly ProviderAccount[];
+  /** The providers that can take a message. Missing when an older agentd answers. */
+  readonly connected?: readonly string[];
+  /** The providers whose sign-in or key on this computer was removed from Skydocked. */
+  readonly setAside?: readonly string[];
   readonly configured: { readonly provider: string; readonly model: string | null; readonly effort: Effort | null };
   readonly api?: readonly ApiProvider[];
   readonly cli: readonly CliStatus[];
