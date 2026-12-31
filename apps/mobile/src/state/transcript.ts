@@ -1,5 +1,5 @@
 import { chatStatus, phraseFor, type ChatActivity } from '../../../../app/src/lib/chat-status';
-import { isNote } from '../../../../app/src/lib/chat-status/notes';
+import { isNote, type HeldNote } from '../../../../app/src/lib/chat-status/notes';
 import type { AgentEvent, Selection } from '../api/schema';
 import { draftCardOf } from '../cards/draft-send/schema';
 import { describePageTool, writtenPage } from '../pages/calls';
@@ -39,8 +39,8 @@ export type Entry =
 
 type Active = ChatActivity & { text: string };
 type Outcome = Extract<AgentEvent, { kind: 'turn_ended' }>['status'];
-/** `notes` holds the newest progress note of each running turn. It shows only if the turn needs it. */
-export type Transcript = { notes?: ReadonlyMap<string, Entry>; outcomes: ReadonlyMap<string, Outcome>; active?: readonly Active[]; entries: readonly Entry[]; turnId: string | null; title: string; lastSeq: number; selection: Selection | null };
+/** `notes` holds progress notes by turn. A note shows only if its turn needs it. */
+export type Transcript = { notes?: ReadonlyMap<string, HeldNote<Entry>>; outcomes: ReadonlyMap<string, Outcome>; active?: readonly Active[]; entries: readonly Entry[]; turnId: string | null; title: string; lastSeq: number; selection: Selection | null };
 
 function callTitle(tool: string, input: unknown): Pick<Call, 'title' | 'icon' | 'teammateReceipt'> {
   const { title, icon } = describePageTool(tool, input) ?? describeCall(tool, input);
@@ -67,7 +67,7 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
   const notes = new Map(before.notes);
   const showNote = (owner: string) => {
     const note = notes.get(owner);
-    if (note && notes.delete(owner)) entries.push(note);
+    if (note && notes.delete(owner)) entries.push(note.row);
   };
 
   const edit = (callId: string, change: (call: Call) => Partial<Call>) => {
@@ -114,9 +114,13 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
         break;
       case 'assistant_message': {
         const text = event.content.flatMap((block) => (block.type === 'text' && block.text?.trim() ? [block.text] : [])).join('\n\n');
-        if (!text) break;
+        if (!text) {
+          const note = notes.get(event.turnId);
+          if (note) notes.set(event.turnId, { ...note, isLatest: false });
+          break;
+        }
         const entry: Entry = { kind: 'assistant', id: `e${event.seq}`, turnId: event.turnId, text, model: event.model, at };
-        if (isNote(event.content)) notes.set(event.turnId, entry);
+        if (isNote(event.content)) notes.set(event.turnId, { row: entry, isLatest: true });
         else {
           notes.delete(event.turnId);
           entries.push(entry);
@@ -126,7 +130,7 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
       case 'tool_call': {
         active = active.map(item => item.turnId === event.turnId && item.label === 'Checking…' ? { ...item, label: 'Working' } : item);
         const vaultRequest = vaultRequestIn(event);
-        if (event.access === 'needs_approval' && event.policyReason === undefined) showNote(event.turnId);
+        if (event.access === 'needs_approval' && event.policyReason === undefined && notes.get(event.turnId)?.isLatest) showNote(event.turnId);
         entries.push({
           kind: 'call',
           turnId: event.turnId,

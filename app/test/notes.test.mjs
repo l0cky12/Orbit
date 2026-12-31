@@ -86,3 +86,18 @@ test("screen readers are told the answer and not the notes", () => {
   });
   assert.deepEqual(heard, ["They landed at Kujukuri."]);
 });
+
+test("an answer beside a question card shows at once, whatever else the message calls", () => {
+  assert.deepEqual(replies(chatOf([asked(), said("Here is the plan.", ["ask_question", "read_file"])])), ["Here is the plan."]);
+});
+
+test("an older note does not come up beside an approval that has no text", () => {
+  const events = [asked(), ...steps(1), said("", ["write_file"]), ...used("write_file", "needs_approval")];
+  assert.deepEqual(replies(chatOf(events)), []);
+  assert.deepEqual(replies(chatOf([...events, ended()])), ["Note 1. I'll check the next map."]);
+});
+
+test("search opens a real row for a note in a turn that a worker started", () => {
+  const chat = chatOf([{ ...asked(), from: { kind: "subagent", title: "Maps", status: "completed" } }, said("Note.", ["read_file"]), said("Answer."), ended()]);
+  assert.ok(chat.items.some(({ id }) => id === chat.searchTargets.get("t2")));
+});

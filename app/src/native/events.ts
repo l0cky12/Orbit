@@ -1,5 +1,5 @@
 import { chatStatus, phraseFor, type ChatActivity } from "../lib/chat-status";
-import { isNote } from "../lib/chat-status/notes";
+import { isNote, type HeldNote } from "../lib/chat-status/notes";
 import { describePageTool, endedPageCall } from "../core/pages";
 import type { AgentEvent } from "../core/agent-event";
 import type { ApprovalItem, Item, Status, TextItem, ToolItem } from "../core/types";
@@ -17,8 +17,8 @@ interface RequestStatus extends ChatActivity {
 export interface Chat {
   /** Indexed messages shown in an existing row or as an event instead of a bubble. */
   readonly searchTargets: ReadonlyMap<string, string>;
-  /** The newest progress note of each running turn. It shows only if the turn needs it. */
-  readonly notes?: ReadonlyMap<string, TextItem>;
+  /** Progress notes by turn. A note shows only if its turn needs it. */
+  readonly notes?: ReadonlyMap<string, HeldNote<TextItem>>;
   readonly active?: readonly RequestStatus[];
   readonly approvalOwners?: ReadonlyMap<string, string>;
   readonly items: readonly Item[];
@@ -30,7 +30,7 @@ export interface Chat {
 
 export const emptyChat: Chat = { items: [], turnId: null, status: null, waiting: false, lastAt: 0, searchTargets: new Map() };
 
-/** A live draft can still become a note. Notes are shorter than this, so longer text is an answer. */
+/** A live draft can still become a note. The longest of 222 recorded notes had 239 characters. */
 const NOTE_LENGTH = 240;
 
 const THINKING: Status = { state: "thinking", label: "Thinking" };
@@ -226,8 +226,8 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
     const note = notes.get(owner);
     if (!note) return;
     notes.delete(owner);
-    items.push(note);
-    setTarget(note.id, note.id);
+    items.push(note.row);
+    setTarget(note.row.id, note.row.id);
   };
   const active = new Map(chat.active?.map(request => [request.turnId, request]));
   function track(id: string, text: string, seq: number, queued: boolean) {
@@ -309,12 +309,17 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
       }
       case "assistant_message": {
         const md = event.content.flatMap(({ type, text }) => (type === "text" && text?.trim() ? [text] : [])).join("\n\n");
-        if (!md) break;
         const owner = event.turnId ?? turnId ?? "";
+        if (!md) {
+          const note = notes.get(owner);
+          if (note) notes.set(owner, { ...note, isLatest: false });
+          break;
+        }
         const item: TextItem = { id: `t${event.seq}`, kind: "text", from: "bot", md, ...(event.turnId && { turnId: event.turnId }) };
         if (isNote(event.content)) {
-          notes.set(owner, item);
-          target = active.get(owner)?.messageId;
+          notes.set(owner, { row: item, isLatest: true });
+          const question = active.get(owner)?.messageId;
+          target = question && ((newTargets ?? chat.searchTargets).get(question) ?? question);
         } else {
           notes.delete(owner);
           items.push(item);
@@ -333,7 +338,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
           const edit = event.tool === "mcp__orbit-calendar__update_event";
           const calendar = event.tool === "mcp__orbit-calendar__create_event" || (edit && (start || end));
           if (owner) approvalOwners.set(event.callId, owner);
-          showNote(owner ?? "");
+          if (notes.get(owner ?? "")?.isLatest) showNote(owner ?? "");
           items.push({
             id: event.callId, kind: "approval", at, app: "This computer", icon: about.app, state: "open", title: about.title,
             detail: visible(JSON.stringify(event.input, null, 2)), rule: about.title, expanded: true, ...(event.task?.call && event.turnId && { callTurn: event.turnId }), ...(about.pageCall && { pageCall: about.pageCall }),

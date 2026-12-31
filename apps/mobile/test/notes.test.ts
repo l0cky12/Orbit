@@ -40,6 +40,12 @@ describe.each(['chat', 'backup'] as const)('the %s', (name) => {
     expect(shown([asked(), ...steps, ended('cancelled')])).toEqual(['Note 8.', 'Stopped']);
     expect(shown([asked(), ...steps, ended('failed')])).toEqual(['Note 8.', expect.stringMatching(/^This turn failed/)]);
   });
+  test('holds an answer beside a question card, whatever else the message calls', () => {
+    expect(shown([asked(), said('Here is the plan.', ['ask_question', 'read_file'])])).toEqual(['Here is the plan.']);
+  });
+  test('keeps an older note away from an approval that has no text', () => {
+    expect(shown([asked(), said('Note.', ['read_file']), said('', ['write_file']), used('needs_approval')])).toEqual(['card']);
+  });
   test('keeps the notes of two turns apart', () => {
     expect(shown([asked('a'), asked('b'), said('Note a.', ['read_file'], 'a'), said('Answer b.', [], 'b'), ended('completed', 'b'), ended('completed', 'a')])).toEqual(['Answer b.', 'Note a.']);
   });

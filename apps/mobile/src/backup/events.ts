@@ -3,7 +3,7 @@ import { vaultFormOf } from '../cards/vault-form/form';
 import { workerLine, type Source } from '../rooms/source';
 import { field, oneLine, visible } from '../lib/calls';
 import { describePageTool, endedPageCall, type PageCall } from '../pages/calls';
-import { isNote } from '../../../../app/src/lib/chat-status/notes';
+import { isNote, type HeldNote } from '../../../../app/src/lib/chat-status/notes';
 import { cardIn, plainQuestions } from '../question-card/card';
 import { addEvents, emptyTranscript, limitText } from '../state/transcript';
 import type { Item, ItemOf } from './items';
@@ -71,7 +71,7 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
   const items: Item[] = [];
   const places = new Map<string, number>();
   const pending = new Set<string>();
-  const notes = new Map<string, Item>();
+  const notes = new Map<string, HeldNote<Item>>();
   const cards = new Map(addEvents(emptyTranscript, events).entries.flatMap((entry) => (entry.kind === 'question' ? [[entry.card.callId, plainQuestions(entry.card)] as const] : [])));
   let clock: Intl.DateTimeFormat | undefined;
   let lastAt = 0;
@@ -79,7 +79,7 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
   const add = (item: Item) => void places.set(`${item.kind} ${item.id}`, items.push(item) - 1);
   const showNote = (owner: string) => {
     const note = notes.get(owner);
-    if (note && notes.delete(owner)) add(note);
+    if (note && notes.delete(owner)) add(note.row);
   };
   const placeOf = (kind: Item['kind'], id: string) => places.get(`${kind} ${id}`) ?? -1;
   const find = <K extends Item['kind']>(kind: K, id: string) => items[placeOf(kind, id)] as ItemOf<K> | undefined;
@@ -120,9 +120,13 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
       }
       case 'assistant_message': {
         const md = event.content.flatMap(({ type, text }) => (type === 'text' && text?.trim() ? [text] : [])).join('\n\n');
-        if (!md) break;
+        if (!md) {
+          const note = notes.get(event.turnId);
+          if (note) notes.set(event.turnId, { ...note, isLatest: false });
+          break;
+        }
         const item: Item = { id: `t${event.seq}`, kind: 'text', from: 'bot', md, turnId: event.turnId };
-        if (isNote(event.content)) notes.set(event.turnId, item);
+        if (isNote(event.content)) notes.set(event.turnId, { row: item, isLatest: true });
         else {
           notes.delete(event.turnId);
           add(item);
@@ -134,7 +138,7 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
         const { title, app, pageCall } = event.access === 'needs_approval' && vaultForm ? { title: vaultForm.title, app: 'shield', pageCall: undefined } : describe(event.tool, event.input);
         const tool = { id: event.callId, kind: 'tool', at, title, app, ...(pageCall && { pageCall }) } as const;
         if (event.access === 'needs_approval') {
-          if (event.policyReason === undefined) showNote(event.turnId);
+          if (event.policyReason === undefined && notes.get(event.turnId)?.isLatest) showNote(event.turnId);
           const detail = visible(JSON.stringify(event.input, null, 2) ?? '');
           add({ id: event.callId, kind: 'approval', at, app: 'This computer', icon: app, state: 'open', title, detail, rule: vaultForm?.name ?? title, expanded: true, ...(pageCall && { pageCall }), ...(vaultForm && { vaultForm }) });
         } else if (event.access === 'rejected') add({ ...tool, state: 'done', took: 'Blocked', steps: [] });
