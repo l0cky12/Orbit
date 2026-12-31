@@ -6,7 +6,7 @@ Use a local Bot on a Linux computer. You don’t need to install Chrome: Skydock
 
 Do this once. If Chrome or Chromium is already installed, Skydocked uses it and skips this step.
 
-1. Open **Add meeting**, or the **Browser** tab next to a chat.
+1. Choose **+** next to the message field, then **Google Meet**. You can also open the **Browser** tab next to a chat.
 2. Choose **Set up browser**. Skydocked downloads Google Chrome from Google, about 150 MB, and needs about 850 MB of free space while it installs. [Chrome’s terms](https://www.google.com/chrome/terms/) apply.
 3. Wait for the meeting form. You don’t need to restart Skydocked.
 
@@ -39,12 +39,12 @@ The Bot leaves when the host ends the call or removes it. It also leaves by itse
 Use this to choose each setting yourself, or to take notes without a model. These notes stay out of your Bot’s chat.
 
 1. Ask the participants for permission to take notes. Tell them if you plan to use a model provider or let the Bot answer in chat.
-2. Open the Bot’s conversation in Skydocked and choose **Add meeting**. In a narrow window, use the calendar button.
+2. Open the Bot’s conversation in Skydocked and choose **+** next to the message field, then **Google Meet**.
 3. Paste the full link, for example `https://meet.google.com/abc-defg-hij`. Skydocked uses only the meeting code. For a nickname or a Calendar event, open the invitation and copy its Meet link.
 4. Choose how the Bot should join. [Sign it in](#google-sign-in) with a Google account that the host has invited. Without an account, a Bot called Pip asks to join as **Pip (notes)**. Meet often turns these guests away.
 5. To take questions from participants, turn on **Reply in Meet chat**. Confirm permission and choose **Join meeting**. The host may need to admit the Bot. You can cancel while it waits.
 6. Look for **Taking notes** and check the latest words. **Waiting for the first caption** means the Bot has joined but has yet to receive speech. You can close the dialog and reopen it with **View meeting**.
-7. Choose **Leave meeting** when you finish. If the host ends the call for everyone, the Bot leaves on its own. Open **Add meeting** and select the time under **Past meetings** to read, copy or delete notes. **Show captions** lets you check the original words against the notes.
+7. Choose **Leave meeting** when you finish. If the host ends the call for everyone, the Bot leaves on its own. Choose **+**, then **Google Meet**, and select the time under **Past meetings** to read, copy or delete notes. **Show captions** lets you check the original words against the notes.
 
 Each Bot can join one call at a time. A link starts a call now. It does not schedule future joins.
 
@@ -57,7 +57,7 @@ Give the Bot a Google account and have the host invite it. Google says Meet [aut
 You don’t need Google Cloud, an API key or OAuth. Connecting Google Calendar in Skydocked does not sign the Bot in to Meet.
 
 1. Create a Google account for the Bot. Give it a name that tells people it takes notes.
-2. In Skydocked, choose **Add meeting**, then **Sign in with Google**. Sign in directly in the Chrome window, then close it within ten minutes. Skydocked never asks you to paste a password or cookies.
+2. In Skydocked, choose **+** next to the message field, then **Google Meet** and **Sign in with Google**. Sign in directly in the Chrome window, then close it within ten minutes. Skydocked never asks you to paste a password or cookies.
 3. Add the account’s email address to the guests of the Calendar event, or ask the organizer to add it.
 4. Join the meeting. Skydocked uses the saved profile unless you clear **Use this Bot’s saved Google profile**. Meet shows the name on the account. The chat command still uses the Bot’s Skydocked name.
 

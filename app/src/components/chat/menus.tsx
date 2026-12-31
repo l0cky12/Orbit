@@ -144,7 +144,7 @@ function ComputerUseNote() {
   );
 }
 
-export function openComposerMenu(anchor: HTMLElement, botId: string) {
+export function openComposerMenu(anchor: HTMLElement, botId: string, openMeetings?: () => void) {
   const { notes } = build;
   openMenu(anchor, [
     { label: "Attach files", value: "100 MB", icon: "paperclip", run: () => pickFiles("files") },
@@ -153,6 +153,7 @@ export function openComposerMenu(anchor: HTMLElement, botId: string) {
       { body: <ComputerUseNote /> },
     ] : []),
     { label: "Use a skill", icon: "page", run: () => openSkillPicker(anchor, botId) },
+    ...(openMeetings ? [{ label: "Google Meet", icon: "calendar" as const, run: openMeetings }] : []),
     { label: "Teach a task", icon: "record", run: () => toast(notes.teach) },
   ], { side: "above", frame: anchor.closest(".composer"), width: 284, className: "composer-menu" });
 }

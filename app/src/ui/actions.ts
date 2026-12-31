@@ -13,7 +13,7 @@ import { cancelActiveRecording, dictate, type Dictation } from "../native/dictat
 import { ask } from "../components/dialogs/form";
 import { closeRoom, team } from "../components/multi-agent/state";
 import { voiceForNewBot } from "./bot-voices";
-import { hangUp, muteCall, offerCall } from "./call";
+import { hangUp, muteCall, startCall } from "./call";
 import { build } from "./build";
 import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
@@ -347,10 +347,10 @@ export function startVoiceChat() {
   const bot = currentBot();
   if (build.simulated && bot) return view.set({ ...NO_CALL, voiceChat: { botId: bot.id, mode: "standard", speech: "off" }, callSince: Date.now() });
   if (!bot || !canStartCall(bot.id)) return toast("Finish the current conversation step first");
-  if (view.get().prefs.offlineCalls) return offerCall(bot);
+  if (view.get().prefs.offlineCalls) return startCall(bot);
   onceModelIsKnown(bot.id, () => {
     const current = currentBot();
-    if (!document.hidden && !view.get().voiceChat && current?.id === bot.id && canStartCall(bot.id)) offerCall(current);
+    if (!document.hidden && !view.get().voiceChat && current?.id === bot.id && canStartCall(bot.id)) startCall(current);
   });
 }
 export function toggleMute() {
