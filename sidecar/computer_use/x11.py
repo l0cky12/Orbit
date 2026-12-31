@@ -43,7 +43,7 @@ Never act on Skydocked's own windows (approvals)
     rules above, and approvals must never rely on a surface that X11 cannot see.
 
 Interruption
-    "stop": the global Ctrl+Alt+Escape, always. Sticky for the life of the object.
+    "stop": Escape that this backend did not inject, always and with any modifier. Sticky for the life of the object.
     "pause": the first real pointer movement, button press or key press that this backend did
     not inject, even while the model is thinking. Only reset() clears it.
     With ignore_motion (hands-free), moving the pointer does not count. Holding a
@@ -91,7 +91,6 @@ MAX_SCROLL_TICKS = 200
 PROTECTED_ENV = "ORBIT_X11_PROTECTED"
 DEFAULT_PROTECTED_TEXT = ("orbit", "skydocked")
 POINTER_TOLERANCE = 3
-CHORD_GRACE = 0.3  # seconds a held Ctrl/Alt may still grow into the stop chord
 STEP_SECONDS = 0.008
 HIDDEN_WINDOW_TYPES = (
     "DESKTOP",
@@ -144,6 +143,14 @@ _BUTTON_OF_KIND = {"click": 1, "doubleClick": 1, "rightClick": 3}
 
 class X11Error(RuntimeError):
     """The action or capture was refused or failed. No input is left held."""
+
+
+class X11Protected(X11Error):
+    """The input would reach Skydocked. The model may choose another target."""
+
+    def __init__(self, message: str, sent: bool):
+        super().__init__(f"refused: {message}. Use another app.")
+        self.reason = "pause" if sent else "unsent"
 
 
 class X11Interrupted(X11Error):
@@ -471,7 +478,7 @@ class X11:
         self._key_windows = {}
         self._held_buttons: list[int] = []
         self._held_keys: list[int] = []
-        self._down_keys: set[int] = set()
+        self._sent = False  # Part of the current action went out.
         self._scratch: Optional[int] = None
         self._scratch_mapped = False
         self._last_xy: Optional[tuple[int, int]] = None
@@ -550,21 +557,12 @@ class X11:
         self._xtest_ids = ids
 
     def _rebaseline(self) -> None:
-        self._down_keys = self._keys_down()
         if self._target is None:
             p = self.root.query_pointer()
             self._user_xy = (p.root_x, p.root_y)
             if self._pointer:
                 p = self._pointer.root.query_pointer()
             self._expect_xy = (p.root_x, p.root_y)
-
-    def _keys_down(self) -> set[int]:
-        out = set()
-        for byte_i, byte in enumerate(self.d.query_keymap()):
-            for bit in range(8):
-                if byte & (1 << bit):
-                    out.add(byte_i * 8 + bit)
-        return out
 
     # ------------------------------------------------------------------ errors and events
 
@@ -613,23 +611,9 @@ class X11:
         elif et == _RAW_BUTTON_PRESS:
             self._intervention("pointer")
         elif et == _RAW_KEY_PRESS:
-            self._down_keys.add(detail)
-            if self._stop_chord():
+            if self.d.keycode_to_keysym(detail, 0) == XK.XK_Escape:
                 self._stop = True
             self._intervention("key")
-        elif et == _RAW_KEY_RELEASE:
-            self._down_keys.discard(detail)
-
-    def _stop_chord(self) -> bool:
-        names = {self._keysym_name(kc) for kc in self._down_keys}
-        return "Escape" in names and bool(names & _CTRL) and bool(names & _ALT)
-
-    def _keysym_name(self, keycode: int) -> str:
-        ks = self.d.keycode_to_keysym(keycode, 0)
-        for name in ("Escape", *_CTRL, *_ALT):
-            if XK.string_to_keysym(name) == ks:
-                return name
-        return ""
 
     def _intervention(self, kind: str) -> None:
         if self._target is not None and not self._reaches_target(kind):
@@ -673,6 +657,10 @@ class X11:
         if abs(p.root_x - ex) > POINTER_TOLERANCE or abs(p.root_y - ey) > POINTER_TOLERANCE:
             self._pause = True
 
+    def halt(self) -> None:
+        """Stop before the next input. Safe in a signal handler."""
+        self._stop = True
+
     def interrupted(self) -> Optional[str]:
         if self._stop:
             return "stop"
@@ -685,13 +673,6 @@ class X11:
                 # Raw events miss the end of a drag while an app grabs the pointer. A drop counts too.
                 held, self._user_held = self._user_held, self._user_holds()
                 self._pause |= held or self._user_held
-            if self._pause and not self._stop and self._partial_stop_chord():
-                # The first keys of Ctrl+Alt+Escape look like an ordinary
-                # intervention; give the chord a moment to complete so stop wins.
-                end = time.monotonic() + CHORD_GRACE
-                while not self._stop and time.monotonic() < end and self._partial_stop_chord():
-                    time.sleep(0.01)
-                    self._pump()
         except (xerror.XError, X11Error):
             pass
         return "stop" if self._stop else ("pause" if self._pause else None)
@@ -701,10 +682,6 @@ class X11:
         mask = self.root.query_pointer().mask
         keys = 0 if self._held_keys else X.ShiftMask | X.ControlMask | X.Mod1Mask | X.Mod4Mask
         return bool(mask & (keys | X.Button1Mask | X.Button2Mask | X.Button3Mask))
-
-    def _partial_stop_chord(self) -> bool:
-        names = {self._keysym_name(kc) for kc in self._down_keys}
-        return bool(names & (_CTRL | _ALT))
 
     def reset(self) -> None:
         if not self._open:
@@ -959,6 +936,7 @@ class X11:
             raise X11Error("capture() the window before acting on it")
         if self._shot is not None and size != self._shot:
             raise X11Error(f"stale geometry: captured {self._shot}, now {size}; capture again")
+        self._sent = False
         try:
             self._run(act, size)
             self._sync()
@@ -1050,7 +1028,7 @@ class X11:
             if g.x <= x < g.x + g.width + 2 * bw and g.y <= y < g.y + g.height + 2 * bw:
                 r = self.prot.reason(win, self.root)
                 if r:
-                    raise X11Error(f"refused: pointer target is protected ({r})")
+                    raise X11Protected(f"pointer target is protected ({r})", self._sent)
                 return
 
     def _guard_pointer_now(self, *, keyboard=False):
@@ -1061,7 +1039,7 @@ class X11:
         if child:
             r = self.prot.reason(child, self.root)
             if r:
-                raise X11Error(f"refused: window under the pointer is protected ({r})")
+                raise X11Protected(f"window under the pointer is protected ({r})", self._sent)
         return child
 
     def apps(self):
@@ -1071,6 +1049,7 @@ class X11:
                 for w, title in _selectable(self.d, self.atoms, self.prot) if title]
 
     def focus_app(self, identity):
+        self._sent = False
         self._check()
         if self._target is not None or self._shot != self._geometry() or identity not in dict(self.apps()):
             raise X11Error("The application is no longer available on this desktop.")
@@ -1124,11 +1103,12 @@ class X11:
             return
         r = self.prot.reason(focus, self.root)
         if r:
-            raise X11Error(f"refused: keyboard focus is on a protected window ({r})")
+            raise X11Protected(f"keyboard focus is on a protected window ({r})", self._sent)
 
     # ------------------------------------------------------------------ pointer
 
     def _xtest(self, etype: int, detail: int = 0, x: int = 0, y: int = 0) -> None:
+        self._sent |= etype in (X.KeyPress, X.ButtonPress)
         if etype == X.KeyPress:
             self._expected[(_RAW_KEY_PRESS, detail)] += 1
         elif etype == X.KeyRelease:

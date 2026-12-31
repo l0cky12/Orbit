@@ -29,15 +29,19 @@ The user sets nothing up beyond the packages. Nothing runs with extra privileges
 file changes. The process needs `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR`, plus
 `HYPRLAND_INSTANCE_SIGNATURE` or `SWAYSOCK`. The compositor sets them for its own children.
 
-At start-up the backend arms Ctrl+Alt+Escape and proves that it arrives. **If any step fails,
+At start-up the backend arms Escape and proves that it arrives. **If any step fails,
 `Wayland(None)` raises `WaylandUnsupported` and controls nothing.**
 
 | | Hyprland | Sway |
 | --- | --- | --- |
-| Bind | `hyprland-global-shortcuts`, bound through IPC with `hl.bind` (Lua) or `keyword bind` (hyprlang) | `bindsym … nop computer-use:emergency-stop`, reported as an IPC `binding` event |
-| Proof | Fires the same dispatcher and waits for the event | Types the chord on the bot's virtual keyboard and waits for the event |
+| Keys | Escape with any modifier (Lua). Ctrl+Alt+Escape (hyprlang), which cannot leave out a keyboard | Escape and Ctrl+Alt+Escape |
+| Bind | `hyprland-global-shortcuts`, bound through IPC with `hl.bind` (Lua) or `keyword bind` (hyprlang) | `bindsym … computer-use:emergency-stop`, reported as an IPC `binding` event |
+| The bot's own Escape | The bind leaves out virtual keyboards | Escape is not bound on virtual keyboards |
+| The app in front | Receives the Escape too (`non_consuming`) | Does not receive it |
+| Proof | Fires the same dispatcher and waits for the event | Types Ctrl+Alt+Escape on the bot's virtual keyboard and waits for the event |
 | After a reload | Missing from `binds`, so it is bound again | Bound again without checking, for every keyboard that is plugged in by then |
 | In a submap or mode | Works in every submap | Bound in the current mode |
+| After a crash | The next session replaces it | The first press of Escape removes that one. Ctrl+Alt+Escape stays bound until a reload or the next session |
 | At the end | Removed. With hyprlang it stays if the user has a bind on the same keys, because `unbind` removes both | Removed |
 
 `keep()` runs before each action and once a second. Hyprland 0.55 and later can use a Lua
@@ -150,7 +154,7 @@ clicks as activity. KWin does not say which window is active.
 
 `tests/wayland_desktop.py` runs the real supervisor over the same pipes as the desktop app. It switches
 between two Mousepad windows, types, clicks and saves, and reads both files from disk. Then a person moves
-the mouse, the configuration is reloaded, and the person presses Ctrl+Alt+Escape while the bot types. At
+the mouse, the configuration is reloaded, and the person presses the stop keys while the bot types. At
 the end the person types and saves in the same window, which fails if a key is still held.
 
 | Compositor | Where | The person |

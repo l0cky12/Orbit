@@ -87,11 +87,10 @@ def main():
         send(action=dict(kind="wait"))
         receive()
         for flags in (0, 2):
-            for key in ("ctrl", "alt", "escape"):
-                user.keybd_event(VK[key], 0, flags, 0)
+            user.keybd_event(VK["escape"], 0, flags, 0)
         assert receive("finished") == "Computer Use stopped."
         assert session.wait(timeout=10) == 0
-        print("ok   Ctrl+Alt+Escape stops it", flush=True)
+        print("ok   Escape stops it", flush=True)
     finally:
         for process in processes:
             process.kill()

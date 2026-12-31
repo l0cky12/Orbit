@@ -657,11 +657,11 @@ class Desktop:
         if self.foreground() != hwnd:
             raise RuntimeError("Windows did not allow switching to that app.")
 
-    def foreground(self):
+    def foreground(self, refusal=RuntimeError):
         self.check()
         hwnd = user.GetForegroundWindow()
         if not hwnd or protected(hwnd):
-            raise RuntimeError("Keyboard focus is unavailable or protected.")
+            raise refusal("Keyboard focus is unavailable or protected.")
         return hwnd
 
     def target(self, point):
@@ -709,7 +709,7 @@ class Desktop:
     def keyboard(self, action):
         if self.bound:
             self.verify_window()
-        top = self.foreground()
+        top = self.foreground(Unsent)
         active, focus = self.observed_focus
         if top != active or keyboard_target() != self.observed_focus or user.GetAncestor(focus, 2) != top:
             raise Unsent("Keyboard focus changed.")
@@ -770,6 +770,11 @@ class Desktop:
             for _ in range(abs(action["dy"])):
                 self.mouse(child, 0x20A, (-120 if action["dy"] > 0 else 120) << 16)
             return
+        if kind == "drag":
+            (x, y), (to_x, to_y) = dest, point("toX", "toY")
+            for step in range(1, 31):
+                if self.target((round(x + (to_x-x)*step/30), round(y + (to_y-y)*step/30)))[0] != child:
+                    raise Unsent("Another control is in the way of the drag.")
         down, button = (0x204, 2) if kind == "rightClick" else (0x201, 1)
         self.ripple()
         for i in range(2 if kind == "doubleClick" else 1):
@@ -777,7 +782,9 @@ class Desktop:
             try:
                 self.wait(.05)
                 if kind == "drag":
-                    self.move(point("toX", "toY"), child)
+                    self.move((to_x, to_y), child)
+            except Unsent as error:
+                raise Paused(str(error)) from error
             finally:
                 self.mouse(child, down+1, 0, release=True)
             self.wait(.05)

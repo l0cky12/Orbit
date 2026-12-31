@@ -82,7 +82,7 @@ def exercise(server, python, stop):
     if stop == "button":
         mouse("mousemove", str(1280 // 2 + 85), str(800 - 58 - 19), "click", "1")
     else:
-        mouse("key", "ctrl+alt+Escape")
+        mouse("key", "Escape")
     receive("finished")
     assert session.wait(timeout=5) == 0
 

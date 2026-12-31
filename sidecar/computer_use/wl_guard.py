@@ -1,9 +1,11 @@
 """Safety plumbing: compositor IPC, the emergency-stop shortcut, input-idle watching.
 
-* Emergency stop = Ctrl+Alt+Escape, bound in the running compositor for the length
-  of the session. The compositor tells us when it is pressed, whatever window has
-  focus. The user's configuration files are never touched. A configuration reload
-  drops the shortcut, so it is checked again all the time.
+* Emergency stop = Escape on the person's own keyboards, bound in the running
+  compositor for the length of the session. The compositor tells us when it is
+  pressed, whatever window has focus. The bot's virtual keyboard is left out, so
+  the bot can press Escape in an app. The user's configuration files are never
+  touched. A configuration reload drops the shortcut, so it is checked again all
+  the time.
 * Physical-input detection = ext-idle-notify-v1. The compositor tells us when
   *anyone* sent input after a quiet period, which is how we notice a human.
 * Pointer drift (Hyprland IPC cursor position) catches the mouse moving
@@ -15,9 +17,11 @@ from __future__ import annotations
 import json
 import os
 import re
+import signal
 import socket
 import struct
 import time
+from contextlib import contextmanager
 from typing import Any, Callable
 
 from .wl_wire import Connection, Proxy, WaylandError, WaylandUnsupported
@@ -27,12 +31,17 @@ SHORTCUT_ID = "emergency-stop"
 SHORTCUT_ARG = f"{APP_ID}:{SHORTCUT_ID}"
 # The only changes we ever ask Hyprland for: {name: (argument, hyprlang, Lua)}. Its socket can run
 # arbitrary commands (exec, exit, ...), so nothing outside this table is sent.
-_FLAGS = "locked = true, submap_universal = true, dont_inhibit = true"
+_FLAGS = ("locked = true, submap_universal = true, dont_inhibit = true, non_consuming = true, ignore_mods = true, "
+          "device = {{ inclusive = false, list = {{ {0} }} }}")
+VIRTUAL_KEYBOARD = r"hl-virtual-keyboard[-.\w]*"
 HYPR_COMMANDS = {
-    "bind": (re.escape(SHORTCUT_ARG),
-             "keyword binddlpu CTRL ALT, Escape, {0}, global, {0}",
-             'eval computer_use_stop = hl.bind("CTRL + ALT + Escape", hl.dsp.global("{0}"), '
-             '{{ description = "{0}", ' + _FLAGS + " }})"),
+    # The argument lists the virtual keyboards. Only Lua can leave them out of a bind, so hyprlang keeps keys
+    # that a bot never needs. One Lua command replaces an older bind, also one that a killed session left.
+    "bind": (rf'"{VIRTUAL_KEYBOARD}"(?:, "{VIRTUAL_KEYBOARD}")*',
+             f"keyword binddlpu CTRL ALT, Escape, {SHORTCUT_ARG}, global, {SHORTCUT_ARG}",
+             "eval if computer_use_stop then computer_use_stop:remove() end "
+             f'computer_use_stop = hl.bind("Escape", hl.dsp.global("{SHORTCUT_ARG}"), '
+             f'{{{{ description = "{SHORTCUT_ARG}", ' + _FLAGS + " }})"),
     "unbind": ("", "keyword unbind CTRL ALT, Escape",
                "eval if computer_use_stop then computer_use_stop:remove() computer_use_stop = nil end"),
     "global": (re.escape(SHORTCUT_ARG), "dispatch global {0}", 'dispatch hl.dsp.global("{0}")'),
@@ -47,6 +56,15 @@ def protected(pid, *names) -> bool:
     """Skydocked's own windows never receive the bot's input."""
     return pid in (os.getpid(), os.getppid()) or any(
         own in (name or "").lower() for name in names for own in ("orbit", "skydocked"))
+
+
+class Unsent(WaylandError):
+    """Nothing reached the application. The model hears why and can try something else."""
+
+    reason = "unsent"
+
+
+OWN_WINDOW = "Skydocked cannot send input to its own windows. Use another app."
 
 
 class HyprIPC:
@@ -113,16 +131,34 @@ class HyprIPC:
         if x is None:
             w = self.json("activewindow")
             if protected(w.get("pid"), w.get("class"), w.get("title")):
-                raise WaylandError("Skydocked cannot type into its own windows.")
+                raise Unsent(OWN_WINDOW)
             return
+        here = []
         for window in self.json("clients"):
-            if not protected(window.get("pid"), window.get("class"), window.get("title")) \
-                    or not window.get("mapped") or window.get("hidden"):
-                continue
             left, top = window["at"]
             width, height = window["size"]
-            if left <= x < left + width and top <= y < top + height:
-                raise WaylandError("Skydocked cannot send input to its own windows.")
+            if window.get("mapped") and not window.get("hidden") and left <= x < left + width and top <= y < top + height:
+                here.append(window)
+        own = [w for w in here if protected(w.get("pid"), w.get("class"), w.get("title"))]
+        if not own:
+            return
+        monitors = self.json("monitors")
+        # By name, because special workspaces have no ID in some versions.
+        shown = {m.get(kind, {}).get("name") for m in monitors for kind in ("activeWorkspace", "specialWorkspace")}
+
+        def on_top(w):
+            return w.get("floating") or w.get("fullscreen") or w.get("pinned")
+
+        for window in own:
+            workspace = window.get("workspace", {}).get("name", "")
+            if workspace and workspace not in shown and not window.get("pinned"):
+                continue
+            # Only a tiled window of a normal workspace is certain to be below another one.
+            if on_top(window) or workspace.startswith("special") or not any(
+                    on_top(w) and w not in own and w.get("monitor") == window.get("monitor")
+                    and w.get("acceptsInput", True)
+                    and (w.get("pinned") or w.get("workspace", {}).get("name") in shown - {None, ""}) for w in here):
+                raise Unsent(OWN_WINDOW)
 
     def arm(self, conn: Connection) -> "StopChannel":
         return HyprlandStop(conn, self)
@@ -146,10 +182,21 @@ class HyprIPC:
             raise WaylandError(f"Hyprland movecursor failed: {reply}")
 
 
+@contextmanager
+def _sigterm_waits():
+    """A stop in the middle of binding would leave a key bound that nobody removes."""
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, before)
+
+
 class StopChannel:
     """Latches `triggered` when the user fires the emergency-stop shortcut."""
 
     touch = False  # The person's mouse and keyboard stop a hands-free session.
+    keys = "Esc"
 
     def __init__(self) -> None:
         self.triggered = False
@@ -184,20 +231,24 @@ class HyprlandStop(StopChannel):
         mgr = conn.bind("hyprland_global_shortcuts_manager_v1", max_version=1)
         self.conn, self.ipc = conn, ipc
         self.ours = False
+        self.keys = "Esc" if ipc.lua else "Ctrl+Alt+Esc"
+        self.left_out: list[str] = []
         self.shortcut = mgr.register_shortcut(
-            SHORTCUT_ID, APP_ID, "Emergency stop for AI desktop control", "Ctrl+Alt+Escape"
+            SHORTCUT_ID, APP_ID, "Emergency stop for AI desktop control", "Escape" if ipc.lua else "Ctrl+Alt+Escape"
         )
         self.shortcut.on("pressed", lambda *_: setattr(self, "triggered", True))
         conn.roundtrip()
         try:
-            self.keep()
+            with _sigterm_waits():
+                self.keep()
             self._self_test()
         except BaseException:
             self.close()
             raise
 
     def _on_shortcut_keys(self) -> list[dict]:
-        return [b for b in self.ipc.json("binds") if b.get("modmask") == 0xC and b.get("key", "").lower() == "escape"]
+        mods = 0 if self.ipc.lua else 0xC
+        return [b for b in self.ipc.json("binds") if b.get("modmask") == mods and b.get("key", "").lower() == "escape"]
 
     @staticmethod
     def _stops(bind: dict) -> bool:
@@ -205,15 +256,24 @@ class HyprlandStop(StopChannel):
         # in a submap, and a Lua bind reports an internal number as its argument.
         return bind.get("description") == SHORTCUT_ARG
 
+    def _virtual_keyboards(self) -> list[str]:
+        names = {k["name"] for k in self.ipc.json("devices")["keyboards"]} if self.ipc.lua else set()
+        # An empty list would mean every keyboard, so the first name is always there.
+        return sorted({"hl-virtual-keyboard", *(n for n in names if re.fullmatch(VIRTUAL_KEYBOARD, n))})
+
     def keep(self) -> None:
-        if any(map(self._stops, self._on_shortcut_keys())):
+        left_out = self._virtual_keyboards()
+        if left_out == self.left_out and any(map(self._stops, self._on_shortcut_keys())):
             return
-        reply = self.ipc.command("bind", SHORTCUT_ARG)
-        self.ours = True
+        reply = self.ipc.command("bind", ", ".join(f'"{name}"' for name in left_out))
+        self.ours, self.left_out = True, left_out
         if not any(map(self._stops, self._on_shortcut_keys())):
             raise WaylandUnsupported(
                 f"Hyprland did not accept the emergency stop shortcut ({reply}). Update Hyprland and try again."
             )
+
+    def prove(self, press: Callable[[], None]) -> None:
+        self.keep()  # The bot's own keyboard is new and has to be left out.
 
     def _self_test(self) -> None:
         # Runs exactly what the key bind runs.
@@ -287,14 +347,17 @@ class SwayIPC:
         return all(reply.get("success") for reply in self.ask(self.RUN, command))
 
     def _views(self) -> list[dict]:
-        found, pending = [], [self.ask(self.TREE)]
+        """Every window. `above` marks those that are above all tiled ones."""
+        found, pending = [], [(self.ask(self.TREE), False)]
         while pending:
-            node = pending.pop(0)
+            node, above = pending.pop(0)
             if node.get("name") == "__i3":  # Scratchpads stay private.
                 continue
-            pending += node.get("nodes", []) + node.get("floating_nodes", [])
-            if node.get("pid") and node.get("type") in ("con", "floating_con"):
-                found.append(node)
+            window = node.get("type") in ("con", "floating_con")
+            above = above or window and bool(node["type"] == "floating_con" or node.get("fullscreen_mode"))
+            pending += [(child, above) for child in node.get("nodes", []) + node.get("floating_nodes", [])]
+            if node.get("pid") and window:
+                found.append({**node, "above": above})
         return found
 
     @staticmethod
@@ -318,16 +381,15 @@ class SwayIPC:
         return None  # Sway does not report it.
 
     def guard_input(self, x=None, y=None) -> None:
-        for v in self._views():
-            if not protected(v["pid"], *self._names(v)):
-                continue
-            if x is None:
-                hit = v.get("focused")
-            else:
-                r = v["rect"]
-                hit = v.get("visible") and r["x"] <= x < r["x"] + r["width"] and r["y"] <= y < r["y"] + r["height"]
-            if hit:
-                raise WaylandError("Skydocked cannot send input to its own windows.")
+        views = self._views()
+        if x is None:
+            here = [v for v in views if v.get("focused")]
+        else:
+            here = [v for v in views if v.get("visible") and (r := v["rect"])["x"] <= x < r["x"] + r["width"]
+                    and r["y"] <= y < r["y"] + r["height"]]
+        own = [v for v in here if protected(v["pid"], *self._names(v))]
+        if own and (any(v["above"] for v in own) or not any(v["above"] for v in here)):
+            raise Unsent(OWN_WINDOW)
 
     def arm(self, conn: Connection) -> StopChannel:
         return SwayStop(self)
@@ -340,19 +402,23 @@ class SwayStop(StopChannel):
     # Bound for each keyboard by name. Sway prefers that to a general binding, so ours wins and the
     # user's stays. Among bindings for one keyboard it prefers the flags that match the current state.
     FLAGS = ("", "--locked", "--inhibited", "--locked --inhibited")
+    # Every virtual keyboard has this name, the bot's too.
+    VIRTUAL = "0:0:wlr_virtual_keyboard_v1"
+    SHELL_SAFE = re.compile(r"[\w :.+-]+", re.ASCII)
 
     def __init__(self, ipc: SwayIPC):
         self.ipc = ipc
         self._pressed = False
-        self.bound: set[tuple[str, str]] = set()
+        self.bound: set[tuple[str, str, str]] = set()
         self.events = ipc._connect()
         try:
             ipc.send(self.events, ipc.SUBSCRIBE, '["binding"]')
             if not ipc.receive(self.events)[1].get("success"):
                 raise WaylandUnsupported("Sway does not report key bindings, so there is no emergency stop")
-            self.keep()
+            with _sigterm_waits():
+                self.keep()
         except BaseException:
-            self.events.close()
+            self.close()
             raise
 
     @property
@@ -372,7 +438,7 @@ class SwayStop(StopChannel):
                 waiting = b""
             # A lost connection counts as a stop.
             self._pressed = not waiting or (kind == self.ipc.BINDING
-                                            and event["binding"]["command"] == f"nop {SHORTCUT_ARG}")
+                                            and event["binding"]["command"].endswith(SHORTCUT_ARG))
         return self._pressed
 
     @triggered.setter
@@ -386,14 +452,23 @@ class SwayStop(StopChannel):
         # Sway handles most plugged-in keyboards a second time as one group, which it does not list.
         keyboards = {i["identifier"] for i in self.ipc.ask(self.ipc.INPUTS) if i.get("type") == "keyboard"}
         for keyboard in keyboards | {"0:0:wlr_keyboard_group"}:
-            self.bound.add((mode, keyboard))
-            if not self._each(mode, keyboard, "bindsym --no-repeat --no-warn", f" nop {SHORTCUT_ARG}"):
-                raise WaylandUnsupported("Sway did not accept the emergency stop shortcut Ctrl+Alt+Escape")
+            # The bot types on a virtual keyboard and may need Escape there. KEYS on it prove that the stop arrives.
+            for keys in (self.ipc.KEYS,) if keyboard == self.VIRTUAL else (self.ipc.KEYS, "Escape"):
+                self.bound.add((mode, keyboard, keys))
+                action = f" nop {SHORTCUT_ARG}"
+                # Sway does not pass a bound key on to apps. After a crash nobody would remove this binding, so its
+                # first press does. The names go through a shell.
+                if keys == "Escape" and self.SHELL_SAFE.fullmatch(mode + keyboard):
+                    action = f" exec swaymsg -q '{self._commands(mode, keyboard, keys, 'unbindsym')}' # {SHORTCUT_ARG}"
+                if not self._each(mode, keyboard, keys, "bindsym --no-repeat --no-warn", action):
+                    raise WaylandUnsupported(f"Sway did not accept the emergency stop shortcut {keys}")
 
-    def _each(self, mode: str, keyboard: str, command: str, action: str = "") -> bool:
-        return self.ipc._run("; ".join(
-            f'mode {json.dumps(mode)} {command} {flags} --input-device="{keyboard}" {self.ipc.KEYS}{action}'
-            for flags in self.FLAGS))
+    def _each(self, mode: str, keyboard: str, keys: str, command: str, action: str = "") -> bool:
+        return self.ipc._run(self._commands(mode, keyboard, keys, command, action))
+
+    def _commands(self, mode: str, keyboard: str, keys: str, command: str, action: str = "") -> str:
+        return "; ".join(f'mode {json.dumps(mode)} {command} {flags} --input-device="{keyboard}" {keys}{action}'
+                         for flags in self.FLAGS)
 
     def prove(self, press: Callable[[], None]) -> None:
         self.keep()  # The bot's own keyboard is new.
@@ -407,8 +482,8 @@ class SwayStop(StopChannel):
 
     def close(self) -> None:
         try:
-            for mode, keyboard in self.bound:
-                self._each(mode, keyboard, "unbindsym")
+            for binding in self.bound:
+                self._each(*binding, "unbindsym")
         finally:
             self.events.close()
             self.ipc.close()
@@ -458,7 +533,7 @@ class WlrWindows:
     def guard_input(self, x=None, y=None) -> None:
         # The protocol has no positions, so only typing can be checked.
         if x is None and any(w["active"] and protected(None, w["app"], w["title"]) for w in self.handles.values()):
-            raise WaylandError("Skydocked cannot type into its own windows.")
+            raise Unsent(OWN_WINDOW)
 
     def arm(self, conn: Connection) -> StopChannel:
         return TouchStop()
@@ -505,3 +580,13 @@ class IdleWatcher:
 
 def wait_ms(ms: float) -> None:
     time.sleep(ms / 1000.0)
+
+
+def places_windows() -> bool:
+    """Whether the compositor tells where every window is. Only then can the bot avoid Skydocked's own windows."""
+    if HyprIPC.detect():
+        return True
+    sway = SwayIPC.detect()
+    if sway:
+        sway.close()
+    return sway is not None

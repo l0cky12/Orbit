@@ -171,6 +171,33 @@ class WindowsChat(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Could not verify"):
             desktop.verify_action({"kind": "done"})
 
+    def drag(self, over, sent):
+        """Drag from x 10 to x 90, where the window under the pointer is `over(x)`. Fills in the sent messages."""
+        desktop = self.desktop(view=(0, 0, 100, 100), bounds=(0, 0, 100, 100), point=(10, 10), bound=None, chat=False,
+                               cursor=1, hotspot=(0, 0), check=Mock(), focus_app=Mock(), ripple=Mock(), wait=Mock())
+        with patch.object(windows, "user") as user, patch.object(windows, "pid", return_value=77), \
+                patch.object(windows, "protected", side_effect=lambda hwnd: hwnd == 666), \
+                patch.object(windows, "require"), patch.object(windows.time, "sleep"), \
+                patch.object(windows.w, "RECT", return_value=Mock(right=100, bottom=100)), \
+                patch.object(windows.c, "byref", side_effect=lambda value: value):
+            user.WindowFromPoint.side_effect = lambda point: over(point.x)
+            user.GetAncestor.side_effect = lambda child, _: child
+            user.GetForegroundWindow.return_value = 5
+            user.PostMessageW.side_effect = lambda _, message, *rest: sent.append(message)
+            desktop.perform({"kind": "drag", "x": .1, "y": .1, "toX": .9, "toY": .1})
+
+    def test_a_drag_across_skydocked_never_presses_the_button(self):
+        sent = []
+        with self.assertRaises(windows.Unsent):
+            self.drag(lambda x: 666 if 40 < x < 60 else 5, sent)
+        self.assertNotIn(0x201, sent)
+
+    def test_skydocked_in_the_way_after_the_press_is_not_reported_as_unsent(self):
+        sent = []
+        with self.assertRaises(windows.Paused):
+            self.drag(lambda x: 666 if 0x201 in sent and x > 40 else 5, sent)
+        self.assertEqual(sent[-1], 0x202, "The button comes up")
+
     def test_failure_after_initialization_removes_controls(self):
         import io
         with patch.object(windows, "Desktop") as factory, patch.object(windows, "user"), patch.object(

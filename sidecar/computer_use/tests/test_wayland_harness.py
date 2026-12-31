@@ -56,16 +56,17 @@ def find_sway() -> tuple[str, str | None] | None:
 
 
 class Sway:
-    def __init__(self, exe: str, libs: str | None):
+    def __init__(self, exe: str, libs: str | None, inside: "Sway | None" = None):
+        """In another Sway, the virtual devices there arrive here as real ones."""
         self.dir = tempfile.mkdtemp(prefix="wltest-")
         self.proc = None
         try:
-            self._start(exe, libs)
+            self._start(exe, libs, inside)
         except BaseException:
             self.stop()
             raise
 
-    def _start(self, exe: str, libs: str | None) -> None:
+    def _start(self, exe: str, libs: str | None, inside: "Sway | None") -> None:
         os.chmod(self.dir, 0o700)
         conf = os.path.join(self.dir, "sway.conf")
         Path(conf).write_text(SWAY_CONF)
@@ -78,6 +79,8 @@ class Sway:
             "WLR_LIBINPUT_NO_DEVICES": "1",
             "HOME": self.dir,
         }
+        if inside:
+            env.update(WLR_BACKENDS="wayland", WAYLAND_DISPLAY=inside.socket)
         if libs:
             env["LD_LIBRARY_PATH"] = libs
         self.env = env

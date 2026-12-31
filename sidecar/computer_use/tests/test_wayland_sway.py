@@ -25,7 +25,7 @@ from computer_use.wayland import (
     WaylandOptions,
     WaylandUnsupported,
 )
-from computer_use.wl_guard import StopChannel, SwayIPC, TouchStop
+from computer_use.wl_guard import StopChannel, SwayIPC, SwayStop, TouchStop, Unsent
 from computer_use.wl_input import Keyboard
 from computer_use.wl_keys import resolve_key
 
@@ -254,6 +254,88 @@ class SwayShortcutTests(SwayCase):
         self.press()
         self.assertEqual(w.interrupted(), "stop")
         self.assertFalse(self.ran.exists())
+
+
+class SwayEscapeTests(unittest.TestCase):
+    """Plain Escape from a real keyboard. Sway keeps a bound key from the apps, so it has to come back."""
+
+    @classmethod
+    def setUpClass(cls):
+        found = find_sway()
+        if not found:
+            raise unittest.SkipTest("needs sway")
+        outer = Sway(*found)
+        cls.addClassCleanup(outer.stop)
+        try:
+            cls.sway = Sway(*found, inside=outer)
+        except RuntimeError as e:
+            raise unittest.SkipTest(f"sway could not start inside sway: {e}") from e
+        cls.addClassCleanup(cls.sway.stop)
+        cls.person = cls.keyboard(outer)
+        cls.bot = cls.keyboard(cls.sway)
+        cls.ran = Path(cls.sway.dir, "ran")
+        # A general binding of the person shows when Sway handles Escape as usual again.
+        cls.sway.msg(f"bindsym Escape exec touch {cls.ran}")
+
+    @classmethod
+    def keyboard(cls, sway):
+        conn = sway.connect()
+        cls.addClassCleanup(conn.close)
+        return Keyboard(conn, conn.bind("wl_seat", 5), lambda s: (conn.roundtrip(), time.sleep(s)), lambda: None)
+
+    def setUp(self):
+        self.ipc = SwayIPC(str(next(Path(self.sway.dir).glob("sway-ipc.*.sock"))))
+        self.stop = SwayStop(self.ipc)
+        self.ran.unlink(missing_ok=True)
+
+    def press(self, keyboard):
+        keyboard.chord([resolve_key("Escape")])
+        time.sleep(0.4)
+        try:
+            return self.ran.exists()
+        finally:
+            self.ran.unlink(missing_ok=True)
+
+    def test_stops_for_the_person_and_not_for_the_bot(self):
+        self.addCleanup(self.stop.close)
+        self.assertTrue(self.press(self.bot))
+        self.assertFalse(self.stop.triggered)
+        self.assertFalse(self.press(self.person))
+        self.assertTrue(self.stop.triggered)
+
+    def test_comes_back_after_the_session(self):
+        self.stop.close()
+        self.assertTrue(self.press(self.person))
+
+    def test_a_crash_costs_one_press_at_most(self):
+        self.stop.events.close()
+        self.ipc.close()
+        self.assertFalse(self.press(self.person))
+        self.assertTrue(self.press(self.person))
+
+
+class SwayGuardTests(unittest.TestCase):
+    def clicks(self, *nodes, floating=()):
+        ipc = SwayIPC.__new__(SwayIPC)
+        # Sway gives every workspace the fullscreen mode 1.
+        ipc.ask = lambda *_: {"type": "root", "nodes": [
+            {"type": "workspace", "fullscreen_mode": 1, "nodes": list(nodes), "floating_nodes": list(floating)}]}
+        try:
+            ipc.guard_input(5, 5)
+            return True
+        except Unsent:
+            return False
+
+    @staticmethod
+    def view(name, kind="con"):
+        return {"type": kind, "name": name, "pid": 1, "visible": True, "rect": {"x": 0, "y": 0, "width": 9, "height": 9}}
+
+    def test_clicks_only_where_an_app_is_certainly_above_skydocked(self):
+        own, app = self.view("Skydocked"), self.view("Notes", "floating_con")
+        self.assertTrue(self.clicks(own, floating=[app]))
+        self.assertTrue(self.clicks(own, {"type": "con", "fullscreen_mode": 1, "nodes": [self.view("Notes")]}))
+        self.assertFalse(self.clicks(own, self.view("Notes")))
+        self.assertFalse(self.clicks(floating=[app, {"type": "floating_con", "nodes": [own]}]), "A split that floats")
 
 
 class PointerTests(WaylandCase):

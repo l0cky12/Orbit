@@ -25,7 +25,7 @@ from PIL import Image
 
 from . import portal, wl_guard
 from .wl_capture import Capturer, Layout
-from .wl_guard import HyprIPC, IdleWatcher, StopChannel, SwayIPC, WlrWindows
+from .wl_guard import HyprIPC, IdleWatcher, StopChannel, SwayIPC, Unsent, WlrWindows
 from .wl_input import BTN_LEFT, BTN_RIGHT, MAX_SCROLL_TICKS, Keyboard, Pointer
 from .wl_keys import resolve_key
 from .wl_wire import (
@@ -72,6 +72,7 @@ EXCUSED_S = 0.3  # how much delay may be blamed on a slow computer
 HANDS_OFF_S = 10.0  # how long the person has to let go before a session that touching stops
 CLEAN_S = 0.03  # a measurement that took this much longer than the fastest one does not count
 BUSY_S = 3.0  # a desktop that stays busy this long counts as used by the person
+DRAG_CHECKS = 30  # points on the way that must not be on a window of Skydocked
 GRACE_S = 0.03  # input arriving this soon after our last event is treated as ours
 
 
@@ -263,6 +264,10 @@ class Wayland:
     def stops_on_touch(self) -> bool:
         return self._stopper.touch
 
+    @property
+    def stop_keys(self) -> str:
+        return self._stopper.keys
+
     # -- public API --------------------------------------------------------
 
     def capture(self) -> Image.Image:
@@ -338,6 +343,10 @@ class Wayland:
         self._pause = False
         self._pause_reason = ""
 
+    def halt(self) -> None:
+        """Stop before the next input. Safe in a signal handler."""
+        self._stop = True
+
     def close(self) -> None:
         self._enter()
         if self._closed:
@@ -406,7 +415,14 @@ class Wayland:
             self._quiet()
         self._before_press()
         if self._typing and self._ipc:
-            self._ipc.guard_input()
+            self._guard_input()
+
+    def _guard_input(self, *point: float) -> None:
+        """Part of the action has reached an app already, so the model has to look at what happened."""
+        try:
+            self._ipc.guard_input(*point)
+        except Unsent as error:
+            raise WaylandInterrupted("pause", str(error)) from error
 
     def _sleep(self, seconds: float) -> None:
         deadline = time.monotonic() + seconds
@@ -555,7 +571,7 @@ class Wayland:
         real = self._cursor()
         x, y = real or pos
         if not self._typing:
-            self._ipc.guard_input(x, y)
+            self._guard_input(x, y)
         if abs(x - pos[0]) > DRIFT_TOLERANCE or abs(y - pos[1]) > DRIFT_TOLERANCE:
             self._latch_pause(f"mouse moved by someone else (cursor at {x:.0f},{y:.0f}, expected {pos[0]},{pos[1]})")
             raise WaylandInterrupted("pause", self._pause_reason)
@@ -617,7 +633,10 @@ class Wayland:
         if self._ipc and not self._typing:
             self._ipc.guard_input(*layout.locate(*plan[1]))
             if kind == "drag":
-                self._ipc.guard_input(*layout.locate(*plan[2]))
+                # Letting go early would drop the item wherever the pointer is.
+                (x, y), (to_x, to_y) = layout.locate(*plan[1]), layout.locate(*plan[2])
+                for step in range(1, DRAG_CHECKS + 1):
+                    self._ipc.guard_input(x + (to_x - x) * step / DRAG_CHECKS, y + (to_y - y) * step / DRAG_CHECKS)
         if kind in ("move", "click", "doubleClick", "rightClick"):
             gx, gy = layout.locate(*plan[1])
             self._pointer.move(layout, gx, gy)
@@ -673,7 +692,8 @@ def diagnose() -> list[tuple[str, bool, str]]:
         ipc = wl_guard.detect(conn)
         rows.append(("wlroots protocols", True, "all offered"))
         rows.append(("window list", ipc is not None, ipc.path if ipc else "none"))
-        stop = "touching the mouse or keyboard" if isinstance(ipc, WlrWindows) else "Ctrl+Alt+Escape"
+        stop = "Esc" if isinstance(ipc, SwayIPC) or isinstance(ipc, HyprIPC) and ipc.lua else \
+            "Ctrl+Alt+Esc" if isinstance(ipc, HyprIPC) else "touching the mouse or keyboard"
     else:
         relative = portal.relative_of_mutter()
         rows.append(("wlroots protocols", bool(relative) or portal.offered(), f"not needed, uses {relative or 'the desktop portal'}"))

@@ -35,6 +35,7 @@ class FakeHypr:
         self.offset = (0.0, 0.0)
         self.lua = lua
         self.binds: list[dict] = []
+        self.keyboards = ["at-translated-set-2-keyboard"]
         self.accepts_binds = True
         self.on_global = lambda arg: None
         self.on_move = lambda x, y: None
@@ -68,6 +69,11 @@ class FakeHypr:
             return json.dumps(getattr(self, "clients", []))
         if cmd == "j/activewindow":
             return json.dumps(getattr(self, "active", {}))
+        if cmd == "j/monitors":
+            return json.dumps([{"activeWorkspace": {"id": 1, "name": "1"},
+                                "specialWorkspace": {"name": getattr(self, "special", "")}}])
+        if cmd == "j/devices":
+            return json.dumps({"keyboards": [{"name": name} for name in self.keyboards]})
         if cmd == "j/binds":
             return json.dumps(self.binds)
         if cmd == "j/status" and self.lua:
@@ -75,13 +81,16 @@ class FakeHypr:
         return self._change(cmd)
 
     def _change(self, cmd: str) -> str:
-        bind = 'eval computer_use_stop = hl.bind("CTRL + ALT + Escape", ' if self.lua else "keyword bind"
+        bind = "eval if computer_use_stop then computer_use_stop:remove() end computer_use_stop = hl.bind(" if self.lua \
+            else "keyword bind"
         unbind = "eval if computer_use_stop" if self.lua else "keyword unbind CTRL ALT, Escape"
         fire = 'dispatch hl.dsp.global("' if self.lua else "dispatch global "
         move = "dispatch hl.dsp.cursor.move(" if self.lua else "dispatch movecursor "
         if cmd.startswith(bind):
+            if self.lua:
+                self.binds = [b for b in self.binds if b.get("description") != SHORTCUT_ARG]
             if self.accepts_binds:
-                self.binds.append({"modmask": 12, "key": "Escape", "description": SHORTCUT_ARG,
+                self.binds.append({"modmask": 0 if self.lua else 12, "key": "Escape", "description": SHORTCUT_ARG,
                                    **({"dispatcher": "HL.Dispatcher(global)", "arg": "6"} if self.lua
                                       else {"dispatcher": "global", "arg": SHORTCUT_ARG})})
             return "ok" if self.accepts_binds else "invalid flag"
@@ -174,7 +183,7 @@ class StopBindTests(unittest.TestCase):
     def test_adds_its_own_bind_beside_one_of_the_person_and_keeps_theirs(self):
         # A plain bind to the same shortcut is not enough. It is off in a submap.
         for dispatcher, arg in (("exec", "lock"), ("global", SHORTCUT_ARG)):
-            mine = {"modmask": 12, "key": "Escape", "dispatcher": dispatcher, "arg": arg, "description": ""}
+            mine = {"modmask": 0 if self.lua else 12, "key": "Escape", "dispatcher": dispatcher, "arg": arg, "description": ""}
             self.hypr.binds = [mine]
             stop = HyprlandStop(self.conn, self.ipc)
             self.assertEqual(len(self.hypr.binds), 2)
@@ -201,6 +210,19 @@ class StopBindTests(unittest.TestCase):
 class LuaStopBindTests(StopBindTests):
     lua = True
 
+    def test_leaves_out_the_keyboard_of_the_bot_and_no_other(self):
+        stop = HyprlandStop(self.conn, self.ipc)
+        self.hypr.keyboards += ["hl-virtual-keyboard-python3.14", 'odd" }) os.execute("x']
+        stop.prove(lambda: None)
+        self.assertEqual(len(self.hypr.binds), 1, "the new bind replaces the old one")
+        sent = [c for c in self.hypr.calls if "hl.bind(" in c][-1]
+        self.assertIn('inclusive = false, list = { "hl-virtual-keyboard", "hl-virtual-keyboard-python3.14" }', sent)
+
+    def test_replaces_the_bind_that_a_killed_session_left(self):
+        HyprlandStop(self.conn, self.ipc)
+        HyprlandStop(self.conn, self.ipc).close()
+        self.assertEqual(self.hypr.binds, [])
+
 
 class IpcSafetyTests(unittest.TestCase):
     def setUp(self):
@@ -215,6 +237,7 @@ class IpcSafetyTests(unittest.TestCase):
         self.hypr.calls.clear()
         for name, arg in (("exec", "x"), ("exit", ""), ("killactive", ""),
                           ("movecursor", "1 2 ; dispatch exec touch /tmp/x"), ("global", "a\nb"),
+                          ("bind", '"hl-virtual-keyboard" } }) os.execute("x")'), ("bind", ""),
                           ("focuswindow", '0x1" }) os.execute("touch /tmp/x")')):
             with self.assertRaises(WaylandError):
                 self.ipc.command(name, arg)
@@ -254,13 +277,51 @@ class CursorVerificationTests(SwayCase):
         self.addCleanup(w.close)
         return w
 
+    def own(self, **more):
+        return {"title": "Skydocked", "mapped": True, "at": [0, 0], "size": [800, 600], "monitor": 0, "workspace": {"id": 1, "name": "1"}, **more}
+
+    def clicks(self, *clients):
+        w = self.make()
+        self.hypr.clients = list(clients)
+        try:
+            w.perform({"kind": "click", "x": 0.3, "y": 0.4})
+            return True
+        except WaylandError as refused:
+            self.assertEqual(refused.reason, "unsent")
+            return False
+
+    def test_clicks_an_app_that_is_visible_where_skydocked_is_not(self):
+        self.assertTrue(self.clicks(self.own(workspace={"id": 2, "name": "2"})))
+        app = self.own(title="Notes")
+        self.assertTrue(self.clicks(self.own(), dict(app, floating=True)))
+        self.assertTrue(self.clicks(self.own(), dict(app, fullscreen=2)))
+
+    def test_never_clicks_where_skydocked_may_be_on_top(self):
+        app = self.own(title="Notes")
+        self.assertFalse(self.clicks(self.own(floating=True), app))
+        self.assertFalse(self.clicks(self.own(fullscreen=2), app))
+        self.assertFalse(self.clicks(self.own(floating=True), dict(app, floating=True)))
+        self.assertFalse(self.clicks(self.own(), dict(app, floating=True, workspace={"id": 2, "name": "2"})))
+        self.assertFalse(self.clicks(self.own(), dict(app, floating=True, monitor=1)))
+        self.assertFalse(self.clicks(self.own(), dict(app, floating=True, acceptsInput=False)), "The click falls through")
+
+    def test_special_workspaces(self):
+        special = {"name": "special:notes"}  # Hyprland leaves out the ID.
+        app = self.own(title="Notes", floating=True)
+        self.assertTrue(self.clicks(self.own(workspace=special), app), "Skydocked is in a closed scratchpad")
+        self.assertFalse(self.clicks(self.own(), dict(app, workspace=special)), "The app is in a closed scratchpad")
+        self.hypr.special = special["name"]
+        self.assertTrue(self.clicks(self.own(), dict(app, workspace=special)))
+        self.assertFalse(self.clicks(self.own(workspace=special), app), "A scratchpad is above every other window")
+
     def test_orbit_windows_are_protected(self):
         w = self.make()
-        self.hypr.active = {"title": "Skydocked Computer Use", "mapped": True, "at": [0, 0], "size": [800, 600]}
+        self.hypr.active = self.own()
         self.hypr.clients = [self.hypr.active]
         for action in ({"kind": "type", "text": "x"}, {"kind": "click", "x": 0.3, "y": 0.4}):
-            with self.assertRaisesRegex(WaylandError, "own windows"):
+            with self.assertRaisesRegex(WaylandError, "own windows") as refused:
                 w.perform(action)
+            self.assertEqual(refused.exception.reason, "unsent", "The model can choose something else")
         self.assertNotIn("j/cursorpos", self.hypr.calls)
         self.assertEqual(self.events(0, "key"), [])
         self.assertEqual(self.events(0, "button"), [])

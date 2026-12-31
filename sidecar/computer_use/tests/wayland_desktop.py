@@ -2,8 +2,9 @@
 
 Start it from that session with Mousepad installed. The bot's part is scripted. A second set of virtual
 devices plays the person. In a virtual machine, PERSON can name a command that uses the emulated keyboard
-and mouse instead. It takes "move" or keys such as "ctrl+alt+Escape". On a desktop with portals, DIALOG
-names a command that answers the permission dialog.
+and mouse instead. It takes "move" or keys such as "ctrl+s". In a nested session, PERSON_DISPLAY can name the
+display around it, and the devices there play the person. On a desktop with portals, DIALOG names a command
+that answers the permission dialog.
 """
 
 import json
@@ -81,7 +82,7 @@ def virtual_person():
         conn.roundtrip()
         time.sleep(seconds)
 
-    conn = Connection()
+    conn = Connection(os.environ.get("PERSON_DISPLAY"))
     seat = conn.bind("wl_seat", max_version=7)
     pointer, keyboard = (device(conn, seat, sleep, lambda: None) for device in (Pointer, Keyboard))
 
@@ -121,6 +122,10 @@ def exercise(person, picture=None):
         def receive(expected="plan"):
             assert select.select([session.stdout], [], [], 40)[0], "Supervisor timed out"
             event = json.loads(session.stdout.readline())
+            if event["event"] == "hideWindow":
+                assert not HYPRLAND and not SWAY, "Skydocked has to stay visible here"
+                send()
+                return receive(expected)
             assert event["event"] == expected, event.get("message")
             return event.get("observation") or event["message"]
 
@@ -198,7 +203,8 @@ def exercise(person, picture=None):
         receive()
         send(action=dict(kind="type", text="z" * 250))
         time.sleep(1.5)
-        person("ctrl+alt+Escape")
+        # Escape of a virtual keyboard is the bot's.
+        person("Escape" if "PERSON_DISPLAY" in os.environ or "PERSON" in os.environ else "ctrl+alt+Escape")
         assert receive("finished") == "Computer Use stopped."
         assert session.wait(timeout=10) == 0
         print("ok   stops while typing, after a configuration reload", flush=True)
