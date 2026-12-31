@@ -152,7 +152,7 @@ function AccountDetail({ entry, overview }: { entry: Entry; overview: Overview }
   }, [busy]);
   const isPrimary = chosen?.id === PRIMARY;
   const visible = accounts.filter(({ label }) => label.toLowerCase().includes(query.trim().toLowerCase()));
-  const target = cli && chosen && (isPrimary ? { ...cli, signedIn: chosen.isDefault ? cli.signedIn : null } : {
+  const target = cli && chosen && !(overview.privateHomeCli && isPrimary) && (isPrimary ? { ...cli, signedIn: chosen.isDefault ? cli.signedIn : null } : {
     ...cli, account: chosen.id, login: chosen.login,
     signedIn: chosen.isDefault ? cli.signedIn : chosen.login?.state === "completed",
   });
@@ -201,6 +201,9 @@ function AccountDetail({ entry, overview }: { entry: Entry; overview: Overview }
           {cli && !canAdd && <CliAction cli={cli} />}
         </div>
         {issue && <p className="provider-problem">{issue}</p>}
+        {cli && overview.privateHomeCli && (
+          <p>Sign in to an account on the server. To sign out, remove the account here.</p>
+        )}
         {cli && <InstallState cli={cli} />}
         {edit === "add" && <AccountForm entry={entry} account={undefined} edit={edit} busy={busy} onSubmit={change} cancel={() => show(null)} />}
         {cli && !hasPrimary && cli.login && <><LoginState cli={cli} />{cli.login.state === "pending" && <div className="account-new"><CliAction cli={cli} /></div>}</>}
@@ -288,7 +291,7 @@ export function AccountDirectory({ first = null, overview, home, checking }: { f
     setOpened(provider);
   };
   const profiles = (provider: string) => overview.accounts?.filter((each) => each.provider === provider) ?? [];
-  const subscriptions = home ? [] : brands.flatMap((brand) => {
+  const subscriptions = home && !overview.privateHomeCli ? [] : brands.flatMap((brand) => {
     const cli = overview.cli.find(({ provider }) => provider === brand.cli);
     return cli ? [{ name: cli.name, provider: cli.provider, cli, accounts: profiles(cli.provider) }] : [];
   });

@@ -82,6 +82,8 @@ pub struct Overview {
     #[serde(default)]
     api: Vec<ApiProvider>,
     cli: Vec<CliStatus>,
+    #[serde(rename = "privateHomeCli", skip_serializing_if = "Option::is_none")]
+    private_home_cli: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     accounts: Option<Vec<Account>>,
     #[serde(skip_serializing_if = "Option::is_none")]

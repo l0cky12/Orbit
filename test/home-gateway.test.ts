@@ -287,3 +287,24 @@ it('checks raw paths and methods before forwarding, streams imports and refuses 
     expect((await call(url, token, path, method)).status).toBe(200);
   }
 });
+
+it('offers isolated CLI accounts only on an opted-in private Home', async ({ expect }) => {
+  const home = makeHome();
+  await initHome(home.path, email, password, 0);
+  vi.stubEnv('ORBIT_PRIVATE_HOME_CLI', '1');
+  const { daemon } = await startInProcess(home).finally(() => vi.unstubAllEnvs());
+  const url = daemon.homeUrl!;
+  const { token } = await signIn(url);
+  const root = '/v1/providers';
+  const route = root + '/codex-cli/accounts';
+  const change = (body: unknown) => fetch(url + route, { method: 'POST', headers: auth(token), body: JSON.stringify(body) });
+  expect((await fetch(url + route, { method: 'POST' })).status).toBe(401);
+  const overview = await (await call(url, token, root)).json();
+  expect(overview).toMatchObject({ privateHomeCli: true });
+  expect((await change({ action: 'login', id: 'primary', method: 'device' })).status).toBe(400);
+  expect((await change({ action: 'add', label: 'Test', method: 'browser' })).status).toBe(403);
+  expect((await change({ action: 'rename', id: 'primary', label: 'Server' })).status).toBe(200);
+  for (const path of ['codex-cli/install', 'codex-cli/login', 'opencode-cli/accounts', 'codex-cli/accounts?x=1']) {
+    expect((await call(url, token, root + '/' + path, 'POST')).status).toBe(404);
+  }
+});
