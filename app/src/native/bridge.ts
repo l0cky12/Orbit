@@ -18,7 +18,7 @@ import type { MeetingAction } from "../core/meetings";
 import type { Memory, NewMemory, Trace } from "../core/memories/types";
 import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
 import type { LocalAi, LocalAiRun } from "../core/local-ai";
-import type { AccountAction, AccountAnswer, ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
+import type { AccountAction, AccountAnswer, ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, NewAgent, OverviewAnswer, Selection } from "../core/providers/types";
 import type { Settlement } from "../core/question-card";
 import type { Market, MarketService, PackChange } from "../core/skills/packs";
 import type { AccessChange, PulledSkills, Skill, SkillList, SkillReview, SkillText } from "../core/skills/types";
@@ -435,7 +435,7 @@ export const shell = {
   usageLimits: () => invoke<UsageLimits>("usage_limits"),
   changeUsageLimits: (change: LimitChange) => invoke<UsageLimits>("change_usage_limits", { change }),
   providerAccount: (provider: string, action: AccountAction) => invoke<AccountAnswer>("provider_account", { provider, action }),
-  providerOverview: (configuredOnly = false) => invoke<Overview>("provider_overview", { configuredOnly }),
+  providerOverview: (configuredOnly = false) => invoke<OverviewAnswer>("provider_overview", { configuredOnly }),
   loginStatus: (provider: Cli) => invoke<Login | null>("login_status", { provider }),
   startLogin: (provider: Cli, method: LoginMethod) => invoke<Login | null>("start_login", { provider, method }),
   submitLoginCode: (provider: Cli, code: string) => invoke<Login | null>("submit_login_code", { provider, code }),
@@ -446,6 +446,8 @@ export const shell = {
   startInstall: (provider: Cli) => invoke<Install | null>("start_install", { provider }),
   installStatus: (provider: Cli) => invoke<Install | null>("install_status", { provider }),
   cancelInstall: (provider: Cli) => invoke<Install | null>("cancel_install", { provider }),
+  addAgent: (agent: NewAgent) => invoke<{ provider: string }>("add_agent", { agent }),
+  removeAgent: (provider: string) => invoke<void>("remove_agent", { provider }),
   saveProviderKey: (provider: string, value: string) => invoke<ApiProvider>("save_provider_key", { provider, value }),
   deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),
 

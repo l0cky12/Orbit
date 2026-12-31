@@ -32,7 +32,7 @@ function ModelRow({ model }: { model: ModelChoice | undefined }) {
   useEffect(() => void providers.load(), []);
   const current = model && currentOf(model, overview);
   const listed = overview && modelsOf(overview).find(({ key }) => key === current?.key);
-  const brand = model && brandOf(model.provider);
+  const brand = model && brandOf(model.provider, overview);
   const api = brand?.cli && brand.id === model?.provider;
   const name = current ? shortNameOf(current.name) + (api ? " · API" : "") : "Same as the chat";
   const onPick = (next: Model | undefined) => {

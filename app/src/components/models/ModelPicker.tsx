@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { openInOrbit, quickLayout } from "../../native/quick-chat";
-import { accountsOf, brandOf, brands, currentOf, EFFORT_NAMES, enabledOf, isConnected, listedKeyOf, modelsOf, needsSignIn, whyEmpty, type BrandId, type Model } from "../../core/providers/catalog";
+import { accountsOf, brandOf, brandsIn, currentOf, EFFORT_NAMES, enabledOf, isConnected, listedKeyOf, modelsOf, needsSignIn, waysOf, whyEmpty, type Brand, type Model } from "../../core/providers/catalog";
 import type { Effort, ModelChoice, Overview } from "../../core/providers/types";
 import { chooseModel, clearModel, providers, toggleFavorite, useChoice, useDisabledModels, useFavorites, useProviders } from "../../ui/models";
 import { useView } from "../../ui/session";
@@ -12,14 +12,15 @@ import { BrandLogo } from "./BrandLogo";
 
 const SHORTCUTS = 4;
 
-type Shelf = "favorites" | BrandId | "other";
+/** `favorites`, `other` or the ID of a brand. */
+type Shelf = string;
 
-const shelfOf = ({ provider }: Pick<Model, "provider">): Shelf => brandOf(provider)?.id ?? "other";
+const shelfOf = ({ provider }: Pick<Model, "provider">, overview: Overview | null): Shelf => brandOf(provider, overview)?.id ?? "other";
 
 export const manageProviders = (provider?: string) => (quickLayout ? openInOrbit() : openSettings("providers", provider));
 
-const matches = ({ name, provider }: Model, query: string) =>
-  `${name} ${brandOf(provider)?.name ?? provider}`.toLowerCase().includes(query);
+const matches = ({ name, provider }: Model, query: string, overview: Overview | null) =>
+  `${name} ${brandOf(provider, overview)?.name ?? provider}`.toLowerCase().includes(query);
 
 /** A brand with a CLI can list the same model twice, once from the CLI and once from the API. */
 const isApiTwin = ({ provider }: Model) => brandOf(provider)?.cli !== undefined && brandOf(provider)?.id === provider;
@@ -73,11 +74,12 @@ const ModelRow = ({ model, index, chosen, favorite, onChoose, onStar }: RowProps
 
 interface RailProps {
   readonly shelf: Shelf;
-  readonly shelves: readonly Shelf[];
+  readonly brands: readonly Brand[];
+  readonly hasOther: boolean;
   readonly onPick: (shelf: Shelf) => void;
 }
 
-function Rail({ shelf, shelves, onPick }: RailProps) {
+function Rail({ shelf, brands, hasOther, onPick }: RailProps) {
   const button = (id: Shelf, label: string, face: ReactNode) => (
     <button data-stop data-shelf={id} aria-label={label} aria-pressed={id === shelf} title={label} onClick={() => onPick(id)} key={id}>
       {face}
@@ -86,8 +88,8 @@ function Rail({ shelf, shelves, onPick }: RailProps) {
   return (
     <nav className="picker-rail" aria-label="Providers" data-pane="rail">
       {button("favorites", "Favorites", <Icon name="star" size={17} />)}
-      {brands.filter(({ id }) => shelves.includes(id)).map(({ id, name }) => button(id, name, <BrandLogo provider={id} />))}
-      {shelves.includes("other") && button("other", "Other", <BrandLogo provider="other" />)}
+      {brands.map(({ id, name }) => button(id, name, <BrandLogo provider={id} />))}
+      {hasOther && button("other", "Other", <BrandLogo provider="other" />)}
       <button data-stop data-action="manage-providers" aria-label="Manage providers" title="Manage providers" onClick={() => manageProviders()}>
         <Icon name="gear" size={17} />
       </button>
@@ -142,7 +144,7 @@ function Empty({ shelf, query, overview, off }: EmptyProps) {
   if (off === "all") return <Notice action="Choose models" onAction={() => manageProviders()}>Every model is switched off.</Notice>;
   if (query) return <Notice>No matching models</Notice>;
   if (off) return <Notice action="Choose models" onAction={() => manageProviders()}>Every model here is switched off.</Notice>;
-  const brand = brands.find(({ id }) => id === shelf);
+  const brand = brandOf(shelf, overview);
   if (!brand) return <Notice>Star a model to keep it here.</Notice>;
   return <Notice action="Open provider settings" onAction={() => manageProviders()}>{whyEmpty(brand, overview)}</Notice>;
 }
@@ -191,15 +193,14 @@ export function ModelPicker({ cleanup }: { cleanup?: CleanupPicker }) {
   const enabled = enabledOf(models, disabled);
   const initial = current ?? currentOf(chat, overview);
   const first = cleanup && !enabled.some(({ key }) => key === initial?.key) ? enabled[0] : initial;
-  const shelves: readonly Shelf[] = [
-    ...brands.filter(({ id, cli }) => overview && (isConnected(overview, id) || (cli && isConnected(overview, cli)))).map(({ id }) => id),
-    ...(models.some((model) => shelfOf(model) === "other") ? ["other" as const] : []),
-  ];
-  const own = first && shelfOf(first);
+  const brands = overview ? brandsIn(overview, waysOf(overview).map(({ provider }) => provider).filter((each) => isConnected(overview, each))) : [];
+  const hasOther = models.some((model) => shelfOf(model, overview) === "other");
+  const shelves: readonly Shelf[] = [...brands.map(({ id }) => id), ...(hasOther ? ["other"] : [])];
+  const own = first && shelfOf(first, overview);
   const shelf = picked ?? (own && (!overview || shelves.includes(own)) ? own : shelves[0] ?? "favorites");
   const query = search.trim().toLowerCase();
-  const isOnShelf = (model: Model) => (shelf === "favorites" ? favorites.includes(model.key) : shelfOf(model) === shelf);
-  const listed = enabled.filter((model) => (query ? matches(model, query) : isOnShelf(model)));
+  const isOnShelf = (model: Model) => (shelf === "favorites" ? favorites.includes(model.key) : shelfOf(model, overview) === shelf);
+  const listed = enabled.filter((model) => (query ? matches(model, query, overview) : isOnShelf(model)));
   const off = models.length && enabled.length === 0 ? "all" : models.some(isOnShelf) ? "shelf" : null;
 
   const pickModel = (model: Model) => {
@@ -244,7 +245,7 @@ export function ModelPicker({ cleanup }: { cleanup?: CleanupPicker }) {
 
   return (
     <div className="picker" ref={root} tabIndex={-1} onKeyDown={onKeyDown}>
-      <Rail shelf={shelf} shelves={shelves} onPick={pickShelf} />
+      <Rail shelf={shelf} brands={brands} hasOther={hasOther} onPick={pickShelf} />
       <section className="picker-models" aria-label="Models" data-pane="models" aria-busy={checking}>
         <label className="picker-search">
           <Icon name="search" size={15} />

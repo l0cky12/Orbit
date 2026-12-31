@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { brandOf, isUsable, modelsOf, type BrandId, type Model } from "../../core/providers/catalog";
+import { isConnected, isUsable, modelsOf, nameOf, type BrandId, type Model } from "../../core/providers/catalog";
 import { firstModelOf } from "../../core/providers/readiness";
-import type { ApiProvider, Cli, CliStatus, Overview } from "../../core/providers/types";
+import type { ApiProvider, CliStatus, Overview } from "../../core/providers/types";
 import { CHIEF_OF_STAFF } from "../../core/fresh";
 import { wordsOf } from "../../core/introduction";
 import { useStore } from "../../lib/store";
@@ -11,7 +11,7 @@ import { answerWith, chooseModel, providers, useChoice } from "../../ui/models";
 import { introduction } from "../../ui/introduction";
 import { mode, useWorld } from "../../ui/session";
 import { HOME, openSettings } from "../dialogs/settings";
-import { chipOf, CliAction, InstallState, LoginState, OtherMethod } from "../dialogs/provider-cli";
+import { chipOf, CliAction, cliNoteOf, InstallState, LoginState, OtherMethod } from "../dialogs/provider-cli";
 import { keyBrands, ModelKeyForm } from "../dialogs/provider-keys";
 import { ProviderRow, type Tone } from "../dialogs/provider-row";
 import { HOME_KEYS, useLiveProviders } from "../dialogs/providers";
@@ -26,14 +26,6 @@ import { answerOf, moodOf, setupOf, type Setup } from "./setup";
 import { useAgentd } from "./use-agentd";
 
 const isHome = mode.kind === "home";
-
-/** People know their subscription, not the program that opens it. A program can also be signed in with an account that pays per use, so the notes don't say who pays. */
-const NOTES: Readonly<Record<Cli, string>> = {
-  "claude-cli": "Works with your Claude subscription",
-  "codex-cli": "Works with your ChatGPT subscription",
-  "grok-cli": "Works with your Grok subscription",
-  "opencode-cli": "Has some models that need no account",
-};
 
 interface RowProps {
   readonly overview: Overview;
@@ -66,7 +58,7 @@ function CliEntry({ cli, overview, isStale, inUse, onUse, onTry, checking }: Row
     : model ? <UseButton provider={provider} name={name} onUse={() => onUse(provider)} />
     : <CliAction cli={cli} install="Set up" />;
   return (
-    <ProviderRow provider={provider} name={name} note={<><small>{NOTES[provider]}</small>{cli.path && cli.problem && <small className="provider-problem">{cli.problem}</small>}</>} tone={tone} status={status} action={action}>
+    <ProviderRow provider={provider} name={name} note={<><small>{cliNoteOf(cli)}</small>{cli.path && cli.problem && <small className="provider-problem">{cli.problem}</small>}</>} tone={tone} status={status} action={action}>
       <InstallState cli={cli} />
       {!isReady && !isConfirming && <OtherMethod cli={cli} />}
       <LoginState cli={cli} />
@@ -86,7 +78,7 @@ function ApiEntry({ api: { provider, key, modelsProblem }, overview, isStale, in
   // Without a key, most of the list never had a chance to work. Only what somebody set up is worth a row.
   const isBroken = Boolean(modelsProblem) && (key?.configured || provider === overview.configured.provider);
   if (!model && !isBroken) return null;
-  const name = brandOf(provider)?.name ?? provider;
+  const name = nameOf(provider, overview) ?? provider;
   const isReady = answer.state === "ready";
   const note = isReady ? <small>{key ? "Uses your API key, billed per use" : "Runs on your own server"}</small> : <small className="provider-problem">{answer.reason}</small>;
   const [tone, status]: [Tone, string] = isStale ? ["quiet", "Not checked"] : !isReady ? ["bad", "Not working"] : inUse === provider ? ["good", "In use"] : ["good", "Ready"];
@@ -144,7 +136,8 @@ function Accounts({ inUse }: { inUse: string | null }) {
   const hasNoLocalAi = useLocalAi().trouble !== null;
   const use = (provider: string) => answerWith({ provider });
   if (!overview) return null;
-  const clis = isHome ? [] : overview.cli;
+  // Settings lists every agent. Here one is worth a row only once it can answer.
+  const clis = isHome ? [] : overview.cli.filter(({ provider, agent }) => !agent || isConnected(overview, provider));
   const setsUpOllama = !isHome && !hasNoLocalAi;
   const ollama = firstModelOf({ provider: "ollama" }, overview);
   const missing = clis.filter((cli) => !isUsable(cli) && cli.install);
@@ -163,6 +156,7 @@ function Accounts({ inUse }: { inUse: string | null }) {
         <summary>Use an API key instead</summary>
         <ApiKey overview={overview} />
       </details>
+      {!isHome && <p className="onboarding-hint">Use something else? <button className="link-button" data-action="more-providers" onClick={() => openSettings("providers")}>See every provider</button></p>}
     </>
   );
 }

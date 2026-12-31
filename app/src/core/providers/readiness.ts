@@ -1,4 +1,4 @@
-import { brandOf, enabledOf, isConnected, modelsOf, needsSignIn, type Model } from "./catalog";
+import { brandOf, enabledOf, isConnected, modelsOf, nameOf, needsSignIn, waysOf, type Model } from "./catalog";
 import { defaultFor, planOf, type Plans } from "./defaults";
 import type { CliStatus, Overview, Selection } from "./types";
 
@@ -36,7 +36,7 @@ export function readinessOf(provider: string, overview: Overview): Readiness {
   const entry = api?.find((each) => each.provider === provider);
   if (!entry) return { state: "unknown", reason: "agentd did not report on this provider." };
   if (entry.problem) return { state: "missing", reason: entry.problem };
-  if (!isConnected(overview, provider)) return { state: "missing", reason: entry.key ? `${entry.key.name} is not set.` : `${brandOf(provider)?.name ?? provider} lists no models.` };
+  if (!isConnected(overview, provider)) return { state: "missing", reason: entry.key ? `${entry.key.name} is not set.` : `${nameOf(provider, overview) ?? provider} lists no models.` };
   if (entry.key && !entry.key.configured) return { state: "unknown", reason: `${entry.key.name} is not set.` };
   return READY;
 }
@@ -50,7 +50,7 @@ const usesStrayKey = (provider: string, { api }: Overview) =>
 
 const subscriptionOf = (provider: string, overview: Overview, disabled?: readonly string[], automatic?: Automatic) => {
   const cli = usesStrayKey(provider, overview) ? brandOf(provider)?.cli : undefined;
-  return cli && firstModelOf({ provider: cli }, overview, disabled, automatic);
+  return cli ? firstModelOf({ provider: cli }, overview, disabled, automatic) : undefined;
 };
 
 /** Looking at the configured provider alone cannot tell whether a subscription should take its place. */
@@ -58,7 +58,7 @@ export const mayHaveSubscription = (configured: Overview) =>
   usesStrayKey(configured.configured.provider, configured) && brandOf(configured.configured.provider)?.cli !== undefined;
 
 const firstOf = (overview: Overview, disabled?: readonly string[], automatic?: Automatic) =>
-  [...overview.cli, ...(overview.api ?? [])].flatMap((entry) => firstModelOf(entry, overview, disabled, automatic) ?? [])[0];
+  waysOf(overview).flatMap((entry) => firstModelOf(entry, overview, disabled, automatic) ?? [])[0];
 
 /**
  * A provider that is ready counts once it lists a model, because an API with a rejected key and a server that is off list none.
@@ -74,7 +74,7 @@ export function lacksProvider(overview: Overview, choice?: Selection): boolean {
 /** The model that fits the plan, unless a setup ended with another one. */
 function automaticModel(provider: string, models: readonly Model[], overview: Overview, { plans, setUp }: Automatic): Model | undefined {
   const own = setUp?.provider === provider && setUp.model !== undefined ? models.find(({ selection }) => selection?.model === setUp.model) : undefined;
-  const listed = [...overview.cli, ...(overview.api ?? [])].find((entry) => entry.provider === provider)?.models ?? [];
+  const listed = waysOf(overview).find((entry) => entry.provider === provider)?.models ?? [];
   const offered = listed.filter(({ id }) => models.some(({ selection }) => selection?.model === id));
   const fitting = defaultFor(provider, offered, planOf(provider, overview, plans));
   const model = own ?? (fitting ? models.find(({ selection }) => selection?.model === fitting.id) : undefined);

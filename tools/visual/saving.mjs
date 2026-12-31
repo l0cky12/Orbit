@@ -1626,9 +1626,11 @@ const model = (key) => `[data-model="${key}"]`;
 const effort = (level) => `[data-effort="${level}"]`;
 const row = (provider, rest = "") => `.provider[data-provider="${provider}"]${rest}`;
 const detail = (provider, rest = "") => `.account-detail[data-provider="${provider}"]${rest}`;
+/** The row that a program shares with the API of the same company. */
+const ROWS = { "codex-cli": "openai", "claude-cli": "anthropic", "grok-cli": "xai", "opencode-cli": "opencode" };
 async function openProvider(t, provider) {
   if (await has(t, ".account-back")) await press(t, ".account-back");
-  await press(t, row(provider, " .account-summary"));
+  await press(t, row(ROWS[provider] ?? provider, " .account-summary"));
   await t.until(`document.querySelector(${js(detail(provider))})`);
 }
 const inPicker = (t, attribute) => t.evaluate(`[...document.querySelectorAll(".picker [data-${attribute}]")].map((el) => el.dataset.${attribute})`);
@@ -1950,7 +1952,7 @@ check("the model picker opens above the composer, takes the focus and closes wit
   await openPicker(t);
   await t.until(`document.activeElement.matches(".picker-search input")`);
   await t.until(`document.querySelector(".picker-menu").getBoundingClientRect().bottom <= document.querySelector(".composer").getBoundingClientRect().top`);
-  equal(await inPicker(t, "shelf"), ["favorites", "anthropic", "ollama", "gemini", "openrouter"], "the rail, without the providers that have no account");
+  equal(await inPicker(t, "shelf"), ["favorites", "anthropic", "gemini", "openrouter", "ollama"], "the rail, without the providers that have no account");
   await t.key("Escape");
   await t.gone(".picker");
   await t.until(`document.activeElement.matches(".picker-trigger")`);
@@ -2119,7 +2121,7 @@ check("arrows move through one pane of the picker and Tab stays inside", async (
   await t.evaluate(`document.querySelector('[data-shelf="favorites"]').focus()`);
   await t.key("ArrowDown");
   await t.key("ArrowDown");
-  equal(await focused(), "ollama", "the third stop of the rail");
+  equal(await focused(), "gemini", "the third stop of the rail");
   await t.evaluate(`document.querySelector('[data-shelf="favorites"]').focus()`);
   await t.key("Tab", { shift: true });
   await t.until(`document.activeElement.matches(".picker-reasoning button")`);
@@ -3202,12 +3204,11 @@ const selectOption = async (t, selector, value) => {
 check("provider accounts keep the Bot pin through a default change and offer a chat override", async (t) => {
   await openProviders(t);
   await openProvider(t, "anthropic");
-  await press(t, ".account-heading .is-solid");
-  await fill(t, "label", "Studio");
+  await press(t, detail("anthropic", " .account-heading .is-solid"));
   await fill(t, "key", "sample-key-never-keep");
   await press(t, ".account-form [type=submit]");
-  await t.see(".account-list", "Studio");
-  const studio = await t.evaluate('Orbit.providers.overview.accounts.find((each) => each.label === "Studio").id');
+  await t.see(detail("anthropic", " .account-list"), "Account 2");
+  const studio = await t.evaluate('Orbit.providers.overview.accounts.find((each) => each.label === "Account 2").id');
   await cancel(t);
   await t.act("manage");
   await press(t, '[data-setting="model"]');
@@ -3219,7 +3220,7 @@ check("provider accounts keep the Bot pin through a default change and offer a c
   await t.gone(OPEN_DIALOG);
   await openProviders(t);
   await openProvider(t, "anthropic");
-  await press(t, '[aria-label="Set Studio as default"]');
+  await press(t, '[aria-label="Set Account 2 as default"]');
   await t.see(`[data-account="${studio}"]`, "Default");
   await press(t, '[aria-label="Set Saved key as default"]');
   await t.see('[data-account="primary"]', "Default");
@@ -3243,17 +3244,14 @@ check("provider accounts stay searchable on a narrow screen with a long list and
     ...Orbit.providers.overview.accounts,
     ...Array.from({ length: 22 }, (_, i) => ({ id: "team" + i, label: "North American operations · Project " + (i+1), isDefault: false, provider: "codex-cli", login: null, key: null })),
   ] })`);
-  await t.see(row("codex-cli"), "22 accounts");
+  await t.see(row("openai"), "22 accounts");
   equal(await t.evaluate(`[...document.querySelectorAll(".account-summary")].every(el => el.lastElementChild.getBoundingClientRect().right <= el.closest(".setting-card").getBoundingClientRect().right)`), true, "chevrons inside the list");
   await openProvider(t, "codex-cli");
   await press(t, '[aria-label="Find an account"]');
   await t.type("project 18");
   await t.until('document.querySelectorAll("[data-account]").length === 1');
   await t.see(".account-list", "Project 18");
-  await press(t, ".account-heading .is-solid");
-  await fill(t, "label", "New account");
-  await selectOption(t, "select[name=method]", "device");
-  await press(t, ".account-form [type=submit]");
+  await press(t, detail("codex-cli", " .account-other"));
   await t.see(".login-device", "SAMP-LE12");
   equal(await t.evaluate(`document.querySelector(".login-device").getBoundingClientRect().bottom <= document.querySelector(".account-list").getBoundingClientRect().bottom`), true, "device code in view");
   await press(t, ".account-options .pill");
@@ -3270,8 +3268,8 @@ check("the Providers page shows each state of a CLI", async (t) => {
   await t.see(detail("claude-cli"), "4 models");
   await t.see(detail("claude-cli", " .pill.is-quiet"), "Reconnect");
   await openProvider(t, "codex-cli");
-  await t.see(detail("codex-cli", " .provider-chip"), "0 accounts");
   await t.see(detail("codex-cli", " .account-heading .pill"), "Sign in");
+  equal(await has(t, detail("codex-cli", " .provider-chip")), false, "a status before any sign-in");
   equal(await has(t, detail("codex-cli", " [data-account]")), false, "an account before any sign-in");
   await openProvider(t, "grok-cli");
   await t.see(detail("grok-cli", " .provider-chip"), "Not installed");
@@ -3332,25 +3330,20 @@ check("signing in to Claude Code takes the pasted code and never keeps it", asyn
 check("signing in to Codex shows a device code and ends by itself", async (t) => {
   await openProviders(t);
   await openProvider(t, "codex-cli");
-  await press(t, detail("codex-cli", " .account-heading .pill"));
-  await fill(t, "label", "Work");
-  await selectOption(t, "select[name=method]", "device");
-  await press(t, ".account-form [type=submit]");
+  await press(t, detail("codex-cli", " .account-other"));
   await t.see(detail("codex-cli", " .login-device"), "SAMP-LE12");
   equal(await has(t, detail("codex-cli", " .login-code")), false, "a field for a code");
   await t.until(`document.querySelector(${js(detail("codex-cli", " .provider-chip"))}).innerText === "Signed in"`, 9000);
   await t.gone(detail("codex-cli", " .login-panel"));
   equal(await has(t, ".account-default"), false, "a default label on the only account");
   await press(t, ".account-back");
-  await t.see(row("codex-cli"), "1 account");
+  await t.see(row("openai"), "1 account");
 });
 
 check("a sign-in can be cancelled, and is only polled while the page is open", async (t) => {
   await openProviders(t);
   await openProvider(t, "codex-cli");
   await press(t, detail("codex-cli", " .account-heading .pill"));
-  await fill(t, "label", "Work");
-  await press(t, ".account-form [type=submit]");
   await t.see(detail("codex-cli", " .login-panel"), "Open the sign-in page");
   await press(t, `${OPEN_DIALOG} [data-action="close-dialog"]`);
   await t.gone("dialog[open]");
@@ -3360,15 +3353,15 @@ check("a sign-in can be cancelled, and is only polled while the page is open", a
   await t.see(detail("codex-cli", " .provider-chip"), "Signing in");
   await press(t, detail("codex-cli", " .account-options .pill.is-quiet"));
   await t.gone(detail("codex-cli", " [data-account]"));
-  await t.see(detail("codex-cli", " .provider-chip"), "0 accounts");
+  await t.gone(detail("codex-cli", " .provider-chip"));
 });
 
 check("the API key rows show what agentd uses and how to set up a key", async (t) => {
   await openProviders(t);
   const rows = await t.evaluate(`[...document.querySelectorAll(".account-directory .provider")].map((el) => [el.dataset.provider, el.querySelector(".account-summary small").innerText])`);
   equal(rows, [
-    ["codex-cli", "0 accounts"], ["claude-cli", "1 account"], ["grok-cli", "0 accounts"], ["opencode-cli", "0 accounts"],
-    ["openai", "0 accounts"], ["anthropic", "1 account"], ["gemini", "Check setup"], ["openrouter", "1 account"], ["xai", "0 accounts"], ["ollama", "Running"],
+    ["openai", "Sign in or API key"], ["anthropic", "2 accounts"], ["gemini", "Check setup"], ["xai", "Sign in or API key"], ["openrouter", "1 account"],
+    ["opencode", "Sign in or API key"], ["github-copilot", "Sign in"], ["pi", "API key"], ["ollama", "Running"],
   ], "the provider summaries");
   await openProvider(t, "anthropic");
   await t.see(detail("anthropic"), "Claude Opus 5.6 · Medium");
@@ -3376,7 +3369,7 @@ check("the API key rows show what agentd uses and how to set up a key", async (t
   await t.see(detail("gemini", " .provider-chip"), "Check setup");
   await t.see(detail("gemini"), "Gemini did not accept the API key.");
   await openProvider(t, "xai");
-  await t.see(detail("xai", " .provider-chip"), "0 accounts");
+  equal(await has(t, detail("xai", " .provider-chip")), false, "a status before anybody added a key");
   await t.see(detail("xai", " .account-heading .pill"), "Add API key");
 });
 
@@ -3384,10 +3377,8 @@ check("every account can be removed, the next one becomes the default, and the p
   await openProviders(t);
   await openProvider(t, "claude-cli");
   await t.see('[data-account="primary"]', "This computer");
-  for (const label of ["Work", "Home"]) {
+  for (const label of ["Account 2", "Account 3"]) {
     await press(t, ".account-heading .is-solid");
-    await fill(t, "label", label);
-    await press(t, ".account-form [type=submit]");
     await press(t, ".login-code input");
     await t.type("good-code");
     await t.key("Enter");
@@ -3402,11 +3393,11 @@ check("every account can be removed, the next one becomes the default, and the p
   };
   await remove("This computer");
   await t.see(detail("claude-cli"), "Use the Claude Code sign-in of this computer");
-  equal(await t.evaluate(`document.querySelector(".account-default").closest("li").querySelector(".account-name").innerText`), "Work", "the next default");
-  await remove("Work");
+  equal(await t.evaluate(`document.querySelector(".account-default").closest("li").querySelector(".account-name").innerText`), "Account 2", "the next default");
+  await remove("Account 2");
   await t.gone(".account-default");
-  await remove("Home");
-  await t.see(detail("claude-cli", " .provider-chip"), "0 accounts");
+  await remove("Account 3");
+  await t.gone(detail("claude-cli", " .provider-chip"));
   await cancel(t);
   await openPicker(t);
   equal(await t.evaluate(`document.querySelectorAll('.picker [data-model^="claude-cli:"]').length`), 0, "models of a provider without an account");

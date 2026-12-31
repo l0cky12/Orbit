@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { accountsOf, brandOf, isConnected } from "../../core/providers/catalog";
+import { accountsOf, isConnected, nameOf } from "../../core/providers/catalog";
 import type { NoteItem } from "../../core/types";
-import type { AccessNeeded, CliStatus, Overview, ProviderAccount } from "../../core/providers/types";
+import type { AccessNeeded, CliStatus, ProviderAccount } from "../../core/providers/types";
 import { troubleOf } from "../../native/bridge";
 import { canSendAgain, sendAgain } from "../../ui/actions";
 import { providers, useChoice } from "../../ui/models";
@@ -13,9 +13,6 @@ import { BrandLogo } from "../models/BrandLogo";
 import { manageProviders } from "../models/ModelPicker";
 import { openChatPicker } from "../models/PickerTrigger";
 import { askedIn } from "./resend";
-
-const nameOf = (provider: string, overview: Overview | null) =>
-  overview?.cli.find((cli) => cli.provider === provider)?.name ?? brandOf(provider)?.name ?? "your model server";
 
 /** What the card says before the user has fixed anything. */
 function wordsOf({ trouble, account }: AccessNeeded, name: string, isCli: boolean, hasAccounts: boolean): readonly [title: string, text: string] {
@@ -89,7 +86,7 @@ export function AccessCard({ failure: { access, turnId, at }, botId }: { failure
   const [saved, setSaved] = useState(savedFor.has(turnId));
   const { trouble, provider } = access;
   const cli = overview?.cli.find((each) => each.provider === provider);
-  const name = nameOf(provider, overview);
+  const name = nameOf(provider, overview) ?? "your model server";
   const mine = overview ? accountsOf(overview, provider) : [];
   const account = mine.find(({ id }) => id === access.account?.id);
   const login = account?.id === "primary" ? cli?.login : account?.login;

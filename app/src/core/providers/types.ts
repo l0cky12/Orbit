@@ -1,8 +1,8 @@
 export const EFFORTS = ["low", "medium", "high", "extra_high", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
 
-export const CLIS = ["claude-cli", "codex-cli", "grok-cli", "opencode-cli"] as const;
-export type Cli = (typeof CLIS)[number];
+/** A program that agentd runs, such as `codex-cli`. One that speaks the Agent Client Protocol starts with `acp-`. */
+export type Cli = string;
 
 export type LoginMethod = "browser" | "device";
 
@@ -51,6 +51,22 @@ export interface CliStatus {
   readonly methods: readonly LoginMethod[];
   /** Null when an older agentd answers, which cannot install. */
   readonly install: { readonly command: string; readonly run: Install | null } | null;
+  /** What agentd says about a program that speaks the Agent Client Protocol. */
+  readonly agent?: {
+    readonly brand: string;
+    readonly description: string;
+    readonly website: string | null;
+    readonly isCustom: boolean;
+    /** The key that it takes, such as "Kilo API key". Null when it only has a sign-in. */
+    readonly keyName: string | null;
+  };
+}
+
+export interface NewAgent {
+  readonly name: string;
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly keyVariable?: string;
 }
 
 export interface KeyStatus {
@@ -62,6 +78,9 @@ export interface KeyStatus {
 
 export interface ApiProvider {
   readonly provider: string;
+  /** Missing from an older agentd, as is `brand`: the product that people look for. */
+  readonly name?: string;
+  readonly brand?: string;
   /** Null when agentd has no place to save a key for this provider. */
   readonly key: KeyStatus | null;
   readonly problem: string | null;
@@ -81,7 +100,7 @@ export interface ProviderAccount {
 }
 
 export type AccountAction =
-  | { action: "add"; label: string; method?: LoginMethod; value?: string }
+  | { action: "add"; label?: string; method?: LoginMethod; value?: string }
   | { action: "rename"; id: string; label: string }
   | { action: "default" | "remove" | "status" | "cancel"; id: string }
   /** Uses the computer's own sign-in or key again, after it was removed. */
@@ -103,7 +122,8 @@ export interface AccessNeeded {
 }
 
 export interface Overview {
-  privateHomeCli?: boolean;
+  /** Only a Home on the user's own server says it. False means that its owner lets no other device change the accounts. */
+  readonly privateHomeCli?: boolean;
   readonly accounts?: readonly ProviderAccount[];
   /** The providers that can take a message. Missing when an older agentd answers. */
   readonly connected?: readonly string[];
@@ -113,6 +133,13 @@ export interface Overview {
   readonly configured: { readonly provider: string; readonly model: string | null; readonly effort: Effort | null; readonly isStock?: boolean };
   readonly api?: readonly ApiProvider[];
   readonly cli: readonly CliStatus[];
+  /** Whether the user can add agents. Missing when an older agentd answers. */
+  readonly takesAgents?: boolean;
+}
+
+/** agentd keeps the agents apart from the other programs, because an older app refuses a program that it does not know. */
+export interface OverviewAnswer extends Overview {
+  readonly agents?: readonly (Omit<CliStatus, "agent"> & NonNullable<CliStatus["agent"]>)[];
 }
 
 export interface Selection {
@@ -130,7 +157,7 @@ export interface ModelChoice extends Selection {
 export interface ProviderService {
   providerAccount(provider: string, action: AccountAction): Promise<AccountAnswer>;
   /** `configuredOnly` leaves out every other provider, so the answer comes sooner. */
-  providerOverview(configuredOnly?: boolean): Promise<Overview>;
+  providerOverview(configuredOnly?: boolean): Promise<OverviewAnswer>;
   loginStatus(provider: Cli): Promise<Login | null>;
   startLogin(provider: Cli, method: LoginMethod): Promise<Login | null>;
   submitLoginCode(provider: Cli, code: string): Promise<Login | null>;
@@ -138,6 +165,8 @@ export interface ProviderService {
   startInstall(provider: Cli): Promise<Install | null>;
   installStatus(provider: Cli): Promise<Install | null>;
   cancelInstall(provider: Cli): Promise<Install | null>;
+  addAgent(agent: NewAgent): Promise<{ readonly provider: string }>;
+  removeAgent(provider: string): Promise<void>;
   saveProviderKey(provider: string, value: string): Promise<ApiProvider>;
   deleteProviderKey(provider: string): Promise<ApiProvider>;
 }

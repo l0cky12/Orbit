@@ -92,13 +92,25 @@ export function Providers({ find }: { find?: string | undefined }) {
       </div>
     );
   }
+  if (overview.accounts && inHome && overview.privateHomeCli === false) {
+    return (
+      <div className="providers">
+        <h2>Providers</h2>
+        <p className="providers-home" role="note">
+          The owner of this Home server hasn't allowed other devices to change its providers. On the server, start agentd with <code>ORBIT_PRIVATE_HOME_CLI=1</code>, then check again.
+          Everyone signed in to this Home can then add and use its accounts.
+        </p>
+        <button className="link-button" data-action="check-providers" disabled={checking} onClick={() => void providers.load()}>{checking ? "Checking" : "Check again"}</button>
+      </div>
+    );
+  }
   if (overview.accounts) {
     return (
       <div className="providers" aria-busy={checking}>
         {trouble && <p className="providers-trouble" role="alert">{trouble}</p>}
         <AccountDirectory first={find} overview={overview} home={inHome} checking={checking} />
         {inHome && <p className="providers-home" role="note">{overview.privateHomeCli
-          ? "Subscriptions run on your private server. Anyone signed in to this Home can use and manage these accounts."
+          ? "Providers run on your private server. Anyone signed in to this Home can use and manage these accounts."
           : <>{HOME_KEYS} {HOME_CLI}</>}</p>}
       </div>
     );

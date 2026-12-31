@@ -75,11 +75,29 @@ const cli = (provider: Cli, name: string, methods: readonly LoginMethod[], npmPa
   ...found,
 });
 
+/** An agent that agentd offers. Nobody has installed it yet. */
+const agent = (id: string, brand: string, name: string, description: string, keyName: string | null, methods: readonly LoginMethod[] = []): CliStatus => ({
+  provider: `acp-${id}`, name, path: null, version: null, problem: null, models: [], signedIn: null, worksSignedOut: false, login: null, methods,
+  install: { command: `npm install ${id}`, run: null }, agent: { brand, description, website: null, isCustom: false, keyName },
+});
+
 const key = (name: string, configured: boolean): KeyStatus => ({ name, configured, source: configured ? "provider-keys.enc" : null, shadowedBy: null });
 
 const api = (provider: string, status: KeyStatus | null, found: Partial<ApiProvider> = {}): ApiProvider => ({
   provider, key: status, problem: null, models: [], modelsProblem: null, ...found,
 });
+
+const HOSTED: readonly (readonly [provider: string, name: string, variable: string, brand?: string])[] = [
+  ["opencode", "OpenCode Zen", "OPENCODE_API_KEY"],
+  ["groq", "Groq", "GROQ_API_KEY"],
+  ["mistral", "Mistral", "MISTRAL_API_KEY"],
+  ["deepseek", "DeepSeek", "DEEPSEEK_API_KEY"],
+  ["moonshot", "Moonshot AI (Kimi)", "MOONSHOT_API_KEY"],
+  ["zai", "Z.ai (GLM)", "ZAI_API_KEY"],
+  ["together", "Together AI", "TOGETHER_API_KEY"],
+  ["huggingface", "Hugging Face", "HF_TOKEN"],
+  ["ollama-cloud", "Ollama Cloud", "OLLAMA_API_KEY", "ollama"],
+];
 
 export const sampleOverview: Overview = {
   configured: { provider: "anthropic", model: "claude-opus-5-6", effort: "medium" },
@@ -90,12 +108,18 @@ export const sampleOverview: Overview = {
     api("gemini", key("GEMINI_API_KEY", true), { modelsProblem: "Gemini did not accept the API key." }),
     api("openrouter", key("OPENROUTER_API_KEY", true), { models: OPENROUTER.map(([id, name]) => listed(id, ["low", "medium", "high"], name)) }),
     api("xai", key("XAI_API_KEY", false)),
+    ...HOSTED.map(([provider, name, variable, brand = provider]) => api(provider, key(variable, false), { name, brand })),
   ],
+  takesAgents: true,
   cli: [
     cli("claude-cli", "Claude Code", ["browser"], "@anthropic-ai/claude-code", { ...INSTALLED["claude-cli"], signedIn: true }),
     cli("codex-cli", "Codex", ["browser", "device"], "@openai/codex", { ...INSTALLED["codex-cli"], signedIn: false }),
     cli("grok-cli", "Grok", ["device"], "@xai-official/grok"),
     cli("opencode-cli", "OpenCode", ["device"], "@opencode/cli@2"),
+    agent("gemini", "gemini", "Gemini CLI", "Google's official CLI for Gemini", "Gemini API key", ["browser"]),
+    agent("github-copilot-cli", "github-copilot", "GitHub Copilot", "GitHub's AI pair programmer", null, ["browser"]),
+    agent("pi-acp", "pi", "Pi", "A small coding agent. It answers through OpenRouter.", "OpenRouter API key"),
+    agent("kiro", "kiro", "Kiro", "The Kiro coding agent", "Kiro API key", ["device"]),
   ],
 };
 
@@ -211,8 +235,9 @@ export function createSampleProviders(first = sampleOverview): SampleProviders {
         return { id: PRIMARY, login: null };
       }
       const id = action.action === "add" ? crypto.randomUUID() : action.id;
+      const label = action.action === "add" ? action.label ?? `Account ${accounts.filter((each) => each.provider === provider).length + 1}` : action.action === "rename" ? action.label : undefined;
       const current = accounts.find((each) => each.id === id && each.provider === provider);
-      if ("label" in action && accounts.some((each) => each.provider === provider && each.id !== id && each.label.toLowerCase() === action.label.toLowerCase())) {
+      if (label !== undefined && accounts.some((each) => each.provider === provider && each.id !== id && each.label.toLowerCase() === label.toLowerCase())) {
         throw new Error("Choose a different name for this account.");
       }
       const matches = (each: ProviderAccount) => each.provider === provider && each.id === id;
@@ -234,7 +259,7 @@ export function createSampleProviders(first = sampleOverview): SampleProviders {
         return matches(each) ? { ...each, login, isNew: Boolean(each.isNew) && login?.state !== "completed", ...(action.action === "rename" && { label: action.label }) } : each;
       });
       // Only labels and simulated status live in this preview. Keys and codes are discarded.
-      if (action.action === "add") next.push({ id, provider, label: action.label, login, key: null, isDefault: false, isNew: login !== null });
+      if (label !== undefined && action.action === "add") next.push({ id, provider, label, login, key: null, isDefault: false, isNew: login !== null });
       const removesPrimary = action.action === "remove" && id === PRIMARY;
       if (removesPrimary && primaryKeys.get(provider)?.configured) primaryKeys.set(provider, { ...primaryKeys.get(provider)!, configured: false, source: null });
       overview = settled(overview, next, removesPrimary && primarySignIns.has(provider) ? [...(overview.setAside ?? []), provider] : overview.setAside);
@@ -291,6 +316,15 @@ export function createSampleProviders(first = sampleOverview): SampleProviders {
       const run = statusOf(provider).install?.run;
       if (run?.state !== "pending") throw new Error("There is no install to cancel");
       return patchInstall(provider, { ...run, state: "cancelled" });
+    },
+    async addAgent({ name, command }) {
+      const id = `my-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+      const added = agent(id, `acp-${id}`, name, "You added this agent", null);
+      overview = { ...overview, cli: [...overview.cli, { ...added, install: { command: `npm install ${command}`, run: null }, agent: { ...added.agent!, isCustom: true } }] };
+      return { provider: added.provider };
+    },
+    async removeAgent(provider) {
+      overview = { ...overview, cli: overview.cli.filter((each) => each.provider !== provider) };
     },
     saveProviderKey: savesNoKey,
     deleteProviderKey: savesNoKey,
