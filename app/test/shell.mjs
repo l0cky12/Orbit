@@ -41,7 +41,7 @@ export function openWindow(search) {
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     requestAnimationFrame: (run) => setTimeout(run),
     HTMLTextAreaElement: class {},
-    location: new URL(`http://orbit.test/${search}`),
+    location: new URL(`http://skydocked.test/${search}`),
     document: { hasFocus: () => page.focused, getElementById: () => null },
     addEventListener: windowEvents.addEventListener.bind(windowEvents),
     __TAURI_INTERNALS__: {

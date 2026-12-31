@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 const { describeComputer, readDiagnostics } = await load("/src/components/dialogs/computer-status.ts");
 
 const NOW = new Date("2026-12-24T15:30:00.000Z");
@@ -17,7 +17,7 @@ const report = (patch = {}) => ({
   bwrap: { available: true, version: "0.11.0" },
   daemon: { home: "~/.agentd", state: "running", url: "http://127.0.0.1:7717", workspace: "~/.agentd/workspace", config: "readable", provider: "claude-cli" },
   log: {
-    path: "~/.local/share/orbit/agentd.log",
+    path: "~/.local/share/skydocked/agentd.log",
     entries: [{ time: "2026-12-24T12:15:00.000Z", level: "info", message: "daemon started", url: "http://127.0.0.1:7717" }],
     omittedLines: 0,
   },

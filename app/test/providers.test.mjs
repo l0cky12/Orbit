@@ -6,7 +6,7 @@ const { choose, currentOf, enabledOf, listedKeyOf, modelsOf, selectionOf, shortN
 const { createProviders, isWaiting } = await load("/src/core/providers/store.ts");
 const { createSampleProviders, sampleOverview } = await load("/src/core/providers/sample.ts");
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 globalThis.window = globalThis;
 globalThis.requestAnimationFrame = () => 0;
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };

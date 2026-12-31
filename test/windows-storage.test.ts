@@ -23,7 +23,7 @@ async function helpers() {
 describe.runIf(process.platform === 'win32')('Windows private storage', () => {
   const roots: string[] = [];
   function temporaryHome() {
-    const root = mkdtempSync(join(tmpdir(), "Orbit's [test] é-"));
+    const root = mkdtempSync(join(tmpdir(), "Skydocked's [test] é-"));
     roots.push(root);
     return root;
   }

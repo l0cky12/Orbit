@@ -27,9 +27,9 @@ import { vaultCalls } from '../../src/vault/api';
 import { bodyOf, draftOf as vaultDraftOf, newDraft } from '../../src/vault/entries';
 
 const entry = fileURLToPath(new URL('../../../../dist/main.js', import.meta.url));
-const home = mkdtempSync(join(tmpdir(), 'orbit-mobile-live-'));
+const home = mkdtempSync(join(tmpdir(), 'skydocked-mobile-live-'));
 /** The daemon must not open the keyring of the person who runs the test. */
-const NO_KEYRING = 'unix:path=/nonexistent/orbit-tests';
+const NO_KEYRING = 'unix:path=/nonexistent/skydocked-tests';
 const relay = createRelay({ home });
 let daemon: ReturnType<typeof spawn> | undefined;
 let client: DaemonClient;

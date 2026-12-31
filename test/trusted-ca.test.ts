@@ -13,7 +13,7 @@ import { runCommand } from '../src/process.js';
 import { initializeTrustedCAs, setTrustedCAs, TrustedCAInputError, trustedCAs } from '../src/trusted-ca.js';
 import { makeHome } from './helpers.js';
 
-const BODY = 'Orbit trusted CA test';
+const BODY = 'Skydocked trusted CA test';
 // The cloud image uses Linux command sandboxes and Chromium's NSS database.
 const LINUX = process.platform === 'linux';
 const chromium = findChromium(process.env.SKYDOCKED_CHROMIUM);
@@ -23,7 +23,7 @@ async function fixture() {
   const home = makeHome();
   mkdirSync(home.workspace);
   const generate = (...args: string[]) => execFileSync('openssl', args, { cwd: home.path, stdio: 'ignore' });
-  generate('req', '-new', '-x509', '-newkey', 'rsa:2048', '-noenc', '-days', '2', '-subj', '/CN=Orbit Test CA',
+  generate('req', '-new', '-x509', '-newkey', 'rsa:2048', '-noenc', '-days', '2', '-subj', '/CN=Skydocked Test CA',
     '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign', '-keyout', 'root.key', '-out', 'root.pem');
   generate('req', '-new', '-newkey', 'rsa:2048', '-noenc', '-subj', '/CN=localhost', '-keyout', 'server.key', '-out', 'server.csr');
   writeFileSync(join(home.path, 'leaf.ext'), 'basicConstraints=critical,CA:FALSE\nsubjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n');
@@ -56,7 +56,7 @@ it('persists valid CAs, rejects mixed input atomically, and changes daemon TLS t
     setTrustedCAs(home.path, [pem, pem.replaceAll('\n', '\r\n')]);
     expect(trustedCAs(home.path)).toEqual([pem]);
     const stored = new X509Certificate(trustedCAs(home.path)[0] ?? '');
-    expect(stored.subject).toBe('CN=Orbit Test CA');
+    expect(stored.subject).toBe('CN=Skydocked Test CA');
     expect(Date.parse(stored.validTo)).toBeGreaterThan(Date.now());
     await expect(read()).resolves.toContain(BODY);
     for (const rejected of ['garbage', cert.replace(/MI./, '%%%'), leaf, key, cert + key, cert + cert]) {

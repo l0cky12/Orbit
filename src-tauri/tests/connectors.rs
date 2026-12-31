@@ -178,7 +178,7 @@ async fn github_app_opens_the_broker_and_keeps_only_public_installation_details(
         pending["preset"] = json!("github");
         pending["login"]["phase"] = json!("authorize");
         pending["server"]["auth"]["installations"] = json!([{
-            "owner": "orbit", "organization": true, "id": 43, "selection": "selected", "token": TOKEN
+            "owner": "skydocked", "organization": true, "id": 43, "selection": "selected", "token": TOKEN
         }]);
         (202, json!({ "connector": pending }))
     })

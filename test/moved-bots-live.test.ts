@@ -27,12 +27,12 @@ require('node:http').createServer(async (request, response) => {
   response.writeHead(200, { 'content-type': 'text/event-stream' }).end(part({ delta, finish_reason: null }) + part({ delta: {}, finish_reason: asked ? 'tool_calls' : 'stop' }) + 'data: [DONE]\\n\\n');
 }).listen(9100, '127.0.0.1');`;
 
-/** A real box in a container, with only the cloud API and the model as stand-ins: `SKYDOCKED_BOX_TEST_IMAGES=orbit-box:debian13 npx vitest run test/moved-bots-live.test.ts`. It stops its containers and leaves them, with the label `orbit.test`. */
+/** A real box in a container, with only the cloud API and the model as stand-ins: `SKYDOCKED_BOX_TEST_IMAGES=orbit-box:debian13 npx vitest run test/moved-bots-live.test.ts`. It stops its containers and leaves them, with the label `skydocked.test`. */
 describe.skipIf(images.length === 0)('a Bot on a real box', () => {
   for (const image of images) it(`finishes its work there while this computer is off: ${image}`, { timeout: 150_000 }, async ({ expect }) => {
     const token = 'b'.repeat(64);
     const config = JSON.stringify({ workspace: '/workspace', provider: { kind: 'openrouter', model: 'unused', baseURL: 'http://127.0.0.1:9100/v1' } });
-    const id = docker('run', '-d', '--label', 'orbit.test=moved-bots', '--cap-drop', 'ALL', '--security-opt', 'seccomp=unconfined', '--security-opt', 'apparmor=unconfined', '--security-opt', 'systempaths=unconfined', '--shm-size', '256m', '--memory', '2g',
+    const id = docker('run', '-d', '--label', 'skydocked.test=moved-bots', '--cap-drop', 'ALL', '--security-opt', 'seccomp=unconfined', '--security-opt', 'apparmor=unconfined', '--security-opt', 'systempaths=unconfined', '--shm-size', '256m', '--memory', '2g',
       '-e', `ORBIT_BOX_TOKEN=${token}`, '-e', 'ORBIT_BOX_PORT=7718', '-e', `CONFIG=${config}`, '-e', `MODEL=${MODEL}`, '-p', '127.0.0.1::7718', '--entrypoint', '/bin/bash', image,
       '-c', 'mkdir -p "$AGENTD_HOME" && printf %s "$CONFIG" > "$AGENTD_HOME/config.json" && { node -e "$MODEL" & } && exec "$0" "$@"', ...(JSON.parse(docker('image', 'inspect', image, '-f', '{{json .Config.Entrypoint}}')) as string[]), ...((JSON.parse(docker('image', 'inspect', image, '-f', '{{json .Config.Cmd}}')) as string[] | null) ?? []));
     onTestFinished(() => void docker('stop', '-t', '3', id));

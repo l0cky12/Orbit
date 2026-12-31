@@ -11,9 +11,9 @@ const release = {
   notes: 'Faster start.',
   pub_date: '2026-12-20T10:00:00Z',
   platforms: {
-    'linux-x86_64-deb': { url: 'https://downloads.example.com/orbit.deb', signature: signature('deb') },
-    'linux-x86_64-appimage': { url: 'https://downloads.example.com/orbit.AppImage', signature: signature('appimage') },
-    'linux-aarch64': { url: 'https://downloads.example.com/orbit-arm.AppImage', signature: signature('arm') },
+    'linux-x86_64-deb': { url: 'https://downloads.example.com/skydocked.deb', signature: signature('deb') },
+    'linux-x86_64-appimage': { url: 'https://downloads.example.com/skydocked.AppImage', signature: signature('appimage') },
+    'linux-aarch64': { url: 'https://downloads.example.com/skydocked-arm.AppImage', signature: signature('arm') },
   },
 };
 
@@ -43,7 +43,7 @@ describe('update endpoint', () => {
       version: '1.2.0',
       notes: 'Faster start.',
       pub_date: '2026-12-20T10:00:00Z',
-      url: 'https://downloads.example.com/orbit.deb',
+      url: 'https://downloads.example.com/skydocked.deb',
       signature: signature('deb'),
     });
   });
@@ -75,10 +75,10 @@ describe('update endpoint', () => {
   });
 
   it.each([
-    ['linux/x86_64/1.0.0?bundle_type=deb', 'orbit.deb'],
-    ['linux/x86_64/1.0.0?bundle_type=appimage', 'orbit.AppImage'],
-    ['linux/aarch64/1.0.0?bundle_type=appimage', 'orbit-arm.AppImage'],
-    ['linux/aarch64/1.0.0', 'orbit-arm.AppImage'],
+    ['linux/x86_64/1.0.0?bundle_type=deb', 'skydocked.deb'],
+    ['linux/x86_64/1.0.0?bundle_type=appimage', 'skydocked.AppImage'],
+    ['linux/aarch64/1.0.0?bundle_type=appimage', 'skydocked-arm.AppImage'],
+    ['linux/aarch64/1.0.0', 'skydocked-arm.AppImage'],
   ])('serves the build for %s', async (path, file) => {
     await put('stable', release);
     expect(await (await get(`/stable/${path}`)).json()).toMatchObject({ url: `https://downloads.example.com/${file}` });
@@ -263,7 +263,7 @@ describe('broken manifests', () => {
     ['has an unsigned package', build({ signature: '' })],
     ['has a signature that is not a .sig file', build({ signature: btoa('hello') })],
     ['has a signature that is not base64', build({ signature: '%%%' })],
-    ['has a package without https', build({ url: 'http://downloads.example.com/orbit.deb' })],
+    ['has a package without https', build({ url: 'http://downloads.example.com/skydocked.deb' })],
   ])('offers nothing and answers 503 when the manifest %s', async (_name, manifest) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await put('stable', manifest);

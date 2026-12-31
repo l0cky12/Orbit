@@ -5,9 +5,9 @@ import { makeHome, startInProcess, until } from './helpers.js';
 import { MockHttpMcp } from './mock-http-mcp.js';
 
 const broker = 'https://oauth.example.com';
-const app = 'orbit-example';
+const app = 'skydocked-example';
 const installation = { id: 123, app_slug: app, account: { login: 'work', type: 'Organization' }, repository_selection: 'selected', suspended_at: null as string | null };
-const token = { token_type: 'bearer', access_token: 'ghu_test_for_orbit', refresh_token: 'ghr_test_for_orbit', expires_in: 28800 };
+const token = { token_type: 'bearer', access_token: 'ghu_test_for_skydocked', refresh_token: 'ghr_test_for_skydocked', expires_in: 28800 };
 const path = '/v1/connectors/github/login';
 type View = { login: { url: string } | null; status: string; server: { auth: { account?: string } } };
 
@@ -74,7 +74,7 @@ it('opens installation for a new user and connects only after GitHub confirms re
   state.installations = [];
   const finish = await start();
   const redirect = await finish();
-  expect(redirect.headers.get('location')).toBe('https://github.com/apps/orbit-example/installations/new');
+  expect(redirect.headers.get('location')).toBe('https://github.com/apps/skydocked-example/installations/new');
   expect(mock.lists).toBe(0);
   expect((await view()).login).toMatchObject({ state: 'pending' });
   state.installations = [installation];

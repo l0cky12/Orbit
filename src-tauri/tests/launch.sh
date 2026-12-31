@@ -29,11 +29,11 @@ if [[ ${1:-} != --inside ]]; then
 	exit
 fi
 
-orbit=$2
+skydocked=$2
 screenshot=$3
 
 start() {
-	"$orbit" &
+	"$skydocked" &
 	app=$!
 }
 start

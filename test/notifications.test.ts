@@ -154,7 +154,7 @@ describe.concurrent('device registration', () => {
   });
 
   it.for([
-    ['a guessable topic', { webhook: 'https://ntfy.sh/orbit' }],
+    ['a guessable topic', { webhook: 'https://ntfy.sh/skydocked' }],
     ['a webhook without encryption', { webhook: `http://ntfy.example/${TOPIC}` }],
     ['a webhook with a password', { webhook: `https://me:secret@ntfy.example/${TOPIC}` }],
     ['a token that is not hex', { apnsToken: 'zz'.repeat(32) }],

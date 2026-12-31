@@ -20,7 +20,7 @@ async function askedOfFly(): Promise<MachineConfig> {
 
 /** Needs Docker and the image: `SKYDOCKED_BOX_IMAGE_TEST=orbit-box:debian13 npx vitest run test/box-image-live.test.ts` */
 describe.skipIf(image === undefined)('the box image, started the way Fly.io starts it', () => {
-  const name = `orbit-fly-${randomUUID()}`;
+  const name = `skydocked-fly-${randomUUID()}`;
   let config: MachineConfig;
 
   /** Fly.io gives a Machine a new root disk at each start and keeps the volume only. Its root may mount, as in a virtual machine. */
@@ -38,7 +38,7 @@ describe.skipIf(image === undefined)('the box image, started the way Fly.io star
     const address = `http://${docker('port', name, `${env.ORBIT_BOX_PORT}/tcp`)}/healthz`;
     await vi.waitFor(async () => expect(await (await fetch(address)).json()).toEqual({ agentd: true, desktop: true }), { timeout: 60_000, interval: 250 });
   }
-  const asOrbit = (...command: string[]) => docker('exec', '--user', 'orbit', '--env', 'HOME=/home/orbit', name, ...command);
+  const asSkydocked = (...command: string[]) => docker('exec', '--user', 'orbit', '--env', 'HOME=/home/orbit', name, ...command);
 
   beforeAll(async () => {
     config = await askedOfFly();
@@ -50,19 +50,19 @@ describe.skipIf(image === undefined)('the box image, started the way Fly.io star
   });
 
   it('runs a command of a Bot in a sandbox', () => {
-    expect(asOrbit('bwrap', '--unshare-all', '--ro-bind', '/', '/', '--proc', '/proc', '--dev', '/dev', 'id', '--user')).toBe('1000');
+    expect(asSkydocked('bwrap', '--unshare-all', '--ro-bind', '/', '/', '--proc', '/proc', '--dev', '/dev', 'id', '--user')).toBe('1000');
     const listTools = `
       const authorization = 'Bearer ' + require('node:fs').readFileSync('/home/orbit/.agentd/token', 'utf8');
       fetch('http://127.0.0.1:7717/v1/tools', { headers: { authorization } }).then(async (answer) => console.log(await answer.text()));`;
-    const { tools } = JSON.parse(asOrbit('node', '--eval', listTools)) as { tools: { name: string }[] };
+    const { tools } = JSON.parse(asSkydocked('node', '--eval', listTools)) as { tools: { name: string }[] };
     expect(tools).toContainEqual(expect.objectContaining({ name: 'run_command', available: true }));
   });
 
   it('keeps the files of the user when it stops and starts, and nothing else', async () => {
-    asOrbit('sh', '-c', 'echo kept > /workspace/note && echo kept > /home/orbit/note && echo lost > /tmp/note');
+    asSkydocked('sh', '-c', 'echo kept > /workspace/note && echo kept > /home/orbit/note && echo lost > /tmp/note');
     docker('rm', '--force', '--volumes', name);
     await start();
-    expect(asOrbit('cat', '/workspace/note', '/home/orbit/note')).toBe('kept\nkept');
-    expect(() => asOrbit('cat', '/tmp/note')).toThrow('No such file');
+    expect(asSkydocked('cat', '/workspace/note', '/home/orbit/note')).toBe('kept\nkept');
+    expect(() => asSkydocked('cat', '/tmp/note')).toThrow('No such file');
   }, 70_000);
 });

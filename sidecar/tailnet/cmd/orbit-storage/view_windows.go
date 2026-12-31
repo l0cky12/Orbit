@@ -63,7 +63,7 @@ var (
 // Windows refuses pipe names outside LOCAL to a container, and libuv then retries forever. Without the volume names, a program keeps the
 // path on the workspace drive instead of the real one, whose parent folders it cannot see.
 func newView(c command, container *windows.SID) (windows.Handle, error) {
-	links := map[string]string{workspaceDrive: c.Device, "pipe": `\Device\NamedPipe\LOCAL`, "MountPointManager": `\Device\OrbitNone`}
+	links := map[string]string{workspaceDrive: c.Device, "pipe": `\Device\NamedPipe\LOCAL`, "MountPointManager": `\Device\SkydockedNone`}
 	if !containersOpenNul() {
 		path, err := emptyFile(c.Container)
 		if err != nil {

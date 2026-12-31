@@ -31,7 +31,7 @@ async fn request_with(requests: &mut mpsc::UnboundedReceiver<String>, text: &str
 
 #[ignore = "passes while finding H2 in docs/security-audit.md is open"]
 #[tokio::test(flavor = "multi_thread")]
-async fn orbit_gives_the_daemon_token_and_a_new_api_key_to_whatever_listens_on_a_stale_port() {
+async fn skydocked_gives_the_daemon_token_and_a_new_api_key_to_whatever_listens_on_a_stale_port() {
     let squatter = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let home = tempfile::tempdir().unwrap();
     let endpoint = format!(r#"{{"url":"http://{}"}}"#, squatter.local_addr().unwrap());
