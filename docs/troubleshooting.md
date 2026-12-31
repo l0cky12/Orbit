@@ -292,4 +292,4 @@ Open **My reports** in **About Skydocked** to see your last 20 issue numbers for
 
 If Skydocked cannot confirm delivery, leave the description and diagnostics unchanged. Wait a minute and try again. Skydocked checks for the original issue. You can close and reopen the dialog to retry while Skydocked is running. **Discard report** or quitting Skydocked clears the failed attempt. Use **Find this report** before starting over, since a new report can create a duplicate.
 
-If you see **Copy report**, this build has no [reporting service](../infra/report-worker/README.md). Copy the text, choose **Open GitHub**, sign in and paste it into a new issue. If Skydocked will not open, use the [GitHub bug report form](https://github.com/l0cky12/Orbit/issues/new?template=bug_report.yml).
+If you see **Copy report**, this build has no [reporting service](../infra/report-worker/README.md). Copy the text, choose **Open GitHub**, sign in and paste it into a new issue. If Skydocked will not open, use the [GitHub bug report form](https://github.com/l0cky12/Skydocked/issues/new?template=bug_report.yml).

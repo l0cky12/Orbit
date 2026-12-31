@@ -68,7 +68,7 @@ test("nothing in a conversation can run or add an element in the HTML export", (
 test("the HTML export is one readable file that loads nothing", () => {
   const world = { bots: [{ id: "pip", name: "Pip Ö" }], conversations: { pip: ready(said("Hello **there**\n\n```js\nrun()\n```"), said("Hi", "user")) } };
   const file = exportHtml(world, "pip", now);
-  assert.match(file.name, /^orbit-pip-ö-2026-1[12]-\d\d-\d{6}\.html$/);
+  assert.match(file.name, /^skydocked-pip-ö-2026-1[12]-\d\d-\d{6}\.html$/);
   assert.match(file.text, /^<!doctype html>/);
   assert.match(file.text, /default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"/);
   assert.match(file.text, /<style>[^<]*\.transcript-entry/);
@@ -120,7 +120,7 @@ test("a workspace backup holds every Bot's conversation, also a hidden Bot's", a
   const world = worldOf({ pip: ready(said("One")), quill: ready() });
   world.bots[1].hidden = true;
   const file = exportWorkspace(world, now);
-  assert.match(file.name, /^orbit-backup-2026-1[12]-\d\d-\d{6}\.json$/);
+  assert.match(file.name, /^skydocked-backup-2026-1[12]-\d\d-\d{6}\.json$/);
   assert.equal(file.type, "application/json");
   assert.deepEqual(JSON.parse(file.text), {
     format: "orbit-workspace", version: 1, exportedAt: "2026-12-01T09:00:00.000Z",

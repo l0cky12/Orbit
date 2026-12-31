@@ -18,7 +18,7 @@ test.describe("Skydocked export", () => {
     const firstUserMessage = (await page.locator(".msg.from-user .bubble").first().innerText()).trim();
     const { name, text } = await exportConversation(page, "marlow", "Markdown");
 
-    expect(name).toBe("orbit-marlow.md");
+    expect(name).toBe("skydocked-marlow.md");
     expect(text).toMatch(/^# Marlow\n/);
     expect(text).toMatch(/\n$/);
     expect(text).toContain("**You:**");
@@ -32,7 +32,7 @@ test.describe("Skydocked export", () => {
     const firstUserMessage = (await page.locator(".msg.from-user .bubble").first().innerText()).trim();
     const { name, text } = await exportConversation(page, "marlow", "JSON");
 
-    expect(name).toBe("orbit-marlow.json");
+    expect(name).toBe("skydocked-marlow.json");
     const exported = JSON.parse(text);
     expect(exported).toMatchObject({ format: "orbit-conversation", version: 1, bot: { id: "marlow", name: "Marlow" } });
     expect(new Date(exported.exportedAt).toISOString()).toBe(exported.exportedAt);
@@ -46,7 +46,7 @@ test.describe("Skydocked export", () => {
     await expect(page.locator(".card.receipt .receipt-note")).toHaveText("Denied · Pull requests in tidepool");
 
     const { name, text } = await exportConversation(page, "sprocket", "Markdown");
-    expect(name).toBe("orbit-sprocket.md");
+    expect(name).toBe("skydocked-sprocket.md");
     expect(text).toMatch(/^# Sprocket\n/);
     expect(text).toContain("**Sprocket asked for approval:** Allow Sprocket to open a pull request?");
     expect(text).toContain("Denied · Pull requests in tidepool");

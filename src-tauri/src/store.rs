@@ -160,7 +160,7 @@ impl Sessions {
                 Err(error) => {
                     let kept = set_aside(&path)?;
                     crate::journal::error("saved sessions could not be read and were set aside", &error);
-                    eprintln!("orbit: the unreadable file is {}", kept.display());
+                    eprintln!("skydocked: the unreadable file is {}", kept.display());
                     Held::default()
                 }
             },

@@ -363,7 +363,7 @@ Follow the [catalog authoring guide](https://github.com/l0cky12/Orbal-market#pub
 
 To add another source, give readers access to its repository. Add a field such as `"skillCatalogs": ["your-team/your-catalog"]` to the daemon’s `config.json` and restart the daemon. The official catalog stays available. The Skills and Bot templates views offer catalog and category filters when there is more than one choice. Removing a source keeps its approved copies until you remove them.
 
-Each workspace keeps its own downloads and approvals. A [move to Skydocked Home](orbit-home.md#what-moves) leaves them on the original device. Home can read a private catalog only if its own daemon already has GitHub access.
+Each workspace keeps its own downloads and approvals. A [move to Skydocked Home](skydocked-home.md#what-moves) leaves them on the original device. Home can read a private catalog only if its own daemon already has GitHub access.
 
 ### Skills from your providers
 
@@ -799,7 +799,7 @@ Skydocked can also suggest the time you usually check. It looks for three checks
 
 The daemon uses a 21-day window of read metadata. It makes no extra Google or model request to find a pattern. Turning suggestions off clears that history and open offers. Saved routines keep running. Use Reset dismissals to allow previously dismissed suggestions again.
 
-Scheduled reads need a supported API provider. Each run can use the provider's paid model and may wait for approval. Editing the instructions cannot add tools or change the Google source. If Skydocked pauses a routine after a connection or model change, open the routine editor, review the access details, choose Update access, then Resume. A move to [Skydocked Home](orbit-home.md) keeps the history but leaves Google access on the original device.
+Scheduled reads need a supported API provider. Each run can use the provider's paid model and may wait for approval. Editing the instructions cannot add tools or change the Google source. If Skydocked pauses a routine after a connection or model change, open the routine editor, review the access details, choose Update access, then Resume. A move to [Skydocked Home](skydocked-home.md) keeps the history but leaves Google access on the original device.
 
 ### Triggers
 

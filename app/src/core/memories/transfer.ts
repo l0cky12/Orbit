@@ -18,7 +18,7 @@ export function exportMemories(memories: readonly Memory[], now: Date): Transfer
       exportedAt: now.toISOString(),
       memories: part.map(({ text, category, subject, createdAt, updatedAt }) => ({ text, category, subject, createdAt, updatedAt })),
     };
-    return { name: `orbit-memories-${fileTime(now)}.json`, type: "application/json", text: `${JSON.stringify(file, null, 2)}\n` };
+    return { name: `skydocked-memories-${fileTime(now)}.json`, type: "application/json", text: `${JSON.stringify(file, null, 2)}\n` };
   }, { maxMb: MAX_MEMORY_FILE_MB, count: MAX_FACTS, noun: "facts" });
 }
 

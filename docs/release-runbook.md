@@ -137,8 +137,8 @@ Use a disposable virtual machine with a desktop for each package. Test the file 
 1. For the `.deb`, check the file, then install and remove it. The second command needs root, and changes the machine.
 
 	```sh
-	scripts/smoke-deb/verify-deb-install.sh path/to/orbit.deb
-	sudo scripts/smoke-deb/verify-deb-install.sh --install path/to/orbit.deb
+	scripts/smoke-deb/verify-deb-install.sh path/to/skydocked.deb
+	sudo scripts/smoke-deb/verify-deb-install.sh --install path/to/skydocked.deb
 	```
 
 2. Install the package as [Install](install.md) describes.

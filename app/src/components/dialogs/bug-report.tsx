@@ -10,7 +10,7 @@ import { savedToDisk, uiStorage } from "../../ui/session";
 import { Switch } from "../Switch";
 import { publicDetails, readDiagnostics } from "./computer-status";
 
-const repository = "https://github.com/l0cky12/Orbit";
+const repository = "https://github.com/l0cky12/Skydocked";
 const historyKey = "bug-reports";
 const history = openDocument({ storage: uiStorage, key: historyKey, version: 1, parse: list(number), onTrouble() {} });
 const validIssue = (id: number) => Number.isSafeInteger(id) && id > 0;

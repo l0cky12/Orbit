@@ -116,5 +116,5 @@ ${items.map((item) => entryHtml(entry(item))).join('\n')}
 </body>
 </html>
 `;
-  return { name: `orbit-${safeName(bot.name)}-${fileTime(now)}.html`, text };
+  return { name: `skydocked-${safeName(bot.name)}-${fileTime(now)}.html`, text };
 }

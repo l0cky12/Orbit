@@ -161,7 +161,7 @@ test("a fact that matches two groups joins them into one", () => {
 test("an export holds the text, category, subject and dates of each fact", () => {
   const now = new Date(2026, 11, 25, 9, 30, 5);
   const file = exportMemories([memory(1, "Standup is at ten", { subject: "Sample team", scope: "pip" })], now);
-  assert.equal(file.name, "orbit-memories-2026-12-25-093005.json");
+  assert.equal(file.name, "skydocked-memories-2026-12-25-093005.json");
   assert.equal(file.type, "application/json");
   assert.deepEqual(JSON.parse(file.text), {
     format: "orbit-memories",

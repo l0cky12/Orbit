@@ -44,7 +44,7 @@ const authorized = (token: string): FetchLike => (url, init) => fetch(url, withH
 
 async function read(path: string, send: FetchLike, signal: AbortSignal): Promise<unknown> {
   const response = await send('https://api.github.com' + path, withTimeLimit({
-    headers: { accept: 'application/vnd.github+json', 'user-agent': 'orbit-agentd' },
+    headers: { accept: 'application/vnd.github+json', 'user-agent': 'skydocked-agentd' },
     signal, redirect: 'error',
   }, 15_000));
   if (!response.ok) {
