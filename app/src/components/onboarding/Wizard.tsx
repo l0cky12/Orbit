@@ -150,6 +150,9 @@ function Accounts({ inUse }: { inUse: string | null }) {
   const missing = clis.filter((cli) => !isUsable(cli) && cli.install);
   return (
     <>
+      {isHome && overview.privateHomeCli && (
+        <button className="link-button" data-action="open-providers" onClick={() => openSettings("providers")}>Manage subscriptions on your private server</button>
+      )}
       <ul className="setting-card" aria-label="AI accounts">
         {clis.map((cli) => <CliEntry cli={cli} overview={overview} isStale={isStale} inUse={inUse} onUse={use} onTry={(model) => chooseModel(model, null)} checking={checking} key={cli.provider} />)}
         {setsUpOllama && <LocalAi isReady={Boolean(ollama)} inUse={inUse === "ollama"} onUse={(model) => answerWith({ provider: "ollama", ...(model && { model }) })} />}
@@ -171,7 +174,7 @@ interface Notice {
   readonly detail?: string;
 }
 
-function noticeOf(setup: Setup, botName: string): Notice {
+function noticeOf(setup: Setup, botName: string, subscriptions: boolean): Notice {
   if (build.simulated) return { tone: "quiet", title: "Browser preview", text: "This preview simulates the answers. No model is connected." };
   switch (setup.state) {
     case "starting":
@@ -190,6 +193,7 @@ function noticeOf(setup: Setup, botName: string): Notice {
     case "unconfirmed":
       return { tone: "quiet", title: "This account is not confirmed", text: `${setup.reason} You can start chatting to try it, or connect another account.` };
     case "needed":
+      if (subscriptions) return { tone: "quiet", title: "Connect an AI account", text: "Connect a subscription on your server in Settings or add an API key." };
       return setup.signIn
         ? { tone: "quiet", title: "One step left", text: `${setup.signIn} is installed on this computer. Sign in to use it.` }
         : { tone: "quiet", title: "Connect an AI account", text: isHome ? "Your Bots answer through it. Add an API key." : "Your Bots answer through it. Use a Claude, ChatGPT or Grok subscription you already have, or an API key." };
@@ -205,7 +209,7 @@ const CheckAgain = ({ look, checking }: { look: "pill is-quiet" | "link-button";
 );
 
 function Status({ setup, botName, checking, overview }: { setup: Setup; botName: string; checking: boolean; overview: Overview | null }) {
-  const { tone, title, text, detail } = noticeOf(setup, botName);
+  const { tone, title, text, detail } = noticeOf(setup, botName, !!overview?.privateHomeCli);
   return (
     <div className="onboarding-status" data-tone={tone} data-setup={setup.state}>
       <div role="status">

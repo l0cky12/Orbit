@@ -103,6 +103,7 @@ export interface AccessNeeded {
 }
 
 export interface Overview {
+  privateHomeCli?: boolean;
   readonly accounts?: readonly ProviderAccount[];
   /** The providers that can take a message. Missing when an older agentd answers. */
   readonly connected?: readonly string[];

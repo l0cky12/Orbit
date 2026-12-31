@@ -198,6 +198,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const db = openDatabase(join(config.home, 'agentd.sqlite'));
   releases.push(() => void db.close());
   const owner = bindAccount(config.home, db, override.managedAccountId);
+  const privateHomeCli = !!owner && process.env.ORBIT_PRIVATE_HOME_CLI === '1';
   const accountId = override.managedAccountId ?? owner?.account.id;
   const words = new CallWords(db, join(config.home, 'call-words.sqlite'));
   const log = new EventLog(db, secrets, words);
@@ -390,7 +391,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const index = decisionIndex(db, secrets);
   const cards = pendingCards({ index, drafts: draftCards, log, secrets });
   const voiceCalls = new VoiceCalls({ db, log, words, engine, secrets, logger, hasWorker: (sessionId) => team.hasWorker(sessionId), ...override.calls });
-  const server = createApi({ tasks, placeOf: (id) => moved?.placeOf(id) ?? null, home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage, usageLimits, skills, availableSkills, pulledSkills, skillAccess, library: new Library(workspace), attachments, browser, chrome, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, config.home, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms, moved ?? undefined), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
+  const server = createApi({ tasks, placeOf: (id) => moved?.placeOf(id) ?? null, home: !!accountId, privateHomeCli, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage, usageLimits, skills, availableSkills, pulledSkills, skillAccess, library: new Library(workspace), attachments, browser, chrome, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, config.home, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms, moved ?? undefined), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
   const dispatch = followUps.connect({ engine, log, ready, logger, active: () => !moves.frozen });
   releases.push(dispatch.close);
@@ -418,7 +419,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   // An open keyring answers at once, so the first requests find the keys. A locked one must not hold back the start.
   await Promise.race([opensKeys, sleep(KEYS_WAIT_MS, undefined, { ref: false })]);
   const url = await listen(server, config.port);
-  const gateway = await startHomeGateway(owner, { url, token }, logger);
+  const gateway = await startHomeGateway(owner, { url, token }, logger, privateHomeCli);
   let started = false;
   const resume = () => {
     if (!started) {

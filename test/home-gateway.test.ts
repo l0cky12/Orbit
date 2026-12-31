@@ -1,9 +1,10 @@
 import { createHmac, randomUUID } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { it, vi } from 'vitest';
+import { installStubs } from './stubs.js';
 import { initHome, loadAccount } from '../src/home/account.js';
 import { forwardHome, startHomeGateway } from '../src/home/gateway.js';
 import { listen } from '../src/http.js';
@@ -31,7 +32,8 @@ async function start(home: Home, daemon: { url: string; token: string }) {
 
 it.for(process.platform === 'linux' ? ['local', 'managed'] : ['local'])('allows API accounts but no local model or CLI setup through the gateway (%s)', async (mode, { expect }) => {
   // A managed box runs only on Linux, because its commands use a Unix socket. The gateway rules are the same everywhere.
-  const { api } = await startInProcess(makeHome(), undefined, mode === 'managed' ? { managedAccountId: randomUUID() } : {});
+  vi.stubEnv('ORBIT_PRIVATE_HOME_CLI', '1');
+  const { api } = await startInProcess(makeHome(), undefined, mode === 'managed' ? { managedAccountId: randomUUID() } : {}).finally(() => vi.unstubAllEnvs());
   const server = createServer((incoming, outgoing) => {
     void forwardHome(api, incoming, outgoing, true).catch(() => outgoing.destroy());
   });
@@ -40,6 +42,7 @@ it.for(process.platform === 'linux' ? ['local', 'managed'] : ['local'])('allows 
   const add = (provider: string) => fetch(`${url}/v1/providers/${provider}/accounts`, {
     method: 'POST', body: JSON.stringify({ action: 'add', label: 'Work', value: 'sample-work-api-key' }),
   });
+  expect(await (await fetch(url + '/v1/providers')).json()).not.toHaveProperty('privateHomeCli');
   expect((await add('codex-cli')).status).toBe(404);
   expect((await add('ollama')).status).toBe(404);
   const response = await add('openai');
@@ -285,5 +288,47 @@ it('checks raw paths and methods before forwarding, streams imports and refuses 
   expect(imported.headers.has('set-cookie')).toBe(false);
   for (const [method, path] of [['GET', '/v1/home/revision'], ['GET', '/v1/home/profile'], ['PUT', '/v1/home/profile'], ['POST', '/v1/home/cancel'], ['GET', '/v1/agents']] as const) {
     expect((await call(url, token, path, method)).status).toBe(200);
+  }
+});
+
+it('offers isolated CLI accounts only on an opted-in private Home', async ({ expect }) => {
+  const home = makeHome();
+  await initHome(home.path, email, password, 0);
+  const stubs = installStubs(home, { claude: { signedIn: false } });
+  vi.stubEnv('ORBIT_PRIVATE_HOME_CLI', '1');
+  const { daemon } = await startInProcess(home, undefined, { cliFolders: [stubs.directory] }).finally(() => vi.unstubAllEnvs());
+  const url = daemon.homeUrl!;
+  const { token } = await signIn(url);
+  const root = '/v1/providers';
+  const route = root + '/codex-cli/accounts';
+  const change = (body: unknown) => fetch(url + route, { method: 'POST', headers: auth(token), body: JSON.stringify(body) });
+  expect((await fetch(url + route, { method: 'POST' })).status).toBe(401);
+  const read = async (session: string) => (await call(url, session, root)).json() as Promise<{ cli: unknown[]; accounts: unknown[] }>;
+  const overview = await read(token);
+  expect(overview).toMatchObject({ privateHomeCli: true });
+  expect((await change({ action: 'login', id: 'primary', method: 'device' })).status).toBe(400);
+  expect((await change({ action: 'add', label: 'Test', method: 'browser' })).status).toBe(403);
+  expect(overview.cli).toContainEqual(expect.objectContaining({ provider: 'claude-cli', methods: ['browser'], install: null }));
+  const claude = async (body: unknown) => {
+    const response = await fetch(url + root + '/claude-cli/accounts', { method: 'POST', headers: auth(token), body: JSON.stringify(body) });
+    expect(response.status).toBe(200);
+    return response.json() as Promise<{ id: string; login: { state: string; url?: string } }>;
+  };
+  const { id } = await claude({ action: 'add', label: 'Work', method: 'browser' });
+  const status = async () => (await claude({ action: 'status', id })).login;
+  await until('a sign-in link', async () => !!(await status()).url);
+  await claude({ action: 'submit', id, code: 'good-code#stub' });
+  await until('signed in', async () => (await status()).state === 'completed');
+  const second = await signIn(url);
+  const shared = await read(second.token);
+  expect(shared.accounts).toContainEqual(expect.objectContaining({ id, isDefault: true }));
+  if (process.platform !== 'win32') {
+    renameSync(join(stubs.directory, 'claude'), join(stubs.directory, 'disabled'));
+    expect((await read(token)).cli).toContainEqual(expect.objectContaining({ provider: 'claude-cli', methods: [], install: null }));
+  }
+  await claude({ action: 'remove', id });
+  expect((await read(second.token)).accounts).not.toContainEqual(expect.objectContaining({ id }));
+  for (const path of ['codex-cli/install', 'codex-cli/login', 'opencode-cli/accounts', 'codex-cli/accounts?x=1']) {
+    expect((await call(url, token, root + '/' + path, 'POST')).status).toBe(404);
   }
 });

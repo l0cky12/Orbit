@@ -141,6 +141,7 @@ export type ApiDeps = {
   /** The cloud computer that a chat runs on. */
   placeOf: (sessionId: string) => { box: string } | null;
   home: boolean;
+  privateHomeCli?: boolean;
   cloud: OrbitCloud;
   engine: Engine;
   providers: Providers;
@@ -311,7 +312,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, usageLimits, skills, availableSkills, pulledSkills, skillAccess, library, attachments, browser, chrome, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
+function routes({ tasks, placeOf, home, privateHomeCli, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, usageLimits, skills, availableSkills, pulledSkills, skillAccess, library, attachments, browser, chrome, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -324,6 +325,12 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
   const VoicePreflight = z.strictObject({ selection, voiceCall: VoiceCall });
   const CleanUp = CleanupRequest.extend({ selection, voiceCall: VoiceCall.optional() });
   const PrepareCleanUp = CleanupPreparation.extend({ selection });
+  // Device codes work across machines. Claude accepts a code pasted back from the browser.
+  const remoteMethod = (provider: string) => {
+    if (!privateHomeCli) return null;
+    if (provider === 'claude-cli') return 'browser';
+    return provider === 'codex-cli' || provider === 'grok-cli' ? 'device' : null;
+  };
   const cliTool = (request: Request) => {
     const tool = findCliTool(param(request, 'provider'));
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
@@ -569,13 +576,29 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       },
     ],
     ['DELETE', '/v1/tools/:name/rule', (request) => ok({ removed: policy.set(ToolName.parse(param(request, 'name')), null) })],
-    ['GET', '/v1/providers', async ({ url }) => ok(await providers.overview({ configuredOnly: url.searchParams.get('configured') === '1' }))],
+    ['GET', '/v1/providers', async ({ url }) => {
+      const overview = await providers.overview({ configuredOnly: url.searchParams.get('configured') === '1' });
+      if (!privateHomeCli) return ok(overview);
+      const cli = overview.cli.flatMap((item) => {
+        const method = remoteMethod(item.provider);
+        if (!method) return [];
+        const available = item.path && !item.problem && item.methods.includes(method);
+        if (!available && !overview.accounts.some((account) => account.provider === item.provider)) return [];
+        return [{ ...item, methods: available ? [method] : [], install: null, login: null }];
+      });
+      return ok({ ...overview, cli, privateHomeCli: true });
+    }],
     [
       'POST', '/v1/providers/:provider/accounts',
       async (request) => {
         const provider = param(request, 'provider');
-        if (home && findCliTool(provider)) throw new HttpError(404, 'CLI sign-in is unavailable in Home.');
-        return ok(await orRefuse(providers.changeAccount(provider, await request.body(AccountAction))));
+        const remote = home && findCliTool(provider);
+        if (remote && !remoteMethod(provider)) throw new HttpError(404, 'CLI sign-in is unavailable in Home.');
+        const action = await request.body(AccountAction);
+        if (remote && 'method' in action && action.method !== remoteMethod(provider)) {
+          throw new HttpError(403, 'Choose a sign-in method supported by this server.');
+        }
+        return ok(await orRefuse(providers.changeAccount(provider, action)));
       },
     ],
     ['PUT', '/v1/providers/:provider/key', async (request) => changeKey(request, (await request.body(SaveKey)).value)],
