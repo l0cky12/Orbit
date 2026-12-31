@@ -5,13 +5,14 @@ import { describe, it } from 'vitest';
 import type { KeyStatus } from '../src/api-keys.js';
 import type { ApiClient } from '../src/client.js';
 import { loadConfig } from '../src/config.js';
+import { HOSTED, HOSTED_KINDS } from '../src/hosted-providers.js';
 import type { SessionView } from '../src/engine.js';
 import type { Selection } from '../src/selection.js';
 import { allowOtherReaders, call, expectPrivateFile, makeHome, Session, spawnDaemon, type DaemonProcess, type Home } from './helpers.js';
 import { installStubs } from './stubs.js';
 import { callPart, candidate, claude, delta, sse, startServer, type Responder } from './model-server.js';
 
-type ProviderView = Selection & { key: KeyStatus | null; problem: string | null };
+type ProviderView = Selection & { name?: string; brand?: string; key: KeyStatus | null; problem: string | null };
 
 const FIRST = 'dummy-first-key-0123456789';
 const SECOND = 'dummy-second-key-9876543210';
@@ -229,7 +230,14 @@ describe.concurrent('provider for each turn', () => {
     const badKey = 'the API key of gemini in GEMINI_API_KEY must have only characters that an HTTP header can carry';
     const noServer = 'openai-compatible has no server: set baseURL for it in config.json and restart the daemon';
     const noList = { models: [], modelsProblem: null };
-    expect(await list(daemon.api)).toEqual([
+    const listed = await list(daemon.api);
+    const newcomers = HOSTED_KINDS.filter((kind) => !['openai', 'xai', 'openrouter'].includes(kind));
+    for (const kind of newcomers) {
+      const { name, brand, provider, ...rest } = listed.find((each) => each.provider === kind)!;
+      expect({ name, provider, rest }).toEqual({ name: HOSTED[kind].name, provider: kind, rest: { key: missing(HOSTED[kind].keyName), problem: noKey(kind, HOSTED[kind].keyName), ...noList } });
+      expect(brand).toBeTruthy();
+    }
+    expect(listed.filter(({ provider }) => !newcomers.includes(provider as never)).map(({ name: _, brand: _brand, ...each }) => each)).toEqual([
       { provider: 'anthropic', model: 'claude-opus-5-6', effort: 'medium', key: missing('ANTHROPIC_API_KEY'), problem: null, ...noList },
       { provider: 'openai', key: missing('OPENAI_API_KEY'), problem: noKey('openai', 'OPENAI_API_KEY'), ...noList },
       { provider: 'xai', key: inFile('XAI_API_KEY'), problem: null, ...noList },

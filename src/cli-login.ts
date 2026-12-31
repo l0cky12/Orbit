@@ -21,10 +21,13 @@ const LOGIN_TIMEOUT_MS = 15 * 60_000;
 const OUTPUT_LIMIT = 65_536;
 const DEVICE_CODE = /(?:^|\bcode:)\s*([A-Z0-9]{4,}-[A-Z0-9]{4,})\s*$/m;
 
-function signInUrl(output: string, domains: string[]): string | null {
+/** Without `domains`, any https page counts. */
+export function signInUrl(output: string, domains?: string[]): string | null {
   const urls = output.match(/https:\/\/\S+(?=\s)/g) ?? [];
-  return urls.find((url) => URL.canParse(url) && domains.some((domain) => `.${new URL(url).hostname}`.endsWith(`.${domain}`))) ?? null;
+  return urls.find((url) => URL.canParse(url) && (domains?.some((domain) => `.${new URL(url).hostname}`.endsWith(`.${domain}`)) ?? true)) ?? null;
 }
+
+export const deviceCode = (output: string): string | null => DEVICE_CODE.exec(output)?.[1] ?? null;
 
 function ending({ outcome }: CommandResult, cancelled: boolean): Pick<LoginView, 'state' | 'error'> {
   if (outcome.kind === 'exited' && outcome.code === 0) return { state: 'completed', error: null };
@@ -110,7 +113,7 @@ export class CliLogins {
       login.output += chunk.toString();
       const output = stripVTControlCharacters(login.output);
       login.view.url = signInUrl(output, tool.login.domains);
-      if (login.view.method === 'device') login.view.code = DEVICE_CODE.exec(output)?.[1] ?? null;
+      if (login.view.method === 'device') login.view.code = deviceCode(output);
     };
     const feed = (input: Writable) => {
       login.input = input;

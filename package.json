@@ -87,6 +87,7 @@
           "tools/visual/*.mjs",
           "scripts/*.mjs",
           "scripts/verify/slack-daemon.mjs",
+          "scripts/{acp-agents,hosted-providers}/{check,update}.mjs",
           "scripts/model-defaults/{evaluate,summary,assistant-server}.mjs",
           "scripts/lint/*.test.mjs"
         ],

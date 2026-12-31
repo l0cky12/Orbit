@@ -1,5 +1,7 @@
 import { hash } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
+import { AcpAgents, type AgentView } from './acp/agents.js';
+import { isAgentKind } from './acp/catalog.js';
 import { AnthropicProvider, hasAnthropicProfile } from './anthropic.js';
 import { noKey, savedKeyName, type ApiKeys, type FoundKey, type KeyStatus } from './api-keys.js';
 import { ApiModels, NOT_READ, type ModelList } from './api-models.js';
@@ -12,6 +14,7 @@ import { codexCli } from './codex-cli.js';
 import { isStockProvider, type ProviderConfig } from './config.js';
 import type { AccessNeeded } from './events.js';
 import { FakeProvider } from './fake.js';
+import { labelOf } from './hosted-providers.js';
 import { GeminiProvider } from './gemini.js';
 import { grokCli } from './grok-cli.js';
 import { LocalAi } from './local-ai/setup.js';
@@ -27,13 +30,15 @@ import { OfflineRouteRefused, type VoiceCall } from './voice/call-mode.js';
 import { offlineOllama } from './voice/offline-model.js';
 
 export type ApiProviderConfig = Exclude<ProviderConfig, { kind: CliKind | 'fake' }>;
-type ApiProviderView = Selection & ModelList & { key: KeyStatus | null; problem: string | null };
+type ApiProviderView = Selection & ModelList & { name: string; brand: string;  key: KeyStatus | null; problem: string | null };
 type CliView = CliStatus & { worksSignedOut: boolean; methods: LoginMethod[]; login: LoginView | null; install: { command: string; run: InstallView | null } };
 type AccountView = { provider: string; id: string; label: string; isDefault: boolean; isNew: boolean; login: LoginView | null; key: KeyStatus | null };
 type Overview = {
   configured: Selection & { isStock: boolean };
   api: ApiProviderView[];
   cli: CliView[];
+  /** Apart from `cli`, because an older app refuses a program that it does not know. */
+  agents: AgentView[];
   /** One with `isNew` is still signing in for the first time, so it does not count yet. */
   accounts: AccountView[];
   /** The providers that can take a message: they have an account or need none. */
@@ -86,6 +91,7 @@ function withChoice(config: ProviderConfig, { model, effort }: Selection): Provi
 export class Providers {
   readonly logins: CliLogins;
   readonly installs: CliInstalls;
+  readonly agents: AcpAgents;
   readonly localAi: LocalAi;
   readonly selection;
   /** The provider of a turn that chose none. */
@@ -104,9 +110,10 @@ export class Providers {
   constructor(config: ProviderConfig, configs: ProviderConfig[], keys: ApiKeys, runner: CliRunner, accounts: ProviderAccounts, home: string, override?: Provider) {
     this.logins = new CliLogins(runner);
     this.installs = new CliInstalls(runner, home);
+    this.agents = new AcpAgents(home, runner, accounts);
     const ollama = configs.find((each) => each.kind === 'ollama');
     this.localAi = new LocalAi(home, ollama?.baseURL ?? OLLAMA_URL, (name) => runner.find(name), () => this.keysChanged());
-    this.selection = selectionSchema(configs.map(({ kind }) => kind));
+    this.selection = selectionSchema((kind) => configs.some((each) => each.kind === kind) || this.agents.has(kind));
     this.configured = config.kind;
     this.#config = config;
     this.#configs = configs;
@@ -166,9 +173,11 @@ export class Providers {
   }
 
   resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider {
+    const isAgent = selection !== null && isAgentKind(selection.provider);
+    if (isAgent && voiceCall !== 'offline') return this.agents.provider(selection.provider, selection.account, selection.model);
     if (voiceCall === 'offline') {
-      const config = selection ? this.#selected(selection) : this.#config;
-      if (config.kind !== 'ollama') throw new OfflineRouteRefused('Offline calls need an installed Ollama model. Choose Ollama for this Bot or switch to a standard call.');
+      const config = selection && !isAgent ? this.#selected(selection) : this.#config;
+      if (isAgent || config.kind !== 'ollama') throw new OfflineRouteRefused('Offline calls need an installed Ollama model. Choose Ollama for this Bot or switch to a standard call.');
       const key = this.#key(config, selection?.account);
       if (config.apiKeyName !== undefined && !key) throw new OfflineRouteRefused(noKey(config.kind, config.apiKeyName).message);
       return offlineOllama(config, key);
@@ -276,7 +285,7 @@ export class Providers {
     const wanted = this.#configs.filter((config) => isWanted(config.kind) && !(config.kind === 'openai-compatible' && !config.baseURL));
     const primaries = new Map<string, boolean>();
     const settled = async (config: ProviderConfig) => void primaries.set(config.kind, await this.#settle(config));
-    const [api, cli] = await Promise.all([
+    const [api, cli, agents] = await Promise.all([
       inTurns(this.#configs.filter(isApiProvider).filter(({ kind }) => isWanted(kind)), async (config) => {
         await settled(config);
         return this.#view(config);
@@ -285,6 +294,7 @@ export class Providers {
         await settled(config);
         return this.#viewCli(CLI_TOOLS[config.kind as CliKind]);
       }),
+      configuredOnly ? [] : this.agents.views(),
     ]);
     const accounts = wanted.flatMap((config) => {
       const tool = findCliTool(config.kind);
@@ -294,6 +304,7 @@ export class Providers {
         key: isApiProvider(config) && account.id === PRIMARY ? this.#keys.status(config) : null,
       }));
     });
+    const agentAccounts = agents.flatMap(({ provider }) => this.#accounts.list(provider, null).map((account) => ({ ...account, login: this.agents.loginOf(account.id), key: null })));
     const answersWithoutAccount = (config: ProviderConfig) => {
       if (config.kind === 'fake') return config === this.#config;
       if (!isApiProvider(config)) return cli.some(({ provider, worksSignedOut, models }) => provider === config.kind && worksSignedOut && models.length > 0);
@@ -303,8 +314,10 @@ export class Providers {
       configured: { ...selectionOf(this.#config), isStock: isStockProvider(this.#config) },
       api,
       cli,
-      accounts,
-      connected: wanted.filter((config) => accounts.some(({ provider, isNew }) => provider === config.kind && !isNew) || answersWithoutAccount(config)).map(({ kind }) => kind),
+      agents,
+      accounts: [...accounts, ...agentAccounts],
+      connected: [...wanted.filter((config) => accounts.some(({ provider, isNew }) => provider === config.kind && !isNew) || answersWithoutAccount(config)).map(({ kind }) => kind),
+        ...agents.filter(({ provider, path, models, worksSignedOut }) => path && ((worksSignedOut && models.length > 0) || agentAccounts.some((account) => account.provider === provider && !account.isNew))).map(({ provider }) => provider)],
       setAside: wanted.filter(({ kind }) => primaries.get(kind) && this.#accounts.isSetAside(kind)).map(({ kind }) => kind),
     };
   }
@@ -322,6 +335,7 @@ export class Providers {
   }
 
   async changeAccount(provider: string, input: AccountAction) {
+    if (isAgentKind(provider)) return this.agents.change(provider, input);
     const cli = findCliTool(provider);
     const api = this.findApiProvider(provider);
     if (!cli && (!api || (api.kind === 'openai-compatible' && !api.baseURL))) throw new Error('Set up this provider first.');
@@ -439,7 +453,7 @@ export class Providers {
     const isUnused = !named && this.#accounts.isSetAside(config.kind);
     const key: KeyStatus | null = isUnused ? { name: savedKeyName(config) ?? '', configured: false, source: null, shadowedBy: null } : named ? { name: named.name, configured: true, source: named.source, shadowedBy: null } : this.#keys.status(config);
     const canAsk = problem === null && key?.configured !== false;
-    return { ...selectionOf(config), key, problem, ...(canAsk ? await this.#models.list(config, this.#key(config)) : NOT_READ) };
+    return { ...selectionOf(config), ...labelOf(config.kind), key, problem, ...(canAsk ? await this.#models.list(config, this.#key(config)) : NOT_READ) };
   }
 
   #key(config: ApiProviderConfig, account?: string) {

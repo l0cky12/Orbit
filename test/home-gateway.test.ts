@@ -6,6 +6,7 @@ import { text } from 'node:stream/consumers';
 import { it, vi } from 'vitest';
 import { installStubs } from './stubs.js';
 import { initHome, loadAccount } from '../src/home/account.js';
+import { HOSTED } from '../src/hosted-providers.js';
 import { forwardHome, startHomeGateway } from '../src/home/gateway.js';
 import { listen } from '../src/http.js';
 import { call as toolCall, expectPrivateFile, makeHome, onFileFinished, Session, startInProcess, until, type Home } from './helpers.js';
@@ -320,6 +321,24 @@ it('checks raw paths and methods before forwarding, streams imports and refuses 
   }
 });
 
+it('saves an API key for every key provider on an opted-in private Home', async ({ expect }) => {
+  const home = makeHome();
+  await initHome(home.path, email, password, 0);
+  vi.stubEnv('ORBIT_PRIVATE_HOME_CLI', '1');
+  const { daemon } = await startInProcess(home).finally(() => vi.unstubAllEnvs());
+  const url = daemon.homeUrl!;
+  const { token } = await signIn(url);
+  const add = (provider: string) => fetch(`${url}/v1/providers/${provider}/accounts`, {
+    method: 'POST', headers: auth(token), body: JSON.stringify({ action: 'add', value: 'sample-work-api-key' }),
+  });
+  for (const provider of ['openrouter', 'gemini', 'openai', 'anthropic', 'xai', ...Object.keys(HOSTED)]) {
+    expect((await add(provider)).status, provider).toBe(200);
+  }
+  const { accounts } = await (await call(url, token, '/v1/providers?configured=0')).json() as { accounts: { provider: string; label: string }[] };
+  expect(accounts).toContainEqual(expect.objectContaining({ provider: 'openrouter', label: 'API key' }));
+  expect((await add('ollama')).status).toBe(404);
+});
+
 it('offers isolated CLI accounts only on an opted-in private Home', async ({ expect }) => {
   const home = makeHome();
   await initHome(home.path, email, password, 0);
@@ -357,7 +376,7 @@ it('offers isolated CLI accounts only on an opted-in private Home', async ({ exp
   }
   await claude({ action: 'remove', id });
   expect((await read(second.token)).accounts).not.toContainEqual(expect.objectContaining({ id }));
-  for (const path of ['codex-cli/install', 'codex-cli/login', 'opencode-cli/accounts', 'codex-cli/accounts?x=1']) {
+  for (const path of ['codex-cli/install', 'codex-cli/login', 'ollama/accounts', 'agents', 'codex-cli/accounts?x=1']) {
     expect((await call(url, token, root + '/' + path, 'POST')).status).toBe(404);
   }
 });

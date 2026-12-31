@@ -17,9 +17,10 @@ import {
   type ToolSpec,
   type UserBlock,
 } from './provider.js';
+import { hostedOf, type HostedKind } from './hosted-providers.js';
 import { QWEN_EDIT, QWEN_EXAMPLES } from './voice/qwen-cleanup.js';
 
-type Options = { kind: 'openai' | 'xai' | 'openrouter' | 'ollama' | 'openai-compatible'; model: string; baseURL: string; effort?: string | undefined; direct?: true };
+type Options = { kind: HostedKind | 'ollama' | 'openai-compatible'; model: string; baseURL: string; effort?: string | undefined; direct?: true };
 
 const ReasoningDetail = z.looseObject({ type: z.string(), index: z.number().nullish(), text: z.string().nullish(), summary: z.string().nullish() });
 type ReasoningDetail = z.infer<typeof ReasoningDetail>;
@@ -185,7 +186,7 @@ export class OpenAICompatibleProvider implements Provider {
         temperature: 0,
         response_format: { type: 'json_schema', json_schema: { name: 'action', schema: outputSchema } },
       }),
-      stream_options: { include_usage: true },
+      ...(!hostedOf(this.#options.kind)?.hasNoStreamOptions && { stream_options: { include_usage: true } }),
       ...(quickEdit && { temperature: 0, reasoning_effort: 'none' }),
       ...(effort !== undefined && { reasoning_effort: effort }),
       ...(offered.length > 0 && { tools: offered.map(toolToWire), ...(!allowTools && { tool_choice: 'none' }) }),

@@ -135,6 +135,14 @@ async function send(request: ApiRequest, init: { method: string; body?: string }
   throw failureFrom(new URL(url).host, key, response.status, Failure.safeParse(parseJson(text)).data?.error.message, response.headers.get('retry-after'));
 }
 
+/** For a request whose answer does not matter, only whether the service lets it in. */
+export async function postForStatus({ url, key, authorize, signal, body }: JsonPost): Promise<number> {
+  const headers = { 'content-type': 'application/json', ...(key && authorize(key.value)) };
+  const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal, redirect: 'manual' });
+  await response.body?.cancel();
+  return response.status;
+}
+
 export const malformed = (host: string) => new Error(`${host} sent a malformed reply`);
 
 export async function getJson<T>(request: ApiRequest, schema: z.ZodType<T>, requestFetch?: typeof fetch): Promise<T> {

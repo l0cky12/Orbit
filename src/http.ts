@@ -45,6 +45,7 @@ import { Observation, propose } from './computer-use.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
 import { AppChange, Permissions } from './permissions.js';
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
+import { NewAgent } from './acp/catalog.js';
 import { AccountAction } from './provider-accounts.js';
 import { SetUpLocalAi, type LocalAiRefusal } from './local-ai/setup.js';
 import { findCliTool, type Providers } from './providers.js';
@@ -142,6 +143,8 @@ export type ApiDeps = {
   /** The cloud computer that a chat runs on. */
   placeOf: (sessionId: string) => { box: string } | null;
   home: boolean;
+  /** A Home on the user's own server, whose owner decides with `privateHomeCli` whether other devices may change its accounts. */
+  isPrivateHome?: boolean;
   privateHomeCli?: boolean;
   cloud: OrbitCloud;
   engine: Engine;
@@ -313,7 +316,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ tasks, placeOf, home, privateHomeCli, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, usageLimits, skills, availableSkills, pulledSkills, skillAccess, library, attachments, browser, chrome, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
+function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, usageLimits, skills, availableSkills, pulledSkills, skillAccess, library, attachments, browser, chrome, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -326,16 +329,20 @@ function routes({ tasks, placeOf, home, privateHomeCli, cloud, engine, providers
   const VoicePreflight = z.strictObject({ selection, voiceCall: VoiceCall });
   const CleanUp = CleanupRequest.extend({ selection, voiceCall: VoiceCall.optional() });
   const PrepareCleanUp = CleanupPreparation.extend({ selection });
-  // Device codes work across machines. Claude accepts a code pasted back from the browser.
+  // A device code works across machines, and so does a code that the user pastes back from the browser.
   const remoteMethod = (provider: string) => {
-    if (!privateHomeCli) return null;
-    if (provider === 'claude-cli') return 'browser';
-    return provider === 'codex-cli' || provider === 'grok-cli' ? 'device' : null;
+    const login = privateHomeCli && findCliTool(provider)?.login;
+    if (!login) return null;
+    return login.args.device ? 'device' : login.acceptsCode ? 'browser' : null;
   };
   const cliTool = (request: Request) => {
     const tool = findCliTool(param(request, 'provider'));
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
     return tool;
+  };
+  const agentKind = (request: Request) => {
+    const kind = param(request, 'provider');
+    return providers.agents.has(kind) ? kind : null;
   };
   const cloudOf = (request: Request) => knownParam(request, 'cloud', CloudId, 'Skydocked does not know this cloud');
   const connectorProgram = (request: Request) => knownParam(request, 'program', CliProgram, 'connectors do not use this program');
@@ -579,7 +586,7 @@ function routes({ tasks, placeOf, home, privateHomeCli, cloud, engine, providers
     ['DELETE', '/v1/tools/:name/rule', (request) => ok({ removed: policy.set(ToolName.parse(param(request, 'name')), null) })],
     ['GET', '/v1/providers', async ({ url }) => {
       const overview = await providers.overview({ configuredOnly: url.searchParams.get('configured') === '1' });
-      if (!privateHomeCli) return ok(overview);
+      if (!privateHomeCli) return ok(isPrivateHome ? { ...overview, privateHomeCli } : overview);
       const cli = overview.cli.flatMap((item) => {
         const method = remoteMethod(item.provider);
         if (!method) return [];
@@ -587,7 +594,8 @@ function routes({ tasks, placeOf, home, privateHomeCli, cloud, engine, providers
         if (!available && !overview.accounts.some((account) => account.provider === item.provider)) return [];
         return [{ ...item, methods: available ? [method] : [], install: null, login: null }];
       });
-      return ok({ ...overview, cli, privateHomeCli: true });
+      const agents = !isPrivateHome ? [] : overview.agents.map((agent) => ({ ...agent, methods: agent.methods.filter((method) => method === 'device') }));
+      return ok({ ...overview, cli, agents, privateHomeCli: true });
     }],
     [
       'POST', '/v1/providers/:provider/accounts',
@@ -595,11 +603,30 @@ function routes({ tasks, placeOf, home, privateHomeCli, cloud, engine, providers
         const provider = param(request, 'provider');
         const remote = home && findCliTool(provider);
         if (remote && !remoteMethod(provider)) throw new HttpError(404, 'CLI sign-in is unavailable in Home.');
+        const isAgent = providers.agents.has(provider);
+        if (home && isAgent && !(isPrivateHome && privateHomeCli)) throw new HttpError(404, 'Coding agents are unavailable in this Home.');
         const action = await request.body(AccountAction);
+        if (home && isAgent && 'method' in action && action.method && action.method !== 'device') throw new HttpError(403, 'This sign-in only works on the computer that runs the agent. Use an API key.');
         if (remote && 'method' in action && action.method !== remoteMethod(provider)) {
           throw new HttpError(403, 'Choose a sign-in method supported by this server.');
         }
         return ok(await orRefuse(providers.changeAccount(provider, action)));
+      },
+    ],
+    [
+      'POST', '/v1/providers/agents',
+      async (request) => {
+        const input = await request.body(NewAgent);
+        return ok({ provider: await orRefuse(Promise.resolve().then(() => providers.agents.add(input))) }, 201);
+      },
+    ],
+    [
+      'DELETE', '/v1/providers/agents/:provider',
+      async (request) => {
+        const agent = agentKind(request);
+        if (!agent) throw new HttpError(404, 'there is no such agent');
+        await orRefuse(providers.agents.removeCustom(agent));
+        return ok({ removed: true });
       },
     ],
     ['PUT', '/v1/providers/:provider/key', async (request) => changeKey(request, (await request.body(SaveKey)).value)],
@@ -654,12 +681,13 @@ function routes({ tasks, placeOf, home, privateHomeCli, cloud, engine, providers
         return ok(run);
       },
     ],
-    ['GET', '/v1/providers/:provider/install', (request) => ok(installs.view(cliTool(request)))],
+    ['GET', '/v1/providers/:provider/install', (request) => ok(agentKind(request) ? providers.agents.installOf(param(request, 'provider')) : installs.view(cliTool(request)))],
     [
       'POST',
       '/v1/providers/:provider/install',
       (request) => {
-        const install = installs.start(cliTool(request));
+        const agent = agentKind(request);
+        const install = agent ? providers.agents.install(agent) : installs.start(cliTool(request));
         if (typeof install === 'string') throw new HttpError(...INSTALL_REFUSALS[install]);
         return ok(install, 202);
       },
@@ -668,7 +696,8 @@ function routes({ tasks, placeOf, home, privateHomeCli, cloud, engine, providers
       'POST',
       '/v1/providers/:provider/install/cancel',
       async (request) => {
-        const install = await installs.cancel(cliTool(request));
+        const agent = agentKind(request);
+        const install = agent ? await providers.agents.cancelInstall(agent) : await installs.cancel(cliTool(request));
         if (!install) throw new HttpError(409, 'no installation of this provider is running');
         return ok(install);
       },
