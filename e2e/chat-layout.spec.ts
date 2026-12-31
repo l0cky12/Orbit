@@ -290,11 +290,16 @@ test("jumping to latest keeps the last reply above a growing draft", async ({ pa
   expect(bottom).toBeLessThanOrEqual(await draft.evaluate((el) => el.getBoundingClientRect().top));
 });
 
-test("the message field draws the only focus ring in the composer", async ({ page }) => {
+test("the message field shows its focus with a stronger border and no focus ring", async ({ page }) => {
   await openApp(page);
-  await page.locator("#composer-input").focus();
-  await expect(page.locator("#composer-input")).toHaveCSS("outline-style", "solid");
-  await expect(page.locator("#composer")).toHaveCSS("outline-style", "none");
+  const composer = page.locator("#composer");
+  const field = page.locator("#composer-input");
+  await field.blur();
+  const resting = await composer.evaluate((el) => getComputedStyle(el).borderColor);
+  await field.focus();
+  await expect(composer).not.toHaveCSS("border-color", resting);
+  await expect(composer).toHaveCSS("outline-style", "none");
+  await expect(field).toHaveCSS("outline-style", "none");
 });
 
 test("Ctrl+F closes the details drawer and puts the focus in find", async ({ page }) => {
