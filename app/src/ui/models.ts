@@ -101,7 +101,7 @@ function openSignIns({ cli }: Overview) {
     if (login?.state === "pending" && login.url) {
       opening.delete(provider);
       if (isNative) window.open(login.url, "_blank", "noopener,noreferrer");
-    } else if ([login?.state, install?.run?.state].some((state) => state === "failed" || state === "cancelled" || state === "timed_out")) opening.delete(provider);
+    } else if (login?.state === "completed" || [login?.state, install?.run?.state].some((state) => state === "failed" || state === "cancelled" || state === "timed_out")) opening.delete(provider);
   }
 }
 

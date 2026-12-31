@@ -6,7 +6,7 @@ import { prepareEditor, startEditor, takeEditor } from './claude-editor.js';
 import type { CliRunner } from './cli-runner.js';
 import type { CommandResult } from './process.js';
 import { estimateTokens, newCallId, parseJson, RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider } from './provider.js';
-import { ModelName, nativeEffort, type CliKind, type Effort, type ListedModel, type NativeEffort } from './selection.js';
+import { ModelName, nativeEffort, PlanName, type CliKind, type Effort, type ListedModel, type NativeEffort } from './selection.js';
 import type { ProviderSkills } from './skills/installed-skills.js';
 
 export type LoginMethod = 'browser' | 'device';
@@ -168,8 +168,8 @@ function rememberClaude(runner: CliRunner, tool: CliTool, models: ListedModel[])
 
 // Some programs ask their service for the plan, and the desktop looks at the providers each time its window gets the focus.
 const PLAN_KEPT_MS = 10 * 60_000;
+const NO_PLAN_KEPT_MS = 60_000;
 const NO_PLAN: Plan = { plan: null, usesApiKey: false };
-const PlanName = z.string().trim().regex(/^[\w .+-]{1,60}$/);
 const knownPlans = new WeakMap<CliRunner, Map<string, { plan: Promise<Plan>; until: number }>>();
 
 /** `login` names the last sign-in, because a new one can bring another plan. */
@@ -180,16 +180,19 @@ function planOf(tool: CliTool, runner: CliRunner, query: Query, login: string): 
   const key = JSON.stringify([tool.kind, tool.account, login]);
   const kept = known.get(key);
   if (kept && Date.now() < kept.until) return kept.plan;
-  const plan = tool.plan(query).then(
-    (found) => ({ ...found, plan: PlanName.safeParse(found.plan).data ?? null }),
-    () => NO_PLAN,
-  );
-  known.set(key, { plan, until: Date.now() + PLAN_KEPT_MS });
-  // An answer without a plan can come from a service that was away for a moment.
-  void plan.then((found) => {
-    if (found.plan === null && known.get(key)?.plan === plan) known.delete(key);
+  const entry = {
+    plan: tool.plan(query).then(
+      (found) => ({ ...found, plan: PlanName.safeParse(found.plan).data ?? null }),
+      () => NO_PLAN,
+    ),
+    until: Number.POSITIVE_INFINITY,
+  };
+  known.set(key, entry);
+  // An answer without a plan can come from a service that was away for a moment, so it is asked again sooner.
+  void entry.plan.then(({ plan }) => {
+    entry.until = Date.now() + (plan === null ? NO_PLAN_KEPT_MS : PLAN_KEPT_MS);
   });
-  return plan;
+  return entry.plan;
 }
 
 export async function readStatus(tool: CliTool, runner: CliRunner, login = ''): Promise<CliStatus> {

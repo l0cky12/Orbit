@@ -85,6 +85,11 @@ test("the provider that the user set up answers, and another one that is added l
   assert.equal(pick(signedOut, { setUp: { provider: "claude-cli" } })[0], "codex-cli");
 });
 
+test("a setup without a model picks one that is listed, not the configured one that is missing", () => {
+  const overview = { configured: stock, cli: [], api: [apiOf("anthropic", ["claude-haiku-5-5"])] };
+  assert.deepEqual(pick(overview, { setUp: { provider: "anthropic" } }), ["anthropic", "claude-haiku-5-5", "high"]);
+});
+
 test("the plan of the account wins over the user's answer, and an API key means that no plan pays", () => {
   const planWith = (change, plans) => planOf("codex-cli", overviewOf([cliOf("codex-cli", change)]), plans);
   assert.equal(planWith({ plan: "plus" }, { "codex-cli": "pro" }), "plus");

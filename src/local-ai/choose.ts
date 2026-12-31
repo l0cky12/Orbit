@@ -1,3 +1,4 @@
+import { isCloudModel } from '../local-model.js';
 import { bestGpus, type Computer } from './computer.js';
 
 export type Recommendation = { model: string; vramBytes: number | null; requiredPlan: string | null };
@@ -17,11 +18,9 @@ export const FALLBACK: readonly Recommendation[] = [
   { model: 'qwen3.8:27b', vramBytes: 28 * GB, requiredPlan: null },
 ];
 
-const isCloud = (model: string) => /[:-]cloud$/i.test(model);
-
 /** The local models that this computer can hold, the largest first. Only a graphics card makes one quick enough, which `isSlow` says. */
 export function localModels(recommendations: readonly Recommendation[], computer: Computer): { models: string[]; isSlow: boolean } {
-  const local = recommendations.flatMap(({ model, vramBytes }) => (vramBytes && !isCloud(model) ? [{ model, vramBytes }] : []));
+  const local = recommendations.flatMap(({ model, vramBytes }) => (vramBytes && !isCloudModel(model) ? [{ model, vramBytes }] : []));
   const within = (room: number) => local.filter(({ vramBytes }) => vramBytes <= room).toSorted((a, b) => b.vramBytes - a.vramBytes).map(({ model }) => model);
   const quick = within(bestGpus(computer.gpus)?.memory ?? 0);
   if (quick.length > 0) return { models: quick, isSlow: false };
@@ -36,7 +35,7 @@ const rankOf = (plan: string) => (PLANS.includes(plan) ? PLANS.indexOf(plan) : P
 
 /** Ollama lists its own first choice first. A team or an enterprise plan includes what Pro does. */
 export const cloudModel = (recommendations: readonly Recommendation[], plan: string): string | null =>
-  recommendations.find(({ model, requiredPlan }) => isCloud(model) && rankOf(requiredPlan ?? 'free') <= rankOf(plan))?.model ?? null;
+  recommendations.find(({ model, requiredPlan }) => isCloudModel(model) && rankOf(requiredPlan ?? 'free') <= rankOf(plan))?.model ?? null;
 
 export type Trial = { calledTool: boolean; promptPerSecond: number; tokensPerSecond: number };
 const FIRST_MESSAGE_TOKENS = 18_500;
@@ -44,4 +43,4 @@ const LONGEST_WAIT_SECONDS = 90;
 const SLOWEST_TOKENS = 8;
 
 export const secondsToFirstWord = ({ promptPerSecond }: Trial) => Math.round(FIRST_MESSAGE_TOKENS / promptPerSecond);
-export const isGoodEnough = (trial: Trial) => trial.calledTool && trial.tokensPerSecond >= SLOWEST_TOKENS && secondsToFirstWord(trial) <= LONGEST_WAIT_SECONDS;
+export const isQuickEnough = (trial: Trial) => trial.tokensPerSecond >= SLOWEST_TOKENS && secondsToFirstWord(trial) <= LONGEST_WAIT_SECONDS;

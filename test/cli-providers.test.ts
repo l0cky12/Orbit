@@ -567,7 +567,7 @@ describe.concurrent('CLI status and sign-in', () => {
   it('lists each CLI with its version, sign-in state, models and efforts', async ({ expect }) => {
     const { stubs, daemon } = await start({ kind: 'claude-cli', model: 'opus', effort: 'xhigh' }, { codex: { signedIn: false }, opencode: { signedIn: false } });
     const { configured, cli } = await daemon.api.call<Overview>('GET', '/v1/providers');
-    expect(configured).toEqual({ provider: 'claude-cli', model: 'opus', effort: 'extra_high' });
+    expect(configured).toEqual({ provider: 'claude-cli', model: 'opus', effort: 'extra_high', isStock: false });
     expect(cli).toMatchObject([
       { provider: 'claude-cli', name: 'Claude Code', path: stubPath(stubs.directory, 'claude'), version: '2.1.355', signedIn: true, worksSignedOut: false, problem: null, methods: ['browser'], login: null },
       { provider: 'codex-cli', name: 'Codex', path: stubPath(stubs.directory, 'codex'), version: '0.179.0', signedIn: false, worksSignedOut: false, problem: null, methods: ['browser', 'device'], login: null },

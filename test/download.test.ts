@@ -44,10 +44,31 @@ describe('downloads', () => {
     await expect(download({ url: await serve(Buffer.from('no'), 404), sha256 }, to, never)).rejects.toThrow('refused with status 404');
   });
 
+  it('gives up on a connection that went silent', async ({ expect }) => {
+    const server = createServer((_request, reply) => void reply.writeHead(200, { 'content-length': 100 }).write('some'));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    onTestFinished(() => { server.closeAllConnections(); server.close(); });
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/file`;
+    await expect(download({ url, sha256: '' }, join(makeHome().path, 'file'), never, undefined, 200)).rejects.toThrow('stopped. Check your connection');
+  });
+
+  it('shares one npm between two installs, and a cancelled one leaves it to the other', async ({ expect }) => {
+    const home = makeHome().path;
+    const body = npmArchive(makeHome().path);
+    const release = { url: await serve(body), sha512: sha512(body) };
+    const cancelled = new AbortController();
+    const [one, two] = [ownNpm(home, cancelled.signal, release), ownNpm(home, never, release)];
+    cancelled.abort();
+    await expect(one).rejects.toThrow('aborted');
+    expect(readFileSync(await two, 'utf8')).toBe('npm');
+    expect(readdirSync(join(home, 'npm'))).toHaveLength(1);
+  });
+
   it('unpacks npm once, and leaves nothing behind when the download is not npm', async ({ expect }) => {
     const home = makeHome().path;
     const body = npmArchive(makeHome().path);
     const url = await serve(body);
+    for (const left of ['10.0.0', 'new-abc']) mkdirSync(join(home, 'npm', left), { recursive: true });
     await expect(ownNpm(home, never, { url, sha512: sha512(Buffer.from('other')) })).rejects.toThrow('is not the expected one');
     expect(readdirSync(join(home, 'npm'))).toEqual([]);
     const script = await ownNpm(home, never, { url, sha512: sha512(body) });

@@ -12,6 +12,7 @@ function chipOf({ run, server }: View, isReady: boolean, inUse: boolean): [Tone,
   if (inUse) return ["good", "In use"];
   if (isReady) return ["good", "Ready"];
   if (run?.state === "failed") return ["bad", "Not set up"];
+  if (run?.state === "unfit") return ["quiet", "Not suitable"];
   if (run?.state === "too_slow") return ["quiet", "Too slow here"];
   return ["quiet", server === "missing" ? "Not installed" : "Not set up"];
 }
@@ -35,6 +36,7 @@ function endOf({ state, error, waitSeconds }: LocalAiRun): string | null {
     case "cancelled": return "Setup cancelled.";
     case "too_slow":
       return `No model here is quick enough for a Bot${waitSeconds ? `. The first answer of a chat would take ${minutes(waitSeconds)}` : ""}. Use one of the accounts above, or Ollama's cloud.`;
+    case "unfit": return "The models that fit this computer can't use a Bot's tools well enough. Use one of the accounts above, or Ollama's cloud.";
     default: return null;
   }
 }

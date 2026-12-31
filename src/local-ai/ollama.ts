@@ -1,6 +1,8 @@
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { z } from 'zod';
+import { parseJson } from '../provider.js';
+import { PlanName } from '../selection.js';
 import { sendLocal } from '../voice/local-api.js';
 import { CONTEXT_TOKENS, FALLBACK, type Recommendation, type Trial } from './choose.js';
 
@@ -8,7 +10,7 @@ const QUICK_MS = 5_000;
 const REGISTRY = 'https://registry.ollama.ai/v2/library';
 
 const Version = z.object({ version: z.string() });
-const Me = z.object({ plan: z.string().default('free') });
+const Me = z.object({ plan: PlanName.default('free') });
 const SignIn = z.object({ signin_url: z.url({ protocol: /^https$/, hostname: /(^|\.)ollama\.com$/ }) });
 const Recommendations = z.object({
   recommendations: z.array(z.object({ model: z.string(), vram_bytes: z.number().optional(), required_plan: z.string().optional() })).min(1),
@@ -88,7 +90,9 @@ export class Ollama {
     const layers = new Map<string, { total: number; completed: number }>();
     let last: z.infer<typeof Pull> = {};
     for await (const line of createInterface({ input: Readable.fromWeb(response.body) })) {
-      last = Pull.safeParse(JSON.parse(line)).data ?? {};
+      const part = Pull.safeParse(parseJson(line)).data;
+      if (!part) continue;
+      last = part;
       if (last.error) throw new Error(`Ollama could not download ${model}: ${last.error.slice(0, 300)}`);
       if (!last.digest || !last.total) continue;
       layers.set(last.digest, { total: last.total, completed: last.completed ?? 0 });

@@ -15,7 +15,7 @@ export interface LocalAi {
 }
 
 export interface LocalAiRun {
-  readonly state: "pending" | "completed" | "failed" | "cancelled" | "too_slow";
+  readonly state: "pending" | "completed" | "failed" | "cancelled" | "too_slow" | "unfit";
   readonly step: "install" | "start" | "sign_in" | "download" | "try";
   readonly model: string | null;
   readonly received: number;

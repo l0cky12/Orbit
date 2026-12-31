@@ -71,11 +71,11 @@ export function lacksProvider(overview: Overview, choice?: Selection): boolean {
 
 /** The model that fits the plan, unless a setup ended with another one. */
 function automaticModel(provider: string, models: readonly Model[], overview: Overview, { plans, setUp }: Automatic): Model | undefined {
-  const own = setUp?.provider === provider ? models.find(({ selection }) => selection?.model === setUp.model) : undefined;
+  const own = setUp?.provider === provider && setUp.model !== undefined ? models.find(({ selection }) => selection?.model === setUp.model) : undefined;
   const listed = [...overview.cli, ...(overview.api ?? [])].find((entry) => entry.provider === provider)?.models ?? [];
   const offered = listed.filter(({ id }) => models.some(({ selection }) => selection?.model === id));
   const fitting = defaultFor(provider, offered, planOf(provider, overview, plans));
-  const model = own ?? models.find(({ selection }) => selection?.model === fitting?.id);
+  const model = own ?? (fitting ? models.find(({ selection }) => selection?.model === fitting.id) : undefined);
   return model && { ...model, pickedEffort: fitting && fitting.id === model.selection?.model ? fitting.effort : null };
 }
 

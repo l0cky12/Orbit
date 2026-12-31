@@ -1,15 +1,17 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { describe, it, onTestFinished } from 'vitest';
-import { cloudModel, FALLBACK, isGoodEnough, localModels } from '../src/local-ai/choose.js';
+import { cloudModel, FALLBACK, isQuickEnough, localModels } from '../src/local-ai/choose.js';
 import { amdGpus, bestGpus, nvidiaGpus, registryGpus, type Computer } from '../src/local-ai/computer.js';
 import { Ollama } from '../src/local-ai/ollama.js';
+import { OllamaProgram } from '../src/local-ai/program.js';
 import { LocalAi } from '../src/local-ai/setup.js';
 import { makeHome, Session, spawnDaemon, until } from './helpers.js';
 
 const GB = 1e9;
+const never = new AbortController().signal;
 const MIB = 1_048_576;
 const computer = (change: Partial<Computer> = {}): Computer => ({ memory: 32 * GB, cores: 8, gpus: [], freeDisk: 500 * GB, ...change });
 const card = (gigabytes: number, maker: 'nvidia' | 'amd' | 'other' = 'nvidia') => ({ name: `${maker} ${gigabytes}`, memory: gigabytes * GB, maker });
@@ -52,14 +54,14 @@ describe('what a computer can run', () => {
     expect(['free', 'pro', 'max', 'team'].map((plan) => cloudModel(FALLBACK, plan))).toEqual([null, 'glm-5.3-flash:cloud', 'glm-5.3-flash:cloud', 'glm-5.3-flash:cloud']);
   });
 
-  it('accepts a model that calls the tool and answers in time', ({ expect }) => {
+  it('accepts a model that reads and writes in time', ({ expect }) => {
     const good = { calledTool: true, promptPerSecond: 900, tokensPerSecond: 40 };
-    expect(isGoodEnough(good)).toBe(true);
-    for (const change of [{ calledTool: false }, { promptPerSecond: 60 }, { promptPerSecond: 0 }, { tokensPerSecond: 3 }]) expect(isGoodEnough({ ...good, ...change })).toBe(false);
+    expect(isQuickEnough(good)).toBe(true);
+    for (const change of [{ promptPerSecond: 60 }, { promptPerSecond: 0 }, { tokensPerSecond: 3 }]) expect(isQuickEnough({ ...good, ...change })).toBe(false);
   });
 });
 
-type Behaviour = { models: string[]; tokensPerSecond: Record<string, number>; plan?: string | undefined; pullFails?: boolean; hangs?: boolean };
+type Behaviour = { models: string[]; tokensPerSecond: Record<string, number>; plan?: string | undefined; pullFails?: boolean; hangs?: boolean; ignoresTools?: boolean; chatHangs?: boolean };
 
 /** Answers like Ollama 0.40.26. It proves what Skydocked does with the answers, not what a model says. */
 async function fakeOllama(change: Partial<Behaviour> = {}) {
@@ -92,9 +94,10 @@ async function fakeOllama(change: Partial<Behaviour> = {}) {
       case '/api/chat': {
         chats.push(body);
         if (body.stream) return send({ message: { content: 'Hello from here' }, done: true, done_reason: 'stop', prompt_eval_count: 20, eval_count: 4 });
+        if (state.chatHangs) return;
         const rate = Object.entries(state.tokensPerSecond).find(([name]) => model.includes(name))?.[1] ?? 50;
         const call = { function: { name: 'create_reminder', arguments: { text: 'water the plants', at: '2027-01-12T18:30' } } };
-        return send({ message: { role: 'assistant', content: '', tool_calls: [call] }, prompt_eval_count: 1_000, prompt_eval_duration: 1e9, eval_count: rate, eval_duration: 1e9 });
+        return send({ message: { role: 'assistant', content: '', tool_calls: state.ignoresTools ? [] : [call] }, prompt_eval_count: 1_000, prompt_eval_duration: 1e9, eval_count: rate, eval_duration: 1e9 });
       }
       default: return send({ error: 'not found' }, 404);
     }
@@ -104,7 +107,7 @@ async function fakeOllama(change: Partial<Behaviour> = {}) {
   return { state, asked, chats, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1` };
 }
 
-const noProgram = { path: () => null, install: () => Promise.reject(new Error('nothing may be installed')), start: () => Promise.reject(new Error('nothing may start')), close: () => {} };
+const noProgram = { path: () => null, install: () => Promise.reject(new Error('nothing may be installed')), start: () => Promise.reject(new Error('nothing may start')), close: async () => {} };
 
 function localAi(url: string, here: Partial<Computer>, sizes = 5 * GB) {
   let changes = 0;
@@ -142,6 +145,24 @@ describe('setting up local AI', () => {
     expect(await local.view()).toMatchObject({ model: 'qwen3.5:4b', isSlow: true, gpu: null });
     local.start({ cloud: false });
     expect(await ended()).toMatchObject({ state: 'too_slow', result: null, waitSeconds: 19 });
+    expect(state.models).toEqual([]);
+  });
+
+  it('tells a quick model that cannot use tools from a slow one', async ({ expect }) => {
+    const { state, url } = await fakeOllama({ ignoresTools: true });
+    const { local, ended } = localAi(url, { gpus: [card(12)] });
+    local.start({ cloud: false });
+    expect(await ended()).toMatchObject({ state: 'unfit', result: null });
+    expect(state.models).toEqual([]);
+  });
+
+  it('deletes its download when the user cancels the trial', async ({ expect }) => {
+    const { state, url } = await fakeOllama({ chatHangs: true });
+    const { local } = localAi(url, { gpus: [card(8)] });
+    local.start({ cloud: false });
+    await until('the trial', async () => (await local.view()).run?.step === 'try');
+    expect(state.models).toEqual(['qwen3.5:4b']);
+    expect(await local.cancel()).toMatchObject({ state: 'cancelled' });
     expect(state.models).toEqual([]);
   });
 
@@ -203,6 +224,24 @@ describe('setting up local AI', () => {
     state.models = ['other:1b'];
     expect(await daemon.api.call('GET', '/v1/local-ai')).toMatchObject({ ready: null });
     rmSync(join(home.path, 'local-ai.json'));
+  });
+
+  it.skipIf(process.platform === 'win32')('starts one server for everybody who waits, and ends it with what it started', async ({ expect }) => {
+    const home = makeHome().path;
+    const program = join(home, 'ollama');
+    const started = join(home, 'started');
+    writeFileSync(program, `#!/bin/sh\n[ -z "$ANTHROPIC_API_KEY" ] || exit 9\nsleep 60 &\necho "$! $OLLAMA_HOST" >> ${started}\nwait\n`, { mode: 0o700 });
+    const ollama = new OllamaProgram(home, () => program);
+    const lines = () => (existsSync(started) ? readFileSync(started, 'utf8').trim().split('\n') : []);
+    const isUp = async () => lines().length > 0;
+    process.env.ANTHROPIC_API_KEY ??= 'test-key';
+    await Promise.all([ollama.start('http://127.0.0.1:1', isUp, never), ollama.start('http://127.0.0.1:1', isUp, never)]);
+    expect(lines()).toEqual([expect.stringMatching(/^\d+ 127\.0\.0\.1:1$/)]);
+    const child = Number(lines()[0]!.split(' ')[0]);
+    await ollama.close();
+    await until('the child to end', () => { try { process.kill(child, 0); return false; } catch { return true; } });
+    writeFileSync(program, '#!/bin/sh\nexit 3\n', { mode: 0o700 });
+    await expect(ollama.start('http://127.0.0.1:1', async () => false, never)).rejects.toThrow('it ended with exit code 3');
   });
 
   it('never sets up an Ollama on another computer', ({ expect }) => {

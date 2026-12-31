@@ -8,8 +8,27 @@ export type Release = { url: string; sha256: string } | { url: string; sha512: s
 
 export type Progress = (received: number, total: number | null) => void;
 
+/** A connection can end without a word, and then the progress would stand still for ever. */
+const SILENT_MS = 60_000;
+
 /** Saves a file and checks it. The caller removes the file when this fails. */
-export async function download(release: Release, to: string, signal: AbortSignal, onProgress?: Progress): Promise<void> {
+export async function download(release: Release, to: string, signal: AbortSignal, onProgress?: Progress, silentMs = SILENT_MS): Promise<void> {
+  const silent = new AbortController();
+  const timer = setTimeout(() => silent.abort(), silentMs);
+  try {
+    await save(release, to, AbortSignal.any([signal, silent.signal]), (received, total) => {
+      timer.refresh();
+      onProgress?.(received, total);
+    });
+  } catch (error) {
+    if (silent.signal.aborted && !signal.aborted) throw new Error(`the download from ${new URL(release.url).host} stopped. Check your connection, then try again`);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function save(release: Release, to: string, signal: AbortSignal, onProgress: Progress): Promise<void> {
   const response = await fetch(release.url, { signal, redirect: 'follow' });
   if (!response.ok || !response.body) throw new Error(`the download from ${new URL(release.url).host} was refused with status ${response.status}`);
   const length = Number(response.headers.get('content-length'));
@@ -21,7 +40,7 @@ export async function download(release: Release, to: string, signal: AbortSignal
     transform(chunk: Buffer, _encoding, done) {
       digest.update(chunk);
       received += chunk.length;
-      onProgress?.(received, total);
+      onProgress(received, total);
       done(null, chunk);
     },
   });

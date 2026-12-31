@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { errorMessage } from '../logger.js';
 import { loopbackUrl } from '../voice/local-api.js';
-import { cloudModel, hasRoom, isGoodEnough, localModels, secondsToFirstWord, type Trial } from './choose.js';
+import { cloudModel, hasRoom, isQuickEnough, localModels, secondsToFirstWord, type Trial } from './choose.js';
 import { bestGpus, thisComputer, type Computer } from './computer.js';
 import { downloadSize, Ollama, type Account } from './ollama.js';
 import { OllamaProgram, programSize, UNPACKED } from './program.js';
@@ -13,8 +13,8 @@ export const SetUpLocalAi = z.strictObject({ cloud: z.boolean().default(false) }
 
 type Step = 'install' | 'start' | 'sign_in' | 'download' | 'try';
 export type LocalAiRun = {
-  /** `too_slow` means that everything worked, and that no model here is quick enough for a Bot. */
-  state: 'pending' | 'completed' | 'failed' | 'cancelled' | 'too_slow';
+  /** `too_slow` means that no model here is quick enough for a Bot, and `unfit` that none used a tool as a Bot has to. */
+  state: 'pending' | 'completed' | 'failed' | 'cancelled' | 'too_slow' | 'unfit';
   step: Step;
   model: string | null;
   received: number;
@@ -60,6 +60,7 @@ export class LocalAi {
   readonly #parts: Parts;
   #saved: z.infer<typeof Saved>;
   #run: LocalAiRun | null = null;
+  #seen: Omit<LocalAiView, 'run'> | null = null;
   #controller: AbortController | null = null;
   #done: Promise<void> = Promise.resolve();
 
@@ -101,6 +102,8 @@ export class LocalAi {
   }
 
   async view(): Promise<LocalAiView> {
+    // A window asks each second while a setup runs, and only the run changes then.
+    if (this.#run?.state === 'pending' && this.#seen) return { ...this.#seen, run: this.#run };
     const { ollama, program } = this.#parts;
     const [computer, version, recommendations] = await Promise.all([this.#parts.computer(), ollama.version(), ollama.recommendations()]);
     const account = version ? await ollama.account().catch((): Account => ({ signedIn: false, url: null })) : null;
@@ -111,13 +114,13 @@ export class LocalAi {
     const ofModel = !model || have.includes(model) ? 0 : await this.#parts.sizeOf(model);
     const ofProgram = isMissing ? programSize(gpu?.maker) : 0;
     const download = ofModel === null || ofProgram === null ? null : ofModel + ofProgram;
-    return {
+    this.#seen = {
       memory: computer.memory, gpu: gpu && { name: gpu.name, memory: gpu.memory },
       server: version ? 'running' : isMissing ? 'missing' : 'stopped',
       plan: account?.signedIn ? account.plan : null,
       model, ready: this.model !== null && have.includes(this.model) ? this.model : null, isSlow, download, hasRoom: hasRoom((ofModel ?? 0) + (ofProgram ?? 0) * UNPACKED, computer),
-      run: this.#run,
     };
+    return { ...this.#seen, run: this.#run };
   }
 
   start({ cloud }: z.infer<typeof SetUpLocalAi>): LocalAiRun | LocalAiRefusal {
@@ -150,7 +153,7 @@ export class LocalAi {
   async close(): Promise<void> {
     this.#controller?.abort();
     await this.#done;
-    this.#parts.program.close();
+    await this.#parts.program.close();
   }
 
   async #follow(run: LocalAiRun, cloud: boolean, signal: AbortSignal): Promise<void> {
@@ -186,6 +189,7 @@ export class LocalAi {
     const { models } = localModels(recommendations, computer);
     if (models.length === 0) throw new Error('This computer does not have enough memory for a model that can run a Bot. Use an AI account instead.');
     let isShortOfRoom = false;
+    let isUnfit = false;
     for (const model of models) {
       const had = (await ollama.models(signal)).includes(model);
       if (!had && !hasRoom((await this.#parts.sizeOf(model)) ?? 0, await this.#parts.computer())) {
@@ -196,18 +200,24 @@ export class LocalAi {
       Object.assign(run, { step: 'download', model, received: 0, total: null });
       if (!had) await ollama.pull(model, signal, onProgress);
       run.step = 'try';
-      const trial = await this.#try(model, signal);
-      if (trial) run.waitSeconds = secondsToFirstWord(trial);
-      if (trial && isGoodEnough(trial)) {
-        run.result = model;
-        this.#save({ model });
-        return;
+      let isKept = had;
+      try {
+        const trial = await this.#try(model, signal);
+        run.waitSeconds = trial?.promptPerSecond ? secondsToFirstWord(trial) : null;
+        isUnfit = trial !== null && isQuickEnough(trial);
+        if (trial?.calledTool && isUnfit) {
+          run.result = model;
+          this.#save({ model });
+          isKept = true;
+          return;
+        }
+      } finally {
+        // What did not work, or was cancelled, must not fill the disk. A model that the user already had stays.
+        if (!isKept) await ollama.remove(model);
       }
-      // What did not work must not fill the disk. A model that the user already had stays.
-      if (!had) await ollama.remove(model);
     }
     if (isShortOfRoom) throw new Error('There is not enough free disk space for the model. Free some space, then try again.');
-    run.state = 'too_slow';
+    run.state = isUnfit ? 'unfit' : 'too_slow';
   }
 
   /** Null when the model took too long or gave no answer that counts. */
