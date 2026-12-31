@@ -75,7 +75,7 @@ export type CallHooks = {
   hungUp(callId: string, turnId: string): string | null;
 };
 
-type ProviderChoice = { readonly configured: string; defaultAccount?(provider: string): string | undefined; resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider; reviewerFor(selection: Selection | null): Selection | null };
+type ProviderChoice = { readonly configured: string; compactAt?(selection: Selection | null, usual: number): number; defaultAccount?(provider: string): string | undefined; resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider; reviewerFor(selection: Selection | null): Selection | null };
 /** Where a model call goes: the selection of the turn, or the daemon default for null. */
 type Route = { sessionId: string; selection: Selection | null; voiceCall: VoiceCall | undefined };
 type CalendarReview = {
@@ -438,7 +438,9 @@ export class Engine {
 
   #nextStep(sessionId: string, state: SessionState): Step {
     const expectedTools = state.turn && !isRestricted(state.origin) ? this.#hooks?.toolsFor(sessionId) : undefined;
-    return nextStep(state, this.#limits, (name) => this.#tools.find(name) !== null, expectedTools);
+    const usual = this.#limits.compactAtTokens;
+    const compactAtTokens = this.#providers.compactAt?.(state.turn?.selection ?? state.selection ?? null, usual) ?? usual;
+    return nextStep(state, { ...this.#limits, compactAtTokens }, (name) => this.#tools.find(name) !== null, expectedTools);
   }
 
   #kick(sessionId: string): void {

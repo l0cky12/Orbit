@@ -466,7 +466,7 @@ describe.concurrent('a turn on a CLI subscription', () => {
     const runner = new CliRunner(makeHome().path, []);
     await expect(new CliProvider(claudeCli, runner, {}).complete(request, new AbortController().signal)).rejects.toThrow('cannot find claude: install it, or add its folder to the PATH of the daemon');
     for (const [tool, name] of [[codexCli, 'Codex'], [grokCli, 'Grok'], [openCodeCli, 'OpenCode']] as const) {
-      expect(await readStatus(tool, runner)).toEqual({ provider: tool.kind, name, path: null, version: null, signedIn: null, models: [], problem: null });
+      expect(await readStatus(tool, runner)).toEqual({ provider: tool.kind, name, path: null, version: null, signedIn: null, models: [], problem: null, plan: null, usesApiKey: false });
     }
   });
 });
@@ -584,6 +584,36 @@ describe.concurrent('CLI status and sign-in', () => {
     ]);
     expect(cli[3]?.models.map(({ id, name }) => [id, name])).toEqual([['ollama/qwen2.5:0.5b', 'ollama/qwen2.5:0.5b'], ['opencode/big-pickle', 'opencode/big-pickle']]);
     expect(stubs.running()).toEqual([]);
+  });
+
+  it('reads the plan of each subscription, and says when an API key pays instead', async ({ expect }) => {
+    const { stubs, daemon } = await start({ kind: 'claude-cli' }, { claude: { plan: 'max' }, codex: { plan: 'plus' }, grok: { plan: 'SuperGrok Plus' } });
+    const plans = async () => (await daemon.api.call<Overview>('GET', '/v1/providers')).cli.map(({ plan, usesApiKey }) => [plan, usesApiKey]);
+    expect(await plans()).toEqual([['max', false], ['plus', false], ['SuperGrok Plus', false], [null, false]]);
+    stubs.set('claude', { plan: 'pro' });
+    expect((await plans())[0], 'a plan is kept for a while').toEqual(['max', false]);
+    stubs.set('claude', { plan: 'pro', login: 'completes' });
+    await daemon.api.call('POST', '/v1/providers/claude-cli/login', { method: 'browser' });
+    await until('the sign-in to end', async () => (await daemon.api.call<{ login: LoginView }>('GET', '/v1/providers/claude-cli/login')).login.state === 'completed');
+    expect((await plans())[0], 'a new sign-in can bring another plan').toEqual(['pro', false]);
+    expect(stubs.running()).toEqual([]);
+  });
+
+  it('never passes on a plan that the program did not state in plain words, or one of a signed-out account', async ({ expect }) => {
+    const home = makeHome();
+    const stubs = installStubs(home);
+    const planWith = async (tool: typeof claudeCli, script: object) => {
+      stubs.set(tool.program as 'claude', script);
+      const { plan, usesApiKey } = await readStatus(tool, new CliRunner(makeHome().path, [stubs.directory]));
+      return [plan, usesApiKey];
+    };
+    expect(await planWith(claudeCli, { plan: 'max', apiKey: true })).toEqual([null, true]);
+    expect(await planWith(codexCli, { apiKey: true })).toEqual([null, true]);
+    expect(await planWith(codexCli, {})).toEqual([null, false]);
+    expect(await planWith(codexCli, { signedIn: false })).toEqual([null, false]);
+    expect(await planWith(grokCli, {})).toEqual([null, false]);
+    expect(await planWith(claudeCli, { plan: '<b>max</b>' })).toEqual([null, false]);
+    expect(await planWith(claudeCli, { plan: 'max', signedIn: false })).toEqual([null, false]);
   });
 
   it('reports only the configured provider when a client asks for that one', async ({ expect }) => {

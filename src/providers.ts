@@ -13,6 +13,8 @@ import type { ProviderConfig } from './config.js';
 import { FakeProvider } from './fake.js';
 import { GeminiProvider } from './gemini.js';
 import { grokCli } from './grok-cli.js';
+import { contextOf } from './local-ai/choose.js';
+import { LocalAi } from './local-ai/setup.js';
 import { errorMessage } from './logger.js';
 import { OpenAICompatibleProvider } from './openai-compat.js';
 import { openCodeCli } from './opencode-cli.js';
@@ -30,6 +32,9 @@ type Overview = { configured: Selection; api: ApiProviderView[]; cli: CliView[];
 
 const CLI_TOOLS: Record<CliKind, CliTool> = { 'claude-cli': claudeCli, 'codex-cli': codexCli, 'grok-cli': grokCli, 'opencode-cli': openCodeCli };
 
+/** The reply needs a part of the context too. */
+const COMPACT_AT = 0.75;
+const OLLAMA_URL = 'http://127.0.0.1:11434/v1';
 const SONNET: Record<string, string | undefined> = { 'claude-cli': 'sonnet', anthropic: 'claude-sonnet-5-6' };
 
 /** A look at a provider reads files and blocks agentd, so other requests get their turn between two looks. */
@@ -63,6 +68,7 @@ function withChoice(config: ProviderConfig, { model, effort }: Selection): Provi
 export class Providers {
   readonly logins: CliLogins;
   readonly installs: CliInstalls;
+  readonly localAi: LocalAi;
   readonly selection;
   /** The provider of a turn that chose none. */
   readonly configured: string;
@@ -75,9 +81,11 @@ export class Providers {
   readonly #override: Provider | undefined;
   #default: Provider | undefined;
 
-  constructor(config: ProviderConfig, configs: ProviderConfig[], keys: ApiKeys, runner: CliRunner, accounts: ProviderAccounts, override?: Provider) {
+  constructor(config: ProviderConfig, configs: ProviderConfig[], keys: ApiKeys, runner: CliRunner, accounts: ProviderAccounts, home: string, override?: Provider) {
     this.logins = new CliLogins(runner);
-    this.installs = new CliInstalls(runner);
+    this.installs = new CliInstalls(runner, home);
+    const ollama = configs.find((each) => each.kind === 'ollama');
+    this.localAi = new LocalAi(home, ollama?.baseURL ?? OLLAMA_URL, (name) => runner.find(name), () => this.keysChanged());
     this.selection = selectionSchema(configs.map(({ kind }) => kind));
     this.configured = config.kind;
     this.#config = config;
@@ -114,6 +122,13 @@ export class Providers {
     const config = this.#configs.find(({ kind }) => kind === selection.provider);
     if (!config) throw new Error(`the provider ${selection.provider} is no longer configured`);
     return withChoice(config, selection);
+  }
+
+  /** Where a chat has to be summarized, because Ollama drops the start of a longer one without a word. */
+  compactAt(selection: Selection | null, usual: number): number {
+    const { provider, model = '' } = selection ?? selectionOf(this.#config);
+    const context = provider === 'ollama' ? contextOf(model) : undefined;
+    return context === undefined ? usual : Math.min(usual, Math.floor(context * COMPACT_AT));
   }
 
   /** Scheduled routines use the daemon default. Reading this route never queries provider models. */
@@ -206,7 +221,8 @@ export class Providers {
   }
 
   async #viewCli(tool: CliTool): Promise<CliView> {
-    const status = await readStatus(this.#accounts.tool(tool), this.#runner);
+    const login = this.logins.view(tool);
+    const status = await readStatus(this.#accounts.tool(tool), this.#runner, login ? `${login.startedAt} ${login.state}` : '');
     return {
       ...status,
       worksSignedOut: tool.worksSignedOut ?? false,
