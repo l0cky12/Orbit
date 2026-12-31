@@ -151,6 +151,8 @@ async function usePage({ agent, step, folder, bots }) {
 let model;
 const flow = daemonFlow({
   name: 'memory',
+  // The flow crashes agentd on purpose, and the next start says so.
+  causes: ['the last run of agentd did not stop in order'],
   config: () => ({ provider: { kind: 'openai-compatible', baseURL: `${model.url}/v1`, model: 'stand-in' } }),
   async run({ agent, step, folder }) {
     const id = await agent.cli('new', 'memory');
