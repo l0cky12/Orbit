@@ -165,6 +165,8 @@ Google needs an OAuth client that you make in the Google Cloud console. Add the 
 Each Google app is its own connector, with its own sign-in.
 The redirect URL contains the port of the daemon, so keep `port` fixed if you use a client of your own.
 
+Skydocked Home forwards these routes, except `GET /v1/connectors/cli/:program`. Through Home, `POST /v1/connectors` takes only the form `{preset, values}`. The daemon answers the other two forms with 403. It gives the same answer to a change of a connector that you added by hand or that uses the sign-in of a program.
+
 A connector has a `status` of `disabled`, `connecting`, `connected`, `needs_sign_in`, or `error`. Its `toolCount` is `null` unless it is connected.
 The daemon gives up on a remote server that does not connect and list its tools within 15 seconds. A local program has 30 seconds.
 It refuses an answer of more than 16 MB, a tool list of more than 4 MB, and a key or token of more than 8,000 characters.
@@ -603,6 +605,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/pulled-skills/:id` | | `{source, files}`: the whole `SKILL.md`, and the `name` and `text` of each helper file. Each text is cut at `outputLimitBytes`, as it is for a Bot. |
 | `POST /v1/pulled-skills/access` | `{kind: "skill", slug, enabled?, bots?, category?}`, `{kind: "obsidian", slug, enabled?, bots?}` or `{kind: "group", group, enabled?, bots?}`. `bots` for a group applies to each skill in it. | The same list, after the change |
 | `POST /v1/pulled-skills/:id/decision` | | 409. Provider skills need no approval since the switches. The error says where to turn a skill off. |
+| `POST /v1/google/login/code` | `{callbackUrl}`. The address of a last page that did not load. | The overview. If `login` is still `pending`, Google asks again. Open its `url`. |
 | `GET /v1/google` | | `{configured, services, login}`. Each service has its own `configured` flag and `accounts`. Each service lists its default account first. An account has a `problem` if it needs a new sign-in. |
 | `POST /v1/google/login` | `{service, account?, attempt?, shareWith?}`. Use one service ID and a unique attempt ID. To reuse an account, provide its ID. Older clients can send `shareWith`. The daemon ignores it. | 202 and the overview. Open `login.url` in a browser. |
 | `POST /v1/google/login/cancel` | `{attempt?}`. Use the ID of the pending attempt. | The overview |
@@ -623,13 +626,13 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `PATCH /v1/slack/triggers/:id` | Any of those fields, and `enabled` | The overview. Unless only the name changed, drops the events that `agentd` took before and that have not started a run. |
 | `DELETE /v1/slack/triggers/:id` | | `{removed}` |
 | `POST /slack/events` | An event from Slack, with `X-Slack-Signature` instead of the token | 200, or 401 if the signature is wrong or old. 500 if the event could not be kept, and 503 if the keychain has not returned a signing secret yet. Slack sends the event again after both. |
-| `GET /v1/connectors` | | `{redirectUrl, presets, connectors}` |
+| `GET /v1/connectors` | | `{redirectUrl, presets, connectors}`. Through Home also `viaHome: true`, without the connectors that Home refuses. |
 | `POST /v1/connectors` | `{preset, values}` or `{name, server}` | 201 and `{connector}`. Replaces a connector with the same name, unless a chat has an open call to it. |
 | `GET /v1/connectors/cli/:program` | | `{login}`, with the sign-in of `gh` or `vercel` on this computer |
 | `PATCH /v1/connectors/:name` | `{enabled?, safe?, token?, defaultAccount?}`. `defaultAccount` is the `id` of a Tailscale account. `token` replaces the token of a connector that uses one, and connects again, unless a chat has an open call to it. `safe` is an object of tool names and `true` or `false`. It leaves the other tools as they are. `enabled: true` changes nothing on a connector that is already on. | `{connector}` |
 | `DELETE /v1/connectors/:name` | | `{removed}` |
 | `POST /v1/connectors/:name/reconnect` | | 202 and `{connector}`. Closes the connection and opens it again. |
-| `POST /v1/connectors/:name/login` | `{attempt?}`. `attempt` is an ID that you choose for this sign-in. | 202 and `{connector}`. Open `login.url` in a browser. For Tailscale, this adds an account, and the daemon opens the page itself. |
+| `POST /v1/connectors/:name/login` | `{attempt?}`. `attempt` is an ID that you choose for this sign-in. | 202 and `{connector}`. Open `login.url` in a browser. For Tailscale, this adds an account, and the daemon opens the page itself. Through Home, open `login.url` instead. |
 | `POST /v1/connectors/:name/accounts/:id/login` | `{attempt?}` | 202 and `{connector}`. Signs in to a Tailscale account again, unless a chat has an open call to the connector. |
 | `DELETE /v1/connectors/:name/accounts/:id` | | `{connector}`. Signs a Tailscale account out and deletes its keys. If the sign-out fails, the daemon keeps the keys and tries again at its next start. |
 | `POST /v1/connectors/:name/login/code` | `{callbackUrl}` | `{connector}` |

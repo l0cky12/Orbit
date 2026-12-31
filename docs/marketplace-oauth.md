@@ -16,6 +16,10 @@ The Vercel preset uses `https://mcp.vercel.com/`. The SDK discovers Vercel's aut
 
 [Vercel documents](https://vercel.com/docs/agent-resources/vercel-mcp#connecting-to-vercel-mcp) support for reviewed clients and clients with a public metadata document. Verify team approval and tool discovery with a test account before release. Registration alone does not establish that Vercel will authorize the client.
 
+## GitLab
+
+The GitLab preset uses `https://gitlab.com/api/v4/mcp`. GitLab's metadata lists only confidential client methods. A direct test showed that GitLab also accepts Skydocked's public client. Registration with `token_endpoint_auth_method: none` returned 201 and repeated that method, without a client secret. The token endpoint answered a false code and a false refresh token from this client with `invalid_grant`. It answered an unknown client with `invalid_client`. The authorization page asked for a GitLab sign-in. The test stopped there, so no account has approved the client.
+
 ## Candidates left out
 
 | Candidates | Reason |

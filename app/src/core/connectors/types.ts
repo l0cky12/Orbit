@@ -93,6 +93,8 @@ export interface Overview {
   readonly redirectUrl: string;
   readonly presets: readonly Preset[];
   readonly connectors: readonly Connector[];
+  /** Skydocked Home answered, so custom apps and command-line sign-ins are not available. */
+  readonly viaHome?: boolean;
 }
 
 export type ServerInput =

@@ -37,6 +37,14 @@ In **Settings → Providers → Subscriptions**, choose an installed provider an
 
 An added account uses its own server directory. Removing it deletes that local sign-in. It does not cancel a subscription or revoke sessions elsewhere. A pre-existing server account can only be disconnected from Skydocked. To disable new remote CLI account changes, unset the flag and restart the daemon. A box keeps the setting it was created with. Remove accounts first if you also want to stop existing Bots from using them.
 
+## Connect apps
+
+**Apps** on a signed-in device shows the apps of the computer that runs Home. The connections and their keys stay on that computer, and every signed-in device manages the same ones. [Connect an app through Skydocked Home](connectors.md#connect-an-app-through-skydocked-home) has the steps.
+
+A signed-in device can connect, sign in to, turn off and disconnect the apps that Skydocked lists. The Home gateway marks each request that it forwards. For a marked request, the daemon refuses a local command, a server address of your choice and the sign-in of a command-line program. It also hides the connectors that you set up in those ways on the computer that runs Home. So a stolen device session cannot use **Apps** to run a command there.
+
+A box image from before this feature refuses **Apps**. The page then says that Home runs an older version. Update the image, or the Skydocked that runs a private Home.
+
 ## What moves
 
 | Data | Where it lives |

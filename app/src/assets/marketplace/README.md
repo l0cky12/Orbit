@@ -13,6 +13,7 @@ App logos are named after their connector preset IDs. Legacy Workspace connectio
 - [datadog](https://raw.githubusercontent.com/gilbarbara/logos/main/logos/datadog-icon.svg)
 - [docker](https://github.com/docker/skills/blob/caeee2024f7527d890a29dd1732b62a112f56d0e/.claude-plugin/docker.svg) ([Apache 2.0](docker-LICENSE.txt))
 - [github](https://github.githubassets.com/favicons/favicon.svg)
+- [gitlab](https://raw.githubusercontent.com/gilbarbara/logos/main/logos/gitlab-icon.svg)
 - [granola](https://www.granola.ai/favicon/favicon-96x96.png)
 - [intercom](https://raw.githubusercontent.com/gilbarbara/logos/main/logos/intercom-icon.svg)
 - [klaviyo](https://www.klaviyo.com/icons/icon-256x256.png)

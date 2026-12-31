@@ -4,23 +4,24 @@ import { toast } from "../../ui/overlay-state";
 import { ask } from "../dialogs/form";
 import { Row, Section } from "../dialogs/setting-rows";
 import type { ConnectorsClient } from "./client";
-import { changeOrTell } from "./state";
+import { changeOrTell, useOverview } from "./state";
 import { maskedEmail, TAILNET, tailnetBadgeOf, tailnetNoteOf, tailnetsOf } from "./words";
 
 const OPENED = "Opened the Tailscale sign-in flow in your browser. Return here once it completes.";
+const READY = "Select Open the page to sign in to Tailscale. Return here once it completes.";
 
 type Attempt = { id: string; isCancelled: boolean };
 
 const newAttempt = (): Attempt => ({ id: crypto.getRandomValues(new Uint32Array(4)).join("-"), isCancelled: false });
 
-async function openSignIn(client: ConnectorsClient, isOn: boolean, attempt: Attempt, account?: string) {
+async function openSignIn(client: ConnectorsClient, isOn: boolean, attempt: Attempt, waiting: string, account?: string) {
   if (!isOn) {
     const added = await client.add({ preset: TAILNET, values: {} });
     if (attempt.isCancelled) return added;
   }
   const connector = await client.startLogin(TAILNET, attempt.id, account);
   if (attempt.isCancelled) return client.cancelLogin(TAILNET, attempt.id);
-  if (connector.login?.state === "pending") toast(OPENED);
+  if (connector.login?.state === "pending") toast(waiting);
   return connector;
 }
 
@@ -56,6 +57,7 @@ const Connecting = ({ url, onCancel }: { url: string | null; onCancel: () => voi
 export function TailnetAccounts({ connector }: { connector: Connector | undefined }) {
   const [asked, setAsked] = useState<{ account: string | undefined } | null>(null);
   const attempt = useRef<Attempt>(null);
+  const viaHome = useOverview()?.viaHome;
   const accounts = tailnetsOf(connector);
   const login = connector?.login ?? null;
   const isPending = asked !== null || login?.state === "pending";
@@ -65,7 +67,7 @@ export function TailnetAccounts({ connector }: { connector: Connector | undefine
     const started = (attempt.current = newAttempt());
     setAsked({ account });
     changeOrTell((client) =>
-      openSignIn(client, connector?.enabled === true, started, account)
+      openSignIn(client, connector?.enabled === true, started, viaHome ? READY : OPENED, account)
         .catch((error: unknown) => {
           if (!started.isCancelled) throw error;
         })

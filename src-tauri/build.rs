@@ -79,6 +79,7 @@ const COMMANDS: &[&str] = &[
     "export_page",
     "finish_connector_login",
     "finish_dictation",
+    "finish_google_login",
     "finish_microphone_test",
     "follow",
     "follow_browser",

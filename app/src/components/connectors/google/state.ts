@@ -67,6 +67,8 @@ export function cancelSignIn(login: GoogleLogin) {
   });
 }
 
+export const finishSignIn = (callbackUrl: string) => changeGoogle((client) => client.finishLogin(callbackUrl));
+
 export async function uninstallGoogle(service: GoogleServiceId): Promise<void> {
   routineSuggestions?.invalidate();
   try {

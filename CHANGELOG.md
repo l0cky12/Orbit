@@ -124,6 +124,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Rules per tool that run it without asking, ask first, or never run it, and an approval history that shows which decisions a rule made, at `/v1/tools` and `/v1/approvals/history`
 - MCP servers that run as local programs ([#1])
 - **Add a custom app** opens a form inside **Apps**, and Skydocked finds out by itself whether a server needs a browser sign-in
+- GitLab.com in **Apps**, with a sign-in in the browser
 - Connector health in **Connect apps**: a status badge, how long the last check took, **Check now**, **Reconnect**, and the latest tool errors of each server, without keys
 - Tailscale connects with a sign-in in the browser, with no key and no Tailscale on the computer. Skydocked joins each tailnet as a device of its own, and you can add several accounts and choose the default. A Tailscale connector from an earlier version asks you to connect an account
 - Stop for the active turn, which also ends the commands it started ([#10])
@@ -161,6 +162,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 ### Fixed
 
+- **Apps** lists GitHub, Google, Slack, Tailscale and all other apps when you are signed in to Skydocked Home, and you can connect them there. Before, it showed "No such Home endpoint." three times. Custom apps and command-line sign-ins stay on the computer that runs Home
 - When you go back and forth between topics in one chat, the Bot knows which one you mean, also while it still works on the last answer. Before, "will it work there?" could get an answer about the wrong topic
 - A new OpenRouter key, or that of another online provider, no longer shows "did not answer in time" when the provider takes more than five seconds to list its models. Skydocked now waits 15 seconds
 - A new request in a Bot chat no longer continues an old topic because of a word such as "them", and the Bot no longer asks which request to continue when the message is clear. "And what about VLANs?" finds its topic hours later, and so does "back to the exam" with a Claude model

@@ -3,7 +3,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import { ApiClient } from '../client.js';
 import { isHomeEgress } from '../home-route.js';
-import { listen } from '../http.js';
+import { listen, VIA_HOME } from '../http.js';
 import type { loadAccount } from './account.js';
 import type { Logger } from '../logger.js';
 import { describeError } from '../log-fields.js';
@@ -14,6 +14,20 @@ const WORKSPACE = new Set([
   'library', 'attachments', 'pages', 'draft-cards', 'notifications', 'dictionary', 'transcriptions', 'voice',
 ]);
 const HOME = new Set(['POST /v1/home/avatar', 'GET /v1/home/revision', 'GET /v1/home/profile', 'PUT /v1/home/profile', 'GET /v1/home/import-capabilities', 'POST /v1/home/import', 'POST /v1/home/cancel']);
+
+const APPS = [
+  'GET connectors', 'POST connectors', 'PATCH connectors/:', 'DELETE connectors/:', 'POST connectors/:/reconnect', 'POST connectors/:/check',
+  'POST connectors/:/login', 'POST connectors/:/login/code', 'POST connectors/:/login/cancel', 'POST connectors/:/accounts/:/login', 'DELETE connectors/:/accounts/:',
+  'GET google', 'POST google/login', 'POST google/login/code', 'POST google/login/cancel', 'PUT google/accounts/:/nickname', 'PUT google/:/default',
+  'DELETE google/:', 'DELETE google/:/accounts/:',
+  'GET slack', 'POST slack/workspaces', 'DELETE slack/workspaces/:', 'PUT slack/workspaces/:/delivery', 'POST slack/triggers', 'PATCH slack/triggers/:', 'DELETE slack/triggers/:',
+  'PUT skill-bundles/obsidian',
+].map((route) => route.split('/'));
+
+function isAppsRoute(method: string, [group = '', ...rest]: string[]): boolean {
+  const asked = [`${method} ${group}`, ...rest];
+  return APPS.some((route) => route.length === asked.length && route.every((part, index) => part === ':' || part === asked[index]));
+}
 
 function allowed(method: string, target: string, managed: boolean): boolean {
   if (!target.startsWith('/v1/') || /[#\\\s]/.test(target)) return false;
@@ -33,6 +47,7 @@ function allowed(method: string, target: string, managed: boolean): boolean {
   if (group === 'home') return HOME.has(`${method} ${target}`);
   if (group === 'point-and-chat') return method === 'POST' && parts.length === 1;
   if (group === 'triggers') return method === 'POST' && path === '/v1/triggers/test';
+  if (path === target && isAppsRoute(method, parts)) return true;
   if (READ_ONLY.has(group)) return method === 'GET' && parts.length === 1;
   return WORKSPACE.has(group) && ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
 }
@@ -76,7 +91,7 @@ export async function forwardHome(api: ApiClient, request: IncomingMessage, resp
   if (!subscription && !accounts && !key && !(managed && isHomeEgress(method, target)) && !allowed(method, target, managed)) return answer(response, 404, { error: 'No such Home endpoint.' });
   const closed = new AbortController();
   response.once('close', () => closed.abort());
-  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  const headers: Record<string, string> = { 'content-type': 'application/json', [VIA_HOME]: '1' };
   const cursor = request.headers['last-event-id'];
   if (typeof cursor === 'string' && /^\d+$/.test(cursor)) headers['last-event-id'] = cursor;
   const upstream = await api.request(target, { method, headers, signal: closed.signal, ...(method !== 'GET' && { body: request }) });
