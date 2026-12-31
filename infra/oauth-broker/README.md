@@ -36,6 +36,10 @@ Only the provider calls this route. The browser then goes to `return_to` with th
 
 If the `state` or the cookie is wrong, the browser stays on the Worker with status 400 and is not sent anywhere.
 
+### `GET /oauth/google/desktop-client`
+
+Answers `{"id": "...", "secret": "..."}`, the Desktop app client that Skydocked signs in to Google with. `npm run build` downloads it when the build has no credentials. This client is separate from `GOOGLE_CLIENT_ID`, which the Worker never gives out.
+
 ### `POST /oauth/:provider/refresh`
 
 Send `{"refresh_token": "..."}` as `application/json`.
@@ -90,6 +94,10 @@ The scopes are in [`src/providers.ts`](src/providers.ts). A caller cannot ask fo
 4. Deploy the Worker, then [configure the daemon](../../docs/connectors.md#configure-github-for-a-distribution). Never include a client secret in Skydocked.
 5. On a test account, select one of two private repositories. Read each through a GitHub tool and check an issue trigger. Only the selected repository should work. Change the selection on GitHub, check again, then uninstall. Confirm Skydocked asks for sign-in after **Check now**.
 
+### Serve the Google Desktop client
+
+Skydocked signs in to Google with a client of the type **Desktop app**. Google requires its secret, and [does not treat it as confidential](https://developers.google.com/identity/protocols/oauth2#installed), because every package contains it. The Worker gives the same client to people who build Skydocked themselves. Set `GOOGLE_DESKTOP_CLIENT_ID` and `GOOGLE_DESKTOP_CLIENT_SECRET` to the values of the [release workflow](../../docs/release-runbook.md#build-skydocked-with-google-sign-in). Never put a **Web application** client there.
+
 ## Deploy
 
 You need Node 22.19 or later. Run the commands in this folder.
@@ -107,10 +115,13 @@ You need Node 22.19 or later. Run the commands in this folder.
 3. Run `npm ci`, then `npm run deploy`.
 4. Set the secrets with `npx wrangler secret put <NAME>`.
 
+To update the Worker of Skydocked itself, skip the first two steps. Run `npm run deploy -- --env production` and add `--env production` to each `wrangler secret` command. A deploy without it turns off the address that Skydocked uses.
+
 | Secret | Value |
 |---|---|
 | `STATE_SIGNING_KEY` | Required. Use the output of `openssl rand -base64 48`. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | From Google |
+| `GOOGLE_DESKTOP_CLIENT_ID`, `GOOGLE_DESKTOP_CLIENT_SECRET` | Optional. The [Desktop app client](#serve-the-google-desktop-client) for builds from source |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | From GitHub |
 | `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` | From Slack |
 | `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET` | From Linear |
