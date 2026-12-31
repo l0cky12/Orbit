@@ -68,7 +68,7 @@ Windows x64 uses WASAPI capture and the downloaded sherpa-onnx runtime. Custom w
 ## Windows limits
 
 - **Add bot** links from the template site open Skydocked only after you run the installer. The release folder does not register them.
-- The Vault key is protected by Windows for the current account. Provider keys follow the existing [provider storage policy](../README.md#common-questions). The provider file is access-controlled and unencrypted.
+- The Vault key is protected by Windows for the current account. The key of the encrypted file with your provider API keys is protected in the same way.
 - Bots run commands in a sandbox that is part of Windows. It needs no setup. Commands can use `cmd.exe`, PowerShell, Git and Node, but not Git Bash. A program that is installed only for your account, or that keeps other apps out of its folder, does not work. [Security](../SECURITY.md#the-command-sandbox) says what a command can read.
 - Browser automation needs a compatible Chromium installation.
 - Linux speech tools and signed AppImage updates are unavailable. This build does not configure a Windows update service.
