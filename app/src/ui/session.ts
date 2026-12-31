@@ -217,7 +217,7 @@ export function changingChat(id: string) {
 }
 
 export const startView: SavedView = showsSample ? firstView : {
-  ...firstView, selected: CHIEF_OF_STAFF.id, prefs: { ...firstView.prefs, picksModel: true },
+  ...firstView, selected: CHIEF_OF_STAFF.id, prefs: { ...firstView.prefs, picksModel: true, fitsPlan: true },
 };
 const savedView = saved?.view ?? startView;
 // Existing v1.1 downloads contain Maple instead of the v1.0 English speaker bank.

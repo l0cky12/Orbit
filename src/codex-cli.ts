@@ -39,6 +39,14 @@ const Catalogue = z.object({
     }),
   ),
 });
+/** Codex answers these on its own computer and spends nothing. It leaves at the end of its input, before the last answer. */
+const ACCOUNT_REQUEST = [
+  { id: 1, method: 'initialize', params: { clientInfo: { name: 'skydocked', version: '1' } } },
+  { method: 'initialized' },
+  { id: 2, method: 'account/read', params: { refreshToken: false } },
+].map((line) => `${JSON.stringify(line)}\n`).join('');
+const AccountReply = z.object({ id: z.literal(2), result: z.object({ account: z.object({ type: z.string(), planType: z.string().optional() }).nullish() }).optional() });
+const accountIn = (output: string) => output.split('\n').flatMap((line) => AccountReply.safeParse(parseJson(line)).data ?? [])[0];
 const Failure = z.object({ message: z.string() });
 const Event = z.object({
   type: z.string(),
@@ -72,6 +80,11 @@ export const codexCli: CliTool = {
       efforts: model.supported_reasoning_levels.flatMap(({ effort }) => publicEffort(effort) ?? []),
       defaultEffort: publicEffort(model.default_reasoning_level) ?? null,
     }));
+  },
+  async plan(query) {
+    const { stdout } = await query(['app-server'], ACCOUNT_REQUEST, (output) => accountIn(output) !== undefined);
+    const account = accountIn(stdout.bytes.toString())?.result?.account;
+    return { plan: account?.planType === 'unknown' ? null : (account?.planType ?? null), usesApiKey: account?.type === 'apiKey' };
   },
   turnArgs: ({ instructionsFile, schemaFile, image, model, effort }) => [
     ...['exec', '--json', '--output-schema', schemaFile, '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '--color', 'never'],

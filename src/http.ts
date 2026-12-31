@@ -45,6 +45,7 @@ import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-
 import { AppChange, Permissions } from './permissions.js';
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
 import { AccountAction } from './provider-accounts.js';
+import { SetUpLocalAi, type LocalAiRefusal } from './local-ai/setup.js';
 import { findCliTool, type Providers } from './providers.js';
 import { KeysLocked } from './saved-keys.js';
 import type { RoutineRun, Routines } from './routines/routines.js';
@@ -299,6 +300,10 @@ const LOGIN_REFUSALS: Record<LoginRefusal, [number, string]> = {
   stopping: [503, 'agentd is stopping'],
 };
 
+const LOCAL_AI_REFUSALS: Record<LocalAiRefusal, [number, string]> = {
+  running: [409, 'Local AI is already being set up.'],
+  elsewhere: [409, 'The Ollama in your settings is on another computer. Set it up there.'],
+};
 const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
   running: [409, 'an installation of this provider is already running'],
   stopping: [503, 'agentd is stopping'],
@@ -603,6 +608,25 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
         const login = await logins.cancel(cliTool(request));
         if (!login) throw new HttpError(409, 'no sign-in for this provider is waiting');
         return ok({ login });
+      },
+    ],
+    ['GET', '/v1/local-ai', async () => ok(await providers.localAi.view())],
+    [
+      'POST',
+      '/v1/local-ai/setup',
+      async (request) => {
+        const run = providers.localAi.start(await request.body(SetUpLocalAi));
+        if (typeof run === 'string') throw new HttpError(...LOCAL_AI_REFUSALS[run]);
+        return ok(run, 202);
+      },
+    ],
+    [
+      'POST',
+      '/v1/local-ai/cancel',
+      async () => {
+        const run = await providers.localAi.cancel();
+        if (!run) throw new HttpError(409, 'Local AI is not being set up.');
+        return ok(run);
       },
     ],
     ['GET', '/v1/providers/:provider/install', (request) => ok(installs.view(cliTool(request)))],

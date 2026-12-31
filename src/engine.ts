@@ -80,7 +80,7 @@ export type CallHooks = {
   hungUp(callId: string, turnId: string): string | null;
 };
 
-type ProviderChoice = { readonly configured: string; defaultAccount?(provider: string): string | undefined; resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider; isFree(selection: Selection | null): boolean; standIn(model: string): Provider; reviewerFor(selection: Selection | null): Selection | null; small?(selection: Selection | null): Provider | null };
+type ProviderChoice = { readonly configured: string; defaultAccount?(provider: string): string | undefined; resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider; isFree(selection: Selection | null): boolean; hasSizedContext?(selection: Selection | null): boolean; standIn(model: string): Provider; reviewerFor(selection: Selection | null): Selection | null; small?(selection: Selection | null): Provider | null };
 /** Where a model call goes: the selection of the turn, or the daemon default for null. */
 type Route = { sessionId: string; selection: Selection | null; voiceCall: VoiceCall | undefined; standIn?: string | undefined };
 type CalendarReview = {
@@ -453,7 +453,7 @@ export class Engine {
   #nextStep(sessionId: string, state: SessionState, events: AgentEvent[]): Step {
     const expectedTools = state.turn && !isRestricted(state.origin) ? this.#hooks?.toolsFor(sessionId) : undefined;
     let limits = this.#limits;
-    if (state.turn?.standIn) {
+    if (state.turn?.standIn || this.#providers.hasSizedContext?.(state.turn?.selection ?? state.selection)) {
       // A summary cannot shorten the instructions and the tools, so they do not count.
       const segment = events.findLast((event) => event.kind === 'segment_started');
       const fixed = segment ? estimateTokens(segment.system + JSON.stringify(segment.tools)) : 0;

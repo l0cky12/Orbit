@@ -15,6 +15,10 @@ const CONTAINER_CLEANUP_MS = 5_000;
 const WORKSPACE_ADMISSION_MS = 120_000;
 const WINDOWS_VARIABLES = ['ComSpec', 'LOCALAPPDATA', 'NUMBER_OF_PROCESSORS', 'OS', 'PATHEXT', 'PROCESSOR_ARCHITECTURE', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'SystemDrive', 'SystemRoot', 'windir'];
 
+const PLAIN_ENV = /^(PATH|HOME|USER|LOGNAME|LANG|LC_\w+|TZ|TMPDIR|TEMP|TMP|SYSTEMROOT|WINDIR|SYSTEMDRIVE|COMSPEC|PATHEXT|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES)$/i;
+/** The environment for a helper program. It leaves out every key and token of agentd. */
+export const plainEnv = (more?: RegExp): Record<string, string> =>
+  Object.fromEntries(Object.entries(process.env).flatMap(([name, value]) => (value !== undefined && (PLAIN_ENV.test(name) || more?.test(name)) ? [[name, value]] : [])));
 export const ownerEnv = (home: string, owner: string) => ({ [MARKER]: `${home}:${owner}` });
 
 function ownedPids(home: string): number[] {

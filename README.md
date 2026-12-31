@@ -31,24 +31,23 @@ On Ubuntu 24.04, Bots cannot run commands until an administrator allows bubblewr
 
 ## Start your first chat
 
-You need an Anthropic API key, or the Claude Code or Codex program with a subscription.
-
 1. Open Skydocked from your application launcher, or run `orbit`. Skydocked starts `agentd` for you.
 
-2. Press **Ctrl+,** to open the settings, and choose **Providers**.
+2. Choose **Set up** next to the AI service you use, and sign in on the page that opens.
 
-3. Connect one model service.
+	- **Claude, ChatGPT, Grok or OpenCode**: Skydocked installs the program of the service and picks a model that makes the usage of your plan last.
+	- **Ollama**: Skydocked says what it will download, then sets up the best model that your computer runs well. It needs no account.
+	- **An API key**: choose **Use an API key instead**, paste the key, and choose **Save key**. The provider bills each use.
 
-	- With an Anthropic API key, open **Anthropic**, paste the key, and choose **Save key**. You do not need to restart anything.
-	- With a Claude or ChatGPT subscription, open **Claude Code** or **Codex**, choose **Sign in**, and follow the steps. Then close the settings and pick one of its models in the message field.
+3. Choose **Start chatting**, type a message, and press **Enter**.
 
-4. Close the settings, type a message, and press **Enter**.
+To use another model, choose it in the message field at any time. Skydocked keeps your choice. To open setup again, choose **Settings > General > Set up Skydocked**.
 
 The Bot answers in the conversation. In **Auto-review** (the default), routine actions can run automatically, including file writes and commands the reviewer considers ordinary. **Run everything** skips risk review. Both modes honor blocks and matching **Ask first** rules. If an approval card appears, read the call before choosing **Allow**. See [how Skydocked decides](SECURITY.md#approvals).
 
-To use OpenAI, xAI, Gemini, OpenRouter, or Ollama:
+To use one of these services for routines too, or a model that `agentd` should use by default:
 
-1. Save the API key under **Providers**. Ollama needs no key.
+1. Save the API key under **Settings > Providers**. Ollama needs no key.
 
 2. Name the service and a model in `~/.agentd/config.json`. The names are `openai`, `xai`, `gemini`, `openrouter`, and `ollama`.
 

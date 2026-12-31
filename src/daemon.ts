@@ -228,7 +228,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
       log.sessionsWithOpenTurn().some((id) => callsOf(id).some(({ finished, tool }) => !finished && tool.startsWith(`mcp__${name}__`) && tool !== `mcp__${name}__${except}`)),
   });
   const isTaken = (server: string) => Object.hasOwn(config.mcpServers, server) || connectorStore.get(server) !== undefined;
-  const providers = new Providers(config.provider, configs, keys, cliRunner, new ProviderAccounts(config.home, savedKeys), override.provider);
+  const providers = new Providers(config.provider, configs, keys, cliRunner, new ProviderAccounts(config.home, savedKeys), config.home, override.provider);
   const google = new GoogleApps({
     config,
     mcp,
@@ -464,6 +464,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   };
   tick();
   const timer = setInterval(tick, CRON_TICK_MS);
+  void providers.localAi.resume().catch((error: unknown) => logger.error('Ollama did not start', describeError(error)));
   journal.prune();
   const pruning = setInterval(journal.prune, PRUNE_LOG_MS).unref();
   logger.info('daemon started', { version: ownVersion(), provider: config.provider.kind, url, homeUrl: gateway?.url });
@@ -484,7 +485,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
       await voiceCalls.close();
       server.close();
       server.closeAllConnections();
-      await Promise.all([tools.settled, reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser.close(), botBrowsers?.close(), chrome.close(), meetings?.close()]);
+      await Promise.all([tools.settled, reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), providers.localAi.close(), mcp.close(), browser.close(), botBrowsers?.close(), chrome.close(), meetings?.close()]);
       await Promise.all([connectors.close(), google.close()]);
       await cliRunner.close();
       killOwned(config.home);
