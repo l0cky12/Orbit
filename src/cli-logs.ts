@@ -67,7 +67,7 @@ export async function* readLogLines(path: string, { home, lines, follow }: LogOp
   const redact = createHomeRedactor(home);
   const isFolder = statSync(path).isDirectory();
   const show = (line: string) => {
-    const entry = isFolder ? readJournalLine(line) : readLogLine(line);
+    const entry = isFolder ? readJournalLine(line) : readLogLine(line, home);
     if (!entry) return [];
     return [formatEntry(Object.fromEntries(Object.entries(entry).map(([name, value]) => [name, typeof value === 'string' ? redact(value) : value])) as LogEntry)];
   };

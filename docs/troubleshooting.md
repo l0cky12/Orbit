@@ -169,6 +169,8 @@ If the **Browser** tab says that no page is open, the page was not used for ten 
 
 If the Vault cannot show or save a website login, the keyring of your desktop is locked or not running. Unlock it, then open the Vault again.
 
+If Skydocked says that the saved API keys are locked, unlock the keyring in the same way, then try again. If it says that the keychain no longer has their key, move the file that it names away, and add the API keys again.
+
 If only addresses on your own computer or network fail, this is intended. Bots can open only sites on the public internet.
 
 ## Skydocked does not connect to agentd

@@ -18,6 +18,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Nine accent colors as swatches in the settings, and a **Compact** chat density next to the usual **Cozy** one
 - Hands-free Computer Use keeps working while you move your mouse, waits while you click or type, and ends by itself when the task is done
 - Computer Use on Hyprland and Sway, with hands-free sessions and switching between apps. **Ctrl+Alt+Escape** stops it without a line in your configuration
+- Computer Use on GNOME, KDE Plasma, Cinnamon, COSMIC, Pantheon, niri, labwc, Wayfire and other Wayland desktops. There, touching the mouse or keyboard ends a hands-free session
 - On Windows, ask for a desktop task in a local chat and Computer Use starts in your default browser without a confirmation. **Esc** stops it from any app
 - **Color** in **Settings > Computer Use**, with eight colors and a picker for any other, for the border, the pointer and the pill that show a Computer Use session
 - First-run setup with one Bot, the Chief of Staff. Tell it your name, name it, choose its shape and color, and pick what you want help with. All of it is optional
@@ -162,6 +163,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 ### Security
 
+- The API keys of the **Providers** page and of voice are encrypted on your computer, with the key in its keyring. Skydocked moves the ones it saved as text before when it starts. An older version cannot read them, so add them again if you go back
 - The approval card opens with the whole call in view, and shows invisible characters as codes ([#29])
 - The Anthropic client no longer follows redirects, which could send a conversation to another server ([#29])
 - A [security audit](docs/security-audit.md) lists the findings that are still open ([#29])

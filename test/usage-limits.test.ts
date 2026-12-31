@@ -6,6 +6,7 @@ import { describe, it } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import { SCHEMA } from '../src/db.js';
 import type { AgentEvent } from '../src/events.js';
+import { estimateTokens } from '../src/provider.js';
 import type { Routine, RoutineRun } from '../src/routines/routines.js';
 import { Secrets } from '../src/secrets.js';
 import { UsageLimits, usageWeekOf } from '../src/usage-limits.js';
@@ -294,15 +295,16 @@ describe.concurrent('weekly limits', () => {
     expect(lastWords(long.requests[0]!)).toContain('Summarize this conversation');
     expect([paid.requests.length, long.requests.length]).toEqual([1, 2]);
 
-    // Between the 16,000 tokens of a chat and those plus the instructions and tools, which are fewer on Windows.
-    for (const [promptTokens, requests] of [[20_000, [1, 2, 3]], [40_000, [1, 3, 5]]] as const) {
+    // A Bot has fewer tools on Windows, so measure the part of the prompt that a summary cannot shorten.
+    for (const [chatTokens, requests] of [[14_000, [1, 2, 3]], [30_000, [1, 3, 5]]] as const) {
+      const promptTokens = ({ messages, tools = [] }: Asked) => estimateTokens(messages[0]!.content + JSON.stringify(tools)) + chatTokens;
       const local = await ollama(undefined, { promptTokens, contextLength: 65_536 });
       const again = await startInProcess(homeWith(paid, local), null);
       const { Quill } = await enlist(again.api, 'Quill');
       await useLocal(again.api);
       await limit(again.api, 'bot', 'bot-quill', 100);
       await Quill!.send('one');
-      const answered = () => local.requests.filter(({ options }) => promptTokens <= (options?.num_ctx ?? 0)).length;
+      const answered = () => local.requests.filter((asked) => promptTokens(asked) <= (asked.options?.num_ctx ?? 0)).length;
       const seen: number[] = [];
       for (const text of ['two', 'three', 'four']) {
         await Quill!.send(text);

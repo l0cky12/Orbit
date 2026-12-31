@@ -216,6 +216,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("window_identity.py", include_str!("../../sidecar/computer_use/window_identity.py")),
     ("session.py", include_str!("../../sidecar/computer_use/session.py")),
     ("tab.py", include_str!("../../sidecar/computer_use/tab.py")),
+    ("portal.py", include_str!("../../sidecar/computer_use/portal.py")),
     ("wayland.py", include_str!("../../sidecar/computer_use/wayland.py")),
     ("wl_capture.py", include_str!("../../sidecar/computer_use/wl_capture.py")),
     ("wl_guard.py", include_str!("../../sidecar/computer_use/wl_guard.py")),

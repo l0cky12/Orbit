@@ -57,7 +57,7 @@ async function logOf(name: string, home: string, stderr = written.join('')): Pro
   else {
     const { readLogLine } = await import('../src/diagnostics.js');
     const { formatEntry } = (await import('../src/cli-logs.js')) as unknown as { formatEntry(entry: unknown): string };
-    shown = stderr.split('\n').flatMap((line) => { const entry = readLogLine(line); return entry ? [formatEntry(entry)] : []; }).join('\n');
+    shown = stderr.split('\n').flatMap((line) => { const entry = readLogLine(line, home); return entry ? [formatEntry(entry)] : []; }).join('\n');
   }
   if (OUT) {
     mkdirSync(OUT, { recursive: true });
