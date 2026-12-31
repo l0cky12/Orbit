@@ -3,7 +3,7 @@ mod stand_in;
 use orbit_desktop::{
     agentd::{ApiError, Message, VoiceCall},
     memories::{Category, NewMemory},
-    providers::{Cli, LoginMethod, Selection},
+    providers::{LoginMethod, Selection},
 };
 use serde_json::{Value, json};
 use stand_in::{Daemon, TOKEN};
@@ -96,6 +96,36 @@ async fn the_overview_keeps_what_is_unknown() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_overview_keeps_agents_and_the_names_of_new_providers() {
+    let mut agent = claude(&Value::Null, &Value::Null);
+    for (field, value) in [
+        ("provider", json!("acp-kiro")), ("name", json!("Kiro")), ("brand", json!("kiro")), ("description", json!("The Kiro coding agent")),
+        ("website", json!("https://kiro.dev")), ("isCustom", json!(false)), ("keyName", json!("Kiro API key")),
+    ] {
+        agent[field] = value;
+    }
+    let api = json!([{ "provider": "groq", "name": "Groq", "brand": "groq", "key": null, "problem": null, "models": [], "modelsProblem": null }]);
+    let shown = json!({ "configured": { "provider": "fake", "model": null, "effort": null, "isStock": true }, "api": api, "cli": [], "agents": [agent], "setAside": [] });
+    let mut sent = shown.clone();
+    sent["agents"][0]["secret"] = json!("not for the page");
+    let daemon = Daemon::answering(move |_| (200, sent.clone())).await;
+    assert_eq!(serde_json::to_value(daemon.client.providers(false).await.unwrap()).unwrap(), shown);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_of_the_user_can_be_added_and_removed() {
+    let daemon = Daemon::answering(|line| if line.starts_with("POST") { (201, json!({ "provider": "acp-my-agent" })) } else { (200, json!({ "removed": true })) }).await;
+    let agent = json!({ "name": "My agent", "command": "my-agent@1.2.3", "args": [] });
+    assert_eq!(serde_json::to_value(daemon.client.add_agent(agent.clone()).await.unwrap()).unwrap(), json!({ "provider": "acp-my-agent" }));
+    daemon.client.remove_agent("acp-my-agent").await.unwrap();
+    daemon.client.start_install("acp-kiro").await.unwrap_err();
+    let asked = daemon.asked();
+    assert_eq!(asked[0], ("POST /v1/providers/agents".to_owned(), agent));
+    assert_eq!(asked[1].0, "DELETE /v1/providers/agents/acp-my-agent");
+    assert_eq!(asked[2].0, "POST /v1/providers/acp-kiro/install");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_key_that_the_environment_wins_over_is_reported_without_its_value() {
     let status = json!({ "name": "XAI_API_KEY", "configured": true, "source": "environment", "shadowedBy": "XAI_API_KEY" });
     let models = json!([{ "id": "grok-4.7", "name": "grok-4.7", "efforts": ["low", "high"], "defaultEffort": "high" }]);
@@ -131,10 +161,10 @@ async fn a_provider_name_cannot_leave_the_path_of_its_key() {
 async fn each_step_of_a_sign_in_reaches_its_endpoint() {
     let daemon = Daemon::answering(|_| (200, json!({ "login": login("https://claude.com/oauth") }))).await;
     let client = &daemon.client;
-    let started = client.start_login(Cli::CodexCli, LoginMethod::Device).await.unwrap();
-    client.login(Cli::ClaudeCli).await.unwrap();
-    client.submit_login_code(Cli::ClaudeCli, "a#b").await.unwrap();
-    client.cancel_login(Cli::ClaudeCli).await.unwrap();
+    let started = client.start_login("codex-cli", LoginMethod::Device).await.unwrap();
+    client.login("claude-cli").await.unwrap();
+    client.submit_login_code("claude-cli", "a#b").await.unwrap();
+    client.cancel_login("claude-cli").await.unwrap();
     assert_eq!(serde_json::to_value(started).unwrap(), login("https://claude.com/oauth"));
     assert_eq!(
         daemon.asked(),
@@ -156,10 +186,10 @@ async fn each_step_of_an_installation_reaches_its_endpoint() {
     })
     .await;
     let client = &daemon.client;
-    assert!(client.install(Cli::OpencodeCli).await.unwrap().is_none());
-    let started = client.start_install(Cli::GrokCli).await.unwrap();
+    assert!(client.install("opencode-cli").await.unwrap().is_none());
+    let started = client.start_install("grok-cli").await.unwrap();
     assert_eq!(serde_json::to_value(started).unwrap(), install("fetching"));
-    let refusal = client.cancel_install(Cli::GrokCli).await;
+    let refusal = client.cancel_install("grok-cli").await;
     assert!(matches!(refusal, Err(ApiError::Busy(reason)) if reason == "no installation of this provider is running"));
     assert_eq!(
         daemon.asked(),
@@ -173,14 +203,9 @@ async fn each_step_of_an_installation_reaches_its_endpoint() {
 
 #[test]
 fn a_choice_can_name_every_provider_that_agentd_runs() {
-    let clis = ["claude-cli", "codex-cli", "grok-cli", "opencode-cli"];
-    let apis = ["anthropic", "openai", "xai", "openrouter", "ollama", "openai-compatible", "gemini"];
-    for provider in clis.iter().chain(&apis) {
+    for provider in ["claude-cli", "opencode-cli", "acp-kiro", "anthropic", "openai-compatible", "ollama-cloud", "groq"] {
         let choice = json!({ "provider": provider, "model": "z-ai/glm-5:free" });
         assert_eq!(json!(serde_json::from_value::<Selection>(choice.clone()).unwrap()), choice);
-    }
-    for cli in clis {
-        assert_eq!(json!(serde_json::from_value::<Cli>(json!(cli)).unwrap()), cli);
     }
 }
 
@@ -226,7 +251,6 @@ fn a_choice_that_agentd_would_misread_is_refused_at_the_bridge() {
     for selection in refused {
         assert!(serde_json::from_value::<Selection>(selection.clone()).is_err(), "{selection}");
     }
-    assert!(serde_json::from_value::<Cli>(json!("openai")).is_err());
     assert!(serde_json::from_value::<LoginMethod>(json!("password")).is_err());
 }
 
@@ -251,8 +275,8 @@ async fn the_token_goes_to_agentd_and_never_to_the_web_view() {
     })
     .await;
     let overview = serde_json::to_string(&daemon.client.providers(false).await.unwrap()).unwrap();
-    let login = serde_json::to_string(&daemon.client.login(Cli::ClaudeCli).await.unwrap()).unwrap();
-    let install = serde_json::to_string(&daemon.client.install(Cli::ClaudeCli).await.unwrap()).unwrap();
+    let login = serde_json::to_string(&daemon.client.login("claude-cli").await.unwrap()).unwrap();
+    let install = serde_json::to_string(&daemon.client.install("claude-cli").await.unwrap()).unwrap();
     for shown in [overview, login, install] {
         assert!(!shown.contains(TOKEN), "{shown}");
     }
@@ -263,7 +287,7 @@ async fn the_token_goes_to_agentd_and_never_to_the_web_view() {
 async fn a_sign_in_link_that_is_not_https_never_reaches_the_app() {
     for link in ["http://claude.com/oauth", "file:///etc/passwd", "javascript:alert(1)", "not a link"] {
         let daemon = Daemon::answering(move |_| (200, json!({ "login": login(link) }))).await;
-        let shown = serde_json::to_value(daemon.client.login(Cli::ClaudeCli).await.unwrap()).unwrap();
+        let shown = serde_json::to_value(daemon.client.login("claude-cli").await.unwrap()).unwrap();
         assert_eq!(shown["url"], Value::Null, "{link}");
     }
 }
@@ -271,7 +295,7 @@ async fn a_sign_in_link_that_is_not_https_never_reaches_the_app() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_sign_in_step_says_why() {
     let daemon = Daemon::answering(|_| (409, json!({ "error": "no sign-in waits for a code" }))).await;
-    let refusal = daemon.client.submit_login_code(Cli::ClaudeCli, "a#b").await;
+    let refusal = daemon.client.submit_login_code("claude-cli", "a#b").await;
     assert!(matches!(refusal, Err(ApiError::Busy(reason)) if reason == "no sign-in waits for a code"));
 }
 
