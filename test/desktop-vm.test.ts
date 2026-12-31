@@ -420,7 +420,7 @@ describe('the way to a hypervisor', () => {
 
   it('refuses unsafe addresses, ids and paths before it runs anything', async () => {
     for (const address of ['ssh://lab', 'ssh://-oProxyCommand=x@lab', 'unix:///run/x', 'ssh://me@lab:99999']) expect((await refusal(connect(address).check())).kind).toBe('host_denied');
-    for (const id of ['orbit-../x', 'other', 'orbit-']) expect((await refusal(connect('local').destroy(id))).kind).toBe('host_denied');
+    for (const id of ['skydocked-../x', 'other', 'skydocked-']) expect((await refusal(connect('local').destroy(id))).kind).toBe('host_denied');
     for (const image of ['image.vdi', '/a\nb.vdi']) expect((await refusal(connect('local', { image }).check())).kind).toBe('image_missing');
     expect((await refusal(connect('local', { storage: 'vms' }).check())).kind).toBe('engine_failed');
     expect(read('ssh.log')).toBe('');

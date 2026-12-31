@@ -10,7 +10,7 @@ $links = 'HKCU:\Software\Classes\orbit-bot'
 $shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$name.lnk"
 if (Test-Path $folder) { throw "$folder exists already" }
 
-$env:AGENTD_HOME = Join-Path ([IO.Path]::GetTempPath()) "orbit launch $PID"
+$env:AGENTD_HOME = Join-Path ([IO.Path]::GetTempPath()) "skydocked launch $PID"
 New-Item -ItemType Directory $env:AGENTD_HOME | Out-Null
 Set-Content "$env:AGENTD_HOME\config.json" '{"port":0,"provider":{"kind":"fake"}}'
 
@@ -33,7 +33,7 @@ function Invoke-Agentd([string]$Method, [string]$Route, $Body) {
 
 function Get-Installed { Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "$folder\*" } }
 
-function Start-Orbit {
+function Start-Skydocked {
 	Start-Process "$folder\$program.exe" -WorkingDirectory $env:SystemRoot
 	Wait-Until 'agentd answers' { Invoke-Agentd GET '/v1/health' } | Out-Null
 	Wait-Until 'the window appears' { Get-Process $program | Where-Object MainWindowTitle -eq $name }
@@ -73,14 +73,14 @@ foreach ($run in 'install', 'install again') {
 	if ($opens -notmatch [regex]::Escape("$folder\orbit.exe") -or $opens -notmatch '%1') { throw "A link to a Bot template opens $opens" }
 }
 
-Start-Orbit | Out-Null
+Start-Skydocked | Out-Null
 Test-CommandSandbox
 Start-Sleep 5
 Save-Screenshot
 foreach ($run in 1..2) {
 	Get-Process $program | Stop-Process -Force
 	Wait-Until "agentd stops with $name" { -not (Get-Installed) } 30 | Out-Null
-	if ($run -eq 1) { Start-Orbit | Out-Null }
+	if ($run -eq 1) { Start-Skydocked | Out-Null }
 }
 
 Start-Process "$folder\uninstall.exe" -ArgumentList '/S' -Wait

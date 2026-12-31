@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 const { publicDetails, readDiagnostics } = await load("/src/components/dialogs/computer-status.ts");
 const { looksPrivate, describeDetails, hasHiddenCharacters } = await load("/src/core/bug-report.ts");
 

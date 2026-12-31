@@ -4,7 +4,7 @@ import { load } from "./vite.mjs";
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 globalThis.requestAnimationFrame = setImmediate;
 const { agentdClient } = await load("/src/components/byo-boxes/client.ts");
 const { sampleClient } = await load("/src/components/byo-boxes/sample.ts");

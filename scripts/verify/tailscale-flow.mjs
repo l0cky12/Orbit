@@ -71,7 +71,7 @@ async function useTab(tab, { agent, step, folder }) {
     await signIn();
     await shows('[data-account-state="connected"]');
     await says('.connector-page', 'Connected, 6 tools');
-    await says('.connector-accounts', 'orbit-test.ts.net');
+    await says('.connector-accounts', 'skydocked-test.ts.net');
     await shoot('3-connected');
   });
   await step('Cancel ends a sign-in and keeps no account', async () => {

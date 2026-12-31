@@ -182,7 +182,7 @@ func (s *sidecar) stop() {
 func TestTwoAccountsSignInAndReachEachOther(t *testing.T) {
 	t.Parallel()
 	control := testnet.Start(t)
-	one, two := start(t, control, t.TempDir(), "orbit-one"), start(t, control, t.TempDir(), "orbit-two")
+	one, two := start(t, control, t.TempDir(), "skydocked-one"), start(t, control, t.TempDir(), "skydocked-two")
 	first, second := one.signIn(), two.signIn()
 	if first.Tailnet != testnet.Domain || first.Login == "" || first.Login == second.Login {
 		t.Fatalf("signed in as %+v and %+v", first, second)
@@ -195,16 +195,16 @@ func TestTwoAccountsSignInAndReachEachOther(t *testing.T) {
 		}
 		seen = resultOf[tailnetStatus](one, "status", `{}`)
 	}
-	if seen.Devices[0].Name != "orbit-two" {
+	if seen.Devices[0].Name != "skydocked-two" {
 		t.Fatalf("devices are %+v", seen.Devices)
 	}
 
-	for _, host := range []string{"orbit-two", "ORBIT-TWO." + testnet.Domain, seen.Devices[0].Addresses[0].String()} {
+	for _, host := range []string{"skydocked-two", "SKYDOCKED-TWO." + testnet.Domain, seen.Devices[0].Addresses[0].String()} {
 		if pong := resultOf[reach](one, "ping", fmt.Sprintf(`{"host":%q}`, host)); !pong.Reachable || pong.Path == "" {
 			t.Fatalf("ping %s gave %+v", host, pong)
 		}
 	}
-	if closed := resultOf[reach](one, "check_host", `{"host":"orbit-two","port":9}`); closed.Reachable || closed.Error == "" {
+	if closed := resultOf[reach](one, "check_host", `{"host":"skydocked-two","port":9}`); closed.Reachable || closed.Error == "" {
 		t.Fatalf("a closed port gave %+v", closed)
 	}
 	second6 := seen.Devices[0].Addresses[1].String()
@@ -216,7 +216,7 @@ func TestTwoAccountsSignInAndReachEachOther(t *testing.T) {
 	if open := resultOf[reach](one, "check_host", fmt.Sprintf(`{"host":%q,"port":8080}`, second6)); !open.Reachable {
 		t.Fatalf("an open port on the second address gave %+v", open)
 	}
-	named := resultOf[dnsAnswer](one, "dns_query", `{"name":"orbit-two.`+testnet.Domain+`","type":"A"}`)
+	named := resultOf[dnsAnswer](one, "dns_query", `{"name":"skydocked-two.`+testnet.Domain+`","type":"A"}`)
 	if len(named.Answers) != 1 || named.Answers[0] != seen.Devices[0].Addresses[0].String() {
 		t.Fatalf("the name resolved to %+v", named)
 	}
@@ -231,7 +231,7 @@ func TestReachesNoHostOutsideTheTailnet(t *testing.T) {
 		t.Fatal(err)
 	}
 	outside.Body.Close()
-	s := start(t, "http://"+outside.Request.URL.Host, t.TempDir(), "orbit-one")
+	s := start(t, "http://"+outside.Request.URL.Host, t.TempDir(), "skydocked-one")
 	s.signIn()
 	asked := fmt.Sprintf(`{"host":"127.0.0.1","port":%s}`, outside.Request.URL.Port())
 	if answer := s.ask("check_host", asked); !strings.Contains(answer.Error, "no device") {
@@ -242,7 +242,7 @@ func TestReachesNoHostOutsideTheTailnet(t *testing.T) {
 func TestSaysWhoSignedInWhileAnAdminHasNotApprovedTheDevice(t *testing.T) {
 	t.Parallel()
 	control := testnet.StartWithApproval(t)
-	s := start(t, control, t.TempDir(), "orbit-one")
+	s := start(t, control, t.TempDir(), "skydocked-one")
 	s.openSignInPage()
 	waiting := s.until("wait for approval", func(l line) bool { return l.Event == "needs_approval" }).Self
 	if waiting.Login == "" || waiting.Tailnet != testnet.Domain {
@@ -257,7 +257,7 @@ func TestSaysWhoSignedInWhileAnAdminHasNotApprovedTheDevice(t *testing.T) {
 func TestStaysSignedInWhenTheControlServerSendsAPage(t *testing.T) {
 	t.Parallel()
 	control := testnet.Start(t)
-	s := start(t, control, t.TempDir(), "orbit-one")
+	s := start(t, control, t.TempDir(), "skydocked-one")
 	s.signIn()
 	s.open(control + "/notice")
 	for timeout := time.After(3 * time.Second); ; {
@@ -275,20 +275,20 @@ func TestStaysSignedInWhenTheControlServerSendsAPage(t *testing.T) {
 func TestSignInOutlivesARestartAndEndsAtLogout(t *testing.T) {
 	t.Parallel()
 	control, dir := testnet.Start(t), filepath.Join(t.TempDir(), "account")
-	first := start(t, control, dir, "orbit-one")
+	first := start(t, control, dir, "skydocked-one")
 	who := first.signIn()
 	first.stop()
 
 	checkStatePermissions(t, dir)
 
-	again := start(t, control, dir, "orbit-one")
+	again := start(t, control, dir, "skydocked-one")
 	if same := again.running(); *same != *who {
 		t.Fatalf("came back as %+v, not %+v", same, who)
 	}
 	resultOf[struct{}](again, "logout", `{}`)
 	again.stop()
 
-	last := start(t, control, dir, "orbit-one")
+	last := start(t, control, dir, "skydocked-one")
 	last.until("sign-in page", func(l line) bool { return l.Event == "needs_login" && l.URL != "" })
 	resultOf[struct{}](last, "logout", `{}`)
 	last.stop()

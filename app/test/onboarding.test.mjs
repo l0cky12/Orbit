@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 
 const { createFirstRun } = await load("/src/components/onboarding/first-run.ts");
 const { firstModelOf, lacksProvider, mayHaveSubscription, readinessOf, startingModel } = await load("/src/core/providers/readiness.ts");

@@ -38,71 +38,71 @@ describe('accounts', () => {
   });
 
   it('sign up, sign in on a second device and sign out on one', async () => {
-    const orbit = await start();
-    const ada = await orbit.customer('Ada@Example.com');
-    const second = await orbit.ask<{ token: string }>('POST', '/v1/sessions', '', enter('ada@example.com'));
+    const skydocked = await start();
+    const ada = await skydocked.customer('Ada@Example.com');
+    const second = await skydocked.ask<{ token: string }>('POST', '/v1/sessions', '', enter('ada@example.com'));
     expect(second.status).toBe(201);
-    expect((await orbit.ask('GET', '/v1/account', second.body.token)).body).toMatchObject({ email: 'ada@example.com' });
-    expect((await orbit.ask('DELETE', '/v1/sessions/current', ada.token)).status).toBe(200);
-    expect((await orbit.ask('GET', '/v1/account', ada.token)).status).toBe(401);
-    expect((await orbit.ask('GET', '/v1/account', second.body.token)).status).toBe(200);
+    expect((await skydocked.ask('GET', '/v1/account', second.body.token)).body).toMatchObject({ email: 'ada@example.com' });
+    expect((await skydocked.ask('DELETE', '/v1/sessions/current', ada.token)).status).toBe(200);
+    expect((await skydocked.ask('GET', '/v1/account', ada.token)).status).toBe(401);
+    expect((await skydocked.ask('GET', '/v1/account', second.body.token)).status).toBe(200);
   });
 
   it('give the same answer for an unknown address and a wrong password', async () => {
-    const orbit = await start();
-    await orbit.customer();
-    const wrong = await orbit.ask('POST', '/v1/sessions', '', enter('ada@example.com', 'not the password'));
-    const unknown = await orbit.ask('POST', '/v1/sessions', '', enter('nobody@example.com'));
+    const skydocked = await start();
+    await skydocked.customer();
+    const wrong = await skydocked.ask('POST', '/v1/sessions', '', enter('ada@example.com', 'not the password'));
+    const unknown = await skydocked.ask('POST', '/v1/sessions', '', enter('nobody@example.com'));
     expect(wrong.status).toBe(400);
     expect(unknown).toEqual(wrong);
   });
 
   it('refuse a second account for one address, a short password and a wrong body', async () => {
-    const orbit = await start();
-    await orbit.customer();
-    expect((await orbit.ask('POST', '/v1/accounts', '', enter('ADA@example.com'))).body.error).toBe('email_taken');
-    expect((await orbit.ask('POST', '/v1/accounts', '', enter('new@example.com', 'short'))).body.message).toBe('password: must have at least 12 characters');
-    expect((await orbit.ask('POST', '/v1/accounts', '', 'not json')).status).toBe(400);
-    expect((await orbit.ask('POST', '/v1/accounts', '', enter('new@example.com', 'x'.repeat(20_000)))).status).toBe(413);
+    const skydocked = await start();
+    await skydocked.customer();
+    expect((await skydocked.ask('POST', '/v1/accounts', '', enter('ADA@example.com'))).body.error).toBe('email_taken');
+    expect((await skydocked.ask('POST', '/v1/accounts', '', enter('new@example.com', 'short'))).body.message).toBe('password: must have at least 12 characters');
+    expect((await skydocked.ask('POST', '/v1/accounts', '', 'not json')).status).toBe(400);
+    expect((await skydocked.ask('POST', '/v1/accounts', '', enter('new@example.com', 'x'.repeat(20_000)))).status).toBe(413);
   });
 
   it('answer nothing without a session', async () => {
-    const orbit = await start();
+    const skydocked = await start();
     for (const [method, path] of [['GET', '/v1/account'], ['POST', '/v1/boxes'], ['POST', '/v1/billing/checkout'], ['POST', '/v1/billing/portal'], ['DELETE', '/v1/boxes/abc']] as const) {
-      expect((await orbit.ask(method, path, 'ocs_guess', method === 'GET' ? undefined : {})).status).toBe(401);
+      expect((await skydocked.ask(method, path, 'ocs_guess', method === 'GET' ? undefined : {})).status).toBe(401);
     }
-    expect((await orbit.ask('GET', '/v1/nothing')).status).toBe(404);
+    expect((await skydocked.ask('GET', '/v1/nothing')).status).toBe(404);
   });
 
   it('slow down guesses from one address, and trust the proxy header only when it is configured', async () => {
-    const orbit = await start({ CLIENT_IP_HEADER: 'Fly-Client-IP' });
-    const guess = async (ip: string) => (await orbit.send('POST', '/v1/sessions', '', {}, { 'fly-client-ip': ip })).status;
+    const skydocked = await start({ CLIENT_IP_HEADER: 'Fly-Client-IP' });
+    const guess = async (ip: string) => (await skydocked.send('POST', '/v1/sessions', '', {}, { 'fly-client-ip': ip })).status;
     for (let count = 0; count < 20; count++) expect(await guess('203.0.113.1')).toBe(400);
     expect(await guess('203.0.113.1')).toBe(429);
     expect(await guess('203.0.113.2')).toBe(400);
   });
 
   it('finish a request that is running when the service stops', async () => {
-    const orbit = await start();
-    const asked = orbit.send('POST', '/v1/accounts', '', { email: 'ada@example.com', password: PASSWORD });
+    const skydocked = await start();
+    const asked = skydocked.send('POST', '/v1/accounts', '', { email: 'ada@example.com', password: PASSWORD });
     await new Promise((resolve) => setTimeout(resolve, 20));
-    await orbit.service.stop();
+    await skydocked.service.stop();
     expect((await asked).status).toBe(201);
   });
 
   it('finish the work of a client that is already gone when the service stops', async () => {
-    const folder = mkdtempSync(join(tmpdir(), 'orbit-cloud-'));
+    const folder = mkdtempSync(join(tmpdir(), 'skydocked-cloud-'));
     onTestFinished(() => rmSync(folder, { recursive: true }));
     const DATABASE_PATH = join(folder, 'control-plane.sqlite');
-    const orbit = await start({ DATABASE_PATH });
+    const skydocked = await start({ DATABASE_PATH });
     const client = new AbortController();
     const asked = Array.from({ length: 12 }, (_, count) =>
-      fetch(`${orbit.service.url}/v1/accounts`, { method: 'POST', signal: client.signal, body: JSON.stringify(enter(`${count}@example.com`)) }).catch(() => null),
+      fetch(`${skydocked.service.url}/v1/accounts`, { method: 'POST', signal: client.signal, body: JSON.stringify(enter(`${count}@example.com`)) }).catch(() => null),
     );
-    for (let round = 0; round < 3; round++) await orbit.ask('GET', '/healthz');
+    for (let round = 0; round < 3; round++) await skydocked.ask('GET', '/healthz');
     client.abort();
     await Promise.all(asked);
-    await orbit.service.stop();
+    await skydocked.service.stop();
     const database = new DatabaseSync(DATABASE_PATH, { readOnly: true });
     expect(database.prepare('SELECT count(*) AS count FROM accounts').get()).toEqual({ count: 12 });
     database.close();

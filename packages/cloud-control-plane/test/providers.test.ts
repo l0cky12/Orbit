@@ -12,12 +12,12 @@ function deletion(): Deletion {
 }
 
 const account = '3f1c2b9e-7a4d-4c1e-9b0a-5d6e7f8a9b0c';
-const box = { image: 'registry.example/orbit-box:debian13', port: 8080, issuer: 'https://cloud.orbit.test' };
+const box = { image: 'registry.example/orbit-box:debian13', port: 8080, issuer: 'https://cloud.skydocked.test' };
 
 async function fly() {
   const host = await fakeFly('fly-token');
   onTestFinished(() => host.close());
-  const config: FlyConfig = { BOX_PROVIDER: 'fly', FLY_API_TOKEN: 'fly-token', FLY_API_ORIGIN: host.url, FLY_ORG: 'orbit', FLY_REGION: 'iad', FLY_MEMORY_MB: 2_048, FLY_VOLUME_GB: 10 };
+  const config: FlyConfig = { BOX_PROVIDER: 'fly', FLY_API_TOKEN: 'fly-token', FLY_API_ORIGIN: host.url, FLY_ORG: 'skydocked', FLY_REGION: 'iad', FLY_MEMORY_MB: 2_048, FLY_VOLUME_GB: 10 };
   return { host, config, provider: flyProvider(config, box, 1) };
 }
 
@@ -118,7 +118,7 @@ describe('Hetzner', () => {
       else if (server && action === 'poweron') server.status = 'running';
       else if (server && (action === 'poweroff' || (action === 'shutdown' && obeysShutdown))) server.status = 'off';
       if (server) return { status: 201, body: {} };
-      const zone = '/v1/zones/boxes.orbit.test/rrsets';
+      const zone = '/v1/zones/boxes.skydocked.test/rrsets';
       if (line === `POST ${zone}`) return records.set(input.name, input.records[0].value), { status: 201, body: {} };
       const name = /\/rrsets\/([\w-]+)\/A/.exec(url.pathname)?.[1] ?? '';
       if (!records.has(name)) return { status: 404, body: { error: { code: 'not_found' } } };
@@ -128,14 +128,14 @@ describe('Hetzner', () => {
     onTestFinished(() => api.close());
     const config: HetznerConfig = {
       BOX_PROVIDER: 'hetzner', HETZNER_API_TOKEN: 'hetzner-token', HETZNER_API_ORIGIN: api.url,
-      HETZNER_DNS_ZONE: 'boxes.orbit.test', HETZNER_LOCATION: 'nbg1', HETZNER_SERVER_TYPE: 'cx23',
+      HETZNER_DNS_ZONE: 'boxes.skydocked.test', HETZNER_LOCATION: 'nbg1', HETZNER_SERVER_TYPE: 'cx23',
     };
     return { provider: hetznerProvider(config, box, 1, isReady), servers, records, calls, host };
   }
 
   it('creates a server and its name once, however often it is asked', async () => {
     const { provider, servers, records } = await hetzner();
-    expect(await provider.createBox('b1')).toEqual({ url: 'https://orbit-box-b1.boxes.orbit.test' });
+    expect(await provider.createBox('b1')).toEqual({ url: 'https://orbit-box-b1.boxes.skydocked.test' });
     await provider.createBox('b1');
     expect(servers).toHaveLength(1);
     expect([...records]).toEqual([['orbit-box-b1', '203.0.113.9']]);
@@ -156,7 +156,7 @@ describe('Hetzner', () => {
     await expect(provider.createBox('h1', `${account}\nORBIT_BOX_TOKEN=x`)).rejects.toThrow('lowercase UUID');
     expect(servers).toEqual([]);
     expect(calls.filter((line) => line.startsWith('POST'))).toEqual([]);
-    expect(() => cloudInit('h1', 'h1.boxes.orbit.test', box, 'x\ny')).toThrow('lowercase UUID');
+    expect(() => cloudInit('h1', 'h1.boxes.skydocked.test', box, 'x\ny')).toThrow('lowercase UUID');
   });
 
   it('asks the system to shut down, and cuts the power only when it does not', async () => {
@@ -178,7 +178,7 @@ describe('Hetzner', () => {
     const isReady = async (url: string) => asked.push(url) === 3;
     const { provider } = await hetzner({ isReady });
     await provider.createBox('b1');
-    expect(asked).toEqual(Array(3).fill('https://orbit-box-b1.boxes.orbit.test'));
+    expect(asked).toEqual(Array(3).fill('https://orbit-box-b1.boxes.skydocked.test'));
   });
 
   it('says so when Hetzner gives up on a deletion', async () => {
@@ -209,13 +209,13 @@ describe('Hetzner', () => {
   });
 
   it('starts the image behind Caddy and never on a public port, and keeps both folders of the box', () => {
-    const { write_files: files } = JSON.parse(cloudInit('b1', 'b1.boxes.orbit.test', box).replace('#cloud-config\n', ''));
+    const { write_files: files } = JSON.parse(cloudInit('b1', 'b1.boxes.skydocked.test', box).replace('#cloud-config\n', ''));
     const [caddy, env, service] = files.map(({ content }: { content: string }) => content);
-    expect(caddy).toContain('b1.boxes.orbit.test {\n\treverse_proxy 127.0.0.1:8080');
-    expect(env).toMatch(/^ORBIT_BOX_ID=b1\nORBIT_BOX_PORT=8080\nORBIT_BOX_TOKEN=[0-9a-f]{64}\nORBIT_CLOUD_ISSUER=https:\/\/cloud\.orbit\.test\n$/);
+    expect(caddy).toContain('b1.boxes.skydocked.test {\n\treverse_proxy 127.0.0.1:8080');
+    expect(env).toMatch(/^ORBIT_BOX_ID=b1\nORBIT_BOX_PORT=8080\nORBIT_BOX_TOKEN=[0-9a-f]{64}\nORBIT_CLOUD_ISSUER=https:\/\/cloud\.skydocked\.test\n$/);
     expect(service).toContain('--publish 127.0.0.1:8080:8080 --volume orbit-home:/home/orbit --volume orbit-workspace:/workspace');
     expect(files[1].permissions).toBe('0600');
-    const home = JSON.parse(cloudInit('h1', 'h1.boxes.orbit.test', box, account).replace('#cloud-config\n', '')).write_files[1].content as string;
+    const home = JSON.parse(cloudInit('h1', 'h1.boxes.skydocked.test', box, account).replace('#cloud-config\n', '')).write_files[1].content as string;
     expect(home.split('\n')).toContain(`ORBIT_HOME_ACCOUNT_ID=${account}`);
   });
 });

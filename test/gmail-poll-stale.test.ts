@@ -108,7 +108,7 @@ class FakeGoogle {
 async function makeRig(google: Pick<FakeGoogle, 'origin'>, { ended = null }: { ended?: 'missing' | null } = {}) {
   const rig = makeClockRig();
   const { db, routines, secrets } = rig;
-  const home = mkdtempSync(join(tmpdir(), 'orbit-stale-gmail-'));
+  const home = mkdtempSync(join(tmpdir(), 'skydocked-stale-gmail-'));
   onTestFinished(() => rmSync(home, { recursive: true, force: true }));
   const account = { id: '1001', email: 'demo@example.test', services: ['gmail', 'calendar'], refreshedAt: Date.now(), ended };
   const saveAccounts = () => writeFileSync(join(home, 'google-accounts.json'), JSON.stringify({ accounts: [account] }));

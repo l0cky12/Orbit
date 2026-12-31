@@ -98,7 +98,7 @@ type PveServer = {
 };
 
 async function fakeProxmox(): Promise<Fake & PveServer> {
-  const token = 'bot@pve!orbit=pve-secret';
+  const token = 'bot@pve!skydocked=pve-secret';
   const vms = new Map<number, Record<string, unknown>>();
   const isos = new Map<string, string>();
   const changes = new Changes();
@@ -115,7 +115,7 @@ async function fakeProxmox(): Promise<Fake & PveServer> {
     ],
     privileges: PVE_PRIVILEGES,
   };
-  const upid = (kind: string) => ({ body: { data: `UPID:pve:1:2:3:${kind}:100:bot@pve!orbit:` } });
+  const upid = (kind: string) => ({ body: { data: `UPID:pve:1:2:3:${kind}:100:bot@pve!skydocked:` } });
   const ok = (data: unknown) => ({ body: { data } });
 
   const { address } = await listen(({ method, path, query, headers, body }) => {
@@ -153,7 +153,7 @@ async function fakeProxmox(): Promise<Fake & PveServer> {
         if (fake.importing === 0) return ok([]);
         /* The VM turns up when its import ends. */
         if (--fake.importing === 0) vms.set(100, { name: ID, description: `Managed by Skydocked: ${ID}`, status: 'stopped' });
-        return ok([{ user: 'bot@pve!orbit' }]);
+        return ok([{ user: 'bot@pve!skydocked' }]);
       case 'POST /nodes/pve/storage/local/upload': {
         const { name, text } = body.filename as { name: string; text: string };
         isos.set(`local:iso/${name}`, text);
@@ -447,7 +447,7 @@ describe.each(['pve', 'nas', 'vs'] as const)('a VM on %s', (platform) => {
 
   it('reports wrong credentials', async () => {
     const fake = await fakes[platform]();
-    const token = platform === 'pve' ? 'bot@pve!orbit=wrong-secret' : 'wrong-secret';
+    const token = platform === 'pve' ? 'bot@pve!skydocked=wrong-secret' : 'wrong-secret';
     expect((await refusal(connect(platform, { ...fake, token }).check(), { token })).kind).toBe('host_denied');
     expect((await refusal(connect(platform, { ...fake, token: '' }).check(), fake)).kind).toBe('host_denied');
   });
@@ -480,7 +480,7 @@ describe.each(['pve', 'nas', 'vs'] as const)('a VM on %s', (platform) => {
     for (const address of [fake.address.replace('https', 'http'), `${fake.address}/path`, 'nonsense']) {
       await refusal(connect(platform, { ...fake, address }).check(), fake);
     }
-    for (const id of ['orbit-../1', 'other', 'orbit-']) expect((await refusal(connect(platform, fake).destroy(id), fake)).kind).toBe('host_denied');
+    for (const id of ['skydocked-../1', 'other', 'skydocked-']) expect((await refusal(connect(platform, fake).destroy(id), fake)).kind).toBe('host_denied');
     for (const name of Object.keys(fake.settings)) {
       const settings = { ...fake.settings, [name]: '../x,import-from=/etc/shadow\n:' };
       await refusal(connect(platform, { ...fake, settings }).create(ID, USER_DATA), fake);

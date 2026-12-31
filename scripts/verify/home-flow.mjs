@@ -19,7 +19,7 @@ const bot = {
     tasks: [task], suggestions: [],
   },
 };
-const password = 'temporary orbit cloud account';
+const password = 'temporary skydocked cloud account';
 const keyPath = '/v1/providers/openai/key';
 const testKey = 'test-only-cloud-key-012345';
 const configured = async (api) => (await api.call('GET', '/v1/providers')).api.find(({ provider }) => provider === 'openai').key.configured;

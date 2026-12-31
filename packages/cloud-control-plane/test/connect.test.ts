@@ -19,8 +19,8 @@ function verifierOfOldBox(options: Parameters<typeof connectVerifier>[0]) {
 
 describe('connection tokens', () => {
   it('open the box they were made for, checked with the published key', async () => {
-    const orbit = await start();
-    const ada = await orbit.customer();
+    const skydocked = await start();
+    const ada = await skydocked.customer();
     await ada.subscribe('starter');
     await ada.create();
     const [box] = (await ada.settled()).boxes;
@@ -31,11 +31,11 @@ describe('connection tokens', () => {
     expect(exp - iat).toBe(CONNECT_SECONDS);
     expect(new Date(exp * 1000).toISOString()).toBe(body.expiresAt);
 
-    const keys = createRemoteJWKSet(new URL(`${orbit.service.url}/.well-known/jwks.json`));
+    const keys = createRemoteJWKSet(new URL(`${skydocked.service.url}/.well-known/jwks.json`));
     const check = verifierOfOldBox({ keys, issuer, boxId });
     expect(await check(body.token)).toEqual({ accountId: sub });
     await expect(check(body.token)).rejects.toThrow('already used');
-    const jwks = (await orbit.ask<JSONWebKeySet>('GET', '/.well-known/jwks.json')).body;
+    const jwks = (await skydocked.ask<JSONWebKeySet>('GET', '/.well-known/jwks.json')).body;
     expect(JSON.stringify(jwks)).not.toContain('"d"');
   });
 
@@ -70,11 +70,11 @@ describe('connection tokens', () => {
   });
 
   it('are refused for a box that is not ready, and for the box of someone else', async () => {
-    const orbit = await start();
-    const ada = await orbit.customer();
-    const eve = await orbit.customer('eve@example.com');
+    const skydocked = await start();
+    const ada = await skydocked.customer();
+    const eve = await skydocked.customer('eve@example.com');
     await ada.subscribe('starter');
-    orbit.provider.failing.add('create');
+    skydocked.provider.failing.add('create');
     await ada.create();
     const [box] = (await ada.settled()).boxes;
     expect((await ada.act('POST', `/v1/boxes/${box?.id}/connect`)).body.error).toBe('box_not_ready');

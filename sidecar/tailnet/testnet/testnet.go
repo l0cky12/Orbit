@@ -14,7 +14,7 @@ import (
 	"tailscale.com/types/logger"
 )
 
-const Domain = "orbit-test.ts.net"
+const Domain = "skydocked-test.ts.net"
 
 // Start returns the address of the server. Opening a sign-in page there finishes that sign-in, each time as a new user. Opening /notice sends a page to each device.
 func Start(t testing.TB) string {

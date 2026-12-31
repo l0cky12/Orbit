@@ -10,7 +10,7 @@ import { FakeStripe } from './fake-stripe.ts';
 
 const { FLY_API_TOKEN: flyToken, STRIPE_WEBHOOK_SECRET: webhookSecret } = baseEnv;
 const [stripe, fly] = await Promise.all([FakeStripe.start(webhookSecret), fakeFly(flyToken)]);
-const folder = mkdtempSync(join(tmpdir(), 'orbit-cloud-'));
+const folder = mkdtempSync(join(tmpdir(), 'skydocked-cloud-'));
 const service = spawn(process.execPath, [fileURLToPath(new URL('../src/main.ts', import.meta.url))], {
   stdio: ['ignore', 'pipe', 'inherit'],
   env: { ...baseEnv, DATABASE_PATH: join(folder, 'control-plane.sqlite'), STRIPE_API_ORIGIN: stripe.url, FLY_API_ORIGIN: fly.url },

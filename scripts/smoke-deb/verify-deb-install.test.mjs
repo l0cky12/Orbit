@@ -45,9 +45,9 @@ function ar(members) {
 }
 
 function verify(t, { folders, files }, expected) {
-  const directory = mkdtempSync(join(tmpdir(), 'orbit-smoke-deb-'));
+  const directory = mkdtempSync(join(tmpdir(), 'skydocked-smoke-deb-'));
   t.after(() => rmSync(directory, { recursive: true }));
-  const deb = join(directory, 'orbit.deb');
+  const deb = join(directory, 'skydocked.deb');
   writeFileSync(
     deb,
     ar({

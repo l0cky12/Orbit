@@ -6,8 +6,8 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import type { SlackSettings } from '../src/connectors/slack/apps.js';
 import { onFileFinished, until } from './helpers.js';
 
-export const ACME = { team: 'Acme', team_id: 'T0ACME', user_id: 'U0ORBIT', bot_id: 'B0ORBIT', url: 'https://acme.slack.com/' };
-export const BETA = { team: 'Beta', team_id: 'T0BETA', user_id: 'U1ORBIT', bot_id: 'B1ORBIT', url: 'https://beta.slack.com/' };
+export const ACME = { team: 'Acme', team_id: 'T0ACME', user_id: 'U0SKYDOCKED', bot_id: 'B0SKYDOCKED', url: 'https://acme.slack.com/' };
+export const BETA = { team: 'Beta', team_id: 'T0BETA', user_id: 'U1SKYDOCKED', bot_id: 'B1SKYDOCKED', url: 'https://beta.slack.com/' };
 export const ACME_BOT = 'xoxb-mock-acme-0123456789';
 export const BETA_BOT = 'xoxb-mock-beta-0123456789';
 export const APP_TOKEN = 'xapp-1-A0MOCK-0123456789';

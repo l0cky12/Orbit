@@ -19,7 +19,7 @@ let listing;
 let blockWrite;
 let queued = false;
 Object.assign(answers, {
-  home_status: () => ({ kind: "home", server: "https://orbit.test", account: { id: "me", email: "me@example.com" } }),
+  home_status: () => ({ kind: "home", server: "https://skydocked.test", account: { id: "me", email: "me@example.com" } }),
   home_profile: () => remote,
   home_revision: () => remote.revision,
   chat_follow_ups: ({ botId, action }) => {

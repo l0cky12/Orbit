@@ -12,9 +12,9 @@ import { memoryVault, randomBytes } from '../helpers';
 
 /** Starts a real Skydocked Home with one account, runs `scenario` against it, and stops it. */
 async function withHome(scenario: (home: { server: string; email: string; password: string }) => Promise<void>) {
-  const home = mkdtempSync(join(tmpdir(), 'orbit-phone-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'skydocked-phone-home-'));
   const dist = fileURLToPath(new URL('../../../../dist/', import.meta.url));
-  const env = { ...process.env, AGENTD_HOME: home, HOME: home, DBUS_SESSION_BUS_ADDRESS: 'unix:path=/nonexistent/orbit-tests' };
+  const env = { ...process.env, AGENTD_HOME: home, HOME: home, DBUS_SESSION_BUS_ADDRESS: 'unix:path=/nonexistent/skydocked-tests' };
   const email = 'phone@example.com';
   const password = 'a disposable test password';
   writeFileSync(join(home, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' } }));

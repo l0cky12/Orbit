@@ -32,12 +32,12 @@ describe('the configuration', () => {
   });
 
   it('refuses plain http on another host, and one price for two plans', () => {
-    expect(() => readConfig({ ...baseEnv, PUBLIC_ORIGIN: 'http://cloud.orbit.test' })).toThrow('must use https');
+    expect(() => readConfig({ ...baseEnv, PUBLIC_ORIGIN: 'http://cloud.skydocked.test' })).toThrow('must use https');
     expect(() => readConfig({ ...baseEnv, STRIPE_PRICE_PRO: baseEnv.STRIPE_PRICE_TEAM })).toThrow('one Stripe price for two plans');
   });
 
   it('refuses another host while boxes still run on the first one', () => {
-    const folder = mkdtempSync(join(tmpdir(), 'orbit-cloud-'));
+    const folder = mkdtempSync(join(tmpdir(), 'skydocked-cloud-'));
     onTestFinished(() => rmSync(folder, { recursive: true }));
     const path = join(folder, 'control-plane.sqlite');
     const store = new Store(path, 'fly');

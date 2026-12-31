@@ -24,7 +24,7 @@ fn overview() -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_overview_keeps_every_category_and_drops_a_field_that_orbit_does_not_know() {
+async fn the_overview_keeps_every_category_and_drops_a_field_that_skydocked_does_not_know() {
     let mut answer = overview();
     answer["entries"][1]["password"] = json!("dummy-password");
     let daemon = Daemon::answering(move |_| (200, answer.clone())).await;

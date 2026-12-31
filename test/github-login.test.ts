@@ -35,7 +35,7 @@ function setup(hasOpenCall = () => false) {
     await mcp.close();
   });
   vi.stubEnv('ORBIT_GITHUB_BROKER', undefined);
-  vi.stubEnv('ORBIT_GITHUB_CLIENT_ID', 'orbit-test');
+  vi.stubEnv('ORBIT_GITHUB_CLIENT_ID', 'skydocked-test');
   connectors.add({ preset: 'github', values: {} });
   return { connectors, home };
 }
@@ -73,8 +73,8 @@ it('verifies the device grant before using it for GitHub REST and MCP', async ({
   expect(JSON.stringify(view)).not.toContain(device.device_code);
   await until('GitHub MCP', () => connectors.view('github').status === 'connected');
   expect(forms.map((form) => Object.fromEntries(form))).toEqual([
-    { client_id: 'orbit-test', scope: 'repo read:org' },
-    ...Array(2).fill({ client_id: 'orbit-test', device_code: device.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' }),
+    { client_id: 'skydocked-test', scope: 'repo read:org' },
+    ...Array(2).fill({ client_id: 'skydocked-test', device_code: device.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' }),
   ]);
   expect(authorization).toBe(`Bearer ${token}`);
   expect(connectors.view('github')).toMatchObject({ login: null, server: { auth: { signedIn: true, account: 'octocat' } } });

@@ -305,16 +305,16 @@ describe('ordinary calls on the Home box', () => {
 
   it('is shown to a customer with the flag, refuses delete and connect over HTTP, and gives other accounts nothing', async () => {
     const path = join(folder(), 'db.sqlite');
-    const orbit = await start({ DATABASE_PATH: path });
-    const ada = await orbit.customer();
-    const bob = await orbit.customer('bob@example.com');
+    const skydocked = await start({ DATABASE_PATH: path });
+    const ada = await skydocked.customer();
+    const bob = await skydocked.customer('bob@example.com');
     await ada.subscribe('pro');
     await bob.subscribe('pro');
     await ada.create('plain');
     const reader = new DatabaseSync(path, { readOnly: true });
     const accountId = String((reader.prepare('SELECT id FROM accounts WHERE email = ?').get('ada@example.com') as { id: string }).id);
     reader.close();
-    await orbit.service.boxes.ensureHome(accountId);
+    await skydocked.service.boxes.ensureHome(accountId);
     const account = await ada.settled();
     expect(account.boxes.map((box) => ('isHome' in box ? 'home' : 'plain'))).toEqual(['plain', 'home']);
     const home = account.boxes[1]?.id;

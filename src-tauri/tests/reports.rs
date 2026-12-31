@@ -126,7 +126,7 @@ async fn a_worker_that_cannot_be_reached_is_offline() {
 }
 
 #[tokio::test]
-async fn a_report_of_the_wrong_shape_never_leaves_orbit() {
+async fn a_report_of_the_wrong_shape_never_leaves_skydocked() {
     let (url, mut requests) = serve(json_answer("201 Created", r#"{"number":1}"#)).await;
     let long = "a".repeat(4001);
     let reports = [

@@ -14,7 +14,7 @@ function looksSecret(name: string): boolean {
 }
 
 /**
- * Keeps a name such as `TypeError` or `orbit::agent::{{closure}}`, and redacts everything else.
+ * Keeps a name such as `TypeError` or `skydocked::agent::{{closure}}`, and redacts everything else.
  * A dot is never allowed, because `db.corp.example` and `Config.load` have the same shape.
  */
 export function scrubName(value: string): string {

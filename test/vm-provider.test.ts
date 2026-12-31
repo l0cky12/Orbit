@@ -152,7 +152,7 @@ echo 'ssh: connect to host lab port 2222: No route to host' >&2
 exit 255
 `, { mode: 0o755 });
   vi.stubEnv('PATH', `${folder}:${process.env.PATH}`);
-  const docker = dockerIn(folder, 'orbit-1', { hostname: '127.0.0.1', port: 2201, via: 'ssh://me@lab.example:2222' });
+  const docker = dockerIn(folder, 'skydocked-1', { hostname: '127.0.0.1', port: 2201, via: 'ssh://me@lab.example:2222' });
   await expect(docker.run(['true'], 5_000)).rejects.toMatchObject({ kind: 'host_unreachable' });
   expect(readFileSync(asked, 'utf8').trim()).toBe('-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=6 -p 2222 -W [127.0.0.1]:2201 me@lab.example');
   vi.unstubAllEnvs();
