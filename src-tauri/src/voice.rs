@@ -34,7 +34,7 @@ pub use call::CallEvent;
 #[cfg(unix)]
 mod meeting;
 #[cfg(unix)]
-pub use meeting::NewRecording;
+pub use meeting::{NewRecording, Surroundings};
 pub mod downloads;
 #[cfg_attr(windows, path = "voice/windows.rs")]
 pub mod microphones;
@@ -128,6 +128,8 @@ pub struct Voice {
     standby: call::Standby,
     idle: Mutex<Option<Idle>>,
     #[cfg(unix)]
+    pub surroundings: Surroundings,
+    #[cfg(unix)]
     meeting: meeting::Slot,
 }
 
@@ -145,6 +147,8 @@ impl Voice {
             session: Arc::default(),
             standby: Arc::default(),
             idle: Mutex::default(),
+            #[cfg(unix)]
+            surroundings: Surroundings::default(),
             #[cfg(unix)]
             meeting: Mutex::default(),
         }

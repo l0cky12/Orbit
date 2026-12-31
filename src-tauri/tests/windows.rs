@@ -88,6 +88,30 @@ fn a_link_opens_only_up_to_the_longest_length() {
     assert_eq!(routed(Request::NewWindow, &link(4097)), Route::Nowhere);
 }
 
+#[cfg(unix)]
+#[test]
+fn only_a_google_meet_call_opens_without_a_click() {
+    let opens = |address: &str| windows::is_meeting(&Url::parse(address).unwrap());
+    for address in ["https://meet.google.com/abc-defg-hij", "https://meet.google.com/ABC-defg-hij/?authuser=1#x"] {
+        assert!(opens(address), "{address}");
+    }
+    for address in [
+        "http://meet.google.com/abc-defg-hij",
+        "https://meet.google.com/",
+        "https://meet.google.com/new",
+        "https://meet.google.com/abc-defg-hi1",
+        "https://meet.google.com/abcd-efg-hij",
+        "https://meet.google.com/abc-defg-hij/settings",
+        "https://meet.google.com:8443/abc-defg-hij",
+        "https://me@meet.google.com/abc-defg-hij",
+        "https://meet.google.com.example.com/abc-defg-hij",
+        "https://example.com/abc-defg-hij",
+        "https://meet.google.com/abc-defg-hij?q=%1b",
+    ] {
+        assert!(!opens(address), "{address}");
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn only_the_local_webview_origin_can_navigate_to_the_app() {

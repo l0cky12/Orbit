@@ -27,7 +27,7 @@ use crate::{
     home::{Connection, Profile, ProfileBot},
     library::{FilePreview, LibraryFiles, VideoThumbnail, downloads_folder},
     link_preview::PreviewAnswer,
-    meetings::Action as MeetingAction,
+    meetings::{Action as MeetingAction, RecordingAction},
     memories::{Memory, NewMemory},
     multi_agent::Action as TeamAction,
     notify::Notice,
@@ -75,6 +75,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         assign_box,
         attach_box_host,
         back_up_vault,
+        begin_recording,
         box_overview,
         box_placement,
         browser_setup,
@@ -97,6 +98,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         check_connector,
         cached_update,
         check_for_update,
+        claim_recording,
         clean_transcript,
         cloud_view,
         collect_diagnostics,
@@ -142,6 +144,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_browser,
         follow_routines,
         follow_run,
+        recordings,
         unfollow,
         forget_bot,
         generate_avatar,
@@ -168,7 +171,6 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         list_library_files,
         list_memories,
         list_microphones,
-        list_playing_programs,
         list_pulled_skills,
         list_site_logins,
         list_skills,
@@ -182,7 +184,6 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         looking_at,
         meeting,
         multi_agent,
-        mute_meeting_recording,
         mute_voice_call,
         prepare_voice_call,
         release_voice_call,
@@ -253,12 +254,10 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         start_google_login,
         start_install,
         start_login,
-        start_meeting_recording,
         start_microphone_test,
         start_voice_call,
         stop_box,
         stop_cloud_box,
-        stop_meeting_recording,
         stop_run,
         stop_turn,
         stop_voice_call,
@@ -335,7 +334,10 @@ fn home_restart(app: AppHandle) {
 
 #[tauri::command]
 async fn generate_avatar(shell: State<'_, Shell>, prompt: String) -> Answer<Value> {
-    shell.client.call_within(std::time::Duration::from_secs(130), reqwest::Method::POST, "/v1/home/avatar", Some(json!({ "prompt": prompt }))).await
+    shell
+        .client
+        .call_within(std::time::Duration::from_secs(130), reqwest::Method::POST, "/v1/home/avatar", Some(json!({ "prompt": prompt })))
+        .await
 }
 
 #[tauri::command]
@@ -559,6 +561,7 @@ client_commands! {
     stop_run(session_id: String, turn_id: String) -> Answer => stop_run(&session_id, &turn_id);
     decide_run(session_id: String, call_id: String, allow: bool) -> Answer => decide_run(&session_id, &call_id, decision(allow));
     meeting(bot_id: String, action: MeetingAction) -> Answer<Value> => meeting(&bot_id, action);
+    recordings(action: RecordingAction) -> Answer<Value> => recordings(action);
     multi_agent(action: TeamAction) -> Answer<Value> => multi_agent(action);
     open_session(bot_id: String, bot_name: String) -> Answer => open_session(&bot_id, &bot_name);
 }
@@ -1156,28 +1159,22 @@ async fn start_voice_call(
 #[cfg(unix)]
 mod meeting_recording {
     use super::*;
-    use crate::{meetings::Action, voice::NewRecording};
+    use crate::voice::NewRecording;
 
     #[tauri::command]
-    pub async fn list_playing_programs(shell: State<'_, Shell>) -> Answer<Vec<String>> {
-        shell.voice.playing_programs().await.map_err(ApiError::Refused)
+    pub async fn claim_recording(shell: State<'_, Shell>) -> Answer<Value> {
+        shell.client.claim_recording().await
     }
 
     #[tauri::command]
-    pub async fn start_meeting_recording(shell: State<'_, Shell>, bot_id: String, options: NewRecording) -> Answer<Value> {
-        shell.voice.start_recording(&bot_id, options).await.map_err(ApiError::Refused)
-    }
-
-    #[tauri::command]
-    pub async fn stop_meeting_recording(shell: State<'_, Shell>, bot_id: String, id: String) -> Answer<Value> {
-        shell.voice.stop_recording(&id).await;
-        shell.client.meeting(&bot_id, Action::Leave { id }).await
-    }
-
-    #[tauri::command]
-    pub async fn mute_meeting_recording(shell: State<'_, Shell>, bot_id: String, id: String, muted: bool) -> Answer<Value> {
-        shell.voice.mute_recording(&id, muted);
-        shell.client.meeting(&bot_id, Action::Mute { id, muted }).await
+    pub async fn begin_recording(
+        shell: State<'_, Shell>,
+        id: String,
+        link: Option<String>,
+        engine: Option<Engine>,
+        microphones: Vec<String>,
+    ) -> Answer {
+        shell.voice.begin_recording(NewRecording { id, link, engine, microphones }).await.map_err(ApiError::Refused)
     }
 }
 
@@ -1190,22 +1187,12 @@ mod meeting_recording {
     }
 
     #[tauri::command]
-    pub async fn list_playing_programs() -> Answer<Vec<String>> {
+    pub async fn claim_recording() -> Answer<Value> {
         unavailable()
     }
 
     #[tauri::command]
-    pub async fn start_meeting_recording() -> Answer<Value> {
-        unavailable()
-    }
-
-    #[tauri::command]
-    pub async fn stop_meeting_recording() -> Answer<Value> {
-        unavailable()
-    }
-
-    #[tauri::command]
-    pub async fn mute_meeting_recording() -> Answer<Value> {
+    pub async fn begin_recording() -> Answer {
         unavailable()
     }
 }
