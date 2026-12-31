@@ -886,12 +886,13 @@ The daemon sends a ping every 10 seconds, and ends a call that leaves two of the
 
 ### Weekly limits
 
-A limit is a number of tokens that a Bot or a routine can use on hosted models from Monday at midnight, local time. It counts what **Settings > Usage** shows, estimates included. A Bot's limit includes its routines, background workers and seats in rooms. Calls to a model that Ollama runs on this computer are free and never count. An Ollama at another address counts.
+A limit is a number of tokens that a Bot or a routine can use on hosted models from Monday at midnight, local time. It counts what **Settings > Usage** shows, estimates included. A Bot's limit includes its routines, background workers and seats in rooms. Calls to a model that Ollama runs on this computer are free and never count. An Ollama at another address counts. After you change that address, the calls of the week are counted by the new one.
 
 The daemon checks the limit before each model call and each approval review. A call that is already running finishes, so parallel chats can each go over by one call. When the limit is used up, the daemon records `limit_reached`, and the Ollama model that you chose runs the rest of the turn. Without a model, or when Ollama cannot take over, the turn fails with the reason. It never goes back to the hosted model.
 
 - The model must run on this computer. The daemon refuses Ollama cloud models and a server at another address.
-- The local model gets the full prompt. The daemon asks Ollama for a context of 16,384, 32,768 or 65,536 tokens, up to what the model supports, and forbids it to cut the prompt. A chat that adds more than 16,000 tokens to the instructions and tools is summarized first at the start of a turn.
+- The local model gets the full prompt. The daemon asks Ollama for a context of 16,384, 32,768 or 65,536 tokens, up to what the model supports, and forbids it to cut the prompt. A chat that adds more than 16,000 tokens to the instructions and tools is summarized first at the start of a turn, and so is one that Ollama refuses as too long.
+- In a chat that used several provider accounts, the local model sees only what the account that it replaces could see.
 - After a limit, no hosted model and no stand-in approves an action. It waits for you, unless the reviewer that you chose in **Permissions** also runs on this computer. Your rules and **Run everything** still apply.
 - A new prompt can take minutes on a computer without a graphics card.
 

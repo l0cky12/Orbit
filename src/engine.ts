@@ -558,11 +558,12 @@ export class Engine {
             return this.#startSegment(route, events, turn, null, signal);
           }
           const conversation = buildConversation(events);
-          if ((account || turn.standIn) && origin.kind === 'task' && origin.original === turnId && turn.byUser && !turn.isRemote && !voiceCall) {
+          const reader = turn.instead ?? { provider: providerId, account };
+          if (reader.account && origin.kind === 'task' && origin.original === turnId && turn.byUser && !turn.isRemote && !voiceCall) {
             const start = events.find((event) => event.kind === 'turn_started');
             if (start?.kind === 'turn_started' && !start.card && !start.assisted) {
               const history = this.#log.recentChat(origin, start.seq);
-              conversation.messages.unshift(...recentDialogue(history, account ? { provider: providerId, account } : null));
+              conversation.messages.unshift(...recentDialogue(history, reader.provider, reader.account));
             }
           }
           const chat = origin.kind === 'chat' ? sessionId : origin.kind === 'task' ? origin.parentSessionId : null;
@@ -588,6 +589,11 @@ export class Engine {
             }, signal, listener);
             if (aside && reply.content.some(isToolUse)) throw new Error('A question on the side cannot run tools. Ask again when the current action finishes.');
             return await this.#recordReply(sessionId, events, turn, reply, providerId, signal, account);
+          } catch (error) {
+            // Only Ollama knows what fits in the local model. A summary of the earlier turns can make room once.
+            const isShort = !events.some(({ kind }) => kind === 'turn_ended') || segment?.summary?.through === turn.precededBy;
+            if (!turn.standIn || isShort || !(error instanceof RequestRejected)) throw error;
+            return await this.#startSegment(route, events, turn, turn.precededBy, signal);
           } finally {
             draft?.close();
           }

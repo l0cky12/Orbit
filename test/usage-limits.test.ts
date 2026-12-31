@@ -53,18 +53,20 @@ async function paidServer(rule: Rule = () => ({ text: 'paid' })) {
 }
 
 /** Behaves as Ollama 0.40 does: it refuses a prompt that is larger than the context, when the request forbids it to cut one. */
-async function ollama(rule: Rule = () => ({ text: 'local' }), { promptTokens = 50, contextLength = 40_960, remote = false } = {}) {
+async function ollama(rule: Rule = () => ({ text: 'local' }), { promptTokens: tokens = 50, contextLength = 40_960, remote = false }: { promptTokens?: number | ((asked: Asked) => number); contextLength?: number; remote?: boolean } = {}) {
   const requests: Asked[] = [];
   const url = await serve((path, asked) => {
     if (path === '/api/tags') return { text: JSON.stringify({ models: [{ name: 'small:4b', capabilities: ['completion', 'tools'] }, { name: 'mute:1b', capabilities: ['completion'] }, { name: 'big:120b-cloud', capabilities: ['completion', 'tools'] }] }) };
     if (path === '/api/show') return { text: JSON.stringify({ capabilities: ['completion', 'tools'], ...(remote && { remote_host: 'https://ollama.com' }), model_info: { 'general.architecture': 'small', 'small.context_length': contextLength } }) };
     requests.push(asked);
     if (path === '/v1/chat/completions') return compatible(rule(asked), `local_${requests.length}`);
+    const promptTokens = typeof tokens === 'number' ? tokens : tokens(asked);
+    const isFull = promptTokens + 100 > (asked.options?.num_ctx ?? 0);
     if (promptTokens > (asked.options?.num_ctx ?? 0)) return { status: 400, text: JSON.stringify({ error: `request (${promptTokens} tokens) exceeds the available context size (${asked.options?.num_ctx} tokens), try increasing it` }) };
     const { text = '', call } = rule(asked);
     const parts = [
       { model: asked.model, message: { role: 'assistant', content: text, ...(call && { tool_calls: [{ function: { name: call.name, arguments: call.input } }] }) }, done: false },
-      { model: asked.model, message: { role: 'assistant', content: '' }, done: true, done_reason: 'stop', prompt_eval_count: promptTokens, eval_count: 7 },
+      { model: asked.model, message: { role: 'assistant', content: '' }, done: true, done_reason: isFull ? 'length' : 'stop', prompt_eval_count: promptTokens, eval_count: 7 },
     ];
     return { type: 'application/x-ndjson', text: parts.map((part) => `${JSON.stringify(part)}\n`).join('') };
   });
@@ -240,6 +242,46 @@ describe.concurrent('weekly limits', () => {
     expect(JSON.stringify(paid.requests[1]!.messages)).toMatch(/Remember the name Rex.*Tell me about space.*Rex is a dog/);
   });
 
+  it('carries nothing from one provider account to another through the local model', async ({ expect }) => {
+    const paid = await paidServer();
+    const local = await ollama(({ messages }) => ({ text: JSON.stringify(messages).includes('ALPHA-42') ? 'It is ALPHA-42' : 'I do not know' }));
+    const { api } = await startInProcess(homeWith(paid, local), null);
+    const { Pip } = await enlist(api, 'Pip');
+    const { id: account } = await api.call<{ id: string }>('POST', '/v1/providers/openai/accounts', { action: 'add', label: 'Work', value: 'work-key-123456' });
+    const say = async (text: string, turnId: string, more: object = {}) => {
+      await api.call('POST', `/v1/sessions/${Pip!.id}/messages?concurrent=1`, { text, turnId, ...more });
+      await until(text, async () => (await Pip!.events()).some((event) => event.kind === 'turn_ended' && event.turnId === turnId));
+    };
+    const work = { selection: { provider: 'openai', account, model: 'paid-model' } };
+    await useLocal(api);
+    await say('The secret code is ALPHA-42', 'one');
+    await limit(api, 'bot', 'bot-pip', 100);
+    await say('Tell me about space', 'two', work);
+    expect(local.requests).toHaveLength(1);
+    expect(JSON.stringify(local.requests[0]!.messages)).not.toContain('ALPHA-42');
+    await limit(api, 'bot', 'bot-pip', null);
+    await say('Tell me about cheese', 'three', work);
+    expect(paid.requests).toHaveLength(2);
+    expect(JSON.stringify(paid.requests[1]!.messages)).toContain('I do not know');
+    expect(JSON.stringify(paid.requests[1]!.messages)).not.toContain('ALPHA-42');
+  });
+
+  it.for(['refused', 'cut'] as const)('summarizes the earlier turns once when the prompt is %s for lack of context, and fails if that is not enough', async (how, { expect }) => {
+    for (const helps of [true, false]) {
+      const paid = await paidServer();
+      const size = ({ messages }: Asked) => (lastWords({ messages, model: '' }).includes('Summarize this conversation') || (helps && messages.some(({ content }) => content.includes('Summary of the conversation so far'))) ? 50 : how === 'refused' ? 40_000 : 32_700);
+      const local = await ollama(undefined, { promptTokens: size, contextLength: 32_768 });
+      const { api } = await startInProcess(homeWith(paid, local), null);
+      const { Pip } = await enlist(api, 'Pip');
+      await useLocal(api);
+      await limit(api, 'bot', 'bot-pip', 100);
+      await Pip!.send('one');
+      expect((await Pip!.send('two')).lastTurn).toMatchObject({ status: helps ? 'completed' : 'failed' });
+      expect(kindsOf(await Pip!.events()).filter((kind) => kind === 'segment_started')).toHaveLength(2);
+      expect(paid.requests).toHaveLength(1);
+    }
+  });
+
   it('writes summaries on the local model, and only for what a summary can shorten', async ({ expect }) => {
     const paid = await paidServer();
     const long = await ollama();
@@ -345,7 +387,10 @@ describe.concurrent('weekly limits', () => {
       await limit(api, 'bot', 'bot-pip', 100);
       await Pip!.send('one');
       expect((await Pip!.send('two')).lastTurn).toMatchObject({ status });
-      expect(local.requests.map(({ options }) => options?.num_ctx)).toEqual(sizes);
+      const asked = local.requests.map(({ options }) => options?.num_ctx);
+      expect(asked.slice(0, sizes.length)).toEqual(sizes);
+      // Trying a summary does not make Ollama load the model at a smaller size again.
+      expect(new Set(asked.slice(sizes.length))).toEqual(new Set(status === 'failed' ? [40_960] : []));
       expect(paid.requests).toHaveLength(1);
       expect(kindsOf(await Pip!.events()).includes('request_rejected')).toBe(status === 'failed');
     }

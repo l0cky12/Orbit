@@ -27,7 +27,7 @@ export type Call = {
   finished: boolean;
   status?: ToolStatus;
 };
-export type Turn = { /** The local model that took over when a weekly limit was used up. */ standIn?: string; turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope; origin: SessionOrigin; isAsking: boolean; voiceCall: VoiceCall | undefined; request: string; /** The user wrote the message that started it. */ byUser: boolean; isRemote: boolean; /** The conversation holds text that neither the user nor Skydocked wrote. */ readOutside: boolean };
+export type Turn = { /** The local model that took over when a weekly limit was used up, and the account that it stands in for. */ standIn?: string; instead?: { provider: string; account?: string }; turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope; origin: SessionOrigin; isAsking: boolean; voiceCall: VoiceCall | undefined; request: string; /** The user wrote the message that started it. */ byUser: boolean; isRemote: boolean; /** The conversation holds text that neither the user nor Skydocked wrote. */ readOutside: boolean };
 export type LastTurn = { turnId: string; status: TurnStatus; reason: string };
 
 export type SessionState = {
@@ -149,7 +149,7 @@ export function fold(events: AgentEvent[]): SessionState {
         if (event.text !== '') state.readOutside = true;
         break;
       case 'limit_reached':
-        if (state.turn) state.turn.standIn = event.model;
+        if (state.turn) Object.assign(state.turn, { standIn: event.model, instead: event.instead });
         break;
       case 'chat_pending':
       case 'chat_cancel':
@@ -241,8 +241,8 @@ const FORMAT_ANSWER = /^(?:please )?(?:rewrite|reformat|format|turn|put|convert|
 
 // A new task can see finished dialogue, never the state that produced it. Require
 // the session start in the window so we know its account and full tool history.
-// `reader` is the account that gets the text. A model on this computer has none, and sends it to nobody.
-export function recentDialogue(events: AgentEvent[], reader: { provider: string; account: string } | null): Message[] {
+// A stand-in reads only what the account that it stands in for could read, so its answer can go to that account later.
+export function recentDialogue(events: AgentEvent[], provider: string, account: string): Message[] {
   type Exchange = { id: string; text: string; account?: string | undefined; instead?: { provider: string; account?: string }; answer?: string };
   const sessions = new Map<string, { selection: Selection | undefined; turn?: Exchange }>();
   const excerpt = (text: string) => cut(text.trim(), 600, '…');
@@ -258,7 +258,7 @@ export function recentDialogue(events: AgentEvent[], reader: { provider: string;
     if (event.kind === 'turn_started') {
       const selection = event.selection ?? session.selection;
       if (!event.userStarted || event.from || event.card || event.voiceCall || event.assisted || event.isRemote ||
-          ATTACHED_FILE.test(event.text) || (reader && selection && selection.provider !== reader.provider)) {
+          ATTACHED_FILE.test(event.text) || (selection && selection.provider !== provider)) {
         sessions.delete(id);
       } else {
         session.turn = { id: event.turnId, text: excerpt(event.text), account: selection?.account };
@@ -271,9 +271,8 @@ export function recentDialogue(events: AgentEvent[], reader: { provider: string;
       turn.instead = event.instead;
       continue;
     }
-    // A stand-in answered what the user wrote to the account that it stood in for, so that account may read it.
     const source = event.kind === 'assistant_message' ? turn.instead ?? { provider: event.provider, account: event.providerAccount ?? turn.account } : undefined;
-    if (event.kind === 'assistant_message' && (!reader || (source?.provider === reader.provider && source.account === reader.account)) &&
+    if (event.kind === 'assistant_message' && source?.provider === provider && source.account === account &&
         event.stopReason === 'end_turn' &&
         !event.content.some(isToolUse) && turn.answer === undefined) {
       turn.answer = excerpt(event.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join(''));

@@ -126,9 +126,11 @@ export class LocalModel implements Provider {
     const fitting = sizes.filter((size) => size >= needed);
     let refusal: unknown;
     for (const size of fitting.length ? fitting : sizes.slice(-1)) {
+      LocalModel.#sizes.set(known, size);
       try {
         const reply = await this.#ask({ ...body, options: { num_ctx: size } }, signal, listener);
-        LocalModel.#sizes.set(known, size);
+        // The reply has no limit of its own, so it was cut because the prompt left too little of the context.
+        if (reply.stopReason === 'max_tokens' && reply.usage.contextTokens + ROOM_FOR_REPLY > size) throw new RequestRejected(`the prompt of ${reply.usage.contextTokens} tokens leaves no room for a reply in the ${size} tokens of ${this.#model}`);
         return reply;
       } catch (error) {
         // Ollama counts the real tokens and refuses before the model reads any of them.

@@ -61,14 +61,11 @@ it('shares only redacted plain dialogue from the same bot and provider account',
   add('another-account', 'fake', 'other');
   add('another-provider', 'elsewhere', 'primary');
   secrets.hide({ TOKEN: 'current-secret' });
-  const events = log.recentChat(origin, 100);
-  const messages = recentDialogue(events, { provider: 'fake', account: 'primary' });
+  const messages = recentDialogue(log.recentChat(origin, 100), 'fake', 'primary');
   expect(messages).toEqual([
     { role: 'user', content: [{ type: 'text', text: 'included' }] },
     { role: 'assistant', content: [{ type: 'text', text: '[redacted:TOKEN] ' + '😀'.repeat(145) + '…' }] },
     { role: 'user', content: [{ type: 'text', text: 'stood-in' }] },
     { role: 'assistant', content: [{ type: 'text', text: 'from here' }] },
   ]);
-  const asked = recentDialogue(events, null).flatMap(({ role, content }) => (role === 'user' ? content : []));
-  expect(asked).toEqual(['included', 'stood-in', 'stood-in-elsewhere', 'another-account', 'another-provider'].map((text) => ({ type: 'text', text })));
 });
