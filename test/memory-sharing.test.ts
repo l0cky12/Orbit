@@ -11,7 +11,7 @@ import { findEvidence, type Pointer } from '../src/memories/evidence.js';
 import type { LinkedSource } from '../src/memories/links.js';
 import type { Memory, OldMemory } from '../src/memory.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
-import { call, makeHome, root, Session, startInProcess, until, type Home } from './helpers.js';
+import { call, makeHome, root, Session, shell, startInProcess, until, writeLine, type Home } from './helpers.js';
 
 /** Another program that reads the database by itself. */
 const checkLinks = (path: string) => JSON.parse(spawnSync(process.execPath, ['scripts/memory-sharing/check-links.mjs', path], { cwd: root, encoding: 'utf8' }).stdout) as { checked: number; problems: string[] };
@@ -551,7 +551,7 @@ describe('files that a Bot made', () => {
     await say(pip, call('write_file', { path: 'own.md', content: 'Cover art due June 12' }));
     await pip.approveAll();
     await save(home.file('own.md'));
-    await say(pip, call('run_command', { program: 'sh', args: ['-c', 'echo "Cover art due June 12" > made.md'] }));
+    await say(pip, shell(writeLine('made.md', 'Cover art due June 12')));
     await pip.approveAll();
     expect(readFileSync(home.file('made.md'), 'utf8')).toContain('Cover art');
     await save('made.md');
