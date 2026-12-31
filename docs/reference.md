@@ -50,7 +50,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `browser.idleMs` | `600000` | A page that is not used for this long closes. Chromium stops with the last page. |
 | `skillCatalogs` | `[]` | Up to eight more GitHub repositories for [skill packs and bot templates](#skill-packs-and-bot-templates). Give each as `owner/repository`. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
-| `cloudUrl` | | The address of an [Skydocked Cloud](../packages/cloud-control-plane/README.md). It turns on Skydocked Cloud in **Settings > Account**. |
+| `cloudUrl` | | The address of a Skydocked Cloud. It turns on Skydocked Cloud in **Settings > Account**. |
 | `tailscaleControlUrl` | Tailscale | The address of another control server for Tailscale accounts, such as Headscale. |
 
 The `kind` of the provider decides which other keys it takes:

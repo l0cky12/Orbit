@@ -2,7 +2,7 @@
 
 Skydocked Home keeps one working copy of your Bots on a private Skydocked Cloud box. Your desktop can be off when your laptop signs in. A scheduled routine can run while both are off. When you reopen the desktop, you get the laptop's saved work.
 
-Local Skydocked still works without an account. To use Home, your operator must [deploy Skydocked Cloud and the matching box image](../packages/cloud-control-plane/README.md#managed-skydocked-home). Your plan needs one available box. The repository includes a [test setup](#try-the-round-trip-without-a-cloud-account) that needs no subscription.
+Local Skydocked still works without an account. To use Home, your operator must deploy Skydocked Cloud and the matching box image. Your plan needs one available box. The repository includes a [test setup](#try-the-round-trip-without-a-cloud-account) that needs no subscription.
 
 ## Move an existing installation
 
@@ -31,7 +31,7 @@ The CLI has its own device session in `$AGENTD_HOME/home-session.json`. It works
 
 A single-account server initialized with `agentctl home init` can opt in with `ORBIT_PRIVATE_HOME_CLI=1` on the daemon. Install the supported executables on the server's PATH before starting it. Use a dedicated unprivileged user with a persistent private `AGENTD_HOME`, no personal CLI profiles or API keys, and a trusted HTTPS connection. Every signed-in device can manage and use the accounts, including any existing server sign-ins. Only enable this on a server and devices you control.
 
-On a Skydocked Cloud that you run yourself, the operator sets this for every new Home. Build the box image with the three CLIs and set [`HOME_CLI=1`](../packages/cloud-control-plane/README.md#managed-skydocked-home) on the control plane. Each account has its own box, so its sign-ins stay apart from those of other accounts. The setting is off by default, and boxes that are not a Home ignore it.
+On a Skydocked Cloud that you run yourself, the operator sets this for every new Home. Build the box image with the three CLIs and set `HOME_CLI=1` on the control plane. Each account has its own box, so its sign-ins stay apart from those of other accounts. The setting is off by default, and boxes that are not a Home ignore it.
 
 In **Settings → Providers → Subscriptions**, choose an installed provider and select **Sign in**. Name the account. Follow the device-code prompt for Codex or Grok, or finish Claude's browser flow and paste the returned code into Skydocked. Select a model from that subscription. If a provider is missing, check its version and PATH as the service user. Installation from the client is disabled.
 
@@ -81,10 +81,11 @@ Choose **Start paused**, then open the routine in **Routines**. Sign in to the s
 
 ## Try the round trip without a Cloud account
 
-On Linux with Node 24, in a clean checkout, run the following commands. The test creates disposable directories and two test subscriptions. It uses the real control plane, bridge and daemon with stand-ins for billing, hosting and model calls.
+On Linux with Node 24, in a clean checkout, run the following commands. You also need a checkout of the private Skydocked-cloud repository, which holds the control plane. The test creates disposable directories and two test subscriptions. It uses the real control plane, bridge and daemon with stand-ins for billing, hosting and model calls.
 
 ```sh
 npm ci
+export SKYDOCKED_CLOUD=/path/to/Skydocked-cloud
 npm run verify:live -- home
 npx vitest run test/home-continuity.test.ts test/home-profile.test.ts test/home-gateway.test.ts test/cli-home.test.ts
 ```
@@ -118,8 +119,6 @@ npm --prefix app test
 npm --prefix apps/mobile ci
 npm --prefix apps/mobile test
 npm --prefix apps/mobile run test:live
-npm --prefix packages/cloud-control-plane ci
-npm --prefix packages/cloud-control-plane test
 ```
 
 ## Why one daemon
@@ -140,7 +139,7 @@ One running daemon needs one persistent volume and one active compute instance p
 
 ### How the shared copy works
 
-The desktop shell opens the selected account at startup, changes accounts without a restart, and keeps the device token out of the webview. The phone and CLI connect separately. The [control plane](../packages/cloud-control-plane/README.md#managed-skydocked-home) resolves the account's one box. It signs each request for that box. The bridge checks the signature and forwards supported paths to the local daemon. The daemon owns SQLite, approvals and the scheduler.
+The desktop shell opens the selected account at startup, changes accounts without a restart, and keeps the device token out of the webview. The phone and CLI connect separately. The control plane resolves the account's one box. It signs each request for that box. The bridge checks the signature and forwards supported paths to the local daemon. The daemon owns SQLite, approvals and the scheduler.
 
 Saving a Bot list compares the account revision inside the same transaction that stores the Bot preferences and chat IDs. The visible desktop checks for a new revision every 15 seconds and on focus. It leaves dirty changes alone. Chat events stream separately. To detect stale edits, pauses and deletes, [send the version read by the editor](reference.md#routines). Only requests with `baseUpdatedAt` get a conflict when that version changes. Timed runs record the routine and scheduled time in a transaction and skip a slot already recorded. The existing scheduler can skip slots when the previous run is busy. External services can still fail after receiving a request. A single recorded run cannot guarantee exactly one external side effect.
 

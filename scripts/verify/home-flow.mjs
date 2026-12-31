@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import Database from 'better-sqlite3';
-import { installCloud } from './cloud-flow.mjs';
+import { cloudSource, installCloud } from './cloud-flow.mjs';
 import { Agent, listen, root, until } from './harness.mjs';
 
 const profile = '/v1/home/profile';
@@ -82,7 +82,7 @@ async function startBox(context, env) {
 
 async function testCloud(context) {
   await installCloud();
-  const child = fork(join(root, 'packages/cloud-control-plane/test/home-stand-in.ts'));
+  const child = fork(join(cloudSource, 'test/home-stand-in.ts'));
   const closed = once(child, 'exit');
   const [service] = await Promise.race([once(child, 'message'), closed.then(() => { throw new Error('the test Cloud service stopped'); })]);
   const boxes = new Map();

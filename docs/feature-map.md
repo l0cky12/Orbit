@@ -10,7 +10,7 @@ Run the commands from the repository root, after this setup:
 npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 ```
 
-`npm run verify:live` runs all of its flows at once and saves the proof in `artifacts/verify-live/`.
+`npm run verify:live` runs all of its flows at once and saves the proof in `artifacts/verify-live/`. The `home` and `cloud` flows need `SKYDOCKED_CLOUD`, the path of a checkout of the private Skydocked-cloud repository. Without it, a full run skips them.
 
 ## Daemon
 

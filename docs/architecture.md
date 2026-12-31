@@ -739,7 +739,7 @@ A bug in the namespace code of the kernel is the main risk that this adds. So th
 
 ## Skydocked Cloud
 
-The Skydocked Cloud page asks `agentd`, and `agentd` asks the control plane in [`packages/cloud-control-plane`](../packages/cloud-control-plane/README.md).
+The Skydocked Cloud page asks `agentd`, and `agentd` asks the control plane, which is in the private Skydocked-cloud repository.
 
 | File | Contents |
 | --- | --- |

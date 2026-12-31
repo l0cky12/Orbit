@@ -11,7 +11,6 @@ on:
       - docker/orbit-box-debian13/**
       - package.json
       - package-lock.json
-      - packages/cloud-control-plane/src/connect-token.ts
       - scripts/build-go.mjs
       - scripts/check-box-image.sh
       - scripts/package-github.mjs
