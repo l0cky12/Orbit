@@ -1,5 +1,5 @@
 @font-face {
-  font-family: "Orbit Sans";
+  font-family: "Skydocked Sans";
   src: url("../assets/fonts/InterVariable.ttf") format("truetype");
   font-weight: 100 900;
   font-display: block;
@@ -80,7 +80,7 @@
   --palette-width: 556px;
   --palette-row: 50px;
 
-  --font-ui: "Orbit Sans", "Inter", system-ui, sans-serif;
+  --font-ui: "Skydocked Sans", "Inter", system-ui, sans-serif;
   --font-mono: ui-monospace, "JetBrains Mono", "Noto Sans Mono", monospace;
   --font-emoji: "Noto Color Emoji", "Apple Color Emoji", sans-serif;
   --chat-size: 15px;

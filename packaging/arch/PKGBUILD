@@ -16,14 +16,14 @@ options=('!debug' '!lto')
 _nodever=24.24.0
 _node=node-v$_nodever-linux-x64
 _repo=${startdir%/packaging/arch}
-source=("orbit::git+file://$_repo#commit=$(git -C "$_repo" rev-parse HEAD)"
+source=("skydocked::git+file://$_repo#commit=$(git -C "$_repo" rev-parse HEAD)"
         "https://nodejs.org/dist/v$_nodever/$_node.tar.xz")
 sha256sums=('SKIP'
             'e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17')
 
 prepare() {
   export PATH="$srcdir/$_node/bin:$PATH"
-  cd orbit
+  cd skydocked
   npm ci --ignore-scripts
   npm --prefix app ci --ignore-scripts
   cargo fetch --locked --manifest-path src-tauri/Cargo.toml
@@ -33,7 +33,7 @@ prepare() {
 build() {
   export PATH="$srcdir/$_node/bin:$PATH"
   export CARGO_TARGET_DIR="$srcdir/target"
-  cd orbit
+  cd skydocked
   ORBIT_REQUIRE_GOOGLE_CLIENT=1 npm run build
   GOPATH="$srcdir/go" npm run build:tailnet
   npm --prefix app run tauri -- build --no-bundle -- --locked
@@ -47,7 +47,7 @@ package() {
   install -Dm755 "$_node/bin/node" -t "$lib"
   install -Dm644 "$_node/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/node"
 
-  cd orbit
+  cd skydocked
   install -Dm644 src-tauri/src/voice/call/silero/LICENSE "$pkgdir/usr/share/licenses/$pkgname/silero-vad"
   cp -r --no-preserve=ownership dist node_modules package.json "$lib"
   local sqlite="$lib/node_modules/better-sqlite3"

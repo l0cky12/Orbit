@@ -180,7 +180,7 @@ async fn finish(command: &mut Command) -> io::Result<Vec<u8>> {
 #[cfg(not(windows))]
 async fn into_file(command: &mut Command) -> io::Result<Vec<u8>> {
     let parent = env::var_os("XDG_RUNTIME_DIR").map_or_else(env::temp_dir, PathBuf::from);
-    let folder = tempfile::Builder::new().prefix("orbit-screen-").tempdir_in(parent)?;
+    let folder = tempfile::Builder::new().prefix("skydocked-screen-").tempdir_in(parent)?;
     let file = folder.path().join("screen.png");
     finish(command.arg(&file)).await?;
     take(&file).await

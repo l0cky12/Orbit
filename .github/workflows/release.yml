@@ -181,11 +181,11 @@ jobs:
           cargo test --locked --manifest-path src-tauri/Cargo.toml --test updater
       - name: Collect agentd and Node
         run: |
-          mkdir -p artifacts/orbit/scripts artifacts/node
-          cp scripts/preview-check.mjs artifacts/orbit/scripts/
-          cp -R dist node_modules package.json "$(command -v node)" artifacts/orbit
+          mkdir -p artifacts/skydocked/scripts artifacts/node
+          cp scripts/preview-check.mjs artifacts/skydocked/scripts/
+          cp -R dist node_modules package.json "$(command -v node)" artifacts/skydocked
           cp "$(dirname "$(command -v node)")/../LICENSE" artifacts/node/LICENSE
-          sqlite=artifacts/orbit/node_modules/better-sqlite3
+          sqlite=artifacts/skydocked/node_modules/better-sqlite3
           rm -r "$sqlite"/{build,deps,src}
           install -D node_modules/better-sqlite3/build/Release/better_sqlite3.node -t "$sqlite/build/Release"
           cat > artifacts/agentd <<'EOF'
@@ -207,7 +207,7 @@ jobs:
                 "files": {
                   "/usr/bin/agentctl": "../packaging/bin/agentctl",
                   "/usr/bin/agentd": "../packaging/bin/agentd",
-                  "/usr/lib/orbit": "../artifacts/orbit",
+                  "/usr/lib/orbit": "../artifacts/skydocked",
                   "/usr/lib/systemd/user/agentd.service": "../packaging/agentd.service",
                   "/usr/share/doc/orbit/node-license": "../artifacts/node/LICENSE"
                 }
@@ -215,7 +215,7 @@ jobs:
               "appimage": {
                 "files": {
                   "/usr/bin/agentd": "../artifacts/agentd",
-                  "/usr/lib/orbit": "../artifacts/orbit",
+                  "/usr/lib/orbit": "../artifacts/skydocked",
                   "/usr/share/doc/orbit/node-license": "../artifacts/node/LICENSE"
                 }
               }

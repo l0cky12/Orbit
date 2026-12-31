@@ -1318,7 +1318,7 @@ mod home_commands {
             let status: Value = call("home_status", json!({})).unwrap().deserialize().unwrap();
             assert_eq!(status, json!({"kind":"local"}));
             if label == "main" {
-                let home = json!({"generation":1,"target":{"Home":{"server":"https://orbit.test","device":{
+                let home = json!({"generation":1,"target":{"Home":{"server":"https://skydocked.test","device":{
                     "account":{"id":"test","email":"me@example.test"},"token":"test-token"
                 }}}});
                 crate::home::write_settings(&root.path().join("home.json"), &home.to_string()).unwrap();

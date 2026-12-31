@@ -29,7 +29,7 @@ export function stepBot(by: 1 | -1) {
   if (next) chooseBot(next.id);
 }
 
-export function openInOrbit() {
+export function openInApp() {
   const bot = currentBot();
   if (bot) void shell.openMain(bot.id);
 }
@@ -45,7 +45,7 @@ export function onQuickKeyDown(event: KeyboardEvent) {
     Escape: () => void shell.hideQuickChat(),
     "Alt ArrowUp": () => stepBot(-1),
     "Alt ArrowDown": () => stepBot(1),
-    "Ctrl o": openInOrbit,
+    "Ctrl o": openInApp,
   }[`${event.ctrlKey ? "Ctrl " : ""}${event.altKey ? "Alt " : ""}${event.key}`];
   if (!run) return;
   event.preventDefault();
