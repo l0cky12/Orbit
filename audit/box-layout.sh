@@ -19,7 +19,7 @@ cp docker/orbit-box-debian13/package*.json "$d/docker/orbit-box-debian13/"
 cp scripts/{build-go,package-gmail,package-github}.mjs "$d/scripts/"
 cp tsconfig.json tsconfig.build.json "$d/"
 cp -r src "$d/"
-(cd "$d" && npm11 run build && chmod +x dist/cli.js && npm11 ci --omit=dev --no-audit --no-fund)
+(cd "$d" && ORBIT_GOOGLE_CLIENT_URL= npm11 run build && chmod +x dist/cli.js && npm11 ci --omit=dev --no-audit --no-fund)
 mkdir -p "$d/apps/mobile" "$d/packages/cloud-control-plane/src"
 cp -r apps/mobile/relay "$d/apps/mobile/"
 cp packages/cloud-control-plane/src/connect-token.ts "$d/packages/cloud-control-plane/src/"

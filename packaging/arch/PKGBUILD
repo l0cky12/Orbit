@@ -34,7 +34,7 @@ build() {
   export PATH="$srcdir/$_node/bin:$PATH"
   export CARGO_TARGET_DIR="$srcdir/target"
   cd orbit
-  npm run build
+  ORBIT_REQUIRE_GOOGLE_CLIENT=1 npm run build
   GOPATH="$srcdir/go" npm run build:tailnet
   npm --prefix app run tauri -- build --no-bundle -- --locked
   npm prune --omit=dev --ignore-scripts
