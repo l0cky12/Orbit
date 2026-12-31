@@ -17,7 +17,7 @@ const REFRESH_MS = 60 * 60_000;
 const DRAIN_MS = 10_000;
 
 function providerFor(config: Config): BoxProvider {
-  const box: BoxImage = { image: config.BOX_IMAGE, port: config.BOX_PORT, issuer: config.PUBLIC_ORIGIN };
+  const box: BoxImage = { image: config.BOX_IMAGE, port: config.BOX_PORT, issuer: config.PUBLIC_ORIGIN, homeCli: config.HOME_CLI };
   return config.BOX_PROVIDER === 'fly' ? flyProvider(config, box) : hetznerProvider(config, box);
 }
 

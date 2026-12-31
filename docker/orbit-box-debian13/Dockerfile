@@ -1,5 +1,6 @@
 # Build it from the root of the repository:
 #   docker build -t orbit-box:debian13 -f docker/orbit-box-debian13/Dockerfile .
+# Add --build-arg HOME_CLI=1 for a server that sets HOME_CLI=1, so that a Home has Claude Code, Codex and Grok.
 FROM node:24.24.0-trixie-slim AS build
 WORKDIR /opt/orbit
 COPY package.json package-lock.json ./
@@ -36,6 +37,10 @@ RUN apt-get update \
   && ln -s /opt/orbit/dist/cli.js /usr/local/bin/agentctl
 COPY --from=build /opt/novnc /opt/novnc
 COPY --from=build /opt/orbit /opt/orbit
+ARG HOME_CLI=0
+RUN if [ "$HOME_CLI" = 1 ]; then \
+    npm install --global --no-fund --no-audit $(node /opt/orbit/docker/orbit-box-debian13/home-cli.mjs) && npm cache clean --force; \
+  fi
 # An image without this label cannot work for a Bot of another computer, so Skydocked replaces it before it makes a new box.
 LABEL orbit.tools=1
 ENV AGENTD_HOME=/home/orbit/.agentd DISPLAY=:0 LANG=C.UTF-8 ORBIT_RUN=/run/orbit XAUTHORITY=/run/orbit/xauthority

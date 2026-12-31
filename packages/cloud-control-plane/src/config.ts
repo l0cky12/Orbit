@@ -48,6 +48,7 @@ const Shared = z.object({
   BOX_QUOTA_TEAM: Quota.default(10),
   BOX_IMAGE: z.string().regex(/^[\w./:@-]+$/, 'must be an image reference'),
   BOX_PORT: z.coerce.number().int().min(1).max(65_535).default(8080),
+  HOME_CLI: z.enum(['0', '1']).default('0').transform((value) => value === '1'),
 });
 
 const Fly = z.object({

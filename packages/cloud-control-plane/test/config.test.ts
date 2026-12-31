@@ -8,7 +8,8 @@ import { baseEnv } from './env.ts';
 
 describe('the configuration', () => {
   it('requires a positive multiple of 256 for Fly memory', () => {
-    expect(readConfig(baseEnv)).toMatchObject({ FLY_MEMORY_MB: 2048 });
+    expect(readConfig(baseEnv)).toMatchObject({ FLY_MEMORY_MB: 2048, HOME_CLI: false });
+    expect(readConfig({ ...baseEnv, HOME_CLI: '1' }).HOME_CLI).toBe(true);
     for (const blocks of [-1, 0, 1, 2, 4, 8, 16, 32]) {
       for (const offset of [-1, 0, 1]) {
         const memory = 256 * blocks + offset;

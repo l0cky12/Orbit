@@ -2,7 +2,7 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import type { FlyConfig, HetznerConfig } from '../src/config.ts';
 import { flyProvider } from '../src/providers/fly.ts';
 import { cloudInit, hetznerProvider } from '../src/providers/hetzner.ts';
-import type { Deletion } from '../src/provider.ts';
+import { newBoxEnv, type Deletion } from '../src/provider.ts';
 import { fakeFly } from './fake-fly.ts';
 import { serve } from './server.ts';
 
