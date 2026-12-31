@@ -87,6 +87,8 @@ function itemHtml(
         `${by(item.from)} shared images`,
         list(item.items.map(({ name, pending }) => escapeHtml(pending ? `${name} (not ready yet)` : name))),
       );
+    case "meeting":
+      return entry("bot", botName, paragraph(item.text));
     default:
       return item satisfies never;
   }

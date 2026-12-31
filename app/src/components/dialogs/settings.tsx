@@ -11,6 +11,8 @@ import { BoxesPage } from "../boxes/BoxesPage";
 import { ByoCloudPage } from "../byo-boxes/ByoCloudPage";
 import { CloudPage } from "../cloud-subscription/CloudPage";
 import { Icon } from "../Icon";
+import { hasRecordings } from "../recordings/client";
+import { MeetingsPage } from "../recordings/MeetingsPage";
 import { RoutineSuggestionSettings } from "../routines/suggestions/Settings";
 import { SkillsPage } from "../skills/SkillsPage";
 import { VaultPage } from "../vault/VaultPage";
@@ -28,7 +30,7 @@ import { Updates } from "./updates";
 import { Usage } from "./usage";
 import { Voice } from "./voice-settings";
 
-export type SettingsPage = "general" | "providers" | "voice" | "home" | "account" | "cloud" | "usage" | "bots" | "memory" | "skills" | "boxes" | "byo-cloud" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "voice" | "meetings" | "home" | "account" | "cloud" | "usage" | "bots" | "memory" | "skills" | "boxes" | "byo-cloud" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -184,6 +186,7 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "general", label: "General", icon: "gear", Content: General },
   { id: "providers", label: "Providers", title: "", icon: "globe", Content: Providers },
   { id: "voice", label: "Voice", icon: "mic", Content: Voice },
+  ...(hasRecordings ? [{ id: "meetings", label: "Meetings", icon: "calendar", Content: MeetingsPage } as const] : []),
   ...(mode.kind === "local" ? [{ id: "account", label: "Account", icon: "person", Content: Account } as const] : []),
   { id: "cloud", label: "Skydocked Cloud", icon: "window", Content: OrbitCloud },
   ...(build.desktopSettings ? [{ id: "home", label: "Skydocked Home", title: "Skydocked Home, shared workspace", icon: "globe", Content: HomeSettings } as const] : []),

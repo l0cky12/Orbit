@@ -43,6 +43,11 @@ function inTurns<T, R>(items: T[], look: (item: T) => Promise<R>): Promise<R[]> 
 
 const isApiProvider = (config: ProviderConfig): config is ApiProviderConfig => config.kind !== 'fake' && !findCliTool(config.kind);
 
+/** What people call the providers that need a key or an address. A CLI has its own name. */
+export const PROVIDER_NAMES: Record<Exclude<ProviderConfig['kind'], CliKind>, string> = {
+  anthropic: 'Anthropic', openai: 'OpenAI', xai: 'xAI', gemini: 'Gemini', openrouter: 'OpenRouter', ollama: 'Ollama', 'openai-compatible': 'your model server', fake: 'the test model',
+};
+
 /** Every provider that can supply skills, whichever of them is configured. */
 export const skillProviders = Object.values(CLI_TOOLS).map(({ skills }) => skills);
 

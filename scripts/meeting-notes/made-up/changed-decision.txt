@@ -1,0 +1,33 @@
+0:00 Others/Priya: Okay, I think everybody's here. Let's start with the autumn catalogue.
+0:06 You: Sounds good. I have the print quote open.
+0:10 Others/Priya: So the printer can do five thousand copies for four thousand two hundred dollars if we send files by the ninth.
+0:20 Others/Marcus: That's cheaper than last year. Last year was five one.
+0:26 Others/Priya: Right. So let's agree that we send the files to the printer on October ninth, and we print five thousand.
+0:35 Others/Marcus: Agreed.
+0:37 You: Fine with me.
+0:39 Others/Marcus: I can finish the photo retouching by the sixth. I'll take that.
+0:46 Others/Priya: Thank you, Marcus. Then the cover. We had the blue one and the one with the lighthouse.
+0:55 You: The lighthouse one tested better, eleven of fifteen shop owners picked it.
+1:03 Others/Priya: Then the lighthouse cover it is. Decided.
+1:08 Others/Marcus: Good, I never liked the blue.
+1:12 Others/Priya: Next, the web shop. The new checkout page has been slow.
+1:18 You: It takes about nine seconds to load the payment step on a phone. Before the update it was two.
+1:27 Others/Marcus: Nine seconds? People just leave.
+1:31 You: Yes, we lost around fourteen percent of phone orders last week compared to the week before.
+1:40 Others/Priya: So what do we do, roll it back or fix it?
+1:45 You: I'd roll back the checkout today and look at the cause calmly.
+1:51 Others/Priya: Okay, let's roll back. Who does that?
+1:55 You: I will do it this afternoon.
+1:59 Others/Marcus: Do we know if the slow part is ours or the payment provider's?
+2:05 You: Not yet. That's still open. The provider hasn't answered my ticket.
+2:12 Others/Priya: Okay. Coming back to the catalogue, I just got a mail from the printer while we were talking.
+2:20 Others/Priya: They had a cancellation, and paper prices go up on the fifth. If we want that price we need to send files on October second, not the ninth.
+2:32 Others/Marcus: Then I have to finish the photos earlier. I can do the thirtieth of September.
+2:40 Others/Priya: Can you really?
+2:42 Others/Marcus: Yes, I'll move the product shots for the web.
+2:46 Others/Priya: Okay, so correction, files go to the printer on October second. And let's make it six thousand copies, because the price per copy drops to seventy eight cents.
+3:00 You: Six thousand, October second. Got it.
+3:04 Others/Priya: And I'll confirm that with the printer today.
+3:09 Others/Marcus: Great.
+3:11 Others/Priya: That's all from me. Thanks, both. Bye.
+3:15 You: Bye.

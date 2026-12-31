@@ -15,7 +15,7 @@ interface CallEvent extends EventBase {
 type TurnSource =
   | { readonly kind: "teammate"; readonly id: string; readonly name: string }
   | { readonly kind: "subagent"; readonly id: string; readonly title: string; readonly status: "completed" | "failed" | "stopped" }
-  | { readonly kind: "meeting" };
+  | { readonly kind: "meeting"; readonly meeting?: string; readonly catchUp?: number };
 
 type ShownEvent =
   | (EventBase & { readonly kind: "assistant_draft"; readonly turnId: string; readonly text: string })

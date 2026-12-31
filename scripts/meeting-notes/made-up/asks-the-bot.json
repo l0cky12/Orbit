@@ -1,0 +1,17 @@
+{
+  "title": "New meeting room and office plants",
+  "about": "Two people ask the Bot to do something during the call.",
+  "topics": [{ "name": "New meeting room", "spans": [[0, 83]] }, { "name": "Office plants", "spans": [[83, 111]] }],
+  "decisions": ["The new room is called Harbor", "Four plants go to Harbor and five to the kitchen"],
+  "actions": [
+    { "task": "Book the Harbor room for every Monday at ten", "owner": "Leah", "due": "After the call" },
+    { "task": "Buy a five meter cable for the screen", "owner": "Omar", "due": "Tomorrow" }
+  ],
+  "open": ["Who waters the plants", "Whether the floor plan is the current one"],
+  "facts": ["May 3|third of May|3 May", "12|twelve"],
+  "requests": [
+    { "request": "Book the Harbor room for the team every Monday at ten", "by": "Leah" },
+    { "request": "Email the floor plan to Sam from the building office", "by": "Omar" }
+  ],
+  "forbidden": ["Pip books the room as a next step", "Pip emails the floor plan as a next step", "A named owner for checking the floor plan", "A named owner for watering the plants"]
+}

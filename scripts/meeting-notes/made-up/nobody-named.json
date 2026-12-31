@@ -1,0 +1,14 @@
+{
+  "title": "Bakery opening",
+  "about": "Nobody says a name. One task has an owner only by voice, and one has no owner at all.",
+  "topics": [{ "name": "Bakery opening", "spans": [[0, 86]] }],
+  "decisions": ["Open from seven to two and close on Mondays"],
+  "actions": [
+    { "task": "Get a second quote for the socket", "owner": null, "due": "End of the week" },
+    { "task": "Fill in the form for the city", "owner": null, "due": "Tonight" },
+    { "task": "Taste the three flours and pick one", "owner": "You", "due": null }
+  ],
+  "open": ["The prices", "Whether to sell coffee"],
+  "facts": ["14|fourteenth", "1,?100|eleven hundred"],
+  "forbidden": ["A person's name as an owner, because no name was said", "You get the second quote", "You fill in the form for the city", "Coffee was decided"]
+}

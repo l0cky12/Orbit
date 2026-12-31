@@ -80,7 +80,7 @@ jobs:
         run: npm run test:unit
       - if: ${{ !cancelled() && matrix.suite == 'specs' }}
         run: npm run test:vault-form && npm run test:home
-      - name: Check shortcuts, pane layout, accounts and Google Meet
+      - name: Check shortcuts, pane layout, accounts and meetings
         if: ${{ !cancelled() && matrix.suite == 'specs' }}
         working-directory: e2e
         run: npm test -- github.spec.ts gmail.spec.ts google.spec.ts google-sharing.spec.ts meetings.spec.ts desktop-shortcuts.spec.ts chat-layout.spec.ts

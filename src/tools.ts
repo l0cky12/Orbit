@@ -12,6 +12,7 @@ import type { SessionOrigin } from './events.js';
 import { gateFor, NO_RULES, type Gated, type Rule, type ToolRules } from './policy.js';
 import { runCommand, type Captured } from './process.js';
 import type { ToolSpec } from './provider.js';
+import type { Recalled } from './recalled.js';
 import { WINDOWS_WORKSPACE } from './sandbox.js';
 import type { Secrets } from './secrets.js';
 import { fileVersion } from './task-capacity.js';
@@ -41,6 +42,8 @@ export type Tool = {
   prepare?(input: unknown): unknown;
   check(input: unknown, scope: Scope): void;
   run(input: unknown, context: ToolContext): Promise<ToolOutput>;
+  /** For an answer that must be able to disappear. The log is for good and keeps only what `run` gave, and this gives the words behind it for each model call. */
+  recall?(output: string): Recalled;
 };
 
 /** `local` is false when this computer cannot run the tool. `boxSpec` describes it for the computer of a Bot, which always runs Debian. */
@@ -61,6 +64,7 @@ export function defineTool<Schema extends z.ZodType>(definition: {
   isLocal?: boolean;
   check?(input: z.infer<Schema>, scope: Scope): void;
   run(input: z.infer<Schema>, context: ToolContext): Promise<ToolOutput>;
+  recall?(output: string): Recalled;
 }): BuiltInTool {
   const { schema } = definition;
   const { $schema: _, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
@@ -72,6 +76,7 @@ export function defineTool<Schema extends z.ZodType>(definition: {
     approvalReason: definition.approvalReason ?? '',
     ...(definition.card && { card: definition.card }),
     ...(definition.userOnly && { userOnly: true as const }),
+    ...(definition.recall && { recall: definition.recall }),
     ...(definition.form && { form: (input: unknown) => definition.form?.(schema.parse(input)) ?? null }),
     ...(definition.reasonFor && { reasonFor: (input: unknown, scope: Scope) => definition.reasonFor?.(schema.parse(input), scope) ?? '' }),
     check: (input, scope) => {

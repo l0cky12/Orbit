@@ -12,7 +12,6 @@ import { chatChange, core, home } from "../../ui/session";
 import { AccountSelect } from "../models/AccountSelect";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
-import { useOpenMeetings } from "../meetings/Meetings";
 import { Devices, Knowledge } from "./bot-sections";
 import { openShare } from "./share";
 import { BotApps, saveBlocks } from "./bot-apps";
@@ -105,7 +104,7 @@ function useModelChoices(current: ModelId | undefined): readonly { key: string; 
   return [{ key: keyOf(current), label: current.model, selection: current }, ...listed];
 }
 
-function Manage({ bot, meetings, initial }: { bot: Bot; meetings: () => void; initial: "settings" | "knowledge" }) {
+function Manage({ bot, initial }: { bot: Bot; initial: "settings" | "knowledge" }) {
   const [knowledge, setKnowledge] = useState(initial === "knowledge");
   const [changed, setChanged] = useState<Record<string, boolean>>({});
   const [model, setModel] = useState(bot.selection ? keyOf(bot.selection) : "");
@@ -147,7 +146,7 @@ function Manage({ bot, meetings, initial }: { bot: Bot; meetings: () => void; in
       </div>
       <div hidden={knowledge}>
         <BotApps botId={bot.id} changes={changed} change={setChanged} />
-        <Devices bot={bot} meetings={meetings} />
+        <Devices bot={bot} />
         <label className="field">
           <span>Model</span>
           <select
@@ -170,8 +169,7 @@ function Manage({ bot, meetings, initial }: { bot: Bot; meetings: () => void; in
 }
 
 export function useManage(bot: Bot, initial: "settings" | "knowledge" = "settings") {
-  const meetings = useOpenMeetings(bot);
-  return () => openDialog({ className: "bot-manager", label: `Manage ${bot.name}`, body: <Manage bot={bot} initial={initial} meetings={meetings} /> });
+  return () => openDialog({ className: "bot-manager", label: `Manage ${bot.name}`, body: <Manage bot={bot} initial={initial} /> });
 }
 
 export function confirmDelete(botId: string) {

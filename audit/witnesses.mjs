@@ -14,7 +14,6 @@ import { scheduleDraftOf, writeSchedule } from '../apps/mobile/src/routines/sche
 import { linesOf, newest } from '../src/voice-calls/transcript.ts';
 import { CallWords } from '../src/voice-calls/words.ts';
 import { VoiceCalls } from '../src/voice-calls/calls.ts';
-import { forChat, MeetingNotes } from '../src/meet/notes.ts';
 import { checkFile } from '../app/src/core/attachments/files.ts';
 import { keepFile, findFile } from '../app/src/core/attachments/store.ts';
 import { Reminders } from '../src/reminders/reminders.ts';
@@ -110,15 +109,6 @@ try {
   await Promise.resolve();
   await calls.close();
   witness('V2',Math.max(0,size-4000),0,1);
-
-  const answer='a'.repeat(448)+'😀b';
-  assert.ok(answer.isWellFormed());
-  witness('M1',forChat(answer).isWellFormed(),true,false);
-  const notes=new MeetingNotes(secrets);
-  notes.add([{id:1,speaker:'Sam',text:'Hi'}]);
-  const complete=async()=>reply('m','b'.repeat(15999)+'😀');
-  const long=await notes.ask({complete},{name:'S',question:null},new AbortController().signal);
-  witness('M2',long.isWellFormed(),true,false);
 
   // Replay a legal repeated random draw. Real production JS with an in-memory IDB implementation.
   globalThis.indexedDB=indexedDB;

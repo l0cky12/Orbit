@@ -4,7 +4,7 @@ import { useLayout } from "../../ui/session";
 import { Avatar } from "../Avatar";
 import { openShare } from "../dialogs/share";
 import { Icon } from "../Icon";
-import { MeetingButton } from "../meetings/Meetings";
+import { RecordingBar } from "../recordings/RecordingBar";
 
 export function Head({ bot, inert }: { bot: Bot; inert: boolean }) {
   const { detailsOpen, sidebarOpen } = useLayout();
@@ -34,8 +34,8 @@ export function Head({ bot, inert }: { bot: Bot; inert: boolean }) {
         {bot.shared && <Icon name="people" size={14} />}
         <span className="identity-more"><Icon name="chevronRight" size={12} /></span>
       </button>
-      <MeetingButton bot={bot} />
       <button className="pill share" data-action="share" onClick={() => openShare()}>Share</button>
+      <RecordingBar />
     </header>
   );
 }

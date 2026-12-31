@@ -20,7 +20,7 @@ const bots: readonly Bot[] = [
       { id: "r2", title: "Friday wrap-up", when: "Fridays around 4:00 PM", on: false },
     ],
     tasks: [{ title: "Collecting replies for Thursday's offsite", step: "4 of 6 people answered", progress: 0.66 }],
-    suggestions: [{ icon: "calendar", label: "Add to meeting" }],
+    suggestions: [],
     computer: { state: "awake", label: "Reading the offsite thread" },
     voice: { name: "Alder", speed: 1 }, language: "Auto-detect",
   },
@@ -170,6 +170,12 @@ const conversations: Readonly<Record<string, readonly NewItem[]>> = {
   ],
 
   juno: [
+    time("Tue, Dec 15"),
+    { kind: "meeting", meeting: "demo-launch", catchUp: 1, text: "Here is the call so far." },
+    { kind: "meeting", meeting: "demo-launch", text: "The report of the call is ready." },
+    { kind: "meeting", meeting: "demo-failed", text: "The report of the call could not be written." },
+    { kind: "meeting", meeting: "demo-local", text: "The transcript of the call is on this computer." },
+    { kind: "meeting", meeting: "demo-deleted", text: "The report of the call is ready." },
     time("Today 1:15 PM"),
     text("user", "Find me a night train to the coast for the 14th"),
     text("bot", "Two good options. The Meridian leaves later and has a dining car."),

@@ -25,7 +25,7 @@ const rows = read('docs/feature-map.md').split('\n').filter((line) => /^\| (?!Fe
 const listed = new Set(rows.flatMap(([, reachedThrough]) => spans(reachedThrough)));
 const flows = [...daemonFlows, ...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, homeFlow, pagesFlow, tailscaleFlow, questionCardsFlow, slackFlow, usageFlow, vaultFlow].map(({ name }) => name);
 
-const testExists = (file, name) => matches(read(file), /\b(?:describe(?:\.concurrent)?|it(?:\.sequential|\.for\([^)]*\))?)\('(.+?)',/g).some((title) => title.includes(name));
+const testExists = (file, name) => matches(read(file), /\b(?:describe(?:\.concurrent|\.skipIf\([^)]*\))?|it(?:\.sequential|\.(?:for|skipIf)\([^)]*\))?)\('(.+?)',/g).some((title) => title.includes(name));
 const checksExist = (file, names) => {
   const titles = matches(read(file), /\bcheck\(["`](.+?)["`],/g);
   return matches(names, /"([^"]+)"/g).every((name) => titles.some((title) => title.includes(name)));
@@ -34,6 +34,8 @@ const commands = [
   { form: /^npm --prefix e2e test -- ([\w-]+\.spec\.ts)$/, exists: (file) => existsSync(join(root, 'e2e', file)) },
   { form: /^npm run verify:live -- (\S+)$/, exists: (flow) => flows.includes(flow) },
   { form: /^npm run (verify:browser)$/, exists: (script) => script in JSON.parse(read('package.json')).scripts },
+  { form: /^cargo test --test (\w+)$/, exists: (name) => existsSync(join(root, 'src-tauri/tests', `${name}.rs`)) },
+  { form: /^node (scripts\/meeting-notes\/\w+\.mjs)(?: [\w-]+)*$/, exists: (file) => existsSync(join(root, file)) },
   { form: /^node --test (app\/test\/[\w-]+\.test\.mjs)$/, exists: (file) => existsSync(join(root, file)) },
   { form: /^npm --prefix e2e test -- ([\w-]+\.spec\.ts)$/, exists: (file) => existsSync(join(root, 'e2e', file)) },
   { form: /^npx vitest run (test\/\S+\.test\.ts)$/, exists: (file) => existsSync(join(root, file)) },
@@ -54,7 +56,7 @@ const shipped = {
   'HTTP stream': matches(read('src/http.ts'), /'(\/v1\/[^']*stream)'/g).map((path) => `GET ${path}`),
   'multi-agent route': matches(read('src/multi-agent/routes.ts'), /'([A-Z]+',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),
   'call route': routesIn(read('src/live-call/routes.ts')),
-  'Google Meet route': routesIn(read('src/meet/routes.ts')),
+  'recording route': routesIn(read('src/meet/recording-routes.ts')),
   'notification route': matches(read('src/notifications/routes.ts'), /'([A-Z]+',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),
   'Vault route': matches(read('src/vault/routes.ts'), /'([A-Z]+',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),
   'provider kind': matches(read('src/config.ts'), /(?:kind: z\.literal|hosted)\('([^']+)'/g),

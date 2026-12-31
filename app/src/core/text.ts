@@ -45,6 +45,8 @@ export function plainText(item: Item): string {
     case "files":
     case "images":
       return item.items.map((entry) => entry.name).join(", ");
+    case "meeting":
+      return item.text;
     case "time":
     case "note":
     case "event":

@@ -15,6 +15,7 @@ import { Content } from "../chat/Messages";
 import { Find } from "../chat/Find";
 import { useMatches } from "../chat/use-matches";
 import { SCROLLER_ID, useScrolling } from "../chat/scrolling";
+import { RecordingBar } from "../recordings/RecordingBar";
 import { openRoomMenu } from "../sidebar/menus";
 import { client, type Approval, type RoomGather, type RoomMember, type RoomView } from "./client";
 import { dismissPost, postMessage, findMembers, itemOf, memberLabel, mentionAt, refreshRoom, setSpeaker, tell, useTeam, usePolling, withMention, workingLine, writeRoomDraft, joined, type Mention } from "./state";
@@ -60,6 +61,7 @@ function Head({ room }: { room: RoomView | null }) {
           <Speaker room={room} />
         </>
       )}
+      <RecordingBar />
     </header>
   );
 }

@@ -104,7 +104,7 @@ The `AppImage` is one file that runs without installation. When v1.0 is on the [
 
 1. Download the `.AppImage` file, and [check your download](#check-your-download).
 
-2. Install `ca-certificates`, `fuse3`, and `bubblewrap` with the package manager of your distribution. An `AppImage` cannot install other packages. Without CA certificates, Skydocked does not work. Without bubblewrap, Skydocked works, but Bots cannot run commands. To [set up a browser for your Bots](google-meet.md#set-up-the-browser), also install NSS, ALSA and xz: `nss alsa-lib xz` on Arch and Fedora, `libnss3 libasound2t64 xz-utils` on Debian and Ubuntu.
+2. Install `ca-certificates`, `fuse3`, and `bubblewrap` with the package manager of your distribution. An `AppImage` cannot install other packages. Without CA certificates, Skydocked does not work. Without bubblewrap, Skydocked works, but Bots cannot run commands. To [set up a browser for your Bots](#set-up-a-browser-for-your-bots), also install NSS, ALSA and xz: `nss alsa-lib xz` on Arch and Fedora, `libnss3 libasound2t64 xz-utils` on Debian and Ubuntu.
 
 3. Make the file executable, and start it.
 
@@ -118,6 +118,18 @@ The `AppImage` is one file that runs without installation. When v1.0 is on the [
 4. On Ubuntu 24.04, [allow bubblewrap in AppArmor](troubleshooting.md#bots-cannot-run-commands-on-ubuntu).
 
 Some desktops refuse the Quick Chat shortcut for a program without an installed desktop file. [Quick Chat on Wayland](troubleshooting.md#quick-chat-on-wayland) shows another way to open it.
+
+## Set up a browser for your Bots
+
+Do this once if Bots should open web pages. If Chrome or Chromium is already installed, Skydocked uses it and skips this step.
+
+1. Open the **Browser** tab next to a chat.
+2. Choose **Set up browser**. Skydocked downloads Google Chrome from Google, about 150 MB, and needs about 850 MB of free space while it installs. [Chrome’s terms](https://www.google.com/chrome/terms/) apply.
+3. Wait until the tab shows the browser. You don’t need to restart Skydocked.
+
+All Bots share this browser program. Each Bot has its own sign-ins, and none of them can see the browser you use. Skydocked looks for a new version once a day.
+
+The browser is in `~/.agentd/browser`. To remove it, quit Skydocked and delete that folder. On Ubuntu, the setup can stop with a [message about the sandbox](troubleshooting.md#the-browser-cannot-start-its-sandbox-on-ubuntu).
 
 ## Choose how agentd runs
 

@@ -52,7 +52,7 @@ const desktop: typeof browser = {
     label: "Start over",
     note: "Empty every conversation and keep only the Chief of Staff",
     title: "Start over?",
-    text: "Every conversation is emptied, every routine you made here is deleted, meeting notes and Google Meet sign-ins are removed, only the Chief of Staff and imported copies stay, and your settings go back to how they first were. You can't undo this.",
+    text: "Every conversation is emptied, every routine you made here is deleted, recorded calls and saved Google profiles are removed, only the Chief of Staff and imported copies stay, and your settings go back to how they first were. You can't undo this.",
   },
   conversationId: (botId) => botId,
   requestId: (itemId) => itemId,

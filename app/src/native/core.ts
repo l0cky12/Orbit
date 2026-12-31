@@ -136,7 +136,7 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
     if ((event.kind !== "turn_ended" && event.kind !== "call_result") || event.status === "cancelled") continue;
     if (event.status === "failed") return { kind: "failure", text: event.reason };
     if (event.kind === "call_result" && !event.text) continue;
-    const said = chat.items.findLast((item) => (item.kind === "text" && item.from === "bot" && !item.id.startsWith("draft:")) || item.kind === "question");
+    const said = chat.items.findLast((item) => (item.kind === "text" && item.from === "bot" && !item.id.startsWith("draft:")) || item.kind === "question" || item.kind === "meeting");
     return said ? { kind: "reply", text: firstLine(said) } : null;
   }
   return null;
@@ -196,7 +196,7 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
     const world = mock.inspect();
     const before = new Map((world.conversations[botId] ?? []).map((item) => [item.id, item]));
     const items = chat.items.map((item) => marked(item, before.get(item.id), deciding.has(item.id)));
-    const last = items.findLast((item) => item.kind === "text" || item.kind === "question");
+    const last = items.findLast((item) => item.kind === "text" || item.kind === "question" || item.kind === "meeting");
     const preview = last ? firstLine(last) : "";
     const { [botId]: _, ...status } = world.status;
     mock.replace({

@@ -522,6 +522,7 @@ pub struct Client {
     pub(crate) run_ended: Notify,
     pub(crate) lone_run: std::sync::Mutex<Option<String>>,
     pub(crate) opening: tokio::sync::Mutex<()>,
+    pub(crate) claiming: std::sync::Mutex<Option<oneshot::Sender<()>>>,
 }
 
 impl Client {
@@ -534,6 +535,7 @@ impl Client {
             run_ended: Notify::new(),
             lone_run: Default::default(),
             opening: tokio::sync::Mutex::new(()),
+            claiming: Default::default(),
         }
     }
 

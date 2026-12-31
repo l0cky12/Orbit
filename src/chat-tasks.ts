@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import type { Db } from './db.js';
 import { SHOWN_IN_CHAT, type ChatInput, type EventLog } from './events.js';
 import type { Engine, SessionView, StopResult } from './engine.js';
 import type { Roster } from './multi-agent/roster.js';
 import { personaOf } from './multi-agent/roster.js';
 import { routeChat, type Route, type Topic } from './chat-routing.js';
+import type { Recordings } from './meet/recordings.js';
 import type { Secrets } from './secrets.js';
 
 /** Every session of a chat. `requests` leaves out calls, which are no topics that a message could continue. */
@@ -19,6 +21,7 @@ export class ChatTasks {
     private engine: Engine,
     private roster: Roster,
     private secrets: Secrets,
+    private recordings: Pick<Recordings, 'message'> | null,
   ) {}
 
   parent(session: string) {
@@ -130,6 +133,21 @@ export class ChatTasks {
     if (!latest) return;
     const event = this.log.read(latest.session, latest.seq - 1, 1)[0];
     return event?.kind === 'turn_started' ? event.persona : undefined;
+  }
+
+  /**
+   * Asks for something that Skydocked does itself, such as recording a call. Only the route for messages that the user
+   * typed calls this. Null leaves the message to the Bot.
+   */
+  command(root: string, { text, turnId = randomUUID(), persona }: { text: string; turnId?: string | undefined; persona?: ChatInput['persona'] }) {
+    const agent = this.roster.ofSession(root);
+    if (!this.recordings || agent?.sessionId !== root || this.engine.view(root)?.origin.kind !== 'chat') return null;
+    if (persona && persona.id !== agent.id) return null;
+    if (this.find(root, turnId)) return 'duplicate';
+    const notice = this.recordings.message(agent, text);
+    if (notice === null) return null;
+    this.log.append(root, [{ kind: 'chat_pending', turnId, text, notice }]);
+    return 'started';
   }
 
   submit(root: string, input: ChatInput, reply: string | null) {

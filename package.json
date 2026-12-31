@@ -83,6 +83,7 @@
           "tools/visual/*.mjs",
           "scripts/*.mjs",
           "scripts/verify/slack-daemon.mjs",
+          "scripts/meeting-notes/{ami,evaluate}.mjs",
           "scripts/lint/*.test.mjs"
         ],
         "project": [
