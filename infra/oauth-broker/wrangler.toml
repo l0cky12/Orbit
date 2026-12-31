@@ -25,3 +25,19 @@ redact_query_string = true
 [observability.logs]
 enabled = true
 invocation_logs = false
+
+# The Worker of Skydocked. Its packages and builds from source use this address, so workers.dev stays on.
+[env.production]
+name = "orbit-oauth-broker"
+workers_dev = true
+
+[env.production.vars]
+PUBLIC_ORIGIN = "https://orbit-oauth-broker.deorbital.workers.dev"
+
+[[env.production.ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "7301"
+
+  [env.production.ratelimits.simple]
+  limit = 20
+  period = 60

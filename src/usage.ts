@@ -78,19 +78,30 @@ export class UsageHistory {
       SELECT json_extract(body, '$.summary.through') FROM events WHERE session_id = ? AND seq BETWEEN 1 AND ? AND kind = 'segment_started' ORDER BY seq DESC LIMIT 2`).pluck();
   }
 
-  calls({ start, end }: z.infer<typeof UsageWindow>): UsageCall[] {
-    const window = `${IS_CALL} AND created_at >= ? AND created_at < ?`;
-    const spans = this.#db.prepare<[string, string], { sessionId: string; first: number; last: number }>(
+  /** The Bot and the routine that the newest turn of a session counts for. */
+  ownerOf(sessionId: string): { botId?: string; routineId?: string } {
+    const turn = this.#turns.get({ sessionId, first: Number.MAX_SAFE_INTEGER, last: Number.MAX_SAFE_INTEGER });
+    if (!turn) return {};
+    const place = { sessionId, turn };
+    const botId = this.#botOf(place);
+    const { routineId } = this.#causeOf(place);
+    return { ...(botId !== null && { botId }), ...(routineId !== null && { routineId }) };
+  }
+
+  /** The calls of a window, in the order that they ran. `after` leaves out what an earlier look at the log has seen. */
+  calls({ start, end }: z.infer<typeof UsageWindow>, after = 0): UsageCall[] {
+    const window = `${IS_CALL} AND created_at >= ? AND created_at < ? AND seq > ?`;
+    const spans = this.#db.prepare<[string, string, number], { sessionId: string; first: number; last: number }>(
       `SELECT session_id AS sessionId, min(seq) AS first, max(seq) AS last FROM events WHERE ${window} GROUP BY session_id`,
     );
     const turns = new Map<string, TurnRow[]>();
-    for (const span of spans.iterate(start, end)) turns.set(span.sessionId, this.#turns.all(span));
+    for (const span of spans.iterate(start, end, after)) turns.set(span.sessionId, this.#turns.all(span));
     const rows = this.#db
-      .prepare<[string, string], CallRow>(
+      .prepare<[string, string, number], CallRow>(
         `SELECT seq, session_id AS sessionId, created_at AS at, kind, CASE kind WHEN 'assistant_message' THEN ${replyAt('$')} WHEN 'call_closed' THEN ${replyAt('$')} WHEN 'turn_ended' THEN ${replyAt('$.failedCall')} ELSE ${replyAt('$.summaryCall')} END AS reply
          FROM events WHERE ${window} ORDER BY created_at, seq`,
       )
-      .iterate(start, end);
+      .iterate(start, end, after);
     const names = this.#routineNames();
     const known = new Map<number, Attribution>();
     const calls: UsageCall[] = [];
