@@ -5,12 +5,12 @@ import { dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, it, vi } from 'vitest';
 import { openDatabase, SCHEMA, type Db } from '../src/db.js';
-import { allowOtherReaders, closeLater, expectPrivateFile, makeHome, onFileFinished, root } from './helpers.js';
+import { BEFORE_MEMORY_SOURCES, allowOtherReaders, closeLater, expectPrivateFile, makeHome, onFileFinished, root } from './helpers.js';
 
 const makePath = () => join(makeHome().path, 'agentd.sqlite');
 const permissions = (path: string) => process.platform === 'win32' ? execFileSync('icacls.exe', [path], { encoding: 'utf8' }) : statSync(path).mode & 0o777;
 const versionOf = (db: Db) => db.pragma('user_version', { simple: true });
-const CURRENT = 14;
+const CURRENT = 15;
 const filesOf = (path: string) => readdirSync(dirname(path)).filter((name) => name.startsWith('agentd.sqlite')).sort();
 const backupsOf = (path: string) => filesOf(path).filter((name) => name.includes('.bak')).map((name) => join(dirname(path), name));
 
@@ -142,6 +142,7 @@ describe('an upgrade', () => {
     }
     if (version < 9) old.exec('DROP TABLE retired_chat_queues');
     else old.exec("INSERT INTO retired_chat_queues VALUES ('local', 'retired', NULL)");
+    old.exec(BEFORE_MEMORY_SOURCES);
     old.pragma(`user_version = ${version}`);
     old.close();
 
@@ -172,6 +173,7 @@ describe('an upgrade', () => {
       DROP TABLE trigger_events; DROP TABLE trigger_seen; DROP TABLE trigger_polls;
       INSERT INTO dictionary_words VALUES ('orbit', 'Orbit');
       DROP TRIGGER call_created; ALTER TABLE chat_tasks DROP COLUMN call;
+      ${BEFORE_MEMORY_SOURCES}
       PRAGMA user_version = 5;
     `);
     old.close();
@@ -195,6 +197,7 @@ describe('an upgrade', () => {
         ('e', 'rejected-update', 'Codex', 'approved', '2026-01-01'), ('f', 'rejected-update', 'Codex', 'rejected', '2026-01-02'),
         ('g', 'spam', 'Codex', 'rejected', '2026-01-01'), ('h', 'spam', 'Grok', 'rejected', '2026-01-02');
       DROP TRIGGER call_created; ALTER TABLE chat_tasks DROP COLUMN call;
+      ${BEFORE_MEMORY_SOURCES}
       PRAGMA user_version = 4;
     `);
     old.close();

@@ -81,6 +81,13 @@ export function closeLater(db: Db): Db {
   return db;
 }
 
+/** Turns a new database into one from before version 15, for a test of an upgrade. */
+export const BEFORE_MEMORY_SOURCES = `
+  DROP TABLE memory_sources; DROP TABLE memory_relations; DROP INDEX memories_by_fact;
+  ALTER TABLE memories DROP COLUMN applies; ALTER TABLE memories DROP COLUMN share_refused;
+  CREATE UNIQUE INDEX one_memory_per_fact_in_scope ON memories (COALESCE(scope, ''), fact_key);
+`;
+
 export type Home = { path: string; workspace: string; file(name: string): string; read(name: string): string | null };
 
 export function makeHome(config: Record<string, unknown> = {}, secrets: Record<string, string> = {}): Home {

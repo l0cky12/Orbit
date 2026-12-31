@@ -8,7 +8,7 @@ import { saveSettled } from '../src/memories/sharing.js';
 import { settle, similar } from '../src/memories/settle.js';
 import { MemoryChanged, MemoryStore, type Evidence, type Fact, type Memory } from '../src/memory.js';
 import { Secrets } from '../src/secrets.js';
-import { closeLater, makeHome } from './helpers.js';
+import { BEFORE_MEMORY_SOURCES, closeLater, makeHome } from './helpers.js';
 
 const PIP = 'bot-pip';
 const FERN = 'bot-fern';
@@ -68,9 +68,7 @@ describe('where a fact comes from', () => {
     event('chat', 'session_created', { title: '', origin: { kind: 'chat' } });
     event('chat', 'turn_started', { turnId: '1', text: '', persona: { id: PIP, instructions: '' } });
     // What a version 14 database looks like.
-    db.exec('DROP TABLE memory_sources; DROP TABLE memory_relations; DROP INDEX memories_by_fact');
-    for (const column of ['applies', 'share_refused']) db.exec(`ALTER TABLE memories DROP COLUMN ${column}`);
-    db.exec(`CREATE UNIQUE INDEX one_memory_per_fact_in_scope ON memories (COALESCE(scope, ''), fact_key)`);
+    db.exec(BEFORE_MEMORY_SOURCES);
     const old = db.prepare("INSERT INTO memories (text, session_id, call_id, created_at, updated_at, fact_key, scope) VALUES (?, ?, ?, '2026-01-01', '2026-01-01', ?, ?)");
     old.run('likes tea', 'chat', 'a', '\nlikes tea', null);
     old.run('likes maps', 'chat', 'b', '\nlikes maps', FERN);

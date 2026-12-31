@@ -3,6 +3,7 @@ import { describe, it } from 'vitest';
 import { PAGE_NOTE } from '../src/browser/page-text.js';
 import type { ApiClient } from '../src/client.js';
 import type { EventBody } from '../src/events.js';
+import { CONFLICT_PROMPT } from '../src/memories/checks.js';
 import type { ModelRequest } from '../src/provider.js';
 import { buildConversation } from '../src/session.js';
 import { Cast } from './cast.js';
@@ -284,7 +285,8 @@ it('keeps the instructions, tools and saved facts the same whatever the user ask
   const questions = ['Read brief.md', 'When is the Alder launch?', 'Which time zone do I use for Alder?', 'Make this sentence shorter: Please reply soon.'];
   for (const question of questions) await session.send(question);
   await (await Session.create(api)).send('When is the Alder launch?');
-  const starts = provider.scenes.map(({ request: { system, tools } }) => JSON.stringify({ system, tools }));
+  // A fact that is like a saved one is compared with it in a call of its own.
+  const starts = provider.scenes.filter(({ request }) => request.system !== CONFLICT_PROMPT).map(({ request: { system, tools } }) => JSON.stringify({ system, tools }));
   expect(starts).toHaveLength(questions.length + 1);
   expect(new Set(starts).size).toBe(1);
   expect(starts[0]).toContain('Site 79');
