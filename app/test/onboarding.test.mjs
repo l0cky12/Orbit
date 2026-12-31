@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
+globalThis.location = new URL("http://orbit.test/");
+
 const { createFirstRun } = await load("/src/components/onboarding/first-run.ts");
-const { firstModelOf, lacksProvider, readinessOf, startingModel } = await load("/src/core/providers/readiness.ts");
+const { firstModelOf, lacksProvider, mayHaveSubscription, readinessOf, startingModel } = await load("/src/core/providers/readiness.ts");
+const { checkCommands, setupOf } = await load("/src/components/onboarding/setup.ts");
 const { sampleOverview, signedOutOverview } = await load("/src/core/providers/sample.ts");
 
 const memory = () => {
@@ -61,6 +64,14 @@ test("a CLI is ready only when it is installed and signed in", () => {
   assert.equal(stateOf({ signedIn: false }), "missing");
   assert.equal(stateOf({ signedIn: null }), "unknown");
   assert.equal(stateOf({ path: null, signedIn: null }), "missing");
+});
+
+test("a CLI that agentd cannot use is not ready, says why, and does not hide the missing provider", () => {
+  const problem = "Codex cannot be used: this is version 0.9.0";
+  const outdated = { ...codex, path: "/usr/bin/codex", signedIn: null, problem };
+  const overview = overviewOf({ cli: [outdated], api: undefined, configured: { provider: "codex-cli", model: "gpt", effort: null } });
+  assert.deepEqual(readinessOf("codex-cli", overview), { state: "missing", reason: problem });
+  assert.equal(lacksProvider(overview), true);
 });
 
 test("a CLI with models that need no account is ready while it is signed out", () => {
@@ -137,6 +148,18 @@ test("a new Skydocked starts with the configured model when it can answer, or el
   assert.equal(startsWith({ ...withGemini, cli: [] }), "gemini");
 });
 
+test("a signed-in subscription comes before an API key that was only in the environment", () => {
+  const stray = { name: "ANTHROPIC_API_KEY", configured: true, source: "environment", shadowedBy: null };
+  const configured = { provider: "anthropic", model: "claude-opus-5-6", effort: "medium" };
+  const withKey = (key, cli) => overviewOf({ configured, cli, api: [apiOf("anthropic", { key })] });
+  const signedIn = [{ ...claude, signedIn: true }];
+  assert.equal(startingModel(withKey(stray, signedIn))?.provider, "claude-cli");
+  assert.equal(startingModel(withKey(stray, [{ ...claude, signedIn: false }]))?.provider, "anthropic");
+  assert.equal(startingModel(withKey({ ...stray, source: "secrets.json" }, signedIn))?.provider, "anthropic");
+  assert.equal(mayHaveSubscription(withKey(stray, [])), true);
+  assert.equal(mayHaveSubscription(withKey({ ...stray, source: "secrets.json" }, [])), false);
+});
+
 test("a new Skydocked starts with a model that is turned off only when no other one answers", () => {
   const overview = overviewOf({ cli: [{ ...claude, signedIn: true }], api: [apiOf("openai", noKey)] });
   const [first, second] = claude.models;
@@ -168,4 +191,97 @@ test("a ready configured provider also respects disabled models before falling b
     }
     assert.equal(startingModel(overview, [...keys, "gemini:some-model"]).key, keys[i]);
   }
+});
+
+const connected = { state: "connected", url: "http://127.0.0.1" };
+const silentClaude = { ...claude, signedIn: null };
+const setup = (change) => setupOf({ agentd: connected, overview: null, trouble: null, isStale: false, choice: undefined, ...change });
+const signedInOverview = overviewOf({ cli: [{ ...claude, signedIn: true }], api: [apiOf("openai", noKey)] });
+const opus = { provider: "claude-cli", model: "claude-opus-5-6", name: "Opus 5.6" };
+
+test("setup is ready only when the provider that gets the next message is known to answer", () => {
+  assert.deepEqual(setup({ overview: signedInOverview, choice: opus }), { state: "ready", provider: "claude-cli" });
+  assert.equal(setup({ overview: signedInOverview }).state, "needed");
+  assert.equal(setup({ overview: overviewOf({ cli: [silentClaude] }), choice: opus }).state, "unconfirmed");
+});
+
+test("setup is never ready while the answer is unknown, out of date or unreachable", () => {
+  const ready = { overview: signedInOverview, choice: opus };
+  assert.equal(setup({}).state, "checking");
+  assert.deepEqual(setup({ trouble: "no answer" }), { state: "failed", reason: "no answer" });
+  assert.deepEqual(setup({ ...ready, trouble: "no answer" }), { state: "failed", reason: "no answer" });
+  assert.equal(setup({ ...ready, isStale: true }).state, "checking");
+  assert.equal(setup({ ...ready, agentd: { state: "connecting" } }).state, "starting");
+  assert.deepEqual(setup({ ...ready, agentd: { state: "unavailable", reason: "agentd stopped" } }), { state: "stopped", reason: "agentd stopped" });
+});
+
+test("a saved key that the provider did not accept is not ready", () => {
+  const modelsProblem = "OpenAI did not accept the API key.";
+  assert.equal(setup({ overview: withApi({ models: listed }) }).state, "ready");
+  assert.deepEqual(setup({ overview: withApi({ modelsProblem }) }), { state: "unconfirmed", reason: modelsProblem });
+});
+
+test("an account that agentd did not check is not confirmed", () => {
+  const accounts = [
+    { provider: "claude-cli", id: "primary", label: "Main", isDefault: true, login: null, key: null },
+    { provider: "claude-cli", id: "work", label: "Work", isDefault: false, login: null, key: null },
+  ];
+  const overview = { ...signedInOverview, accounts };
+  assert.equal(setup({ overview, choice: { ...opus, account: "work" } }).state, "unconfirmed");
+  assert.equal(setup({ overview, choice: { ...opus, account: "primary" } }).state, "ready");
+  assert.equal(setup({ overview, choice: { ...opus, account: "" } }).state, "ready");
+});
+
+test("an account that was removed is not ready, even when the default account of its provider is", () => {
+  const accounts = [{ provider: "claude-cli", id: "primary", label: "Main", isDefault: true, login: null, key: null }];
+  assert.deepEqual(setup({ overview: { ...signedInOverview, accounts }, choice: { ...opus, account: "work" } }), { state: "removed" });
+});
+
+test("a configured provider that did not list its models keeps the next message, and setup does not call it ready", () => {
+  const silent = { ...withApi({ modelsProblem: "openai did not answer in time" }), cli: [{ ...claude, signedIn: true }] };
+  assert.equal(startingModel(silent)?.provider, "openai", "messages must not move to another provider without the user");
+  assert.equal(lacksProvider(silent), false, "a listing that failed once must not stop a message");
+  assert.deepEqual(setup({ overview: silent }), { state: "unconfirmed", reason: "openai did not answer in time" });
+});
+
+test("a chosen account is not confirmed when agentd does not report accounts", () => {
+  assert.equal(setup({ overview: { ...signedInOverview, accounts: undefined }, choice: { ...opus, account: "work" } }).state, "unconfirmed");
+});
+
+test("setup names the installed program that only needs a sign-in", () => {
+  const signedOut = { ...claude, signedIn: false };
+  const missing = { ...codex, path: null, signedIn: null };
+  assert.deepEqual(setup({ overview: overviewOf({ cli: [missing, signedOut], api: [apiOf("openai", noKey)] }) }), { state: "needed", signIn: "Claude Code" });
+  assert.deepEqual(setup({ overview: overviewOf({ cli: [missing], api: [apiOf("openai", noKey)] }) }), { state: "needed", signIn: null });
+});
+
+const reportOf = ({ reason, available = true, name = "Ubuntu 26.04 LTS", platform = "linux", log = [] }) => async () => JSON.stringify({
+  nodeVersion: "v24.0.0", os: { platform, name, kernel: "7.0.0", arch: "x64" }, bwrap: { available, version: null },
+  daemon: { state: "running", home: "/home/sample/.agentd", config: "readable" },
+  log: { entries: [...log, ...(reason ? [{ level: "error", message: "run_command is off, because bubblewrap (bwrap) cannot start", reason }] : []), { level: "info", message: "daemon started" }] },
+});
+const tools = (...names) => async () => names.map((name) => ({ name, available: true }));
+const commands = (listToolRules, collectDiagnostics = async () => { throw new Error("not asked for"); }) => checkCommands({ listToolRules, collectDiagnostics });
+
+test("commands work only when agentd offers the tool that runs them", async () => {
+  assert.deepEqual(await commands(tools("read_file", "run_command")), { state: "works" });
+  assert.deepEqual(await commands(async () => { throw { message: "agentd took too long" }; }), { state: "unknown", reason: "agentd took too long" });
+});
+
+test("a missing sandbox, a refused one and any other failure are told apart", async () => {
+  const off = tools("read_file");
+  const system = "Ubuntu 26.04 LTS";
+  assert.deepEqual(await commands(off, reportOf({ reason: "spawn bwrap ENOENT", available: false })), { state: "missing", system, reason: "spawn bwrap ENOENT" });
+  for (const reason of ["bwrap: setting up uid map: Permission denied", "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"]) {
+    assert.deepEqual(await commands(off, reportOf({ reason })), { state: "refused", system, reason });
+  }
+  const other = "the test command ended with a timeout";
+  assert.deepEqual(await commands(off, reportOf({ reason: other })), { state: "failed", system, reason: other });
+  assert.deepEqual(await commands(off, reportOf({})), { state: "failed", system, reason: null });
+  assert.equal((await commands(off, async () => "not a report")).state, "failed");
+});
+
+test("on Windows a sandbox that fails is never blamed on bubblewrap", async () => {
+  const report = reportOf({ reason: "Access is denied. Permission denied", available: false, platform: "win32", name: "Windows 11" });
+  assert.equal((await commands(tools("read_file"), report)).state, "failed");
 });

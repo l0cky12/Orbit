@@ -7,6 +7,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 DEFAULT_COLOR = "#8a42ff"
 PILL = (208, 38)
+KEY_ROOM = 34  # The Stop button grows by this much when it names its key.
 QUIET_SECONDS = 1.0  # Hands-free waits this long after you last clicked, typed or held a button before it looks again.
 BORDER_FADE_SECONDS = 0.5
 FADE_SECONDS = 0.35
@@ -157,32 +158,37 @@ def glyph(name, color=WHITE, scale=1.0):
     return _reduce(image)
 
 
-def button_boxes(names):
-    """Round buttons from the right edge of the pill, in unscaled pixels."""
-    width, height = PILL
-    return {name: (width - 5 - 28 - 32 * i, 5, width - 5 - 32 * i, height - 5)
+def pill_size(key=None):
+    return PILL[0] + (KEY_ROOM if key else 0), PILL[1]
+
+
+def button_boxes(names, key=None):
+    """Round buttons from the right edge of the pill, in unscaled pixels. The last one, Stop, can name its key."""
+    width, height = pill_size(key)
+    room = KEY_ROOM if key else 0
+    return {name: (width - 5 - 28 - 32 * i - room, 5, width - 5 - 32 * i - (room if i else 0), height - 5)
             for i, name in enumerate(reversed(names))}
 
 
-def _font(scale):
+def _font(scale, size=13):
     for name in ("seguisb.ttf", "Inter-SemiBold.ttf", "DejaVuSans-Bold.ttf"):
         try:
-            return ImageFont.truetype(name, round(13 * scale))
+            return ImageFont.truetype(name, round(size * scale))
         except OSError:
             pass
-    return ImageFont.load_default(round(13 * scale))
+    return ImageFont.load_default(round(size * scale))
 
 
-def pill(text, color, buttons=(), *, done=False, hover=None, disabled=(), scale=1.0):
-    image, draw, unit = _canvas(*PILL, scale)
+def pill(text, color, buttons=(), *, done=False, hover=None, disabled=(), scale=1.0, key=None):
+    image, draw, unit = _canvas(*pill_size(key), scale)
     width, height = image.size
     draw.rounded_rectangle((0, 0, width - 1, height - 1), height / 2, fill=(58, 60, 67))
     edge = max(1, round(unit))
     draw.rounded_rectangle((edge, edge, width - 1 - edge, height - 1 - edge), height / 2 - edge, fill=DARK)
-    boxes = button_boxes(buttons)
+    boxes = button_boxes(buttons, key)
     for name, box in boxes.items():
         if name not in disabled:
-            draw.ellipse([v * unit for v in box], fill=WHITE if name == hover else (62, 63, 68))
+            draw.rounded_rectangle([v * unit for v in box], 14 * unit, fill=WHITE if name == hover else (62, 63, 68))
     image = _reduce(image)
 
     def place(part, x, y):
@@ -192,8 +198,10 @@ def pill(text, color, buttons=(), *, done=False, hover=None, disabled=(), scale=
     for name, (left, top, _, _) in boxes.items():
         shade = (92, 94, 101) if name in disabled else DARK if name == hover else WHITE
         place(glyph(name, shade, scale), left + 8, top + 8)
+        if key and name == "Stop":
+            ImageDraw.Draw(image).text((round((left + 27) * scale), image.height / 2), key, font=_font(scale, 12), fill=shade, anchor="lm")
     font = _font(scale)
-    room = (min((box[0] for box in boxes.values()), default=PILL[0] - 13) - 38 - 6) * scale
+    room = (min((box[0] for box in boxes.values()), default=pill_size(key)[0] - 13) - 38 - 6) * scale
     if font.getlength(text) > room:
         while text and font.getlength(text + "…") > room:
             text = text[:-1]
@@ -202,9 +210,9 @@ def pill(text, color, buttons=(), *, done=False, hover=None, disabled=(), scale=
     return image
 
 
-def pill_shadow(scale=1.0):
+def pill_shadow(scale=1.0, key=None):
     """The shadow under the pill, with 24 unscaled pixels around it."""
-    width, height = (round((v + 48) * scale) for v in PILL)
+    width, height = (round((v + 48) * scale) for v in pill_size(key))
     image = Image.new("RGBA", (width, height))
     box = (24 * scale, 30 * scale, width - 24 * scale, height - 18 * scale)
     ImageDraw.Draw(image).rounded_rectangle(box, 19 * scale, fill=(0, 0, 0, 90))

@@ -246,6 +246,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         start_box,
         start_cloud_box,
         start_computer_use,
+        open_user_browser,
         start_connector_login,
         start_dictation,
         start_google_login,
@@ -832,6 +833,18 @@ async fn captured_picture(shell: State<'_, Shell>) -> Answer<Response> {
     shell.point_and_chat.take_picture().map(Response::new)
 }
 
+/// Opens a page as a clicked link does. It reads nothing from the screen and sends no input.
+#[tauri::command]
+async fn open_user_browser(window: WebviewWindow, page: crate::user_browser::Page) -> Answer<String> {
+    let url = page.url.ok_or_else(|| ApiError::Refused("Name a page to open.".into()))?;
+    if window.label() != crate::windows::MAIN {
+        return Err(ApiError::Refused("Open pages from the main window.".into()));
+    }
+    let browser = crate::user_browser::find(page.name)?;
+    browser.open(&url)?;
+    Ok(browser.name)
+}
+
 #[tauri::command]
 async fn start_computer_use(
     shell: State<'_, Shell>,
@@ -839,9 +852,10 @@ async fn start_computer_use(
     draft: String,
     selection: Selection,
     direct_desktop: bool,
+    chat: Option<crate::computer_use::ChatTask>,
     color: String,
 ) -> Answer<String> {
-    crate::computer_use::start(&shell.client, &window, draft, selection, direct_desktop, color).await
+    crate::computer_use::start(&shell.client, &window, draft, selection, direct_desktop, chat, color).await
 }
 
 #[tauri::command]

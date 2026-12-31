@@ -1,13 +1,16 @@
-import { useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
+import { decision, desktopChat, offerDesktop } from "../../ui/desktop-chat";
 import type { Bot } from "../../core/types";
+import { QUESTIONS } from "../../core/interview";
 import { cloudNameOf } from "../../core/voice/config";
 import { cx } from "../../lib/cx";
 import { useStore } from "../../lib/store";
 import { heightOf } from "../../core/voice/loudness";
 import { dictationLevels } from "../../native/dictation";
 import {
-  cancelDictation, finishDictation, startDictation, startVoiceChat, writeMessage,
+  cancelDictation, finishDictation, focusComposer, startDictation, startVoiceChat, writeMessage,
 } from "../../ui/actions";
+import { useQuestion } from "../../ui/interview";
 import { pendingClarification, useItems, useView, view } from "../../ui/session";
 import { cancelSetup, submitRoutine } from "../routines/RoutineSetup";
 import { Icon } from "../Icon";
@@ -34,7 +37,7 @@ function DictationWave() {
   );
 }
 
-export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
+export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode: ComposerMode; alwaysShowSend?: boolean }) {
   const draft = useView((v) => v.drafts[bot.id] ?? "");
   useSelection(draft, (value) => writeMessage(bot.id, value));
   const spelling = useView((v) => v.prefs.spelling);
@@ -42,6 +45,8 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
   const files = usePending(bot.id);
   const setup = useView(v => v.routineSetups?.[bot.id]);
   const followUps = useChatFollowUps(bot, draft);
+  const showSend = mode === "idle" && (alwaysShowSend || draft.trim().length > 0 || files.length > 0);
+  const canSend = !followUps.isRetry || !followUps.busy;
   useFileDrop(bot.id);
   useLayoutEffect(fitComposer);
   useLayoutEffect(keepEndAboveFiles, [files.length > 0]);
@@ -49,12 +54,14 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (mode !== "idle") return;
+    if (!alwaysShowSend && event.currentTarget.querySelector(".send-button:focus-visible")) focusComposer();
     // The answer to a typed message shows in the chat, which an open call would hide.
     foldCall();
     if (followUps.isRetry) void followUps.change("enqueue");
     else if (setup && !setup.request) submitRoutine(bot, setup, draft);
     else {
       if (setup?.saved && draft.trim()) cancelSetup(bot.id);
+      if (!setup?.request && offerDesktop(bot, draft)) return;
       sendWithFiles(bot.id, draft);
     }
   };
@@ -66,10 +73,11 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
         <button type="button" onClick={() => cancelSetup(bot.id)}>Cancel</button>
       </div>}
       <PendingFiles botId={bot.id} files={files} />
+      <DesktopDecision botId={bot.id} />
       {mode === "idle" && <ChatFollowUpList {...followUps} />}
       {mode === "idle" && followUps.problem && <small className="chat-follow-up-problem" role="alert">{followUps.problem}</small>}
       <form
-        className={cx("composer", mode === "idle" && (draft.trim() || files.length > 0) && "has-text")}
+        className={cx("composer", showSend && "has-text")}
         id="composer"
         data-mode={mode}
         onSubmit={onSubmit}
@@ -77,11 +85,30 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
       >
         <Writing
           dictating={mode === "dictate"} bot={bot} draft={draft} spelling={spelling} wordWrap={wordWrap}
-          canSend={!followUps.isRetry || !followUps.busy}
+          canSend={canSend}
         />
+        {mode === "dictate" ? <DictationControls /> : <MessageControls canSend={canSend} showSend={showSend} />}
       </form>
     </>
   );
+}
+
+function DesktopDecision({ botId }: { botId: string }) {
+  const request = useStore(desktopChat, state => state.request);
+  useEffect(() => () => {
+    if (desktopChat.get().request?.botId === botId) decision?.cancel();
+  }, [botId]);
+  if (!request || request.botId !== botId) return null;
+  const { phase, selection, route: { program, browser } } = request;
+  const page = browser && (browser.url === undefined ? "the open tab" : browser.url === "about:blank" ? "a new tab" : new URL(browser.url).host);
+  const where = program ?? (browser ? `${page} in ${browser.name ?? "your browser"}` : "your desktop");
+  return <div className="chat-follow-ups" role="status">
+    {phase === "driver" ? <>
+      <p>This build cannot invoke $cua-driver. No action was taken.</p>
+      <button type="button" className="pill is-quiet" onClick={() => void decision?.run()}>Use native Computer Use instead</button>
+    </> : <p>{phase === "running" ? `${selection?.model} is working in ${where}. Press Esc to stop.` : `Starting Computer Use in ${where}…`}</p>}
+    {phase !== "running" && <button type="button" className="pill is-bare" onClick={() => decision?.cancel()}>Cancel</button>}
+  </div>;
 }
 
 function Writing({ bot, draft, spelling, wordWrap, dictating, canSend }: {
@@ -89,6 +116,8 @@ function Writing({ bot, draft, spelling, wordWrap, dictating, canSend }: {
 }) {
   const items = useItems(bot.id);
   const asked = pendingClarification(items) || items.some((item) => item.kind === "question" && item.state === "open");
+  const question = useQuestion(bot.id);
+  const hint = question === null ? undefined : QUESTIONS[question]?.hint;
   const slash = useSlashMenu(bot.id, draft);
   const onKeyDown = (event: KeyboardEvent) => {
     if (dictating) return;
@@ -117,7 +146,7 @@ function Writing({ bot, draft, spelling, wordWrap, dictating, canSend }: {
         spellCheck={spelling}
         wrap={wordWrap ? "soft" : "off"}
         aria-label="Message"
-        placeholder={asked ? "Type your answer, or talk about something else" : `Message ${bot.name}`}
+        placeholder={hint ?? (asked ? "Type your answer, or talk about something else" : `Message ${bot.name}`)}
         value={draft}
         onChange={({ target }) => {
           writeMessage(bot.id, target.value);
@@ -128,12 +157,11 @@ function Writing({ bot, draft, spelling, wordWrap, dictating, canSend }: {
       />
       {!dictating && slash.menu && <SlashMenu {...slash.menu} />}
       <PickerTrigger />
-      {dictating ? <DictationControls /> : <MessageControls canSend={canSend} />}
     </>
   );
 }
 
-function MessageControls({ canSend }: { canSend: boolean }) {
+function MessageControls({ canSend, showSend }: { canSend: boolean; showSend: boolean }) {
   const calling = useView((v) => v.voiceChat !== null);
   return (
     <>
@@ -141,10 +169,10 @@ function MessageControls({ canSend }: { canSend: boolean }) {
         <Icon name="mic" size={17} />
       </button>}
       <span className="composer-swap">
-        {!calling && <button type="button" className="composer-button is-fill voice-button" data-action="voice-chat" aria-label="Start voice chat" onClick={startVoiceChat}>
+        {!calling && <button type="button" className="composer-button is-fill voice-button" data-action="voice-chat" aria-label="Start voice chat" inert={showSend} onClick={startVoiceChat}>
           <Icon name="voice" size={17} />
         </button>}
-        <button type="submit" className="composer-button is-fill send-button" aria-label="Send" disabled={!canSend}>
+        <button type="submit" className="composer-button is-fill send-button" aria-label="Send" inert={!showSend} disabled={!canSend}>
           <Icon name="arrowUp" size={16} />
         </button>
       </span>

@@ -53,6 +53,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 | Feature | Reached through | Check |
 |---|---|---|
+| Check that the chosen model can control a screen before a session starts | `POST /v1/computer-use/check` | `npx vitest run test/computer-use.test.ts` |
 | Propose one action for a locally approved screen | `POST /v1/computer-use/plan` | `npx vitest run test/computer-use.test.ts` |
 | Ask a question about a screenshot | `POST /v1/point-and-chat` | `npx vitest run test/point-and-chat.test.ts` |
 | Neither the screenshot nor the question is stored | `POST /v1/point-and-chat` | `npx vitest run test/point-and-chat.test.ts -t "shows the model the screen, and stores neither the screen nor the question"` |
@@ -519,9 +520,16 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 
 | Feature | Reached through | Check |
 |---|---|---|
-| A new Skydocked has one Bot, which asks for your name and then for its own | First start | `node tools/visual/saving.mjs "a new Skydocked has one Bot"` |
+| A new Skydocked has one Bot, which asks for your name and then for its own when setup did not | First start, when setup is closed on its first page | `node tools/visual/saving.mjs "a new Skydocked has one Bot"` |
 | Skip the interview | Skip interview, above the composer | `node tools/visual/saving.mjs "a skipped interview gives the composer back" "skipping the interview works while"` |
-| See that no provider is set up, and open its settings | Notice above the composer | `node tools/visual/saving.mjs "a notice leads to Provider settings" "a signed-in CLI is used at once, without a notice"` |
+| Tell setup your name, name your Bot, choose its look and pick topics, or skip all of it | First start of the desktop app | `npm --prefix e2e test -- onboarding.spec.ts`, `node --test app/test/introduction.test.mjs` |
+| See whether Skydocked can answer, and connect an AI account on one screen | First start of the desktop app, after Continue | `npm --prefix e2e test -- onboarding.spec.ts` |
+| Open setup again | Settings, General, Set up Skydocked | `npm --prefix e2e test -- onboarding.spec.ts` |
+| See why Bots can't run commands, and chat without them | Setup, below the AI accounts | `npm --prefix e2e test -- onboarding.spec.ts`, `node --test app/test/onboarding.test.mjs` |
+| Look around in the offline demo, then go back to setup | Setup, Try the offline demo | `node tools/visual/saving.mjs "one click opens the offline demo"` |
+| Start with an idea for the first message, which you send yourself | Above the composer of a new Chief of Staff | `npm --prefix e2e test -- onboarding.spec.ts` |
+| See that no provider is set up, and open setup | Notice above the composer | `node tools/visual/saving.mjs "a notice leads to setup" "a signed-in CLI is used at once, without a notice"` |
+| Go from Quick Chat to Provider settings when no provider is set up | Notice in Quick Chat | `node tools/visual/saving.mjs "the notice in Quick Chat leads to the Provider settings"` |
 | Keep a message until a provider is set up | Composer, Enter | `node tools/visual/saving.mjs "a message without a provider stays in the composer" "Point & Chat asks nothing until a provider is set up"` |
 | Keep the Bots of an older Skydocked | Update | `node tools/visual/saving.mjs "a Skydocked from before the Chief of Staff keeps every Bot"` |
 
@@ -531,6 +539,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 |---|---|---|
 | The app opens | `app/dist/index.html` | `npm run verify:live -- app` |
 | [Send a local Bot to Google Meet](google-meet.md) and read its notes | Bot chat, Add meeting or View meeting | `npm --prefix e2e test -- meetings.spec.ts` |
+| See focus in the message field and tab to the visible voice or Send button | Composer, Ctrl I, Tab and Shift Tab | `npm --prefix e2e test -- a11y.spec.ts`, `npm --prefix e2e test -- keyboard.spec.ts` |
 | Send a message and get an answer | Composer, Enter | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Enter sends, Shift Enter does not, and the Bot thinks then answers"` |
 | Unsent messages are kept for each Bot | Composer | `node tools/visual/saving.mjs "every Bot keeps its own unsent message"` |
 | Choose a model for the next messages | Model selector in the composer, before Dictate | `node tools/visual/saving.mjs "the model picker opens above the composer" "a chosen model survives reload until Use Bot defaults clears the override"` |
@@ -542,7 +551,6 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Compare the three looks of the model selector | `?selector=a`, `?selector=b` or `?selector=c` in the address, which Skydocked then remembers. `a` is the logo and name, `b` the logo, `c` the name and level | `node tools/visual/saving.mjs "the model selector sits between the text and Dictate"` |
 | Add files and tools from the plus menu | Composer, plus button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "composer menu opens from the plus button and Escape closes it"` |
 | Attach up to ten files of any type, up to 100 MB each | Drop on the chat, paste, or choose Attach files in the plus menu | `node tools/visual/saving.mjs "files dropped on the chat" "a pasted screenshot" "binary files and whole CSVs" "a waiting file can be removed" "Send does nothing while" "Attach files in the plus menu" "Enter picks a skill after a slash and keeps"` |
-| Send only selected text from a DOCX, XLSX or PPTX | Choose Select Office text in the plus menu, then open the document above the composer | `node --test app/test/office.test.mjs` |
 | Choose a skill for a message | Composer, plus button, Use a skill | `node tools/visual/saving.mjs "the skill picker filters, moves with the arrows" "the skill picker says when nothing matches" "the skill picker says when skills load" "the skill picker fits a narrow window"` |
 | Choose a skill by typing a slash | Composer, / at the start or after a space | `node tools/visual/saving.mjs "a slash opens the skills" "Tab and the mouse pick a skill after a slash" "Escape closes the skills after a slash" "the skills after a slash"` |
 | See when a task is working and copy its code | Composer | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a task runs its steps and ends in a code block that copies"` |

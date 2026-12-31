@@ -1,3 +1,4 @@
+import "./ui/splash";
 import { StrictMode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -10,6 +11,7 @@ import { attachInspector } from "./inspect";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/brand.css";
+import "./styles/splash.css";
 import "./styles/avatar.css";
 import "./styles/sidebar.css";
 import "./styles/chat.css";

@@ -129,6 +129,7 @@ const COMMANDS: &[&str] = &[
     "open_page",
     "open_provider_settings",
     "open_session",
+    "open_user_browser",
     "preview_library_file",
     "preview_link",
     "preview_vault_import",

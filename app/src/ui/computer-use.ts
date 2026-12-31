@@ -3,11 +3,13 @@ import { selectionOf } from "../core/providers/catalog";
 import { isNative, isWindows, shell, troubleOf } from "../native/bridge";
 import { currentChoice, findModel, needsProviders } from "./models";
 import { toast } from "./overlay-state";
+import { desktopChat } from "./desktop-chat";
 import { core, currentBot, view } from "./session";
 import { COMPUTER_USE_COLOR } from "./state";
 
 export async function openComputerUse(mode: "desktop" | "setup", botId = currentBot()?.id) {
   if (!isNative) return toast("Computer Use needs the Windows or Linux desktop app.");
+  if (desktopChat.get().request) return toast("Finish or cancel the pending Computer Use request first.");
   const draft = (botId && view.get().drafts[botId]) || "";
   if (mode === "desktop" || isWindows()) {
     if (botId && (adding.has(botId) || pending.get().files[botId]?.length)) return toast("Remove attachments before starting Computer Use.");

@@ -595,6 +595,13 @@ impl Client {
         accepted(request.send().await?).await
     }
 
+    pub(crate) fn require_local_controller(&self) -> Result<(), ApiError> {
+        if self.sessions.is_home() || self.endpoint()?.local_port.is_none() {
+            return Err(ApiError::Refused("Computer Use needs a local Bot.".into()));
+        }
+        Ok(())
+    }
+
     pub(crate) async fn plan_on_device(&self, observation: Value) -> Result<Value, ApiError> {
         let endpoint = self.endpoint()?;
         if endpoint.local_port.is_none() {

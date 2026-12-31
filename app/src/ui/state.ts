@@ -101,6 +101,8 @@ export interface RoomPick {
 }
 
 export interface SavedView {
+  /** Local transcript only. No frames, in-flight requests or permissions survive a reload. */
+  readonly desktopReports?: Readonly<Record<string, readonly { id: string; after: string; task: string; answer: string }[]>>;
   readonly theme: Theme;
   readonly compact: boolean;
   readonly details: boolean;
@@ -186,9 +188,10 @@ export const freshChat = {
 } satisfies Partial<View>;
 
 export const savedPart = ({
-  theme, compact, details, selected, tab, sort, drafts, replyTargets, roomPicks, roomDrafts, roomOutbox, followUpAttempts, hiddenSuggestions, sidebar, appliedChanges, prefs,
+  theme, compact, details, selected, tab, sort, drafts, replyTargets, roomPicks, roomDrafts, roomOutbox, followUpAttempts, hiddenSuggestions, sidebar, appliedChanges, prefs, desktopReports,
 }: View): SavedView => ({
   theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs,
+  ...(desktopReports && { desktopReports }),
   ...(sidebar && { sidebar }), ...(appliedChanges && { appliedChanges }), ...(followUpAttempts && { followUpAttempts }),
   ...(Object.keys(replyTargets).length && { replyTargets }),
   ...(roomPicks && Object.keys(roomPicks).length && { roomPicks }),
@@ -241,6 +244,7 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     rooms: list(object<RoomPlace>({ id: text, section: text, after: (input, path) => (input === null ? null : text(input, path)) }, {})),
   }, {}),
   appliedChanges: list(text),
+  desktopReports: record(list(object({ id: text, after: text, task: text, answer: text }, {}))),
   replyTargets: record(text),
   roomPicks: record(list(object<RoomPick>({ start: number, token: text, id: text }, {}))),
   roomDrafts: record(text),

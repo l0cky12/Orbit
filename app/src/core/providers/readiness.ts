@@ -1,4 +1,4 @@
-import { enabledOf, modelsOf, needsSignIn, type Model } from "./catalog";
+import { brandOf, enabledOf, modelsOf, needsSignIn, type Model } from "./catalog";
 import type { CliStatus, Overview, Selection } from "./types";
 
 export type Readiness =
@@ -8,8 +8,9 @@ export type Readiness =
 const READY: Readiness = { state: "ready" };
 
 function cliReadiness(cli: CliStatus): Readiness {
-  const { name, path, signedIn } = cli;
+  const { name, path, problem, signedIn } = cli;
   if (!path) return { state: "missing", reason: `${name} is not installed.` };
+  if (problem) return { state: "missing", reason: problem };
   if (signedIn === null) return { state: "unknown", reason: `${name} did not say whether it is signed in.` };
   return needsSignIn(cli) ? { state: "missing", reason: `${name} is signed out.` } : READY;
 }
@@ -28,6 +29,19 @@ export function readinessOf(provider: string, { api, cli, configured }: Overview
 
 const isSilentCli = (provider: string, { cli }: Overview) =>
   cli.some((each) => each.provider === provider && cliReadiness(each).state === "unknown");
+
+/** A key in the environment may belong to whatever started Skydocked, so nobody has to have chosen it. */
+const usesStrayKey = (provider: string, { api }: Overview) =>
+  api?.some((each) => each.provider === provider && each.key?.source === "environment") ?? false;
+
+const subscriptionOf = (provider: string, overview: Overview, disabled?: readonly string[]) => {
+  const cli = usesStrayKey(provider, overview) ? brandOf(provider)?.cli : undefined;
+  return cli && firstModelOf({ provider: cli }, overview, disabled);
+};
+
+/** Looking at the configured provider alone cannot tell whether a subscription should take its place. */
+export const mayHaveSubscription = (configured: Overview) =>
+  usesStrayKey(configured.configured.provider, configured) && brandOf(configured.configured.provider)?.cli !== undefined;
 
 const firstOf = (overview: Overview, disabled?: readonly string[]) =>
   [...overview.cli, ...(overview.api ?? [])].flatMap((entry) => firstModelOf(entry, overview, disabled) ?? [])[0];
@@ -52,11 +66,12 @@ export function firstModelOf({ provider }: { readonly provider: string }, overvi
 
 /**
  * What a new Skydocked starts with: the configured model when it can answer, or else the first model of a CLI, or else of an API.
+ * A signed-in subscription of the same company comes before an API key from the environment, which would bill each use.
  * Nothing yet while the configured CLI is silent. A model that is turned off is the last resort.
  */
 export function startingModel(overview: Overview, disabled?: readonly string[]): Model | undefined {
   const { provider } = overview.configured;
   if (isSilentCli(provider, overview)) return undefined;
-  return firstModelOf({ provider }, overview, disabled) ?? firstOf(overview, disabled)
+  return subscriptionOf(provider, overview, disabled) ?? firstModelOf({ provider }, overview, disabled) ?? firstOf(overview, disabled)
     ?? firstModelOf({ provider }, overview) ?? firstOf(overview);
 }

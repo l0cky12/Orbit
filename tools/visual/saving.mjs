@@ -1297,6 +1297,25 @@ check("opening shows a loading state, then the conversation, then its messages",
   await t.see(".msg", "A3 it is");
   await t.gone(".loading");
 }, SLOW);
+check("the startup animation covers the loading state and opens as soon as Skydocked is ready", async (t) => {
+  equal(await t.evaluate(`document.querySelector(".splash-sky").checkVisibility()`), true, "animation while opening");
+  const opened = await t.evaluate(`new Promise((resolve) => new MutationObserver((_, observer) => {
+    if (!document.querySelector("#sidebar")) return;
+    observer.disconnect();
+    resolve(Boolean(document.querySelector("#splash.is-open")));
+  }).observe(document.body, { childList: true, subtree: true }))`);
+  equal(opened, true, "opens in the frame that first shows Skydocked");
+  await t.click("#composer-input");
+  await t.type("Hi");
+  equal(await composer(t), "Hi", "message typed during the animation");
+  await t.gone("#splash");
+}, SLOW);
+check("Quick Chat and the capture mode have no startup animation", async (t) => {
+  for (const query of ["demo&quick=center&slow=800", "demo&point=screen&slow=800", "freeze"]) {
+    await t.open(`${page}?${query}`);
+    equal(await has(t, "#splash"), false, query);
+  }
+});
 check("shortcuts do nothing until Skydocked has opened", async (t) => {
   await t.see('[role="status"]', "Opening Skydocked");
   for (const key of ["n", "k", ","]) await t.key(key, { ctrl: true });
@@ -3623,6 +3642,11 @@ async function withoutProvider(t) {
   await beforeLoad(t, `localStorage.setItem("test:signed-out", "true")`);
   await firstLaunch(t);
 }
+async function openAccounts(t) {
+  await t.see(WIZARD, "Your name");
+  await t.act("onboarding-next");
+  await t.see(WIZARD, "AI accounts");
+}
 async function closeWizard(t) {
   await t.see(WIZARD, "Welcome to Skydocked");
   await t.key("Escape");
@@ -3661,7 +3685,7 @@ const settledWithoutWizard = async (t, what) => {
 check("the desktop app opens the setup wizard until it is closed once", async (t) => {
   await firstLaunch(t);
   await t.see(WIZARD, "Welcome to Skydocked");
-  equal(await t.evaluate(`document.activeElement.innerText`), "Welcome to Skydocked", "focus");
+  equal(await t.evaluate(`document.activeElement.name`), "name", "focus");
   await t.open(installed);
   await t.see(WIZARD, "Welcome to Skydocked");
   await t.key("Escape");
@@ -3782,14 +3806,14 @@ check("saved preferences without saved Bots do not bring the sample Bots back", 
   await settledWithoutWizard(t, "wizard for a known user");
   equal(await listedBots(t), ["chief-of-staff"], "the Bots");
 });
-check("a notice leads to Provider settings until a provider is set up", async (t) => {
+check("a notice leads to setup until a provider is set up", async (t) => {
   await withoutProvider(t);
   await closeWizard(t);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.until(`localStorage.getItem("shell:orbit")`);
   equal(await chosenModel(t), null, "a model that nobody chose");
   await t.act("open-providers");
-  await t.see(`${OPEN_DIALOG} h2, ${OPEN_DIALOG} h3`, "API key providers");
+  await t.see(`${WIZARD} .onboarding-status[data-setup="needed"]`, "Sign in to use it.");
   await t.evaluate(`localStorage.removeItem("test:signed-out")`);
   await t.key("Escape");
   await t.gone("dialog[open]");
@@ -3802,7 +3826,7 @@ check("the notice comes when the user returns to a Skydocked whose CLI signed ou
   await t.wait(300);
   equal(await has(t, NOTICE), false, "notice with a signed-in CLI");
   await t.evaluate(`{ localStorage.setItem("test:signed-out", "true"); window.dispatchEvent(new Event("focus")); }`);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
 });
 check("an answer that the disk refuses goes back to the composer and not to the memory", async (t) => {
   await firstLaunch(t);
@@ -3876,7 +3900,7 @@ check("a new Skydocked in a browser keeps the interview's answers after a reload
   const plain = new URL("/", t.url).href;
   await t.evaluate(`localStorage.clear()`);
   await t.open(plain);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.see(".msg", "What's your name?");
   equal(await has(t, ".msg .msg-actions"), false, "controls on a line of the interview");
   await t.send("Ada Example");
@@ -3899,7 +3923,7 @@ check("a signed-in CLI that lists no model leaves the notice", async (t) => {
   await t.evaluate(`localStorage.setItem("test:no-models", "true")`);
   await firstLaunch(t);
   await closeWizard(t);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
 });
 check("a new Skydocked follows the providers until the user picks a model", async (t) => {
   await t.evaluate(`localStorage.setItem("test:key", "true"); localStorage.setItem("test:signed-out", "true")`);
@@ -3960,7 +3984,7 @@ check("Quick Chat sends to a CLI that signed in after the notice showed", async 
   await t.gone(INTERVIEW);
   await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
   await t.open(`${page}?theme=dark&quick=panel`);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.evaluate(`localStorage.removeItem("test:signed-out")`);
   await sendsWith(t, "Hello", "claude-cli");
   await t.gone(NOTICE);
@@ -4012,7 +4036,7 @@ async function waitsForProviders(t) {
   await beforeLoad(t, `localStorage.setItem("test:signed-out", "true"); (${standInShell})(); (${freshInstall})(); (${chiefChat})();`);
   await t.open(installed);
   await closeWizard(t);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.evaluate(`{ chiefHears("First"); chiefIsDone(); }`);
   await t.see(".msg", "First");
   await t.gone(INTERVIEW);
@@ -4061,7 +4085,7 @@ check("a message without a provider stays in the composer until a provider is se
   await closeWizard(t);
   await t.act("skip-interview");
   await t.gone(INTERVIEW);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.send("Hello");
   await seesToast(t, HELD);
   equal([await t.evaluate("sent"), await composer(t)], [[], "Hello"], "messages that reached agentd, and the composer");
@@ -4094,7 +4118,7 @@ check("every Quick Chat window keeps a message that has no provider", async (t) 
   await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
   for (const layout of ["palette", "panel", "card", "strip"]) {
     await t.open(`${page}?theme=dark&quick=${layout}`);
-    await t.see(NOTICE, "No provider set up");
+    await t.see(NOTICE, "Connect an AI account to get answers");
     await t.send("Hello");
     await seesToast(t, HELD);
     equal([await t.evaluate("sent"), await composer(t)], [[], "Hello"], `messages that reached agentd, and the composer of ${layout}`);
@@ -4104,7 +4128,7 @@ check("every Quick Chat window keeps a message that has no provider", async (t) 
 check("a new Skydocked in a browser gives no simulated reply without a provider", async (t) => {
   await t.evaluate(`localStorage.clear()`);
   await t.open(new URL("/", t.url).href);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.act("skip-interview");
   await t.gone(INTERVIEW);
   await t.send("Hello");
@@ -4146,7 +4170,7 @@ check("coming back to Skydocked looks at the providers again after the first loo
   await closeWizard(t);
   equal(await has(t, NOTICE), false, "notice before anything is known");
   await t.evaluate(`failsOverview = false; window.dispatchEvent(new Event("focus"))`);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
 });
 function quickSwitch() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
@@ -4169,7 +4193,7 @@ check("Quick Chat looks at the providers each time it opens", async (t) => {
   await t.wait(300);
   equal(await has(t, NOTICE), false, "notice with a signed-in CLI");
   await t.evaluate(`{ localStorage.setItem("test:signed-out", "true"); openQuickChat(); }`);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
 });
 check("the notice in Quick Chat leads to the Provider settings of the main window", async (t) => {
   await withoutProvider(t);
@@ -4180,7 +4204,7 @@ check("the notice in Quick Chat leads to the Provider settings of the main windo
   await t.act("open-providers");
   await t.until("globalThis.askedForSettings");
   await t.open(installed);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.until("globalThis.openProviderSettings");
   for (let times = 0; times < 2; times++) {
     await t.evaluate("openProviderSettings()");
@@ -4190,16 +4214,13 @@ check("the notice in Quick Chat leads to the Provider settings of the main windo
 });
 check("the setup wizard connects a signed-in CLI, and the next message uses it", async (t) => {
   await firstLaunch(t);
-  await press(t, `${WIZARD} [data-use="claude-cli"]`);
-  await t.see(`${WIZARD} [data-check="model"]`, "Opus");
-  await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Ready");
-  await t.see(`${WIZARD} [data-check="agentd"] .provider-chip`, "Connected");
-  const windows = await t.evaluate("navigator.userAgent.includes('Windows NT')");
-  await t.see(`${WIZARD} [data-check="sandbox"] .provider-chip`, windows ? "Built in" : "Not reported");
+  await openAccounts(t);
+  await t.see(`${WIZARD} .onboarding-status`, "Ready to chat");
+  await t.see(`${WIZARD} .onboarding-status`, "Opus");
+  await t.see(`${WIZARD} [data-provider="claude-cli"] .provider-chip`, "In use");
   await t.act("onboarding-done");
   await t.gone(WIZARD);
   equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
-  await t.act("skip-interview");
   await t.type("Hello");
   await t.key("Enter");
   await t.until("sent.length === 1");
@@ -4207,22 +4228,22 @@ check("the setup wizard connects a signed-in CLI, and the next message uses it",
 });
 check("the setup wizard saves an API key, uses it and never keeps it", async (t) => {
   await firstLaunch(t);
-  await press(t, `${WIZARD} .onboarding-key summary`);
+  await openAccounts(t);
+  await press(t, `${WIZARD} .onboarding-more:has(input[name="key"]) > summary`);
   await press(t, `${WIZARD} input[name="key"]`);
   await t.type("fake-key-for-tests-only");
   await t.key("Enter");
-  await press(t, `${WIZARD} [data-use="openai"]`);
-  await t.see(`${WIZARD} [data-check="model"]`, "gpt-sample");
-  await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Ready");
+  await t.see(`${WIZARD} .onboarding-status`, "Ready to chat");
+  await t.see(`${WIZARD} .onboarding-status`, "gpt-sample");
   equal(await t.evaluate("savedKeys"), [{ provider: "openai", value: "fake-key-for-tests-only" }], "the saved key");
   equal(await t.evaluate(`JSON.stringify({ ...localStorage }).includes("fake-key") || document.documentElement.innerHTML.includes("fake-key-for-tests-only")`), false, "the key is still here");
 });
 check("the setup wizard says so when no model is ready", async (t) => {
   await withoutProvider(t);
+  await openAccounts(t);
   await t.see(WIZARD, "Use an API key instead");
-  await t.act("onboarding-next");
-  await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Not ready");
-  await t.see(`${WIZARD} [data-check="model"]`, "openai has no API key");
+  await t.see(`${WIZARD} .onboarding-status[data-setup="needed"]`, "Sign in to use it");
+  await t.see(`${WIZARD} [data-action="onboarding-done"]`, "Set up later");
 });
 check("one click opens the offline demo, which answers without agentd and leads back to setup", async (t) => {
   await firstLaunch(t);
@@ -4237,7 +4258,7 @@ check("one click opens the offline demo, which answers without agentd and leads 
   await goes(t, "leave-demo", WIZARD);
   await t.see(WIZARD, "Welcome to Skydocked");
   equal(await has(t, ".demo-bar"), false, "demo after leaving it");
-  equal(JSON.parse(await stored(t, FLAG)).value, true, "completed");
+  equal(JSON.parse(await stored(t, FLAG)).value, false, "whether a look at the demo finished the setup");
 });
 /** Runs after freshInstall. It answers with a report or a failure, keeps the login entry over a reload, and records the clipboard and every request that leaves the page. */
 function desktopSettings() {
@@ -5576,6 +5597,7 @@ check("Open at login keeps its position and says why when the entry cannot be ch
 check("the browser preview shows the setup wizard only when the address asks for it", async (t) => {
   await settledWithoutWizard(t, "wizard in the preview");
   await t.open(`${page}?onboarding`);
+  await openAccounts(t);
   await t.see(WIZARD, "Claude Code");
   await t.act("start-demo");
   await t.gone(WIZARD);

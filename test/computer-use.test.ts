@@ -11,6 +11,20 @@ const frame = {
 const route = '/v1/computer-use/plan';
 
 describe('Computer Use proposals', () => {
+  it('preflights only an existing local chat and never calls a model to check readiness', async ({ expect }) => {
+    const provider = new FakeProvider();
+    const complete = vi.spyOn(provider, 'complete');
+    const { api } = await startInProcess(makeHome(), provider);
+    const { id } = await api.call('POST', '/v1/sessions', {}) as { id: string };
+    const check = (sessionId: string, name: string) => api.call('POST', '/v1/computer-use/check', {
+      sessionId, selection: { provider: name, model: 'vision' },
+    });
+    await expect(check('missing', 'ollama')).rejects.toThrow();
+    await expect(check(id, 'invalid-provider')).rejects.toThrow();
+    await expect(check(id, 'ollama')).resolves.toEqual({ ready: true });
+    expect(complete).not.toHaveBeenCalled();
+  });
+
   it('only proposes one action and leaves no chat or tool authority behind', async ({ expect }) => {
     const provider = new FakeProvider();
     const { api } = await startInProcess(makeHome(), provider);

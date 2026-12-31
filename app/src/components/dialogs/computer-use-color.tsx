@@ -1,3 +1,4 @@
+import { isWindows } from "../../native/bridge";
 import { useView } from "../../ui/session";
 import { COMPUTER_USE_COLOR } from "../../ui/state";
 import { cssVars } from "../Avatar";
@@ -32,7 +33,7 @@ const Preview = ({ color }: { color: string }) => (
       <path className="is-outline" d={ARROW} strokeWidth="7" />
       <path d={ARROW} strokeWidth="2.6" />
     </svg>
-    <span><i />Typing in Notes<b /></span>
+    <span><i />Typing in Notes<b>{isWindows() && "Esc"}</b></span>
   </div>
 );
 

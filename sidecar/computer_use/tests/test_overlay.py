@@ -37,6 +37,14 @@ class OverlayTest(unittest.TestCase):
         self.assertEqual(long.crop(stop).tobytes(), blank.crop(stop).tobytes())
         self.assertNotEqual(long.tobytes(), blank.tobytes())
 
+    def test_stop_can_name_its_key_in_a_wider_pill(self):
+        box = overlay.button_boxes(("Pause", "Resume", "Stop"), "Esc")
+        self.assertLess(box["Resume"][2], box["Stop"][0])
+        self.assertEqual(box["Stop"][2], overlay.pill_size("Esc")[0] - 5)
+        self.assertGreater(box["Stop"][2] - box["Stop"][0], 28)
+        for ended in ((), ("Stop",)):
+            self.assertEqual(overlay.pill("Done", "#8a42ff", ended, key="Esc").size, overlay.pill_size("Esc"))
+
     def test_pointer_path_ends_exactly_on_the_target(self):
         for end in ((900, 40), (10, 10), (11, 10)):
             self.assertEqual(tuple(overlay.path((10, 10), end, 1)), end)
