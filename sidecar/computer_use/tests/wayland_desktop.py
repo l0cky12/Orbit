@@ -146,6 +146,8 @@ def exercise(person, picture=None):
 
         def stopped_by_touch():
             send(action=dict(kind="type", text="z" * 2000))
+            step = json.loads(session.stdout.readline())
+            assert step["event"] == "step", step  # The bot is typing now.
             assert not select.select([session.stdout], [], [], 1)[0], "It stopped before the person did anything"
             person("move")
             moved = time.monotonic()
