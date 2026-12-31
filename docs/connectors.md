@@ -92,7 +92,7 @@ Use **Open the page** if your browser did not open. **Cancel** stops a pending s
 Use **Add another account** to connect another address. **Make default** changes the preferred account for that app alone.
 Use the pencil beside an account to name it. The name follows that Google account across apps. A request such as “Send this from work” uses the account named work. If a name is ambiguous or unavailable, the Bot should ask which account you mean. An unnamed request uses the default for that app. Check the address on each approval before you accept.
 
-If **Connect** is unavailable, your build has no Google sign-in. Install the latest package. Maintainers can check [Set up Google for Skydocked](google-setup.md).
+If **Connect** is unavailable, your build has no Google sign-in. Install the latest package. If you build Skydocked yourself, pull the latest code and build again with a network connection. Maintainers can check [Set up Google for Skydocked](google-setup.md).
 
 Use **Settings > Permissions** to write rules for Google actions. For example, add “Ask before sending Gmail” under **Ask first**.
 
