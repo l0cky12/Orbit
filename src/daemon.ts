@@ -368,7 +368,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   tools.add([draftTool(draftCards.create.bind(draftCards), secrets, (wanted) => google.draftAddress(wanted))]);
 
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
-  const tasks = new ChatTasks(db, log, engine, team.roster, secrets);
+  const tasks = new ChatTasks(db, log, engine, team.roster, secrets, logger);
   const profile = new HomeProfile({ db, team, engine, tasks, secrets, selection: providers.selection });
   const storage = { db, profile, log, secrets };
   const moves = new Moves(db, followUps);

@@ -5,6 +5,8 @@ import type { Roster } from './multi-agent/roster.js';
 import { personaOf } from './multi-agent/roster.js';
 import { FIND_TOPIC, routeChat, topicQuestion, type Clarification, type Route, type Topic } from './chat-routing.js';
 import type { Secrets } from './secrets.js';
+import { describeError } from './log-fields.js';
+import type { Logger } from './logger.js';
 
 /** Every session of a chat. `requests` leaves out calls, which are no topics that a message could continue. */
 const family = '(SELECT @root UNION ALL SELECT session_id FROM chat_tasks WHERE parent=@root)';
@@ -23,6 +25,7 @@ export class ChatTasks {
     private engine: Engine,
     private roster: Roster,
     private secrets: Secrets,
+    private logger: Logger,
   ) {}
 
   parent(session: string) {
@@ -153,7 +156,10 @@ export class ChatTasks {
   /** A new request when no topic fits, or the model does not name one in time. */
   private async findTopic(route: Unclear, asker: Asker): Promise<Settled> {
     const { input, read } = topicQuestion(route, Date.now());
-    const answer = await this.engine.askSmallModel(asker, FIND_TOPIC, input, AbortSignal.timeout(FIND_TOPIC_MS)).catch(() => null);
+    const answer = await this.engine.askSmallModel(asker, FIND_TOPIC, input, AbortSignal.timeout(FIND_TOPIC_MS)).catch((error: unknown) => {
+      this.logger.error('could not look for the topic of a message, so it starts a new request', { sessionId: asker.sessionId, ...describeError(error) });
+      return null;
+    });
     const target = answer === null ? undefined : read(answer);
     return target ? { kind: 'continue', target } : { kind: 'new' };
   }
