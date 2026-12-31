@@ -46,6 +46,9 @@
     "group": "kept for compatibility",
     "why": "Links that people have already shared or saved, and the sign-in redirect.",
     "names": [
+      "\\(\\?:\\(\\?:skydocked\\|orbit\\):",
+      "\"scheme\": \\[\"skydocked\", \"orbit\"\\]",
+      "\\(\\?:skydocked\\|orbit\\)(-bot)?:",
       "\\borbit://",
       "\\borbit-bot://",
       "x-scheme-handler/orbit(-bot)?\\b",
@@ -279,13 +282,12 @@
   },
   {
     "group": "kept for compatibility",
-    "why": "The expo project slug and the link scheme of the published phone app.",
+    "why": "The expo project slug, and the link scheme that older phone apps open.",
     "files": [
       "apps/mobile/**"
     ],
     "names": [
-      "\\\"(slug|scheme)\\\": \\\"orbit\\\"",
-      "/\\^orbit:/",
+      "\\\"slug\\\": \\\"orbit\\\"",
       "'ORBIT://",
       "'orbit:chat"
     ]

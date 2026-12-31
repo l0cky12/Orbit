@@ -6,7 +6,7 @@ import templates from "./templates.json";
 export const TEMPLATE_SITE = "https://www.skydocked.com/bots";
 
 export function templateLink(address: string) {
-  const match = /^orbit-bot:\/\/install\/([a-z0-9]+(?:-[a-z0-9]+)*)\/([1-9][0-9]*)(?:\?from=([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}))?$/.exec(address);
+  const match = /^(?:skydocked|orbit)-bot:\/\/install\/([a-z0-9]+(?:-[a-z0-9]+)*)\/([1-9][0-9]*)(?:\?from=([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}))?$/.exec(address);
   const [, id, value, code] = match ?? [];
   const version = Number(value);
   if (!id || id.length > 80 || !Number.isSafeInteger(version)) return;

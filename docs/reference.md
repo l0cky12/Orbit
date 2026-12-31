@@ -150,7 +150,7 @@ A server with a token or a sign-in must use `https`, unless it runs on this comp
 
 | Preset | Fields | Program | Server |
 |---|---|---|---|
-| `github` | `{}` for browser sign-in with `ORBIT_GITHUB_BROKER` and `ORBIT_GITHUB_APP_SLUG`, or device sign-in with `ORBIT_GITHUB_CLIENT_ID`, or `token` for a personal access token | `gh` | The server that GitHub hosts |
+| `github` | `{}` for browser sign-in with `SKYDOCKED_GITHUB_BROKER` and `SKYDOCKED_GITHUB_APP_SLUG`, or device sign-in with `SKYDOCKED_GITHUB_CLIENT_ID`, or `token` for a personal access token | `gh` | The server that GitHub hosts |
 | `google-workspace` | `service`, `clientId`, `clientSecret` | | The server that Google hosts for `gmail`, `drive`, or `calendar` |
 | `vercel` | `{}` for browser sign-in, or `token` for a read-only connection | `vercel` | Vercel MCP for browser sign-in, or the Vercel API for token and CLI connections |
 | `tailscale` | | | The daemon, with one device in each tailnet |

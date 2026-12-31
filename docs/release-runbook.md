@@ -147,7 +147,7 @@ Use a disposable virtual machine with a desktop for each package. Test the file 
 
 	```sh
 	scripts/smoke-deb/verify-bwrap.sh
-	ORBIT_AGENTD=/usr/bin/agentd scripts/smoke-deb/verify-agentd-health.sh
+	SKYDOCKED_AGENTD=/usr/bin/agentd scripts/smoke-deb/verify-agentd-health.sh
 	```
 
 4. Start Skydocked, and check these points by hand:

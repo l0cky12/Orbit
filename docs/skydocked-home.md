@@ -29,7 +29,7 @@ The CLI has its own device session in `$AGENTD_HOME/home-session.json`. It works
 
 ## CLI subscriptions on a private Home
 
-A single-account server initialized with `agentctl home init` can opt in with `ORBIT_PRIVATE_HOME_CLI=1` on the daemon. Install the supported executables on the server's PATH before starting it. Use a dedicated unprivileged user with a persistent private `AGENTD_HOME`, no personal CLI profiles or API keys, and a trusted HTTPS connection. Every signed-in device can manage and use the accounts, including any existing server sign-ins. Only enable this on a server and devices you control.
+A single-account server initialized with `agentctl home init` can opt in with `SKYDOCKED_PRIVATE_HOME_CLI=1` on the daemon. Install the supported executables on the server's PATH before starting it. Use a dedicated unprivileged user with a persistent private `AGENTD_HOME`, no personal CLI profiles or API keys, and a trusted HTTPS connection. Every signed-in device can manage and use the accounts, including any existing server sign-ins. Only enable this on a server and devices you control.
 
 On a Skydocked Cloud that you run yourself, the operator sets this for every new Home. Build the box image with the three CLIs and set `HOME_CLI=1` on the control plane. Each account has its own box, so its sign-ins stay apart from those of other accounts. The setting is off by default, and boxes that are not a Home ignore it.
 

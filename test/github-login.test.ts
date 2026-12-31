@@ -34,15 +34,15 @@ function setup(hasOpenCall = () => false) {
     await connectors.close();
     await mcp.close();
   });
-  vi.stubEnv('ORBIT_GITHUB_BROKER', undefined);
-  vi.stubEnv('ORBIT_GITHUB_CLIENT_ID', 'skydocked-test');
+  vi.stubEnv('SKYDOCKED_GITHUB_BROKER', undefined);
+  vi.stubEnv('SKYDOCKED_GITHUB_CLIENT_ID', 'skydocked-test');
   connectors.add({ preset: 'github', values: {} });
   return { connectors, home };
 }
 
 it.for([undefined, '', '   ', '\n\t', '\u00a0'])('offers gh and a token when the GitHub client ID is %j', (clientId, { expect }) => {
   const { connectors } = setup();
-  vi.stubEnv('ORBIT_GITHUB_CLIENT_ID', clientId);
+  vi.stubEnv('SKYDOCKED_GITHUB_CLIENT_ID', clientId);
   expect(connectors.overview().presets.find(({ id }) => id === 'github')).toMatchObject({
     cli: { program: 'gh', command: 'gh auth login' },
     fields: [{ name: 'token', secret: true }],
@@ -117,10 +117,19 @@ it('ignores a replaced approval and cancels only the current attempt', async ({ 
   expect(connectors.cancelLogin('github', 'new')).toMatchObject({ login: null, server: { auth: { signedIn: false } } });
 });
 
+it('still reads the client ID from the old variable', ({ expect }) => {
+  const { connectors } = setup();
+  vi.stubEnv('SKYDOCKED_GITHUB_CLIENT_ID', undefined);
+  const command = () => connectors.overview().presets.find(({ id }) => id === 'github');
+  const without = command();
+  vi.stubEnv('ORBIT_GITHUB_CLIENT_ID', 'skydocked-test');
+  expect(command()).not.toEqual(without);
+});
+
 it('explains missing daemon configuration before contacting GitHub', async ({ expect }) => {
   const { connectors } = setup();
-  vi.stubEnv('ORBIT_GITHUB_CLIENT_ID', undefined);
-  await expect(connectors.startLogin('github')).rejects.toThrow('ORBIT_GITHUB_CLIENT_ID');
+  vi.stubEnv('SKYDOCKED_GITHUB_CLIENT_ID', undefined);
+  await expect(connectors.startLogin('github')).rejects.toThrow('SKYDOCKED_GITHUB_CLIENT_ID');
 });
 
 it('refuses a new account if a tool call opens while GitHub waits for approval', async ({ expect }) => {

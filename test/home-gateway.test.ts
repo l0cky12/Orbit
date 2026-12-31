@@ -32,7 +32,7 @@ async function start(home: Home, daemon: { url: string; token: string }) {
 
 it.for(process.platform === 'linux' ? ['local', 'managed'] : ['local'])('allows API accounts but no local model or CLI setup through the gateway (%s)', async (mode, { expect }) => {
   // A managed box runs only on Linux, because its commands use a Unix socket. The gateway rules are the same everywhere.
-  if (mode === 'local') vi.stubEnv('ORBIT_PRIVATE_HOME_CLI', '1');
+  if (mode === 'local') vi.stubEnv('SKYDOCKED_PRIVATE_HOME_CLI', '1');
   const { api } = await startInProcess(makeHome(), undefined, mode === 'managed' ? { managedAccountId: randomUUID() } : {}).finally(() => vi.unstubAllEnvs());
   const server = createServer((incoming, outgoing) => {
     void forwardHome(api, incoming, outgoing, true).catch(() => outgoing.destroy());
@@ -53,7 +53,7 @@ it.for(process.platform === 'linux' ? ['local', 'managed'] : ['local'])('allows 
 it.runIf(process.platform === 'linux')('offers CLI accounts on a managed Home only when its operator turned them on', async ({ expect }) => {
   const home = makeHome();
   const stubs = installStubs(home, { claude: { signedIn: false } });
-  vi.stubEnv('ORBIT_PRIVATE_HOME_CLI', '1');
+  vi.stubEnv('SKYDOCKED_PRIVATE_HOME_CLI', '1');
   const { api } = await startInProcess(home, undefined, { managedAccountId: randomUUID(), cliFolders: [stubs.directory] }).finally(() => vi.unstubAllEnvs());
   const serve = async (privateHomeCli: boolean) => {
     const server = createServer((incoming, outgoing) => {
@@ -324,7 +324,7 @@ it('offers isolated CLI accounts only on an opted-in private Home', async ({ exp
   const home = makeHome();
   await initHome(home.path, email, password, 0);
   const stubs = installStubs(home, { claude: { signedIn: false } });
-  vi.stubEnv('ORBIT_PRIVATE_HOME_CLI', '1');
+  vi.stubEnv('SKYDOCKED_PRIVATE_HOME_CLI', '1');
   const { daemon } = await startInProcess(home, undefined, { cliFolders: [stubs.directory] }).finally(() => vi.unstubAllEnvs());
   const url = daemon.homeUrl!;
   const { token } = await signIn(url);

@@ -29,18 +29,19 @@ impl Program {
         self.file != running
     }
 
-    /// The desktop entry that opens links of this scheme in Skydocked.
+    /// The desktop entry that opens links of these schemes in Skydocked.
     /// Outside GNOME and KDE, `xdg-open` takes quotes as part of the path, so only a path that needs them gets them.
-    pub fn link_entry(&self, scheme: &str) -> io::Result<String> {
+    pub fn link_entry(&self, schemes: &[&str]) -> io::Result<String> {
         let quoted = quoted(&self.file)?;
         let is_plain = quoted.chars().all(|c| c.is_alphanumeric() || "/._-+@,".contains(c));
         let program = if is_plain { quoted } else { format!("\"{quoted}\"") };
+        let types: String = schemes.iter().map(|scheme| format!("x-scheme-handler/{scheme};")).collect();
         Ok(format!(
             "[Desktop Entry]\n\
             Type=Application\n\
             Name=Skydocked\n\
             Exec={program} {}%u\n\
-            MimeType=x-scheme-handler/{scheme};\n\
+            MimeType={types}\n\
             Terminal=false\n\
             NoDisplay=true\n",
             self.flags
@@ -387,15 +388,15 @@ mod tests {
     #[test]
     fn a_link_entry_quotes_only_a_path_that_needs_it() {
         let exec = |file: &str, flags| {
-            let text = Program { file: file.into(), flags }.link_entry("orbit-bot").unwrap();
-            assert!(text.contains("MimeType=x-scheme-handler/orbit-bot;\n"), "{text}");
+            let text = Program { file: file.into(), flags }.link_entry(&["skydocked-bot", "orbit-bot"]).unwrap();
+            assert!(text.contains("MimeType=x-scheme-handler/skydocked-bot;x-scheme-handler/orbit-bot;\n"), "{text}");
             text.lines().find_map(|line| line.strip_prefix("Exec=")).unwrap().to_owned()
         };
         assert_eq!(exec("/home/me/Skydocked_1.0-x.AppImage", ""), "/home/me/Skydocked_1.0-x.AppImage %u");
         assert_eq!(exec("/home/me/Téléchargements/Skydocked.AppImage", ""), "/home/me/Téléchargements/Skydocked.AppImage %u");
         assert_eq!(exec("/home/me/My Apps/Skydocked.AppImage", ""), r#""/home/me/My Apps/Skydocked.AppImage" %u"#);
         assert_eq!(exec("/home/me/Skydocked.AppImage", "--appimage-extract-and-run "), "/home/me/Skydocked.AppImage --appimage-extract-and-run %u");
-        assert!(Program { file: "/home/me/100%/Skydocked".into(), flags: "" }.link_entry("orbit-bot").is_err());
+        assert!(Program { file: "/home/me/100%/Skydocked".into(), flags: "" }.link_entry(&["skydocked-bot", "orbit-bot"]).is_err());
     }
 
     #[test]

@@ -17,8 +17,8 @@ afterEach(() => {
 });
 
 async function setup() {
-  vi.stubEnv('ORBIT_GITHUB_BROKER', broker);
-  vi.stubEnv('ORBIT_GITHUB_APP_SLUG', app);
+  vi.stubEnv('SKYDOCKED_GITHUB_BROKER', broker);
+  vi.stubEnv('SKYDOCKED_GITHUB_APP_SLUG', app);
   const home = makeHome();
   const { api, daemon } = await startInProcess(home);
   const mock = await MockHttpMcp.start({ wanted: { header: 'Authorization', value: 'Bearer ' + token.access_token } });
@@ -132,7 +132,7 @@ it('keeps the grant if the broker configuration changes and never sends it to a 
   const { api, connect, state, view } = await setup();
   await connect();
   state.refusals = 1;
-  vi.stubEnv('ORBIT_GITHUB_BROKER', 'https://another.example.com');
+  vi.stubEnv('SKYDOCKED_GITHUB_BROKER', 'https://another.example.com');
   await api.call('POST', '/v1/connectors/github/check', {});
   expect(state.refreshes).toBe(0);
   expect((await view()).server.auth).toMatchObject({ signedIn: true });
