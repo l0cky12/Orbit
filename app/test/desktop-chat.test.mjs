@@ -214,3 +214,58 @@ test("replay goes only to chat and manual desktop and reviewed setup remain dist
   assert.deepEqual(calls.slice(before).map(c => c.directDesktop), [true, false]);
   assert.equal(view.get().drafts[botId], task);
 });
+
+test("Linux menu arms an empty composer without sharing, cancels, and starts a free-form task once", async () => {
+  Object.defineProperty(navigator, "userAgent", { value: "X11; Linux x86_64", configurable: true });
+  const before = calls.length;
+  writeMessage(botId, "");
+  chat.selectDesktop(botId);
+  assert.equal(chat.desktopChat.get().armed, botId);
+  assert.equal(submit("   "), true);
+  writeMessage(botId, "Keep my draft");
+  chat.cancelDesktopMode(botId);
+  assert.equal(view.get().drafts[botId], "Keep my draft");
+  assert.equal(submit("Explain what a desktop is"), false);
+  assert.equal(calls.length, before);
+  writeMessage(botId, "");
+  chat.selectDesktop(botId);
+  assert.equal(submit("Type a greeting in the editor"), true);
+  assert.equal(chat.desktopChat.get().armed, null);
+  await settled();
+  assert.equal(calls.length, before + 1);
+  assert.equal(calls.at(-1).draft, "Type a greeting in the editor");
+  assert.equal(calls.at(-1).chat.sessionId, "original");
+  assert.equal(request(), null);
+});
+
+test("Linux inferred chat requests require consent and never send Windows targets", async () => {
+  const before = calls.length;
+  assert.equal(submit("Open Calculator"), true);
+  assert.equal(request().phase, "confirm");
+  chat.decision.cancel();
+  assert.equal(calls.length, before);
+  assert.equal(view.get().drafts[botId], "Open Calculator");
+  submit("Use Computer Use to open Calculator");
+  assert.equal(request().phase, "confirm");
+  await chat.decision.run();
+  assert.equal(calls.length, before + 1);
+  assert.equal(calls.at(-1).directDesktop, true);
+  assert.equal("target" in calls.at(-1).chat, false);
+  assert.equal("browser" in calls.at(-1).chat, false);
+  assert.equal(view.get().drafts[botId], "");
+});
+
+test("Linux menu starts an existing draft directly and preserves it on failure", async () => {
+  const before = calls.length;
+  const original = answers.start_computer_use;
+  answers.start_computer_use = args => { calls.push(args); throw new Error("No display"); };
+  try {
+    writeMessage(botId, "Type a greeting");
+    chat.selectDesktop(botId);
+    await settled();
+    assert.equal(request(), null);
+    assert.equal(calls.length, before + 1);
+    assert.equal(view.get().drafts[botId], "Type a greeting");
+    assert.equal(chat.desktopChat.get().armed, null);
+  } finally { answers.start_computer_use = original; }
+});

@@ -3,7 +3,7 @@ import { plainText } from "../../core/text";
 import { canSendAgain, copyText, focusComposer, sendAgain } from "../../ui/actions";
 import { useChoice } from "../../ui/models";
 import { build } from "../../ui/build";
-import { openComputerUse } from "../../ui/computer-use";
+import { selectDesktop } from "../../ui/desktop-chat";
 import { isNative, isWindows } from "../../native/bridge";
 import { closeMenus, openMenu, toast, type Anchor } from "../../ui/overlay-state";
 import { core, currentBot, itemsOf, native, patchReply, routineSuggestions, useItems, view } from "../../ui/session";
@@ -148,9 +148,8 @@ export function openComposerMenu(anchor: HTMLElement, botId: string) {
   const { notes } = build;
   openMenu(anchor, [
     { label: "Attach files", value: "100 MB", icon: "paperclip", run: () => pickFiles("files") },
-    // Windows starts Computer Use from a plain chat message. Linux has no such route yet.
     ...(isNative && !isWindows() ? [
-      { label: "Start Computer Use", value: "Full desktop", icon: "pointer" as const, run: () => void openComputerUse("desktop", botId) },
+      { label: "Start Computer Use", value: "Full desktop", icon: "pointer" as const, run: () => { selectDesktop(botId); focusComposer(); } },
       { body: <ComputerUseNote /> },
     ] : []),
     { label: "Use a skill", icon: "page", run: () => openSkillPicker(anchor, botId) },

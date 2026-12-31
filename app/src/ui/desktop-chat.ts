@@ -14,7 +14,7 @@ import { toast } from "./overlay-state";
 import { COMPUTER_USE_COLOR } from "./state";
 import { changingChat, chatChange, core, currentBot, itemsOf, mode, patchReply, view } from "./session";
 
-export const desktopChat = createStore<{ request: DesktopRequest | null }>({ request: null });
+export const desktopChat = createStore<{ request: DesktopRequest | null; armed: string | null }>({ request: null, armed: null });
 export let decision: ReturnType<typeof desktopRequest> | undefined;
 const attached = (id: string) => adding.has(id) || !!pending.get().files[id]?.length;
 const choice = (bot: Bot) => {
@@ -50,10 +50,29 @@ async function openPage(botId: string, text: string, page: Page) {
   }
 }
 
+export function selectDesktop(botId: string) {
+  const bot = currentBot();
+  if (!bot || bot.id !== botId || !isMainWindow || !isNative) return;
+  if (mode.kind !== "local" || bot.shared) return toast("Choose a local Bot for Computer Use.");
+  if (desktopChat.get().request || view.get().routineSetups?.[botId] || isInterviewing(botId)) {
+    return toast("Finish the current request before starting Computer Use.");
+  }
+  if (attached(botId)) return toast("Remove attachments before starting Computer Use.");
+  const text = view.get().drafts[botId] ?? "";
+  desktopChat.set({ armed: botId });
+  if (text.trim()) offerDesktop(bot, text);
+}
+
+export function cancelDesktopMode(botId: string) {
+  if (desktopChat.get().armed === botId) desktopChat.set({ armed: null });
+}
+
 // Called before attachments, quotes and agent-generated content can be spliced into a draft.
 export function offerDesktop(bot: Bot, text: string) {
   if (!isNative || !isMainWindow || isInterviewing(bot.id)) return false;
-  const route = desktopRoute(text);
+  const armed = desktopChat.get().armed === bot.id;
+  if (armed && !text.trim()) return true;
+  const route = armed ? { kind: "desktop" as const } : desktopRoute(text);
   if (route.kind === "chat") return false;
   const botId = bot.id;
   if (route.kind === "open") {
@@ -65,14 +84,14 @@ export function offerDesktop(bot: Bot, text: string) {
     toast("Finish or cancel the pending Computer Use request first.");
     return true;
   }
-  if (mode.kind !== "local" || bot.shared || !isWindows()) {
-    toast("Chat-based Computer Use needs a local Bot in the Windows app. Your draft is unchanged.");
+  if (mode.kind !== "local" || bot.shared) {
+    toast("Choose a local Bot for Computer Use. Your draft is unchanged.");
     return true;
   }
   const id = crypto.randomUUID();
   const original = view.get();
   const reply = original.replyTargets[botId];
-  const goal = desktopGoal(text);
+  const goal = armed ? text.trim() : desktopGoal(text);
   const unavailable = attached(botId) ? "Remove attachments before starting Computer Use."
     : goal.length > 2000 ? "Keep the task to 2,000 characters or fewer."
     : reply ? "Include the task in the draft and close the reply first. Quoted messages cannot direct Computer Use."
@@ -99,7 +118,10 @@ export function offerDesktop(bot: Bot, text: string) {
     return true;
   }
   const unsubscribers: (() => void)[] = [];
-  const request = desktopRequest({ id, botId, text, route, phase: route.kind === "driver" ? "driver" : "checking" }, {
+  const windows = isWindows();
+  const phase = route.kind === "driver" ? "driver" : !windows && !armed ? "confirm" : "checking";
+  cancelDesktopMode(botId);
+  const request = desktopRequest({ id, botId, text, route: windows ? route : { kind: route.kind }, phase }, {
     current,
     show(next) {
       desktopChat.set({ request: next });
@@ -128,7 +150,7 @@ export function offerDesktop(bot: Bot, text: string) {
     },
     start: (selection, sessionId) => shell.startComputerUse(goal, selection, true, view.get().prefs.computerUseColor ?? COMPUTER_USE_COLOR,
       {
-        botId, requestId: id, sessionId, ...(route.program && { target: route.program }), ...(route.browser && { browser: route.browser }),
+        botId, requestId: id, sessionId, ...(windows && route.program && { target: route.program }), ...(windows && route.browser && { browser: route.browser }),
       }),
     finish(message) {
       if (invalidated || !core.snapshot().bots.some(b => b.id === botId)) return;

@@ -56,7 +56,11 @@ pub async fn start(
 ) -> Result<String, ApiError> {
     let mut used = ACTIVE.try_lock().map_err(|_| ApiError::Busy("Computer Use is already open.".into()))?;
     client.require_local_controller()?;
-    if window.label() != "main" || (chat.is_some() && (!cfg!(windows) || !direct_desktop)) {
+    // Linux binds the chat to the full desktop. Window and browser targeting are Windows-only.
+    let unsupported = chat.as_ref().is_some_and(|task| {
+        !direct_desktop || !(cfg!(windows) || (cfg!(target_os = "linux") && task.target.is_none() && task.browser.is_none()))
+    });
+    if window.label() != "main" || unsupported {
         return Err(ApiError::Refused("Start Computer Use from the local main window.".into()));
     }
     if let Some(task) = &chat {
@@ -146,9 +150,15 @@ async fn run(
     let mut input = child.stdin.take().expect("piped stdin");
     let mut events = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
     let mut page_url = chat.as_ref().and_then(|task| task.browser.as_ref()?.url.clone());
-    let setup = json!({ "draft": draft, "selection": selection, "direct_desktop": direct_desktop, "color": color,
-        "chat": chat.is_some(), "target": chat.as_ref().and_then(|task| task.target.as_deref()),
-        "browser": browser.as_ref().map(|browser| json!({ "name": browser.name, "path": browser.path, "opens": page_url.is_some() })) });
+    let mut setup = json!({ "draft": draft, "selection": selection, "direct_desktop": direct_desktop, "color": color });
+    // The Linux supervisor passes these keys directly to session.setup().
+    if cfg!(windows) {
+        setup["chat"] = json!(chat.is_some());
+        setup["target"] = json!(chat.as_ref().and_then(|task| task.target.as_deref()));
+        setup["browser"] = json!(browser.as_ref().map(|browser| {
+            json!({ "name": browser.name, "path": browser.path, "opens": page_url.is_some() })
+        }));
+    }
     input.write_all(format!("{setup}\n").as_bytes()).await?;
     while let Some(line) = events.next_line().await? {
         let event = serde_json::from_str(&line).map_err(|_| ApiError::Refused("Invalid Computer Use event.".into()))?;

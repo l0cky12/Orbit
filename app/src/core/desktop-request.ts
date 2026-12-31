@@ -8,7 +8,7 @@ export interface DesktopRequest {
   route: Extract<DesktopRoute, { kind: "desktop" | "driver" }>;
   selection?: Selection;
   sessionId?: string;
-  phase: "driver" | "checking" | "running";
+  phase: "confirm" | "driver" | "checking" | "running";
 }
 
 interface Checks {
@@ -20,7 +20,7 @@ interface Checks {
   error(reason: unknown): string;
 }
 
-/** Sending the message is the consent, so the task starts once the checks pass. It starts at most once,
+/** After consent, the task starts once the checks pass. It starts at most once,
  * and not after the chat, draft or model changed. */
 export function desktopRequest(initial: DesktopRequest, checks: Checks) {
   let request: DesktopRequest | null = initial;
@@ -44,7 +44,7 @@ export function desktopRequest(initial: DesktopRequest, checks: Checks) {
     }
   }
   return {
-    begin: () => initial.phase === "driver" ? show(initial) : run(),
+    begin: () => initial.phase === "driver" || initial.phase === "confirm" ? show(initial) : run(),
     run,
     cancel: () => {
       if (request?.phase !== "running") finish("Computer Use canceled before it started. Your draft is unchanged.");
