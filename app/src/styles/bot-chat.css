@@ -78,7 +78,7 @@
 .bot-chat .jump-latest:not([hidden]) { order: 1; margin-left: auto; display: grid; place-items: center; flex: none; color: var(--chat-signal); background: var(--chat-field); }
 .bot-chat .jump-latest:not([hidden]) ~ .chat-tools { margin-left: 3px; }
 .bot-chat .chat-head button:hover, .bot-chat .composer-button:not(.is-fill):hover { color: var(--text); background: var(--option-hover); }
-.bot-chat :focus-visible:not(textarea), .bot-chat .composer:focus-within { outline: 2px solid var(--chat-signal); outline-offset: 2px; }
+.bot-chat :focus-visible:not(textarea) { outline: 2px solid var(--chat-signal); outline-offset: 2px; }
 
 /* The scrollport ends above the entire dock, including drafts and attachments. */
 .bot-chat .chat-scroll { position: relative; flex: 1; min-height: 0; scrollbar-gutter: auto; scroll-padding-block: 16px; }
@@ -158,7 +158,7 @@
   .bot-chat .msg .msg-actions { position: static; margin-top: 4px; opacity: 1; pointer-events: auto; border: 0; background: none; }
 }
 
-/* Toasts are portalled outside chat. Leave the draft and its controls clickable. */
-body:has(.bot-chat) .toast {
+/* Toasts are portalled outside chat. Leave the draft and its controls clickable. A toast in a dialog keeps its place, clear of the dialog's buttons. */
+body:has(.bot-chat) .toast:not(dialog .toast) {
   bottom: min(75dvh, var(--bot-dock-height, 120px) + 10px);
 }
