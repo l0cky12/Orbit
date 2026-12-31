@@ -32,7 +32,7 @@ it('applies current redaction to repeated strings, including nested keys', ({ ex
   expect(log.read('session', 1)).toMatchObject([{ content: [{ signature: 'signed' }, { text: 'reply' }] }]);
 });
 
-it('shares only redacted plain dialogue from the same bot and provider account', ({ expect, onTestFinished }) => {
+it('shares only redacted dialogue from the same bot and provider account, finished or not', ({ expect, onTestFinished }) => {
   const db = openDatabase(':memory:');
   onTestFinished(() => { db.close(); });
   const secrets = new Secrets({});
@@ -57,15 +57,21 @@ it('shares only redacted plain dialogue from the same bot and provider account',
       { kind: 'turn_ended', turnId, status: 'completed', reason: '' },
     ]);
   }
+  for (const [turnId, account] of [['running', 'primary'], ['running-elsewhere', 'other'], ['running-unknown', undefined]] as const) {
+    log.append(turnId, [
+      { kind: 'session_created', title: '', origin: { ...origin, original: turnId } },
+      { kind: 'turn_started', turnId, text: turnId, context: '', userStarted: true, chat: { provider: 'fake', ...(account && { account }) } },
+    ]);
+  }
   add('another-bot', 'fake', 'primary', 'other');
   add('another-account', 'fake', 'other');
   add('another-provider', 'elsewhere', 'primary');
   secrets.hide({ TOKEN: 'current-secret' });
-  const messages = recentDialogue(log.recentChat(origin, 100), 'fake', 'primary');
-  expect(messages).toEqual([
-    { role: 'user', content: [{ type: 'text', text: 'included' }] },
-    { role: 'assistant', content: [{ type: 'text', text: '[redacted:TOKEN] ' + '😀'.repeat(145) + '…' }] },
-    { role: 'user', content: [{ type: 'text', text: 'stood-in' }] },
-    { role: 'assistant', content: [{ type: 'text', text: 'from here' }] },
+  expect(recentDialogue(log.recentChat('new', origin, 100), 'fake', 'primary')).toEqual([
+    { seq: expect.any(Number), request: 'included', answer: '[redacted:TOKEN] ' + '😀'.repeat(800), outside: false },
+    { seq: expect.any(Number), request: 'stood-in', answer: 'from here', outside: false },
+    { seq: expect.any(Number), request: 'running', answer: expect.stringContaining('still being worked on'), outside: false },
   ]);
+  expect(recentDialogue(log.recentChat('new', origin, 100), 'fake', 'primary', { isBrief: true })[0]!.answer).toBe('[redacted:TOKEN] ' + '😀'.repeat(145) + '…');
+  expect(recentDialogue(log.recentChat('included', origin, 100), 'fake', 'primary').map(({ request }) => request)).toEqual(['stood-in', 'running']);
 });

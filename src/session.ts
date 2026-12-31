@@ -3,7 +3,7 @@ import { cut } from './output.js';
 import { pageChanges } from './browser/page-text.js';
 import { asksQuestion } from './cards/question/card.js';
 import type { AppForm } from './cards/vault-form/app-forms.js';
-import type { AgentEvent, Decision, Persona, SessionOrigin, ToolStatus, TurnStatus } from './events.js';
+import { EXCHANGES_SEEN, type AgentEvent, type Decision, type Persona, type SessionOrigin, type ToolStatus, type TurnStatus } from './events.js';
 import { estimateTokens, isToolUse, MIN_CONTEXT_SAVING, type AssistantBlock, type Message, type ToolSpec, type UserBlock } from './provider.js';
 import type { Scope } from './memory.js';
 import { quickEditReply } from './quick-edit.js';
@@ -59,6 +59,7 @@ export type Step =
 
 /* The user or Skydocked wrote everything that these tools answer. Text from any other tool can carry instructions of a stranger. */
 const OWN_ANSWERS = new Set(['read_settings', 'change_setting', 'request_setting_change', 'vault_list', 'request_secret_form', 'ask_question', 'list_teammates', 'create_bot', 'list_computers', 'connect_cloud', 'create_cloud_computer', 'use_cloud_computer', 'memory_write', 'memory_forget', 'remember']);
+const bringsOutsideText = (tool: string, status: ToolStatus) => !OWN_ANSWERS.has(tool) && status !== 'denied' && status !== 'cancelled';
 export const ATTACHED_FILE = /^Attached file: attachments\//m;
 
 export function fold(events: AgentEvent[]): SessionState {
@@ -86,7 +87,7 @@ export function fold(events: AgentEvent[]): SessionState {
         state.memory = event.memory ?? state.memory;
         state.persona = event.persona ?? state.persona;
         // `assisted` means that messages of other Bots came along with the words of the user.
-        if (event.from || event.assisted || event.isRemote || ATTACHED_FILE.test(event.text)) state.readOutside = true;
+        if (event.from || event.assisted || event.isRemote || event.chat?.outside || ATTACHED_FILE.test(event.text)) state.readOutside = true;
         state.turn = {
           turnId: event.turnId,
           calls: [],
@@ -137,7 +138,7 @@ export function fold(events: AgentEvent[]): SessionState {
       case 'tool_result':
         call(event.callId).finished = true;
         call(event.callId).status = event.status;
-        if (state.turn && !OWN_ANSWERS.has(call(event.callId).tool) && event.status !== 'denied' && event.status !== 'cancelled') state.turn.readOutside = state.readOutside = true;
+        if (state.turn && bringsOutsideText(call(event.callId).tool, event.status)) state.turn.readOutside = state.readOutside = true;
         if (state.turn && asksQuestion(call(event.callId).tool, event.status)) state.turn.isAsking = true;
         break;
       case 'turn_steered':
@@ -241,55 +242,81 @@ export function directRequest(events: AgentEvent[]): string {
 
 const FORMAT_ANSWER = /^(?:please )?(?:rewrite|reformat|format|turn|put|convert|make) (?:that|this|the|your) (?:(?:previous|last) )?(?:answer|reply|response) (?:as|into|in) (?:(?:a|one|two|three|four|five|\d+) )?(?:bullets?|bullet points?|numbered list|table|paragraphs?|sentences?)[.!]?$/i;
 
-// A new task can see finished dialogue, never the state that produced it. Require
-// the session start in the window so we know its account and full tool history.
-// A stand-in reads only what the account that it stands in for could read, so its answer can go to that account later.
-export function recentDialogue(events: AgentEvent[], provider: string, account: string): Message[] {
-  type Exchange = { id: string; text: string; account?: string | undefined; instead?: { provider: string; account?: string }; answer?: string };
-  const sessions = new Map<string, { selection: Selection | undefined; turn?: Exchange }>();
-  const excerpt = (text: string) => cut(text.trim(), 600, '…');
-  const messages: Message[] = [];
+/** What was said elsewhere in the chat. `seq` is the place of the request in the log. */
+export type Exchange = { seq: number; request: string; answer: string; /** The answer can repeat what a tool read. */ outside: boolean };
+
+const STILL_WORKING = '[This request is still being worked on. Its answer goes to the chat separately.]';
+const NO_ANSWER = '[This request ended without an answer.]';
+const NO_WORDS = '[This request went on in a card in the chat.]';
+/** The newest exchanges are the ones that a message is most likely about, down to a detail near the end of a long answer. */
+const LONG_EXCERPTS = 3;
+const LONG_BYTES = 4_000;
+const SHORT_BYTES = 600;
+
+/**
+ * The newest exchanges in the other requests of a chat, for one account of one provider. Only what the chat shows: no calls, no results, no thinking.
+ * A session drops out from the first turn that this account could not see, or that holds a file or the words of someone else, because later answers can repeat it.
+ * `isBrief` leaves room in the small context of a local model.
+ * A stand-in reads only what the account that it stands in for could read, so its answer can go to that account later.
+ */
+export function recentDialogue(events: AgentEvent[], provider: string, account: string, { isBrief = false } = {}): Exchange[] {
+  type Open = Exchange & { turnId: string; reader: { provider: string; account?: string | undefined }; hasStandIn?: true; tools: Map<string, string> };
+  const sessions = new Map<string, { selection: Selection | undefined; outside: boolean; turn?: Open }>();
+  const found = new Set<Open>();
+  const isSame = (reader: Open['reader']) => reader.provider === provider && reader.account === account;
   for (const event of events) {
-    const id = event.sessionId;
     if (event.kind === 'session_created') {
-      sessions.set(id, { selection: event.selection });
+      sessions.set(event.sessionId, { selection: event.selection, outside: false });
       continue;
     }
-    const session = sessions.get(id);
+    const session = sessions.get(event.sessionId);
     if (!session) continue;
+    const { turn } = session;
+    const drop = () => {
+      sessions.delete(event.sessionId);
+      if (turn) found.delete(turn);
+    };
     if (event.kind === 'turn_started') {
       const selection = event.selection ?? session.selection;
-      if (!event.userStarted || event.from || event.card || event.voiceCall || event.assisted || event.isRemote ||
-          ATTACHED_FILE.test(event.text) || (selection && selection.provider !== provider)) {
-        sessions.delete(id);
-      } else {
-        session.turn = { id: event.turnId, text: excerpt(event.text), account: selection?.account };
+      const reader = event.chat ?? { provider: selection?.provider ?? provider, account: selection?.account };
+      if (!event.userStarted || event.from || event.card || event.voiceCall || event.assisted || event.isRemote || ATTACHED_FILE.test(event.text) || reader.provider !== provider) {
+        drop();
+        continue;
       }
+      if (event.chat?.outside) session.outside = true;
+      session.turn = { seq: event.seq, turnId: event.turnId, request: event.text.trim(), answer: '', outside: session.outside, reader, tools: new Map() };
+      if (session.turn.request && isSame(reader)) found.add(session.turn);
+    } else if (event.kind === 'turn_steered') {
+      drop();
+    } else if (!turn || !('turnId' in event) || event.turnId !== turn.turnId) {
       continue;
-    }
-    const turn = session.turn;
-    if (!turn || !('turnId' in event) || event.turnId !== turn.id) continue;
-    if (event.kind === 'limit_reached') {
-      turn.instead = event.instead;
-      continue;
-    }
-    const source = event.kind === 'assistant_message' ? turn.instead ?? { provider: event.provider, account: event.providerAccount ?? turn.account } : undefined;
-    if (event.kind === 'assistant_message' && source?.provider === provider && source.account === account &&
-        event.stopReason === 'end_turn' &&
-        !event.content.some(isToolUse) && turn.answer === undefined) {
-      turn.answer = excerpt(event.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join(''));
-    } else if (event.kind === 'turn_ended' && event.status === 'completed' && turn.text && turn.answer) {
-      messages.push({ role: 'user', content: [{ type: 'text', text: turn.text }] },
-        { role: 'assistant', content: [{ type: 'text', text: turn.answer }] });
+    } else if (event.kind === 'limit_reached') {
+      Object.assign(turn, { reader: event.instead, hasStandIn: true });
+    } else if (event.kind === 'assistant_message') {
+      if (!turn.hasStandIn) turn.reader = { provider: event.provider ?? turn.reader.provider, account: event.providerAccount ?? turn.reader.account };
+      if (!isSame(turn.reader)) {
+        drop();
+        continue;
+      }
+      if (event.stopReason === 'end_turn' && !event.content.some(isToolUse)) turn.answer = event.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('').trim();
+      if (turn.request) found.add(turn);
+    } else if (event.kind === 'tool_call') {
+      turn.tools.set(event.callId, event.tool);
+    } else if (event.kind === 'tool_result') {
+      if (bringsOutsideText(turn.tools.get(event.callId) ?? '', event.status)) session.outside = turn.outside = true;
+    } else if (event.kind === 'turn_ended') {
+      turn.answer ||= event.status === 'completed' ? NO_WORDS : NO_ANSWER;
       delete session.turn;
-    } else {
-      sessions.delete(id);
     }
   }
-  return messages.slice(-16);
+  const newest = [...found].sort((one, other) => one.seq - other.seq).slice(-EXCHANGES_SEEN);
+  return newest.map(({ seq, request, answer, outside }, i) => {
+    const room = !isBrief && i >= newest.length - LONG_EXCERPTS ? LONG_BYTES : SHORT_BYTES;
+    return { seq, request: cut(request, room, '…'), answer: cut(answer || STILL_WORKING, room, '…'), outside };
+  });
 }
 
-export function buildConversation(events: AgentEvent[], through = Infinity, { instructions: withInstructions = true } = {}): { system: string; tools: ToolSpec[]; messages: Message[] } {
+export function buildConversation(events: AgentEvent[], through = Infinity, { instructions: withInstructions = true, elsewhere = [] as Exchange[] } = {}): { system: string; tools: ToolSpec[]; messages: Message[] } {
   const segment = events.findLast((event) => event.kind === 'segment_started');
   if (!segment) throw new Error('session has no segment');
   const memory = events.findLast((event) => (event.kind === 'segment_started' || event.kind === 'turn_started') && event.memory !== undefined);
@@ -311,12 +338,18 @@ export function buildConversation(events: AgentEvent[], through = Infinity, { in
     if (last?.role === 'user') last.content.push(block);
     else messages.push({ role: 'user', content: [block] });
   };
+  const others = [...elsewhere];
   const { summary } = segment;
   if (summary) pushUser({ type: 'text', text: `Summary of the conversation so far:${isEventSession(events) ? ` ${ABOUT_AN_EVENT}` : ''}\n${summary.text}` });
   let callDay: string | null = null;
   for (const event of withoutForeignThinking(events)) {
     if (event.seq <= (summary?.through ?? 0) || event.seq > through) continue;
     if (event.kind === 'turn_started') {
+      while (others[0] && others[0].seq < event.seq) {
+        const { request, answer } = others.shift()!;
+        pushUser({ type: 'text', text: request });
+        messages.push({ role: 'assistant', content: [{ type: 'text', text: answer }] });
+      }
       page = undefined;
       const context = withoutLegacyFacts(event.context);
       // Reuse the date and time zone only on consecutive offline turns with no other context.
