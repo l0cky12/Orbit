@@ -201,7 +201,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const db = openDatabase(join(config.home, 'agentd.sqlite'));
   releases.push(() => void db.close());
   const owner = bindAccount(config.home, db, override.managedAccountId);
-  const privateHomeCli = !!owner && process.env.ORBIT_PRIVATE_HOME_CLI === '1';
+  const privateHomeCli = !!owner && (process.env.SKYDOCKED_PRIVATE_HOME_CLI ?? process.env.ORBIT_PRIVATE_HOME_CLI) === '1';
   const accountId = override.managedAccountId ?? owner?.account.id;
   const words = new CallWords(db, join(config.home, 'call-words.sqlite'));
   const log = new EventLog(db, secrets, words);

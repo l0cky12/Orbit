@@ -188,7 +188,7 @@ fn asked_for(arguments: impl IntoIterator<Item = String>) -> Option<Action> {
 fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let data = app.path().app_data_dir()?;
     #[cfg(windows)]
-    let data = env::var_os("ORBIT_DATA_DIR").map(PathBuf::from).unwrap_or(data);
+    let data = env::var_os("SKYDOCKED_DATA_DIR").or_else(|| env::var_os("ORBIT_DATA_DIR")).map(PathBuf::from).unwrap_or(data);
     let connection = Arc::new(home::Connection::open(data.clone(), agentd::home())?);
     journal::open(connection.logs(), &app.package_info().version.to_string());
     if connection.data != data {

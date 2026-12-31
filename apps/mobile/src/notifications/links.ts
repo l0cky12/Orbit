@@ -1,7 +1,7 @@
 export type AppLink = { kind: 'bot' | 'chat' | 'card'; id: string };
 
-const APP_LINK = /^orbit:/i;
-const LINK = /^orbit:\/\/(bot|chat|card)\/([^/?#]+)\/?(?:[?#].*)?$/i;
+const APP_LINK = /^(?:skydocked|orbit):/i;
+const LINK = /^(?:skydocked|orbit):\/\/(bot|chat|card)\/([^/?#]+)\/?(?:[?#].*)?$/i;
 const MAX_ID = 300;
 
 /** Any app or web page can open a link, so a link only names something to show. It never carries text to send. */

@@ -207,6 +207,7 @@ jobs:
                 "files": {
                   "/usr/bin/agentctl": "../packaging/bin/agentctl",
                   "/usr/bin/agentd": "../packaging/bin/agentd",
+                  "/usr/bin/skydocked": "../packaging/bin/skydocked",
                   "/usr/lib/orbit": "../artifacts/skydocked",
                   "/usr/lib/systemd/user/agentd.service": "../packaging/agentd.service",
                   "/usr/share/doc/orbit/node-license": "../artifacts/node/LICENSE"

@@ -20,7 +20,7 @@ async function request(url: string, init: RequestInit): Promise<unknown> {
   return guarded(response).json();
 }
 
-export const githubClientId = () => process.env['ORBIT_GITHUB_CLIENT_ID']?.trim();
+export const githubClientId = () => (process.env['SKYDOCKED_GITHUB_CLIENT_ID'] ?? process.env['ORBIT_GITHUB_CLIENT_ID'])?.trim();
 
 export async function githubLogin(signal: AbortSignal) {
   const clientId = githubClientId();
