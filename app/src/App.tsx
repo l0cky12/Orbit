@@ -7,7 +7,6 @@ import { openCreateBot } from "./components/dialogs/bot-dialogs";
 import { HomeNotice } from "./components/dialogs/home-settings";
 import { openSettings } from "./components/dialogs/settings";
 import { Loading } from "./components/Loading";
-import { MeetingProvider } from "./components/meetings/Meetings";
 import { Onboarding } from "./components/onboarding/Onboarding";
 import { Overlays } from "./components/overlays/Overlays";
 import { PaneEdge, paneStyle, usePaneWidths } from "./components/PaneEdge";
@@ -148,16 +147,14 @@ function Panes({ bot }: { bot: Bot }) {
         <Sidebar />
         {resizable && <PaneEdge {...widths.sidebar} />}
       </aside>
-      <MeetingProvider botId={bot.id}>
-        <Chat bot={bot} />
-        <PagePanel botId={bot.id} />
-        <MeetingPanel />
-        <ArtifactPanel botId={bot.id} />
-        <aside className="details" id="details" aria-label="Bot details" style={!narrow ? paneStyle(widths.details) : undefined} inert={!detailsOpen}>
-          <Details bot={bot} />
-          {!narrow && detailsOpen && <PaneEdge {...widths.details} />}
-        </aside>
-      </MeetingProvider>
+      <Chat bot={bot} />
+      <PagePanel botId={bot.id} />
+      <MeetingPanel />
+      <ArtifactPanel botId={bot.id} />
+      <aside className="details" id="details" aria-label="Bot details" style={!narrow ? paneStyle(widths.details) : undefined} inert={!detailsOpen}>
+        <Details bot={bot} />
+        {!narrow && detailsOpen && <PaneEdge {...widths.details} />}
+      </aside>
       <button className="scrim" data-action="close-panes" aria-label="Close panel" tabIndex={-1} onClick={closePanes} />
     </div>
   );

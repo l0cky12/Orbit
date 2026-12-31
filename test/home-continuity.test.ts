@@ -362,24 +362,21 @@ it('keeps local work live when a move is refused, including a destination with d
   expect((await chat.send('Still local')).status).toBe('idle');
 });
 
-it.skipIf(process.platform === 'win32')('does not freeze the controls of a Bot that is joining Google Meet', async ({ expect }) => {
-  const source = await startInProcess(makeHome(), undefined, { meetBrowser: {
-    available: true, canSignIn: false, hasProfile: () => false, disconnect: () => {}, signIn: async () => {},
-    open: async () => ({ read: async () => ({ state: 'waiting' }), reply: async () => false, outline: async () => [], close: async () => {} }),
-  } });
+it.skipIf(process.platform === 'win32')('waits for the end of a recording, which only this computer can stop', async ({ expect }) => {
+  const source = await startInProcess(makeHome());
   const shared = await host();
   const { credentials } = await device(shared.server);
   const { Kip } = await enlist(source.api, 'Kip');
-  const room = '/v1/meetings/bots/bot-kip';
-  const { active } = await source.api.call<{ active: { id: string } }>('POST', room + '/join', {
-    link: 'https://meet.google.com/abc-defg-hij', consent: true, signedIn: false, useModel: false, replies: false,
-  });
+  const claimed = source.api.call<{ start: { id: string } }>('POST', '/v1/meetings/recorder/claim', {});
+  await Kip!.post('https://meet.google.com/abc-defg-hij keep it on this computer');
+  const { id } = (await claimed).start;
+  await source.api.call('POST', `/v1/meetings/${id}/begin`, { app: null, hearsYou: true });
   const request = { ...credentials, ...empty, bots: [{ ...bot, id: 'bot-kip' }], byBot: { 'bot-kip': Kip!.id } };
-  await expect(source.api.call('POST', move, request)).rejects.toThrow(/409.*Leave Google Meet/);
-  await source.api.call('POST', room + '/' + active.id + '/leave', {});
-  await until('the Bot leaves', async () => !(await source.api.call<{ active: unknown }>('GET', room)).active);
+  await expect(source.api.call('POST', move, request)).rejects.toThrow(/409.*Stop the recording/);
+  await source.api.call('POST', `/v1/meetings/${id}/finish`, {});
+  await until('the recording to end', async () => !(await source.api.call<{ active: unknown }>('GET', '/v1/meetings')).active);
   expect(await source.api.call('POST', move, request)).toEqual({ ok: true });
-  await expect(shared.api.call('GET', room)).rejects.toThrow('404');
+  await expect(shared.api.call('GET', '/v1/meetings')).rejects.toThrow('404');
 });
 
 it('refuses a different or missing account file even when a server database is restored elsewhere', async ({ expect }) => {

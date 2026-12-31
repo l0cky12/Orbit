@@ -12,6 +12,8 @@ export class SavedProfiles {
 
   constructor(home: string) {
     this.#folder = join(meetFolder(home), 'profiles');
+    // A guest profile was for one call. A crash could leave one behind.
+    rmSync(join(meetFolder(home), 'guests'), { recursive: true, force: true, maxRetries: 3 });
   }
 
   list(bots: { list(): readonly { id: string }[] }): { id: string; bot: string | null }[] {

@@ -16,7 +16,7 @@ import { openFile } from "./file";
 import { openSettings } from "./settings";
 import { openWorkspaceFile } from "./workspace-file";
 
-export function Devices({ bot, meetings }: { bot: Bot; meetings: () => void }) {
+export function Devices({ bot }: { bot: Bot }) {
   const place = useStore(botComputers, ({ places }) => places[bot.id]);
   const current = useWorld(world => world.bots.find(each => each.id === bot.id));
   const voice = useVoiceOf(current ?? bot);
@@ -26,8 +26,6 @@ export function Devices({ bot, meetings }: { bot: Bot; meetings: () => void }) {
       <span>Bot’s computer<small>{place ? place.box : bot.computer.state === "awake" ? `Simulated: ${bot.computer.label}` : "Asleep"}</small></span>
       <Icon name="window" size={24} />
     </button>
-    <div className="bot-heading">Meetings</div>
-    <button type="button" className="bot-card" onClick={meetings}>Google Meet<Icon name="calendar" size={18} /></button>
     <div className="bot-heading">Voice chat</div>
     <div className="bot-card">Voice
       <button type="button" className="pill is-quiet" aria-haspopup="dialog" onClick={() => openDialog({

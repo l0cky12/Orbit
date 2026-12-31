@@ -64,14 +64,11 @@ import { presets, type Preset } from './mcp/presets.js';
 import { ConnectorStore } from './mcp/store.js';
 import type { TailnetsDeps } from './mcp/tailnets.js';
 import { McpServers } from './mcp.js';
-import { meetBrowser, type MeetBrowser } from './meet/browser.js';
 import { ChatNotes } from './meet/chat-notes.js';
-import { Meetings } from './meet/meetings.js';
 import { addRecordingRoutes } from './meet/recording-routes.js';
 import { recordingTools } from './meet/recording-tools.js';
 import { Recordings } from './meet/recordings.js';
 import { SavedProfiles } from './meet/saved-profiles.js';
-import { addMeetRoutes } from './meet/routes.js';
 import { MemoryStore } from './memory.js';
 import { relayUrl } from './pages/relay.js';
 import { PageRenderer } from './pages/render.js';
@@ -141,7 +138,6 @@ export type Override = {
   isBrowsable?: (address: string) => boolean;
   browserArgs?: string[];
   browserSource?: string;
-  meetBrowser?: MeetBrowser;
   recordings?: { claimedWithinMs?: number };
   githubUrl?: string;
   openVault?: () => Promise<Keychain>;
@@ -317,13 +313,8 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
     db, providers, tools, google, secrets, logger, reviewer: config.approvalReviewer, profiles: new SavedProfiles(config.home),
     bots: { get: (id) => team.roster.get(id), list: () => team.roster.list() }, say: news.post.bind(news), ...override.recordings,
   });
-  // Nobody has checked the sign-in window or the profile's permissions on Windows.
-  const meetings = accountId || process.platform === 'win32' ? null : new Meetings({
-    db, providers, secrets, logger,
-    browser: override.meetBrowser ?? meetBrowser({ program: () => chrome.find(true), args: override.browserArgs ?? [], home: config.home, logger, isAllowed: override.isBrowsable ?? isBrowsable }),
-  });
   let moved: MovedBots | null = null;
-  const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); recordings?.forget(bot); meetings?.forget(bot); moved?.forget(bot); }, isOnCall: (sessionId) => voiceCalls.isLive(sessionId) });
+  const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); recordings?.forget(bot); moved?.forget(bot); }, isOnCall: (sessionId) => voiceCalls.isLive(sessionId) });
   // Skydocked Home has no single desktop that owns these settings.
   const appSettings = accountId ? null : new AppSettings({ db, bots: team.roster, secrets });
   if (appSettings) tools.add(appSettingsTools(appSettings));
@@ -403,7 +394,6 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   addPageRoutes(server, pages);
   const calls = new Calls(loopback);
   addCallRoutes(server, { calls, log, token, logger });
-  if (meetings) addMeetRoutes(server, meetings, team.roster);
   if (recordings) addRecordingRoutes(server, recordings);
   addProfileRoutes(server, profile, keys);
   homeRoute?.attach(server, token);
@@ -430,7 +420,6 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
       settle: () => {
         if (voiceCalls.isBusy) throw new HttpError(409, 'Hang up and wait for the report of your last call before moving.');
         recordings?.beforeMove();
-        meetings?.beforeMove();
         return Promise.all([reminders.settled(), pollers.settled(), draftCards.followUps.settled()]).then(() => {});
       },
       pause: () => { followUps.pauseAll(); team.stop(); },
@@ -474,7 +463,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
       await voiceCalls.close();
       server.close();
       server.closeAllConnections();
-      await Promise.all([tools.settled, reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser.close(), botBrowsers?.close(), chrome.close(), meetings?.close(), recordings?.close()]);
+      await Promise.all([tools.settled, reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser.close(), botBrowsers?.close(), chrome.close(), recordings?.close()]);
       await Promise.all([connectors.close(), google.close()]);
       await cliRunner.close();
       killOwned(config.home);

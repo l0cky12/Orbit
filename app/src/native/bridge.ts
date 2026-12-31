@@ -14,7 +14,6 @@ import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTrigger
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
 import type { ReminderAction, Reminder, ReadSource, Choices } from "../core/reminders";
-import type { MeetingAction } from "../core/meetings";
 import type { RecordingAction, WantedRecording } from "../core/recordings";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
@@ -562,7 +561,6 @@ export const shell = {
   /** agentd holds the answer back until somebody asks for a recording, or for about 25 seconds. */
   claimRecording: () => invoke<{ readonly start: WantedRecording | null }>("claim_recording"),
   beginRecording: (recording: WantedRecording & { engine: SpeechEngine | null; microphones: readonly string[] }) => invoke<null>("begin_recording", { ...recording }),
-  meeting: <T>(botId: string, action: MeetingAction) => invoke<T>("meeting", { botId, action }),
   multiAgent: <T>(action: TeamAction) => invoke<T>("multi_agent", { action }),
 
   googleOverview: () => invoke<GoogleOverview>("google_overview"),

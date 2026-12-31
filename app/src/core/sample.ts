@@ -20,7 +20,7 @@ const bots: readonly Bot[] = [
       { id: "r2", title: "Friday wrap-up", when: "Fridays around 4:00 PM", on: false },
     ],
     tasks: [{ title: "Collecting replies for Thursday's offsite", step: "4 of 6 people answered", progress: 0.66 }],
-    suggestions: [{ icon: "calendar", label: "Add to meeting" }],
+    suggestions: [],
     computer: { state: "awake", label: "Reading the offsite thread" },
     voice: { name: "Alder", speed: 1 }, language: "Auto-detect",
   },

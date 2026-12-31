@@ -122,7 +122,6 @@ const COMMANDS: &[&str] = &[
     "load_skill",
     "login_status",
     "looking_at",
-    "meeting",
     "multi_agent",
     "mute_voice_call",
     "prepare_voice_call",

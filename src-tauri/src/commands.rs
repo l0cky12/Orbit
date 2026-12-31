@@ -27,7 +27,7 @@ use crate::{
     home::{Connection, Profile, ProfileBot},
     library::{FilePreview, LibraryFiles, VideoThumbnail, downloads_folder},
     link_preview::PreviewAnswer,
-    meetings::{Action as MeetingAction, RecordingAction},
+    meetings::RecordingAction,
     memories::{Memory, NewMemory},
     multi_agent::Action as TeamAction,
     notify::Notice,
@@ -182,7 +182,6 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         load_skill,
         login_status,
         looking_at,
-        meeting,
         multi_agent,
         mute_voice_call,
         prepare_voice_call,
@@ -560,7 +559,6 @@ client_commands! {
     delete_library_file(path: String) -> Answer => delete_library_file(&path);
     stop_run(session_id: String, turn_id: String) -> Answer => stop_run(&session_id, &turn_id);
     decide_run(session_id: String, call_id: String, allow: bool) -> Answer => decide_run(&session_id, &call_id, decision(allow));
-    meeting(bot_id: String, action: MeetingAction) -> Answer<Value> => meeting(&bot_id, action);
     recordings(action: RecordingAction) -> Answer<Value> => recordings(action);
     multi_agent(action: TeamAction) -> Answer<Value> => multi_agent(action);
     open_session(bot_id: String, bot_name: String) -> Answer => open_session(&bot_id, &bot_name);
@@ -1155,7 +1153,7 @@ async fn start_voice_call(
     shell.voice.start_call(id, engine, &microphones, send, show).await.map_err(ApiError::Refused)
 }
 
-/// Recording a meeting works on Linux only, like Google Meet.
+/// Recording a call works on Linux only.
 #[cfg(unix)]
 mod meeting_recording {
     use super::*;
