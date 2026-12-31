@@ -334,7 +334,7 @@ test.describe("First run", () => {
     await expect(rowOf(page, "ollama")).toContainText("Downloading gemma4:12b. 4.0 GB of 8.0 GB");
     await expect(statusOf(page)).toContainText("Ready to chat", { timeout: 15_000 });
     await expect(rowOf(page, "ollama")).toContainText("In use");
-    expect(await firstAnswer(page)).toEqual({ provider: "ollama", model: "skydocked/gemma4:12b-32k" });
+    expect(await firstAnswer(page)).toEqual({ provider: "ollama", model: "gemma4:12b" });
   });
 
   test("person 2 chooses Claude, and gets the model that fits the plan", async ({ page }) => {

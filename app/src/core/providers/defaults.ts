@@ -60,8 +60,6 @@ const POLICIES: Readonly<Record<string, Policy>> = {
   xai: { small: grok("medium") },
   gemini: { small: [{ model: /gemini-helium$/, effort: "medium" }, { model: /gemini-3\.8-flash$/, effort: "medium" }] },
   openrouter: { small: [{ model: /anthropic\/claude-haiku-5(\.\d+)?$/, effort: "high" }, { model: /anthropic\/claude-sonnet-5(\.\d+)?$/, effort: "medium" }] },
-  /** A model that Skydocked prepared fits this computer and has room for a Bot. After that, one that runs at Ollama. */
-  ollama: { small: [{ model: /^skydocked\//, effort: "medium" }, { model: /[:-]cloud$/, effort: "medium" }] },
 };
 
 /** What providers and the lists above call the large plans. Every other name counts as small. */
@@ -127,12 +125,12 @@ export function plansToKeep(overview: Overview, plans: Plans = {}): Plans | null
 export const UNSURE = "unsure";
 
 /** One sentence on why Skydocked picked this model. */
-export function whyPicked(provider: string, name: string, overview: Overview, plans: Plans = {}): string {
+export function whyPicked(provider: string, name: string, overview: Overview, plans: Plans = {}, setUpModel?: string): string {
+  if (provider === "ollama" && setUpModel) return "Skydocked tried this model here before it chose it.";
   const status = statusOf(provider, overview);
   const models = status?.models ?? overview.api?.find((each) => each.provider === provider)?.models ?? [];
   const plan = planOf(provider, overview, plans);
   if (!defaultFor(provider, models, plan)) return `Skydocked doesn't know these models yet, so this is the first one that ${name} lists.`;
-  if (provider === "ollama") return "Skydocked set this model up for your Bots.";
   if (status?.usesApiKey) return `${name} pays with an API key on this computer, not with your subscription. Skydocked picked a model that costs little and does everyday work well.`;
   if (!status) return `${name} bills each use. Skydocked picked a model that costs little and does everyday work well.`;
   if (plan === null || plan === UNSURE) return "Skydocked picked a model that makes your usage last.";

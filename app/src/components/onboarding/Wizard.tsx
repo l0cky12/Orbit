@@ -152,7 +152,7 @@ function Accounts({ inUse }: { inUse: string | null }) {
     <>
       <ul className="setting-card" aria-label="AI accounts">
         {clis.map((cli) => <CliEntry cli={cli} overview={overview} isStale={isStale} inUse={inUse} onUse={use} onTry={(model) => chooseModel(model, null)} checking={checking} key={cli.provider} />)}
-        {setsUpOllama && <LocalAi isReady={Boolean(ollama)} inUse={inUse === "ollama"} onUse={() => use("ollama")} />}
+        {setsUpOllama && <LocalAi isReady={Boolean(ollama)} inUse={inUse === "ollama"} onUse={(model) => answerWith({ provider: "ollama", ...(model && { model }) })} />}
         {overview.api?.filter(({ provider }) => !setsUpOllama || provider !== "ollama").map((api) => <ApiEntry api={api} overview={overview} isStale={isStale} inUse={inUse} onUse={use} key={api.provider} />)}
       </ul>
       {missing.length > 0 && <InstallCommands missing={missing} />}

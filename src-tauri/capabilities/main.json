@@ -233,6 +233,8 @@
     "allow-voice-preflight",
     "allow-voice-sample",
     "allow-voice-status",
-    "allow-weekly-usage"
+    "allow-weekly-usage",
+    "allow-usage-limits",
+    "allow-change-usage-limits"
   ]
 }

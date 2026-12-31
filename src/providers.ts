@@ -13,8 +13,8 @@ import { isStockProvider, type ProviderConfig } from './config.js';
 import { FakeProvider } from './fake.js';
 import { GeminiProvider } from './gemini.js';
 import { grokCli } from './grok-cli.js';
-import { contextOf } from './local-ai/choose.js';
 import { LocalAi } from './local-ai/setup.js';
+import { isCloudModel, isOnThisComputer, listLocalModels, LocalModel, type LocalServer } from './local-model.js';
 import { errorMessage } from './logger.js';
 import { OpenAICompatibleProvider } from './openai-compat.js';
 import { openCodeCli } from './opencode-cli.js';
@@ -32,8 +32,6 @@ type Overview = { configured: Selection & { isStock: boolean }; api: ApiProvider
 
 const CLI_TOOLS: Record<CliKind, CliTool> = { 'claude-cli': claudeCli, 'codex-cli': codexCli, 'grok-cli': grokCli, 'opencode-cli': openCodeCli };
 
-/** The reply needs a part of the context too. */
-const COMPACT_AT = 0.75;
 const OLLAMA_URL = 'http://127.0.0.1:11434/v1';
 const SONNET: Record<string, string | undefined> = { 'claude-cli': 'sonnet', anthropic: 'claude-sonnet-5-6' };
 
@@ -108,6 +106,8 @@ export class Providers {
       if (config.apiKeyName !== undefined && !key) throw new OfflineRouteRefused(noKey(config.kind, config.apiKeyName));
       return offlineOllama(config, key);
     }
+    const local = this.localAi.model;
+    if (local !== null && this.isSetUpHere(selection)) return this.#onThisComputer(local, selection);
     return selection ? this.#create(this.#selected(selection), selection.account) : (this.#override ?? (this.#default ??= this.#create(this.#config)));
   }
 
@@ -118,17 +118,45 @@ export class Providers {
     return sonnet && /haiku/i.test(model ?? '') ? { provider, account, model: sonnet } : selection;
   }
 
+  /** A model that costs nothing, because it runs in Ollama on this computer. */
+  isFree(selection: Selection | null): boolean {
+    const { provider, model } = selection ?? selectionOf(this.#config);
+    if (provider !== 'ollama') return false;
+    const config = this.findApiProvider(provider);
+    return isOnThisComputer(config?.baseURL) && !isCloudModel(model ?? config?.model ?? '');
+  }
+
+  /** The two kinds of request that need a fixed form go the way they do for every other Ollama model. */
+  #onThisComputer(model: string, selection: Selection | null): Provider {
+    const own = this.standIn(model);
+    const compatible = this.#create(selection ? this.#selected(selection) : this.#config, selection?.account);
+    return { complete: (request, signal, listener) => (request.outputSchema || request.dictation ? compatible : own).complete(request, signal, listener) };
+  }
+
+  standIn(model: string): Provider {
+    return new LocalModel(this.#localServer(), model);
+  }
+
+  localModels(): Promise<string[]> {
+    return listLocalModels(this.#localServer());
+  }
+
+  #localServer(): LocalServer {
+    const config = this.#selected({ provider: 'ollama' });
+    if (config.kind !== 'ollama') throw new Error('Ollama is not configured');
+    return { baseURL: config.baseURL ?? '', key: this.#key(config) };
+  }
+
   #selected(selection: Selection): ProviderConfig {
     const config = this.#configs.find(({ kind }) => kind === selection.provider);
     if (!config) throw new Error(`the provider ${selection.provider} is no longer configured`);
     return withChoice(config, selection);
   }
 
-  /** Where a chat has to be summarized, because Ollama drops the start of a longer one without a word. */
-  compactAt(selection: Selection | null, usual: number): number {
-    const { provider, model = '' } = selection ?? selectionOf(this.#config);
-    const context = provider === 'ollama' ? contextOf(model) : undefined;
-    return context === undefined ? usual : Math.min(usual, Math.floor(context * COMPACT_AT));
+  /** A model that Skydocked set up runs over Ollama's own API, which never drops the start of a long prompt. */
+  isSetUpHere(selection: Selection | null): boolean {
+    const { provider, model } = selection ?? selectionOf(this.#config);
+    return provider === 'ollama' && model !== undefined && model === this.localAi.model && this.isFree({ provider, model });
   }
 
   /** Scheduled routines use the daemon default. Reading this route never queries provider models. */

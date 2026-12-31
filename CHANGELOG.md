@@ -15,6 +15,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Skydocked as a native Linux app, with several Bots, a details pane, search, and dark and light themes ([#11], [#13])
 - Nine accent colors as swatches in the settings, and a **Compact** chat density next to the usual **Cozy** one
 - Hands-free Computer Use keeps working while you move your mouse, waits while you click or type, and ends by itself when the task is done
+- Computer Use on Hyprland and Sway, with hands-free sessions and switching between apps. **Ctrl+Alt+Escape** stops it without a line in your configuration
 - On Windows, ask for a desktop task in a local chat and Computer Use starts in your default browser without a confirmation. **Esc** stops it from any app
 - **Color** in **Settings > Computer Use**, with eight colors and a picker for any other, for the border, the pointer and the pill that show a Computer Use session
 - First-run setup with one Bot, the Chief of Staff. Tell it your name, name it, choose its shape and color, and pick what you want help with. All of it is optional
@@ -64,6 +65,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Copy as Markdown**, **Send again**, and **Ask again** in the message menu. The last two send a new message and keep the old ones
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - **Settings > Usage** shows the tokens of this week by source, Bot, routine, provider or model, with a bar, a legend and a chart by day. Pick a provider to see its models
+- **Weekly limits** in **Settings > Usage** for each Bot and each routine. At the limit, a free Ollama model on your computer goes on, or the Bot stops and says why. After a limit, actions that need a check wait for you
 - Links in a reply show as pills with their domain. A reply gets up to three cards with the title and description of pages you sent or a tool returned. `agentd` reads the pages, never the window, and refuses private addresses
 - Pages: a Bot writes a report, plan or dashboard with tables, charts, KPI tiles and diagrams, and changes it in place. A card in the chat opens it beside the chat or in the whole window, with its earlier versions, copy and download as Markdown or HTML, and a read-only share link
 - Draft & Send cards: a Bot writes an email or a Slack message as a card in the chat, on the desktop and the iPhone. You edit it and select **Send** or **Discard**, and it is sent at most once for each click. Slack cards cannot be sent yet, also when Slack is connected

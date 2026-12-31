@@ -215,6 +215,7 @@ pub struct LocalAi {
     server: String,
     plan: Option<String>,
     model: Option<String>,
+    ready: Option<String>,
     is_slow: bool,
     download: Option<u64>,
     has_room: bool,

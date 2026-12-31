@@ -514,7 +514,7 @@ The CLIs come from npm. On a computer without npm, `src/npm.ts` downloads one ve
 | `setup.ts` | The steps, their progress, and what is undone after a failure |
 
 Ollama names the models it recommends, with the video memory that each one needs. Skydocked tries the largest one that fits. Without a graphics card it tries only the smallest one, and warns first.
-A Bot sends about 18,500 tokens with its first message, and Ollama gives a model 4,096 on most computers and drops the rest without a word. So Skydocked makes a copy of the model with 32,768 tokens, such as `skydocked/qwen3.5:4b-32k`. The copy shares the file and takes no space. The name tells `Providers.compactAt` when a chat has to be summarized.
+A Bot sends about 18,500 tokens with its first message, and Ollama gives a model 4,096 on most computers and drops the rest without a word. So a model that Skydocked set up answers through `LocalModel`, which asks for enough context and forbids Ollama to cut the prompt. `local-ai.json` in the home folder names that model.
 A model is used only after it has called a tool correctly, writes at least 8 tokens in a second, and can read a first message within 90 seconds. Otherwise the next smaller one gets a try, and what Skydocked downloaded for the last one is deleted.
 
 ## Teammates, rooms and background workers

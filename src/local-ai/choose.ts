@@ -3,7 +3,7 @@ import { bestGpus, type Computer } from './computer.js';
 export type Recommendation = { model: string; vramBytes: number | null; requiredPlan: string | null };
 
 const GB = 1e9;
-/** What a Bot sends with its first message is about 18,500 tokens. Ollama gives a computer with less than 23 GiB of video memory 4,096. */
+/** What LocalModel asks for when a Bot sends its first message, which has about 18,500 tokens. */
 export const CONTEXT_TOKENS = 32_768;
 /** The system and the open apps need memory too. */
 const KEPT_FREE = 6 * GB;
@@ -37,14 +37,6 @@ const rankOf = (plan: string) => (PLANS.includes(plan) ? PLANS.indexOf(plan) : P
 /** Ollama lists its own first choice first. A team or an enterprise plan includes what Pro does. */
 export const cloudModel = (recommendations: readonly Recommendation[], plan: string): string | null =>
   recommendations.find(({ model, requiredPlan }) => isCloud(model) && rankOf(requiredPlan ?? 'free') <= rankOf(plan))?.model ?? null;
-
-const PREPARED = /^skydocked\/.+-(\d+)k$/;
-/** Ollama takes the size of the context from the model, and the name tells it to Skydocked. */
-export const preparedName = (model: string) => `skydocked/${model}-${CONTEXT_TOKENS / 1024}k`;
-export function contextOf(model: string): number | undefined {
-  const size = PREPARED.exec(model)?.[1];
-  return size === undefined ? undefined : Number(size) * 1024;
-}
 
 export type Trial = { calledTool: boolean; promptPerSecond: number; tokensPerSecond: number };
 const FIRST_MESSAGE_TOKENS = 18_500;

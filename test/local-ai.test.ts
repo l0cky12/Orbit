@@ -1,14 +1,13 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { describe, it, onTestFinished } from 'vitest';
-import { cloudModel, contextOf, FALLBACK, isGoodEnough, localModels, preparedName } from '../src/local-ai/choose.js';
+import { cloudModel, FALLBACK, isGoodEnough, localModels } from '../src/local-ai/choose.js';
 import { amdGpus, bestGpus, nvidiaGpus, registryGpus, type Computer } from '../src/local-ai/computer.js';
 import { Ollama } from '../src/local-ai/ollama.js';
 import { LocalAi } from '../src/local-ai/setup.js';
-import { Providers } from '../src/providers.js';
-import { makeHome, until } from './helpers.js';
+import { makeHome, Session, spawnDaemon, until } from './helpers.js';
 
 const GB = 1e9;
 const MIB = 1_048_576;
@@ -58,18 +57,6 @@ describe('what a computer can run', () => {
     expect(isGoodEnough(good)).toBe(true);
     for (const change of [{ calledTool: false }, { promptPerSecond: 60 }, { promptPerSecond: 0 }, { tokensPerSecond: 3 }]) expect(isGoodEnough({ ...good, ...change })).toBe(false);
   });
-
-  it('knows the context of a model that Skydocked prepared, and summarizes a chat before Ollama would cut it', ({ expect }) => {
-    const model = preparedName('qwen3.5:4b');
-    expect(model).toBe('skydocked/qwen3.5:4b-32k');
-    expect(contextOf(model)).toBe(32_768);
-    expect(contextOf('qwen3.5:4b')).toBeUndefined();
-    const providers = new Providers({ kind: 'ollama', model } as never, [], {} as never, {} as never, {} as never, '');
-    expect(providers.compactAt(null, 150_000)).toBe(24_576);
-    expect(providers.compactAt({ provider: 'ollama', model }, 10_000)).toBe(10_000);
-    expect(providers.compactAt({ provider: 'openrouter', model }, 150_000)).toBe(150_000);
-    expect(providers.compactAt({ provider: 'ollama', model: 'qwen3.5:4b' }, 150_000)).toBe(150_000);
-  });
 });
 
 type Behaviour = { models: string[]; tokensPerSecond: Record<string, number>; plan?: string | undefined; pullFails?: boolean; hangs?: boolean };
@@ -78,13 +65,15 @@ type Behaviour = { models: string[]; tokensPerSecond: Record<string, number>; pl
 async function fakeOllama(change: Partial<Behaviour> = {}) {
   const state: Behaviour = { models: [], tokensPerSecond: {}, ...change };
   const asked: string[] = [];
+  const chats: Record<string, unknown>[] = [];
   const read = async (request: IncomingMessage) => {
     let text = '';
     for await (const chunk of request) text += chunk;
-    return (text ? JSON.parse(text) : {}) as { model: string };
+    return (text ? JSON.parse(text) : {}) as { model: string; stream?: boolean };
   };
   const server = createServer((request, reply) => void (async () => {
-    const { model } = await read(request);
+    const body = await read(request);
+    const { model } = body;
     const send = (body: unknown, status = 200) => reply.writeHead(status, { 'content-type': 'application/json' }).end(`${JSON.stringify(body)}\n`);
     if (!['/api/version', '/api/tags', '/api/me', '/api/experimental/model-recommendations'].includes(request.url!)) asked.push(`${request.url} ${model}`);
     switch (request.url) {
@@ -97,9 +86,12 @@ async function fakeOllama(change: Partial<Behaviour> = {}) {
         state.models.push(model);
         reply.write(`${JSON.stringify({ status: 'pulling', digest: 'sha256:a', total: 100, completed: 100 })}\n`);
         return void reply.end(`${JSON.stringify({ status: 'success' })}\n`);
-      case '/api/create': state.models.push(model); return send({ status: 'success' });
       case '/api/delete': state.models = state.models.filter((name) => name !== model); return send({});
+      case '/api/show': return send({ capabilities: ['completion', 'tools'], model_info: {} });
+      case '/v1/chat/completions': return send({ error: 'this way drops the start of a long prompt' }, 400);
       case '/api/chat': {
+        chats.push(body);
+        if (body.stream) return send({ message: { content: 'Hello from here' }, done: true, done_reason: 'stop', prompt_eval_count: 20, eval_count: 4 });
         const rate = Object.entries(state.tokensPerSecond).find(([name]) => model.includes(name))?.[1] ?? 50;
         const call = { function: { name: 'create_reminder', arguments: { text: 'water the plants', at: '2027-01-12T18:30' } } };
         return send({ message: { role: 'assistant', content: '', tool_calls: [call] }, prompt_eval_count: 1_000, prompt_eval_duration: 1e9, eval_count: rate, eval_duration: 1e9 });
@@ -109,7 +101,7 @@ async function fakeOllama(change: Partial<Behaviour> = {}) {
   })());
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   onTestFinished(() => { server.closeAllConnections(); server.close(); });
-  return { state, asked, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1` };
+  return { state, asked, chats, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1` };
 }
 
 const noProgram = { path: () => null, install: () => Promise.reject(new Error('nothing may be installed')), start: () => Promise.reject(new Error('nothing may start')), close: () => {} };
@@ -129,17 +121,19 @@ describe('setting up local AI', () => {
     expect(await local.view()).toMatchObject({ server: 'running', gpu: { name: 'nvidia 12' }, model: 'gemma4:12b', isSlow: false, download: 5 * GB, hasRoom: true, plan: null, run: null });
     expect(local.start({ cloud: false })).toMatchObject({ state: 'pending' });
     expect(local.start({ cloud: false })).toBe('running');
-    expect(await ended()).toMatchObject({ state: 'completed', result: 'skydocked/gemma4:12b-32k', error: null });
-    expect(asked).toEqual(['/api/pull gemma4:12b', '/api/create skydocked/gemma4:12b-32k', '/api/chat skydocked/gemma4:12b-32k']);
+    expect(await ended()).toMatchObject({ state: 'completed', result: 'gemma4:12b', error: null });
+    expect(asked).toEqual(['/api/pull gemma4:12b', '/api/chat gemma4:12b']);
     expect(changes()).toBe(1);
+    expect(local.model).toBe('gemma4:12b');
+    expect(await local.view()).toMatchObject({ ready: 'gemma4:12b' });
   });
 
   it('falls back to a smaller model when one is slow, and deletes only what it downloaded', async ({ expect }) => {
     const { state, url } = await fakeOllama({ models: ['qwen3.8:27b'], tokensPerSecond: { 'qwen3.8': 2, gemma4: 3 } });
     const { local, ended } = localAi(url, { gpus: [card(48)] });
     local.start({ cloud: false });
-    expect(await ended()).toMatchObject({ state: 'completed', result: 'skydocked/qwen3.5:4b-32k' });
-    expect(state.models).toEqual(['qwen3.8:27b', 'qwen3.5:4b', 'skydocked/qwen3.5:4b-32k']);
+    expect(await ended()).toMatchObject({ state: 'completed', result: 'qwen3.5:4b' });
+    expect(state.models).toEqual(['qwen3.8:27b', 'qwen3.5:4b']);
   });
 
   it('says so when no model is quick enough, and leaves the disk as it was', async ({ expect }) => {
@@ -193,6 +187,22 @@ describe('setting up local AI', () => {
     state.plan = 'free';
     local.start({ cloud: true });
     expect(await ended()).toMatchObject({ state: 'failed', error: expect.stringContaining('includes none of the cloud models') });
+  });
+
+  it('lets a Bot use the model it set up without cutting the prompt, also after a restart', async ({ expect }) => {
+    const { url, chats, state } = await fakeOllama({ models: ['qwen3.5:4b', 'other:1b'] });
+    const home = makeHome({ provider: { kind: 'ollama', model: 'qwen3.5:4b', baseURL: url } });
+    writeFileSync(join(home.path, 'local-ai.json'), JSON.stringify({ starts: false, model: 'qwen3.5:4b' }));
+    const daemon = await spawnDaemon(home);
+    expect(await daemon.api.call('GET', '/v1/local-ai')).toMatchObject({ ready: 'qwen3.5:4b' });
+    const session = await Session.create(daemon.api);
+    await session.send('hello');
+    const events = await session.events();
+    expect(JSON.stringify(events)).toContain('Hello from here');
+    expect(chats[0]).toMatchObject({ model: 'qwen3.5:4b:local', truncate: false, options: { num_ctx: expect.any(Number) } });
+    state.models = ['other:1b'];
+    expect(await daemon.api.call('GET', '/v1/local-ai')).toMatchObject({ ready: null });
+    rmSync(join(home.path, 'local-ai.json'));
   });
 
   it('never sets up an Ollama on another computer', ({ expect }) => {

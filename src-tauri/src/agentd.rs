@@ -762,6 +762,14 @@ impl Client {
         self.call(reqwest::Method::GET, &format!("/v1/usage?{query}"), None).await
     }
 
+    pub async fn usage_limits(&self) -> Result<Value, ApiError> {
+        self.call(reqwest::Method::GET, "/v1/usage-limits", None).await
+    }
+
+    pub async fn change_usage_limits(&self, change: Value) -> Result<Value, ApiError> {
+        self.call(reqwest::Method::PUT, "/v1/usage-limits", Some(change)).await
+    }
+
     pub async fn providers(&self, configured_only: bool) -> Result<Overview, ApiError> {
         self.wait_for_start().await.map_err(ApiError::Unreachable)?;
         let path = if configured_only { "/v1/providers?configured=1" } else { "/v1/providers" };

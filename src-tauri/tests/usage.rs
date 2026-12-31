@@ -16,3 +16,17 @@ async fn reads_the_requested_usage_window_with_the_daemon_token() {
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].authorization, format!("Bearer {TOKEN}"));
 }
+
+#[tokio::test]
+async fn passes_a_changed_limit_on_and_returns_the_new_limits() {
+    let daemon = Daemon::answering(|line| match line {
+        "GET /v1/usage-limits" => (200, json!({"limits":[]})),
+        "PUT /v1/usage-limits" => (200, json!({"limits":[{"kind":"bot","id":"pip","tokens":5}]})),
+        _ => (404, json!({"error":"wrong path"})),
+    })
+    .await;
+    assert_eq!(daemon.client.usage_limits().await.unwrap()["limits"], json!([]));
+    let change = json!({"kind":"bot","id":"pip","tokens":5});
+    let changed = daemon.client.change_usage_limits(change.clone()).await.unwrap();
+    assert_eq!(changed["limits"][0], change);
+}

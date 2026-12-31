@@ -5,11 +5,16 @@ A 'human' is simulated by a second virtual pointer on its own connection.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
 import threading
 import time
 import unittest
 
-from test_wayland_harness import OUT0, OUT1, SwayCase  # noqa: F401  (also sets sys.path)
+from test_wayland_harness import OUT0, OUT1, Sway, SwayCase, find_sway  # noqa: F401  (also sets sys.path)
 
 from computer_use.wayland import (
     InvalidAction,
@@ -19,7 +24,9 @@ from computer_use.wayland import (
     WaylandOptions,
     WaylandUnsupported,
 )
-from computer_use.wl_guard import StopChannel
+from computer_use.wl_guard import StopChannel, SwayIPC
+from computer_use.wl_input import Keyboard
+from computer_use.wl_keys import resolve_key
 
 TOTAL_W, TOTAL_H = 2080, 720
 LEFT_BTN, RIGHT_BTN = 0x110, 0x111
@@ -80,6 +87,85 @@ class CaptureTests(WaylandCase):
         with self.assertRaises(WaylandUnsupported) as cm:
             Wayland(None, options=self.options())
         self.assertIn("emergency stop", str(cm.exception))
+
+    def test_refuses_to_start_when_the_stop_keys_do_not_arrive(self):
+        class OtherKeys(SwayIPC):
+            KEYS = "Ctrl+Mod1+F12"
+
+        ipc = OtherKeys(str(next(Path(self.sway.dir).glob("sway-ipc.*.sock"))))
+        with self.assertRaisesRegex(WaylandUnsupported, "did not deliver"):
+            Wayland(None, options=WaylandOptions(ipc=ipc, socket_path=self.sway.socket))
+
+
+class SessionTests(unittest.TestCase):
+    """The whole supervisor, driven as the desktop app drives it."""
+
+    @unittest.skipUnless(find_sway() and shutil.which("mousepad") and shutil.which("dbus-run-session"),
+                         "needs sway, Mousepad and D-Bus")
+    def test_writes_two_notes_and_obeys_the_person(self):
+        sway = Sway(*find_sway())
+        self.addCleanup(sway.stop)
+        env = dict(sway.env, WAYLAND_DISPLAY="wayland-1", GDK_BACKEND="wayland", GSETTINGS_BACKEND="memory",
+                   SWAYSOCK=str(next(Path(sway.dir).glob("sway-ipc.*.sock"))),
+                   PYTHONPATH=str(Path(__file__).resolve().parents[2]))
+        script = Path(__file__).with_name("wayland_desktop.py")
+        result = subprocess.run(["dbus-run-session", sys.executable, str(script)], env=env, timeout=90,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+class SwayShortcutTests(SwayCase):
+    """The stop has to win over what the person bound to the same keys, and give the keys back."""
+
+    KEYS = "Ctrl+Mod1+Escape"
+
+    def setUp(self):
+        self.ran = Path(self.sway.dir, "ran")
+        self.ran.unlink(missing_ok=True)
+        self.addCleanup(self.sway.msg, "reload")
+        self.addCleanup(self.sway.msg, 'mode "default"')
+        conn = self.sway.connect()
+        self.addCleanup(conn.close)
+        self.keyboard = Keyboard(conn, conn.bind("wl_seat", 5), lambda s: (conn.roundtrip(), time.sleep(s)), lambda: None)
+        conn.roundtrip()
+
+    def start(self) -> Wayland:
+        ipc = SwayIPC(str(next(Path(self.sway.dir).glob("sway-ipc.*.sock"))))
+        w = Wayland(None, options=WaylandOptions(ipc=ipc, socket_path=self.sway.socket))
+        self.addCleanup(w.close)
+        return w
+
+    def press(self):
+        self.keyboard.chord([resolve_key(k) for k in ("Control", "Alt", "Escape")])
+        time.sleep(0.3)
+
+    def assertStopsAndGivesBack(self, w):
+        self.press()
+        self.assertEqual(w.interrupted(), "stop")
+        self.assertFalse(self.ran.exists(), "The proof or the stop ran the person's command")
+        w.close()
+        self.press()
+        self.assertTrue(self.ran.exists(), "The person's shortcut is gone after the session")
+
+    def test_wins_over_a_binding_of_the_person(self):
+        self.sway.msg(f"bindsym {self.KEYS} exec touch {self.ran}")
+        self.assertStopsAndGivesBack(self.start())
+
+    def test_works_in_another_mode(self):
+        self.sway.msg(f'mode "resize" bindsym {self.KEYS} exec touch {self.ran}')
+        w = self.start()
+        self.sway.msg('mode "resize"')
+        time.sleep(1.1)
+        self.assertNotEqual(w.interrupted(), "stop")
+        self.assertStopsAndGivesBack(w)
+
+    def test_wins_over_a_binding_for_one_keyboard(self):
+        name = next(i["identifier"] for i in json.loads(self.sway.msg("-t", "get_inputs")) if i["type"] == "keyboard")
+        self.sway.msg(f'bindsym --input-device="{name}" {self.KEYS} exec touch {self.ran}')
+        w = self.start()
+        self.press()
+        self.assertEqual(w.interrupted(), "stop")
+        self.assertFalse(self.ran.exists())
 
 
 class PointerTests(WaylandCase):

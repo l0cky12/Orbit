@@ -6,7 +6,7 @@ import { useView } from "../../ui/session";
 
 /** Says why this model answers, and asks for the plan when the provider does not tell it and it matters. */
 export function Picked({ provider, overview }: { provider: string; overview: Overview }) {
-  const { picksModel, fitsPlan, plans } = useView(({ prefs }) => prefs);
+  const { picksModel, fitsPlan, plans, setUp } = useView(({ prefs }) => prefs);
   if (!picksModel || !fitsPlan) return null;
   const name = overview.cli.find((each) => each.provider === provider)?.name ?? brandOf(provider)?.name ?? "This server";
   if (asksForPlan(provider, overview, plans)) {
@@ -20,5 +20,5 @@ export function Picked({ provider, overview }: { provider: string; overview: Ove
       </div>
     );
   }
-  return <p className="onboarding-why">{whyPicked(provider, name, overview, plans)} You can change it here at any time.</p>;
+  return <p className="onboarding-why">{whyPicked(provider, name, overview, plans, setUp?.provider === provider ? setUp.model : undefined)} You can change it here at any time.</p>;
 }

@@ -36,7 +36,7 @@ fn local_run(sign_in_url: &str) -> Value {
 async fn each_step_of_local_ai_reaches_its_endpoint() {
     let view = json!({
         "memory": 32_000_000_000_u64, "gpu": { "name": "GeForce", "memory": 12_000_000_000_u64 }, "server": "running", "plan": null,
-        "model": "gemma4:12b", "isSlow": false, "download": 9_800_000_000_u64, "hasRoom": true, "run": local_run("https://ollama.com/connect"),
+        "model": "gemma4:12b", "ready": null, "isSlow": false, "download": 9_800_000_000_u64, "hasRoom": true, "run": local_run("https://ollama.com/connect"),
     });
     let shown = view.clone();
     let daemon = Daemon::answering(move |line| match line {

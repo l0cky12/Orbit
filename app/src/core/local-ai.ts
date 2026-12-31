@@ -7,6 +7,7 @@ export interface LocalAi {
   readonly server: "running" | "stopped" | "missing";
   readonly plan: string | null;
   readonly model: string | null;
+  readonly ready: string | null;
   readonly isSlow: boolean;
   readonly download: number | null;
   readonly hasRoom: boolean;
@@ -79,6 +80,3 @@ export function createLocalAi(service: LocalAiService, troubleOf: (error: unknow
 }
 
 export const gigabytes = (bytes: number) => `${(bytes / 1e9).toFixed(bytes < 1e10 ? 1 : 0)} GB`;
-
-/** "skydocked/qwen3.5:4b-32k" is the copy of qwen3.5:4b that has room for a Bot. */
-export const localName = (model: string) => model.replace(/^skydocked\/(.+)-\d+k$/, "$1");

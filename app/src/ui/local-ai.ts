@@ -5,13 +5,13 @@ import { aimAt, answerWith, providers } from "./models";
 import { view } from "./session";
 
 const SAMPLE: LocalAi = {
-  memory: 32e9, gpu: { name: "Sample graphics card", memory: 12e9 }, server: "missing", plan: null, model: "gemma4:12b", isSlow: false, download: 9.8e9, hasRoom: true, run: null,
+  memory: 32e9, gpu: { name: "Sample graphics card", memory: 12e9 }, server: "missing", plan: null, model: "gemma4:12b", ready: null, isSlow: false, download: 9.8e9, hasRoom: true, run: null,
 };
 
 /** The browser preview goes through the steps of a setup and downloads nothing. */
 function createSample(): LocalAiService {
   const steps: Partial<LocalAiRun>[] = [
-    { step: "install", received: 1.2e9 }, { step: "start" }, { step: "download", received: 4e9, total: 8e9 }, { step: "try" }, { state: "completed", result: "skydocked/gemma4:12b-32k" },
+    { step: "install", received: 1.2e9 }, { step: "start" }, { step: "download", received: 4e9, total: 8e9 }, { step: "try" }, { state: "completed", result: "gemma4:12b" },
   ];
   let view = SAMPLE;
   let next = 0;

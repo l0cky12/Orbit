@@ -4,7 +4,7 @@ import { workerLine, type Source } from '../rooms/source';
 import { field, oneLine, visible } from '../lib/calls';
 import { describePageTool, endedPageCall, type PageCall } from '../pages/calls';
 import { cardIn, plainQuestions } from '../question-card/card';
-import { addEvents, emptyTranscript } from '../state/transcript';
+import { addEvents, emptyTranscript, limitText } from '../state/transcript';
 import type { Item, ItemOf } from './items';
 
 const GAP_MS = 30 * 60_000;
@@ -96,6 +96,9 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
         }
         break;
       }
+      case 'limit_reached':
+        add({ id: `limit${event.seq}`, kind: 'note', label: limitText(event) });
+        break;
       case 'chat_cancel':
         pending.delete(event.turnId);
         add({ id: `end${event.seq}`, kind: 'note', label: 'Stopped' });

@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
@@ -34,6 +34,8 @@ export type LocalAiView = {
   plan: string | null;
   /** The first model that Skydocked would try. Null when none fits. */
   model: string | null;
+  /** The model that a setup ended with, while Ollama still has it. */
+  ready: string | null;
   isSlow: boolean;
   /** Bytes. Null when a part of it is not known. */
   download: number | null;
@@ -45,7 +47,9 @@ export type LocalAiRefusal = 'running' | 'elsewhere';
 const SIGN_IN_MS = 15 * 60_000;
 const TRIAL_MS = 5 * 60_000;
 const ASK_AGAIN_MS = 2_000;
-const MARK = 'ollama-starts-with-skydocked';
+const FILE = 'local-ai.json';
+/** `starts` says that Ollama did not run by itself, so agentd starts it. `model` is the one that passed its trial. */
+const Saved = z.object({ starts: z.boolean().default(false), model: z.string().nullable().default(null) });
 
 type Parts = { ollama: Ollama; program: Pick<OllamaProgram, 'path' | 'install' | 'start' | 'close'>; computer: () => Promise<Computer>; sizeOf: typeof downloadSize; trialMs: number };
 
@@ -54,6 +58,7 @@ export class LocalAi {
   readonly #isHere: boolean;
   readonly #changed: () => void;
   readonly #parts: Parts;
+  #saved: z.infer<typeof Saved>;
   #run: LocalAiRun | null = null;
   #controller: AbortController | null = null;
   #done: Promise<void> = Promise.resolve();
@@ -61,6 +66,7 @@ export class LocalAi {
   constructor(home: string, baseURL: string, find: (name: string) => string | null, changed: () => void, parts: Partial<Parts> = {}) {
     this.#home = home;
     this.#changed = changed;
+    this.#saved = this.#read();
     try {
       loopbackUrl(baseURL);
       this.#isHere = true;
@@ -70,10 +76,27 @@ export class LocalAi {
     this.#parts = { ollama: new Ollama(baseURL), program: new OllamaProgram(home, find), computer: () => thisComputer(home), sizeOf: downloadSize, trialMs: TRIAL_MS, ...parts };
   }
 
+  get model(): string | null {
+    return this.#saved.model;
+  }
+
+  #read(): z.infer<typeof Saved> {
+    try {
+      return Saved.parse(JSON.parse(readFileSync(join(this.#home, FILE), 'utf8')));
+    } catch {
+      return Saved.parse({});
+    }
+  }
+
+  #save(change: Partial<z.infer<typeof Saved>>): void {
+    this.#saved = { ...this.#saved, ...change };
+    writeFileSync(join(this.#home, FILE), JSON.stringify(this.#saved), { mode: 0o600 });
+  }
+
   /** After a restart, the Ollama that Skydocked set up has to run again before a Bot can answer. */
   async resume(): Promise<void> {
     const { ollama, program } = this.#parts;
-    if (!this.#isHere || !existsSync(join(this.#home, MARK)) || !program.path() || (await ollama.version())) return;
+    if (!this.#isHere || !this.#saved.starts || !program.path() || (await ollama.version())) return;
     await program.start(ollama.origin, () => ollama.version(), new AbortController().signal);
   }
 
@@ -92,7 +115,7 @@ export class LocalAi {
       memory: computer.memory, gpu: gpu && { name: gpu.name, memory: gpu.memory },
       server: version ? 'running' : isMissing ? 'missing' : 'stopped',
       plan: account?.signedIn ? account.plan : null,
-      model, isSlow, download, hasRoom: hasRoom((ofModel ?? 0) + (ofProgram ?? 0) * UNPACKED, computer),
+      model, ready: this.model !== null && have.includes(this.model) ? this.model : null, isSlow, download, hasRoom: hasRoom((ofModel ?? 0) + (ofProgram ?? 0) * UNPACKED, computer),
       run: this.#run,
     };
   }
@@ -144,7 +167,7 @@ export class LocalAi {
       }
       run.step = 'start';
       await program.start(ollama.origin, () => ollama.version(), signal);
-      writeFileSync(join(this.#home, MARK), '');
+      this.#save({ starts: true });
     }
     const recommendations = await ollama.recommendations();
     if (cloud) {
@@ -157,6 +180,7 @@ export class LocalAi {
       run.step = 'try';
       if (!(await this.#try(model, signal))?.calledTool) throw new Error(`${model} did not answer a test message as a Bot has to. Try again later.`);
       run.result = model;
+      this.#save({ model });
       return;
     }
     const { models } = localModels(recommendations, computer);
@@ -171,16 +195,15 @@ export class LocalAi {
       isShortOfRoom = false;
       Object.assign(run, { step: 'download', model, received: 0, total: null });
       if (!had) await ollama.pull(model, signal, onProgress);
-      const prepared = await ollama.prepare(model, signal);
       run.step = 'try';
-      const trial = await this.#try(prepared, signal);
+      const trial = await this.#try(model, signal);
       if (trial) run.waitSeconds = secondsToFirstWord(trial);
       if (trial && isGoodEnough(trial)) {
-        run.result = prepared;
+        run.result = model;
+        this.#save({ model });
         return;
       }
       // What did not work must not fill the disk. A model that the user already had stays.
-      await ollama.remove(prepared);
       if (!had) await ollama.remove(model);
     }
     if (isShortOfRoom) throw new Error('There is not enough free disk space for the model. Free some space, then try again.');

@@ -291,6 +291,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         set_up_local_ai,
         stream_speech,
         weekly_usage,
+        usage_limits,
+        change_usage_limits,
     ]
 }
 
@@ -628,6 +630,8 @@ async fn chat_follow_ups(
 
 client_commands! {
     weekly_usage(start: String, end: String) -> Answer<Value> => weekly_usage(&start, &end);
+    usage_limits() -> Answer<Value> => usage_limits();
+    change_usage_limits(change: Value) -> Answer<Value> => change_usage_limits(change);
     provider_account(provider: String, action: Value) -> Answer<AccountAnswer> => provider_account(&provider, action);
     provider_overview(configured_only: bool) -> Answer<Overview> => providers(configured_only);
     save_provider_key(provider: String, value: String) -> Answer<ApiProvider> => save_key(&provider, &value);

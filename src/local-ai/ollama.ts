@@ -2,7 +2,7 @@ import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { sendLocal } from '../voice/local-api.js';
-import { CONTEXT_TOKENS, FALLBACK, preparedName, type Recommendation, type Trial } from './choose.js';
+import { CONTEXT_TOKENS, FALLBACK, type Recommendation, type Trial } from './choose.js';
 
 const QUICK_MS = 5_000;
 const REGISTRY = 'https://registry.ollama.ai/v2/library';
@@ -98,13 +98,6 @@ export class Ollama {
     if (last.status !== 'success') throw new Error(`the download of ${model} stopped before the end`);
   }
 
-  /** Makes a copy with a longer context. It shares the file of the model, so it takes no space. */
-  async prepare(model: string, signal: AbortSignal): Promise<string> {
-    const name = preparedName(model);
-    await this.#read('/api/create', { model: name, from: model, parameters: { num_ctx: CONTEXT_TOKENS }, stream: false }, z.object({ status: z.literal('success') }), signal);
-    return name;
-  }
-
   async remove(model: string): Promise<void> {
     const { ok, status } = await this.#ask('/api/delete', { model }, AbortSignal.timeout(QUICK_MS), 'DELETE');
     if (!ok && status !== 404) throw new Error(`Ollama could not delete ${model}: status ${status}`);
@@ -112,7 +105,7 @@ export class Ollama {
 
   async try(model: string, signal: AbortSignal): Promise<Trial> {
     const messages = [{ role: 'system', content: `You help with reminders.\n${NOTES}` }, { role: 'user', content: 'Remind me to water the plants on 12 January 2027 at 18:30.' }];
-    const { message, ...spent } = await this.#read('/api/chat', { model, messages, tools: [REMINDER], stream: false }, Chat, signal);
+    const { message, ...spent } = await this.#read('/api/chat', { model, messages, tools: [REMINDER], stream: false, options: { num_ctx: CONTEXT_TOKENS } }, Chat, signal);
     const call = message.tool_calls[0]?.function;
     const perSecond = (count: number, nanoseconds: number) => (nanoseconds > 0 ? count / (nanoseconds / 1e9) : 0);
     return {

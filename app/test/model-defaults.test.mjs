@@ -47,9 +47,9 @@ test("a free ChatGPT plan that lists only the smallest model gets it", () => {
 test("a service that bills each use starts with a model that costs little", () => {
   const picks = Object.entries({
     anthropic: ["claude-opus-5-6", "claude-haiku-5-5"], openai: ["gpt-6.3-astra", "gpt-6.1-terra"], xai: ["grok-4.7"], gemini: ["gemini-4-carbon", "gemini-helium"],
-    openrouter: ["openai/gpt-6.3-astra", "anthropic/claude-haiku-5.5"], ollama: ["qwen3.5:4b", "skydocked/qwen3.5:4b-32k"],
+    openrouter: ["openai/gpt-6.3-astra", "anthropic/claude-haiku-5.5"],
   }).map(([provider, ids]) => pick({ configured: stock, cli: [], api: [apiOf(provider, ids)] })[1]);
-  assert.deepEqual(picks, ["claude-haiku-5-5", "gpt-6.1-terra", "grok-4.7", "gemini-helium", "anthropic/claude-haiku-5.5", "skydocked/qwen3.5:4b-32k"]);
+  assert.deepEqual(picks, ["claude-haiku-5-5", "gpt-6.1-terra", "grok-4.7", "gemini-helium", "anthropic/claude-haiku-5.5"]);
 });
 
 test("a server with unknown models starts with the first one, and says that nothing is known about it", () => {
@@ -76,11 +76,11 @@ test("without the new mark, the pick stays the first model as before", () => {
 });
 
 test("the provider that the user set up answers, and another one that is added later does not take over", () => {
-  const both = overviewOf([cliOf("claude-cli", { plan: "max" }), cliOf("codex-cli", { plan: "plus" })], [apiOf("ollama", ["skydocked/a:1b-32k", "skydocked/b:4b-32k"])]);
+  const both = overviewOf([cliOf("claude-cli", { plan: "max" }), cliOf("codex-cli", { plan: "plus" })], [apiOf("ollama", ["a:1b", "b:4b"])]);
   assert.equal(pick(both, { setUp: { provider: "codex-cli" } })[0], "codex-cli");
   assert.equal(pick(both, { setUp: { provider: "claude-cli" } })[0], "claude-cli");
-  assert.deepEqual(pick(both, { setUp: { provider: "ollama", model: "skydocked/b:4b-32k" } }).slice(0, 2), ["ollama", "skydocked/b:4b-32k"]);
-  assert.equal(pick(both, { setUp: { provider: "ollama", model: "deleted" } })[1], "skydocked/a:1b-32k");
+  assert.deepEqual(pick(both, { setUp: { provider: "ollama", model: "b:4b" } }).slice(0, 2), ["ollama", "b:4b"]);
+  assert.equal(pick(both, { setUp: { provider: "ollama", model: "deleted" } })[1], "a:1b");
   const signedOut = overviewOf([cliOf("claude-cli", { signedIn: false }), cliOf("codex-cli", { plan: "plus" })]);
   assert.equal(pick(signedOut, { setUp: { provider: "claude-cli" } })[0], "codex-cli");
 });

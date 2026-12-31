@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { gigabytes, localName, type LocalAi as View, type LocalAiRun } from "../../core/local-ai";
+import { gigabytes, type LocalAi as View, type LocalAiRun } from "../../core/local-ai";
 import { troubleOf } from "../../native/bridge";
 import { localAi, setUpLocalAi, useLocalAi } from "../../ui/local-ai";
 import { toast } from "../../ui/overlay-state";
@@ -22,7 +22,7 @@ function stepOf({ step, model, received, total }: LocalAiRun): string {
     case "install": return `Downloading Ollama.${amount}`;
     case "start": return "Starting Ollama.";
     case "sign_in": return "Open the sign-in page of Ollama and connect this computer.";
-    case "download": return `Downloading ${model ? localName(model) : "the model"}.${amount}`;
+    case "download": return `Downloading ${model ?? "the model"}.${amount}`;
     case "try": return "Trying the model with a small task. This can take a few minutes.";
   }
 }
@@ -60,8 +60,8 @@ function Offer({ view, onStart, onClose }: { view: View; onStart: (cloud: boolea
         <>
           <p>
             {isSlow
-              ? `This computer has no graphics card that a model can use. ${localName(model)} may take minutes for each answer. Skydocked tries it and tells you.`
-              : `${localName(model)} fits ${gpu?.name ?? "this computer"}. It runs here, so it needs no plan and nobody bills you.`}
+              ? `This computer has no graphics card that a model can use. ${model} may take minutes for each answer. Skydocked tries it and tells you.`
+              : `${model} fits ${gpu?.name ?? "this computer"}. It runs here, so it needs no plan and nobody bills you.`}
           </p>
           {download !== 0 && <p>{hasRoom ? `Skydocked downloads ${size}.` : `This needs a download of ${size}, and there is not enough free disk space.`}</p>}
         </>
@@ -76,7 +76,7 @@ function Offer({ view, onStart, onClose }: { view: View; onStart: (cloud: boolea
   );
 }
 
-export function LocalAi({ isReady, inUse, onUse }: { isReady: boolean; inUse: boolean; onUse: () => void }) {
+export function LocalAi({ isReady, inUse, onUse }: { isReady: boolean; inUse: boolean; onUse: (model: string | null) => void }) {
   const { view, trouble } = useLocalAi();
   const [isOpen, setOpen] = useState(false);
   const isPending = view?.run?.state === "pending";
@@ -97,7 +97,7 @@ export function LocalAi({ isReady, inUse, onUse }: { isReady: boolean; inUse: bo
   const [tone, status] = chipOf(view, isReady, inUse);
   const ending = view.run && endOf(view.run);
   const action = isPending ? <button className="pill is-quiet" aria-label="Cancel: Ollama" onClick={() => request(localAi.cancel())}>Cancel</button>
-    : isReady ? !inUse && <button className="pill is-quiet" data-use="ollama" aria-label="Use Ollama" onClick={onUse}>Use</button>
+    : isReady ? !inUse && <button className="pill is-quiet" data-use="ollama" aria-label="Use Ollama" onClick={() => onUse(view.ready)}>Use</button>
     : <button className="pill is-quiet" aria-expanded={isOpen} aria-label="Set up: Ollama" onClick={() => setOpen(!isOpen)}>{ending ? "Try again" : "Set up"}</button>;
   return (
     <ProviderRow provider="ollama" name="Ollama" note={<small>Runs on this computer, without a plan</small>} tone={tone} status={status} action={action}>

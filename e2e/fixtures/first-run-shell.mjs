@@ -51,7 +51,7 @@ export function firstRunShell(first) {
     ...(state.namedAccount && { accounts: [account("primary", "Main", false), account("work", state.namedAccount, true)] }),
     configured: { provider: state.configured, model: state.configured === "openai" ? "gpt-sample" : "claude-opus-5-6", effort: null, isStock: state.configured === "anthropic" },
     cli: [cli("claude"), cli("codex"), absent("grok-cli", "Grok"), absent("opencode-cli", "OpenCode")],
-    api: [api("openai", "OPENAI_API_KEY", Boolean(state.key)), api("anthropic", "ANTHROPIC_API_KEY", false), { provider: "ollama", key: null, problem: null, models: state.localReady ? [{ id: "skydocked/gemma4:12b-32k", name: "gemma4:12b for Bots", efforts: [], defaultEffort: null }] : [], modelsProblem: null }, api("gemini", "GEMINI_API_KEY", false)],
+    api: [api("openai", "OPENAI_API_KEY", Boolean(state.key)), api("anthropic", "ANTHROPIC_API_KEY", false), { provider: "ollama", key: null, problem: null, models: state.localReady ? [{ id: "gemma4:12b", name: "gemma4:12b", efforts: [], defaultEffort: null }] : [], modelsProblem: null }, api("gemini", "GEMINI_API_KEY", false)],
   });
   const localRun = (change) => ({ state: "pending", step: "install", model: null, received: 0, total: null, signInUrl: null, error: null, result: null, waitSeconds: null, ...change });
   const LOCAL_STEPS = [
@@ -59,7 +59,7 @@ export function firstRunShell(first) {
   ];
   const localView = () => ({
     memory: 32e9, gpu: state.localAi === "slow" ? null : { name: "GeForce RTX 4070", memory: 12e9 }, server: state.localReady ? "running" : "missing", plan: null,
-    model: state.localAi === "slow" ? "qwen3.5:4b" : "gemma4:12b", isSlow: state.localAi === "slow", download: 9.8e9, hasRoom: state.localAi !== "full", run: state.localRun,
+    model: state.localAi === "slow" ? "qwen3.5:4b" : "gemma4:12b", ready: state.localReady ? "gemma4:12b" : null, isSlow: state.localAi === "slow", download: 9.8e9, hasRoom: state.localAi !== "full", run: state.localRun,
   });
   const SANDBOX_LOG = { missing: "spawn bwrap ENOENT", blocked: "bwrap: setting up uid map: Permission denied", other: "the test command ended with {\"kind\":\"timed_out\"}" };
   const report = () => ({
@@ -127,7 +127,7 @@ export function firstRunShell(first) {
         const step = LOCAL_STEPS[state.polls];
         if (step) set({ polls: state.polls + 1, localRun: localRun(step) });
         else if (state.localAi === "slow") set({ localRun: localRun({ state: "too_slow", step: "try", waitSeconds: 700 }) });
-        else set({ localReady: true, localRun: localRun({ state: "completed", step: "try", result: "skydocked/gemma4:12b-32k" }) });
+        else set({ localReady: true, localRun: localRun({ state: "completed", step: "try", result: "gemma4:12b" }) });
       }
       return localView();
     },

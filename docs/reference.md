@@ -489,6 +489,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/permissions` | | Returns permissions and cloud route status. `botBlocks` maps Bot IDs to blocked connector names. The read-only `inheritedReviewer` shows the configured model when `reviewer` is omitted. |
 | `PUT /v1/permissions` | Send only `{"botId":"bot-pip","blocked":{"notes":true}}` to change app blocks. Use `false` to remove a block. | Changes only the named connections for that Bot. All accounts on a connection share the block. |
 | `PUT /v1/permissions` | For general settings, send the full GET result. This leaves `botBlocks` unchanged. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. Without either, the chat model reviews, and Sonnet of the same account reviews for a Bot on Claude Haiku. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
+| `GET /v1/usage-limits` | | `{since, limits, model, models, problem}`. Each limit has its `kind` (`bot` or `routine`), `id`, weekly `tokens` and the tokens `used` since Monday. `models` lists the Ollama models on this computer that can take over. See [Weekly limits](#weekly-limits). |
+| `PUT /v1/usage-limits` | `{kind, id, tokens}`, or `{model}`. Use `null` to remove a limit, or to stop at a limit instead of going on. | The same view after the change |
 | `PUT /v1/tools/:name/rule` | Only `{"rule":"deny"}` is accepted. | Older allow and ask requests return HTTP 400. |
 | `DELETE /v1/tools/:name/rule` | | Clears the saved tool block. |
 | `GET /v1/approvals/history?format=json` | Use `format=csv` for a spreadsheet. | Returns decisions by people and rules. |
@@ -548,7 +550,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/providers/:provider/install` | | The installation, or `null` if none has started |
 | `POST /v1/providers/:provider/install` | | 202 and the installation |
 | `POST /v1/providers/:provider/install/cancel` | | The installation |
-| `GET /v1/local-ai` | | What Ollama can do on this computer: `memory`, `gpu`, `server`, `plan`, the `model` to try first, `isSlow`, the size of the `download`, `hasRoom`, and the last `run` |
+| `GET /v1/local-ai` | | What Ollama can do on this computer: `memory`, `gpu`, `server`, `plan`, the `model` to try first, the one that is `ready`, `isSlow`, the size of the `download`, `hasRoom`, and the last `run` |
 | `POST /v1/local-ai/setup` | `{cloud?}` | 202 and the run. It installs and starts Ollama when needed, then downloads and tries a model. With `cloud`, it signs in to Ollama and uses a model of the plan. 409 while a run is on, or when Ollama is on another computer |
 | `POST /v1/local-ai/cancel` | | The run |
 | `GET /v1/speech-providers` | | `{providers}`. Each entry has `id`, `name`, `model`, and `key`, which says where the key comes from and never contains it. |
@@ -885,6 +887,20 @@ The daemon sends a ping every 10 seconds, and ends a call that leaves two of the
 | 1003 | A message was not binary, or held half a sample |
 | 4000 | The session has a newer call |
 
+### Weekly limits
+
+A limit is a number of tokens that a Bot or a routine can use on hosted models from Monday at midnight, local time. It counts what **Settings > Usage** shows, estimates included. A Bot's limit includes its routines, background workers and seats in rooms. Calls to a model that Ollama runs on this computer are free and never count. An Ollama at another address counts. After you change that address, the calls of the week are counted by the new one.
+
+The daemon checks the limit before each model call and each approval review. A call that is already running finishes, so parallel chats can each go over by one call. When the limit is used up, the daemon records `limit_reached`, and the Ollama model that you chose runs the rest of the turn. Without a model, or when Ollama cannot take over, the turn fails with the reason. It never goes back to the hosted model.
+
+- The model must run on this computer. The daemon refuses Ollama cloud models and a server at another address.
+- The local model gets the full prompt. The daemon asks Ollama for a context of 16,384, 32,768 or 65,536 tokens, up to what the model supports, and forbids it to cut the prompt. A chat that adds more than 16,000 tokens to the instructions and tools is summarized first at the start of a turn, and so is one that Ollama refuses as too long.
+- In a chat that used several provider accounts, the local model sees only what the account that it replaces could see.
+- After a limit, no hosted model and no stand-in approves an action. It waits for you, unless the reviewer that you chose in **Permissions** also runs on this computer. Your rules and **Run everything** still apply.
+- A new prompt can take minutes on a computer without a graphics card.
+
+Limits do not cover screen questions, computer use, dictation cleanup, meeting notes, Bots on a cloud computer, or Skydocked Home.
+
 ### Events
 
 Each SSE message has the event's `seq` as its `id`, its kind as its `event`, and the whole event as its `data`.
@@ -904,5 +920,6 @@ The daemon sends a comment every 15 seconds to keep the connection open.
 | `approval_decided` | You approve or deny the call, or the daemon records an automatic approval. |
 | `tool_started` | The tool is about to run. |
 | `tool_result` | The tool ends. The status is `ok`, `error`, `denied`, or `interrupted`. |
+| `limit_reached` | A Bot or a routine used up its weekly limit. It names the limit, the local model that runs the rest of the turn, and the provider and account that it replaces. |
 | `request_rejected` | The model API rejects a request, for example because the conversation is too long. The next turn starts with a summary. |
 | `turn_ended` | The turn ends. The status is `completed` or `failed`. |
