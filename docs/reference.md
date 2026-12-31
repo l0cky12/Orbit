@@ -577,7 +577,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/dictionary` | | `{words}` |
 | `POST /v1/dictionary` | `{words}`, up to 500 of 60 characters each | 201 and `{words}`, the whole list. A word that differs only in case, spaces, or punctuation replaces the saved spelling. |
 | `DELETE /v1/dictionary/:word` | | `{removed}` |
-| `POST /v1/voice/preflight` | `{voiceCall, selection?}` | `{ok: true}` when the provider resolves. `standard` checks configuration. `offline` also requires a text reply from the installed Ollama model on this computer. |
+| `POST /v1/voice/preflight` | `{voiceCall, selection?}` | `{ok: true}` when the provider resolves. `standard` checks configuration, and starts the Claude Code process that gives the first answer. `offline` also requires a text reply from the installed Ollama model on this computer. |
 | `POST /v1/voice/cleanup/prepare` | `{instructions?, selection?}` | `{ok}`. Starts Claude Code for the next cleanup with the same choices. It sends nothing to a model. Other providers do nothing. |
 | `POST /v1/voice/cleanup` | `{transcript, draft?, words?, cue?, instructions?, selection?, voiceCall?}` | `{text}`. `selection` names the model. Without it, the default model answers. Nothing is stored. |
 | `POST /v1/voice/speech` | `{provider, voice?, text}`. `provider` is `xai`, `gemini`, `elevenlabs` or `deepgram`, `voice` is the id that the provider gives the voice, and `text` has up to 2,000 characters. With `?stream=1` the sound arrives while the service makes it, except from Gemini. | The sound, as 24 kHz mono samples of 16 bits, little-endian |

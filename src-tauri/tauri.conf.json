@@ -37,6 +37,7 @@
       "deb"
     ],
     "category": "Utility",
+    "resources": { "src/voice/call/silero/LICENSE": "licenses/silero-vad" },
     "linux": {
       "deb": {
         "recommends": ["ffmpeg"],

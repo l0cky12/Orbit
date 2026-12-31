@@ -73,6 +73,69 @@ it('reads only complete lines while the stub CLI writes its journal', ({ expect 
   expect(stubs.recorded('codex')).toEqual([{ prompt: 'first' }, { prompt: 'second' }]);
 });
 
+describe('Claude Code in a call', () => {
+  const choice = { model: 'claude-opus-5-6', effort: 'low' } as const;
+  const spoken: ModelRequest = { ...request, system: 'Be brief.', spoken: true };
+  const setUp = (reply: Reply) => {
+    const stubs = installStubs(makeHome(), { claude: { replies: [reply] } });
+    const runner = new CliRunner(makeHome().path, [stubs.directory]);
+    onTestFinished(() => runner.close());
+    const models = vi.fn(claudeCli.models);
+    /** Every turn of a call gets a new provider. */
+    const answer = (asked = spoken, onText?: (text: string) => void, signal = AbortSignal.timeout(20_000)) =>
+      new CliProvider({ ...claudeCli, models }, runner, choice).complete(asked, signal, onText && { onText });
+    return { stubs, runner, models, answer };
+  };
+
+  it('gives the text while Claude Code still writes the answer', async ({ expect }) => {
+    const { answer } = setUp({ answer: { text: 'Say "hi" to Zoë 🐕.\nThen leave.', tool_calls: [] }, stalls: true });
+    let heard = '';
+    const stop = new AbortController();
+    const reply = answer(spoken, (text) => { heard += text; }, stop.signal);
+    const stopped = expect(reply).rejects.toThrow();
+    await until('the whole text', () => Promise.resolve(heard === 'Say "hi" to Zoë 🐕.\nThen leave.'));
+    stop.abort();
+    await stopped;
+  });
+
+  it('has the next process waiting before the caller speaks again, and asks for the models only once', async ({ expect }) => {
+    const { stubs, models, answer } = setUp(says('Bring water.'));
+    expect(await answer()).toMatchObject({ content: [{ type: 'text', text: 'Bring water.' }], stopReason: 'end_turn' });
+    await until('the next process to start', () => Promise.resolve(stubs.started('claude') === 2));
+    expect(stubs.recorded('claude')).toHaveLength(1);
+    await answer({ ...spoken, messages: [{ role: 'user', content: [{ type: 'text', text: 'And for the dog?' }] }] });
+    const [first, second] = stubs.recorded('claude');
+    expect(first!.prompt).not.toContain('dog');
+    expect(second!.prompt).toContain('And for the dog?');
+    expect([first, second].map((call) => effortOf(call!))).toEqual(['low', 'low']);
+    expect(models).toHaveBeenCalledTimes(1);
+  });
+
+  it('never answers with a process that has other instructions, and still returns tool calls', async ({ expect }) => {
+    const { stubs, answer } = setUp({ answer: { text: 'Let me look.', tool_calls: [{ name: 'read_file', input: '{"path":"notes"}' }] } });
+    await answer();
+    await until('the next process to start', () => Promise.resolve(stubs.started('claude') === 2));
+    const reply = await answer({ ...spoken, system: 'Speak French.' });
+    expect(stubs.recorded('claude').find(({ prompt, instructions }) => prompt !== '' && instructions.includes('Speak French.'))).toBeDefined();
+    expect(reply).toMatchObject({ stopReason: 'tool_use', content: [{ text: 'Let me look.' }, { type: 'tool_use', name: 'read_file', input: { path: 'notes' } }] });
+  });
+
+  it('speaks no text of a second try, and none that comes after the tools', ({ expect }) => {
+    const read = (blocks: string[]) => {
+      let heard = '';
+      const line = claudeCli.liveText!(true, (text) => { heard += text; });
+      for (const block of blocks) {
+        line(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_start', content_block: { type: 'tool_use' } } }));
+        for (const partial_json of block) line(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { partial_json } } }));
+      }
+      return heard;
+    };
+    expect(read(['{"text":"One.","tool_calls":[]}', '{"text":"Two.","tool_calls":[]}'])).toBe('One.');
+    expect(read(['{"tool_calls":[{"name":"a","input":"{\\"text\\":\\"no\\"}"}],"text":"Late."}'])).toBe('');
+    expect(read(['{"text":"\\ud83d\\udc15 \\u00e9","tool_calls":[]}'])).toBe('🐕 é');
+  });
+});
+
 describe('Claude Code dictation', () => {
   const selection = { provider: 'claude-cli', model: 'claude-opus-5-6', effort: 'low' } as const;
   const spoken = { transcript: 'meet on monday scratch that tuesday', cue: 'scratch that', words: ['Ada'], draft: 'Hi Ada,' };

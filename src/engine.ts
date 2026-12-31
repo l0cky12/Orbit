@@ -607,7 +607,7 @@ export class Engine {
           const listener = origin.kind === 'call' ? { onText: (text: string) => this.#calls?.onText(sessionId, turnId, text) } : draft;
           try {
             const reply = await this.#attachments.complete(provider, {
-              ...conversation, system, tools, allowTools: !offline && !aside,
+              ...conversation, system, tools, allowTools: !offline && !aside, ...(voiceCall === 'standard' && { spoken: true as const }),
             }, signal, listener);
             if (aside && reply.content.some(isToolUse)) throw new Error('A question on the side cannot run tools. Ask again when the current action finishes.');
             return await this.#recordReply(sessionId, events, turn, reply, providerId, signal, account);

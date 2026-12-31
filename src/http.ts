@@ -973,6 +973,8 @@ function routes({ tasks, placeOf, home, privateHomeCli, cloud, engine, providers
             throw new HttpError(502, `The offline call model is unavailable. ${errorMessage(error)}`);
           }
         }
+        // The call does not wait for this. A turn finds out by itself what is wrong.
+        else void provider.prepareCall?.().catch(() => {});
         return ok({ ok: true });
       },
     ],

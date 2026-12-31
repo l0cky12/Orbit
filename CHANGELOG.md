@@ -166,6 +166,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - A routine with an interval of zero is refused in the app ([#30])
 - `agentd` writes a backup of its database before an upgrade changes it, and a failed upgrade leaves the database as it was ([#76])
 - `agentd` leaves the database of a newer version as it is when it refuses it ([#76])
+- A call no longer takes a knock, a click, typing or a mouse put down for your voice, so the Bot goes on thinking
+- Calls with a Claude subscription answer sooner: Claude Code is ready before you speak, and the Bot starts to talk while the rest is still being written
 - An update no longer cuts off a Bot that starts to work, a call or a meeting after you choose **Restart to update**
 - A lost connection during the download of an update no longer stops all later updates until you restart Skydocked
 

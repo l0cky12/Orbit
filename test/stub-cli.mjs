@@ -29,6 +29,12 @@ function finishTurn(reply, prompt, instructionsFile) {
   if (next.crash) return process.kill(process.pid, process.platform === 'win32' ? 'SIGKILL' : 'SIGSEGV');
   if (next.stderr) process.stderr.write(next.stderr);
   if (next.noise) process.stderr.write(next.noise);
+  // Claude Code gives a structured answer in pieces of the JSON that it writes.
+  if (args.includes('--include-partial-messages') && next.answer) {
+    print({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', name: 'StructuredOutput' } } });
+    for (const part of JSON.stringify(next.answer).match(/[^]{1,5}/g)) print({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: part } } });
+  }
+  if (next.stalls) return stay();
   if (program === 'claude') print({ type: 'result', is_error: Boolean(next.error), result: next.error ?? next.answer?.text ?? '', structured_output: args.includes('--json-schema') ? next.answer : undefined, stop_reason: next.refused ? 'refusal' : 'end_turn', usage: { output_tokens: 7 }, modelUsage: { [flag('--model') === 'sonnet' ? 'claude-sonnet-5-5' : 'claude-stub-1']: {} } });
   else if (program === 'grok') {
     if (next.ownTool) process.stderr.write(`Warning: "${next.ownTool}" names no tool\n`);
