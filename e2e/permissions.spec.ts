@@ -94,13 +94,13 @@ test.describe("Permissions settings", () => {
     await expect(page.locator("#composer-input")).toBeVisible();
     await openPermissions(page);
     await page.locator('.settings-nav [data-page="account"]').click();
-    await page.getByRole("button", { name: "Inspect Orbit Permissions Test CA" }).click();
-    await expect(page.getByText("Orbit Permissions Test CA", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Inspect Skydocked Permissions Test CA" }).click();
+    await expect(page.getByText("Skydocked Permissions Test CA", { exact: true })).toBeVisible();
     await expect(page.getByText("Expires", { exact: false })).toBeVisible();
     await expect(page.locator(".permission-pem")).toContainText("BEGIN CERTIFICATE");
     await screenshot(page, info, "trusted-ca");
-    await page.getByRole("button", { name: "Remove Orbit Permissions Test CA" }).click();
-    await expect(page.getByText("Orbit Permissions Test CA", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Remove Skydocked Permissions Test CA" }).click();
+    await expect(page.getByText("Skydocked Permissions Test CA", { exact: true })).toHaveCount(0);
   });
 
   test("shows Tailscale only after a Marketplace account connects", async ({ page }) => {

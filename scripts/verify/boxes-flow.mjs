@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { launch } from '../../tools/visual/browser.mjs';
 import { daemonFlow, readyHelper, root, servePage, until } from './harness.mjs';
 
-const realHost = process.env.ORBIT_BOX_TEST_HOST;
+const realHost = process.env.SKYDOCKED_BOX_TEST_HOST;
 const box = `verify-${randomUUID().slice(0, 8)}`;
 
 async function startMockEngine() {
@@ -68,7 +68,7 @@ async function useTab(tab, { agent, step, folder, address, openDesktop }) {
   };
 
   await step('Settings shows this PC, and leads to other hosts and to BYO Cloud', async () => {
-    await tab.evaluate('Orbit.openSettings("boxes")');
+    await tab.evaluate('Skydocked.openSettings("boxes")');
     for (const place of ['[data-host="this-pc"]', '[data-action="add-host"]', '[data-action="byo-cloud"]']) await shows(place);
     await becomes('!document.querySelector(\'[data-action="scan"]\').disabled');
     await shoot('1-no-hosts');

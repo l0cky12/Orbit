@@ -36,7 +36,7 @@ async function useTab(tab, { agent, step, folder }) {
   const boxIs = (cloud, state) => shows(inCloud(cloud, `[data-box="skydocked"] [data-state="${state}"]`));
 
   await step('Settings shows both clouds with their price, and no token yet', async () => {
-    await tab.evaluate('Orbit.openSettings("boxes", "BYO Cloud")');
+    await tab.evaluate('Skydocked.openSettings("boxes", "BYO Cloud")');
     for (const cloud of ['fly', 'hetzner']) await says(`[data-cloud="${cloud}"]`, 'Not connected');
     await shoot('1-not-connected');
   });

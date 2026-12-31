@@ -10,9 +10,9 @@ import { DockerHostProvider, IMAGE } from '../src/boxes/docker-provider.js';
 import { ApiClient } from '../src/client.js';
 import { becomes, boxProviderContract, newBoxName } from './box-contract.js';
 
-const host = parseHostAddress(process.env.ORBIT_BOX_TEST_HOST ?? '');
+const host = parseHostAddress(process.env.SKYDOCKED_BOX_TEST_HOST ?? '');
 
-/** Needs a real Docker host with the box image: `ORBIT_BOX_TEST_HOST=unix:///var/run/docker.sock npx vitest run test/boxes-live.test.ts` */
+/** Needs a real Docker host with the box image: `SKYDOCKED_BOX_TEST_HOST=unix:///var/run/docker.sock npx vitest run test/boxes-live.test.ts` */
 describe.skipIf(host === null)('a real Docker host', () => {
   let folder: string;
   beforeAll(() => {
@@ -20,11 +20,11 @@ describe.skipIf(host === null)('a real Docker host', () => {
     return () => rm(folder, { recursive: true, force: true });
   });
   const connect = () => {
-    if (!host) throw new Error('set ORBIT_BOX_TEST_HOST');
+    if (!host) throw new Error('set SKYDOCKED_BOX_TEST_HOST');
     return new DockerHostProvider(new DockerHost(host, folder));
   };
 
-  const docker = (...command: string[]) => execFileSync('docker', ['--host', process.env.ORBIT_BOX_TEST_HOST ?? '', ...command], { encoding: 'utf8' }).trim();
+  const docker = (...command: string[]) => execFileSync('docker', ['--host', process.env.SKYDOCKED_BOX_TEST_HOST ?? '', ...command], { encoding: 'utf8' }).trim();
 
   it('deletes the container that it made to read the covers, but not the one that another computer uses', async () => {
     const name = newBoxName();

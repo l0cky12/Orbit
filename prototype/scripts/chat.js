@@ -1,5 +1,5 @@
 (function () {
-  const { icon, avatar, escape, state } = Orbit;
+  const { icon, avatar, escape, state } = Skydocked;
   const $ = (id) => document.getElementById(id);
   let shownBot = null;
   let pinnedToEnd = true;
@@ -38,28 +38,28 @@
     <button type="button" class="composer-button is-end" data-action="voice-end" aria-label="End voice chat">${icon("close", 15)}</button>`;
 
   function openQuestion() {
-    return Orbit.messages().findLast((m) => m.kind === "question" && m.state === "open");
+    return Skydocked.messages().findLast((m) => m.kind === "question" && m.state === "open");
   }
 
   function renderHeader(bot) {
     const el = $("identity");
     const sig = JSON.stringify([bot.id, bot.name, bot.shape, bot.color, bot.shared]);
-    if (el.orbitSig !== sig) {
-      el.orbitSig = sig;
+    if (el.skydockedSig !== sig) {
+      el.skydockedSig = sig;
       el.innerHTML = `${avatar(bot, { size: "var(--identity-avatar)" })}<span class="identity-name">${escape(bot.name)}</span>${bot.shared ? icon("people", 14) : ""}<span class="identity-more">${icon("chevronRight", 12)}</span>`;
     }
-    el.setAttribute("aria-expanded", String(Orbit.detailsOpen()));
-    el.setAttribute("aria-label", `${bot.name}, ${Orbit.detailsOpen() ? "hide" : "show"} details`);
+    el.setAttribute("aria-expanded", String(Skydocked.detailsOpen()));
+    el.setAttribute("aria-label", `${bot.name}, ${Skydocked.detailsOpen() ? "hide" : "show"} details`);
   }
 
   function renderStatus(bot) {
     const el = $("status");
     const reading = state.reading;
-    const status = Orbit.statusOf(bot.id);
+    const status = Skydocked.statusOf(bot.id);
     const sig = JSON.stringify([bot.id, status, reading]);
-    if (el.orbitSig === sig) return;
+    if (el.skydockedSig === sig) return;
     const wasEmpty = !el.firstElementChild;
-    el.orbitSig = sig;
+    el.skydockedSig = sig;
     el.innerHTML = reading
       ? `<span class="status-face">${avatar(bot, { size: "22px", state: reading.paused ? "idle" : "speaking" })}</span>
          <span class="status-label">Reading aloud, simulated without sound</span>
@@ -75,8 +75,8 @@
     const form = $("composer");
     const mode = state.voiceChat ? "voice" : state.recording ? "dictate" : "idle";
     const sig = `${mode}:${mode === "voice" ? `${bot.id}${state.voiceMuted}` : ""}`;
-    if (form.orbitSig !== sig) {
-      form.orbitSig = sig;
+    if (form.skydockedSig !== sig) {
+      form.skydockedSig = sig;
       form.dataset.mode = mode;
       form.innerHTML = { voice: () => composerVoice(bot), dictate: composerDictating, idle: composerIdle }[mode]();
       form.classList.toggle("is-muted", Boolean(state.voiceMuted));
@@ -86,10 +86,10 @@
     const draft = state.drafts[bot.id] || "";
     if (input.value !== draft) input.value = draft;
     input.placeholder = openQuestion() ? "Type your answer, or talk about something else" : `Message ${bot.name}`;
-    Orbit.fitComposer();
+    Skydocked.fitComposer();
   }
 
-  Orbit.fitComposer = function () {
+  Skydocked.fitComposer = function () {
     const input = $("composer-input");
     if (!input) return;
     input.style.height = "auto";
@@ -100,28 +100,28 @@
     form.querySelector(".voice-button").disabled = hasText;
     form.querySelector(".send-button").disabled = !hasText;
     form.classList.toggle("is-tall", input.scrollHeight > 30);
-    $("chat").style.setProperty("--dock-grow", `${$("dock").offsetHeight - Orbit.dockBase()}px`);
+    $("chat").style.setProperty("--dock-grow", `${$("dock").offsetHeight - Skydocked.dockBase()}px`);
   };
-  Orbit.dockBase = () => {
+  Skydocked.dockBase = () => {
     const css = getComputedStyle(document.documentElement);
     return parseFloat(css.getPropertyValue("--composer-height")) + parseFloat(css.getPropertyValue("--composer-bottom"));
   };
 
   function renderReply() {
     const bar = $("reply-bar");
-    const target = state.replyTo && Orbit.messages().find((m) => m.id === state.replyTo);
+    const target = state.replyTo && Skydocked.messages().find((m) => m.id === state.replyTo);
     bar.hidden = !target;
     bar.innerHTML = target
-      ? `${icon("reply", 14)}<span>${escape(Orbit.plainText(target).split("\n")[0])}</span><button data-action="reply-cancel" aria-label="Cancel reply">${icon("close", 13)}</button>`
+      ? `${icon("reply", 14)}<span>${escape(Skydocked.plainText(target).split("\n")[0])}</span><button data-action="reply-cancel" aria-label="Cancel reply">${icon("close", 13)}</button>`
       : "";
   }
 
-  Orbit.scrollToEnd = function (smooth) {
+  Skydocked.scrollToEnd = function (smooth) {
     const scroller = $("chat-scroll");
-    scroller.scrollTo({ top: scroller.scrollHeight, behavior: smooth && !Orbit.frozen ? "smooth" : "instant" });
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: smooth && !Skydocked.frozen ? "smooth" : "instant" });
   };
 
-  Orbit.renderChat = function () {
+  Skydocked.renderChat = function () {
     const root = $("chat");
     if (!root.firstElementChild) {
       root.innerHTML = shell();
@@ -129,10 +129,10 @@
       scroller.addEventListener("scroll", () => {
         pinnedToEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
       }, { passive: true });
-      new ResizeObserver(() => pinnedToEnd && Orbit.scrollToEnd()).observe(scroller);
+      new ResizeObserver(() => pinnedToEnd && Skydocked.scrollToEnd()).observe(scroller);
     }
-    const bot = Orbit.current();
-    const { accent } = Orbit.prefs;
+    const bot = Skydocked.current();
+    const { accent } = Skydocked.prefs;
     const color = accent === "Bot color" ? bot.color : accent.toLowerCase();
     const white = color === "white";
     root.style.setProperty("--fill", white ? "var(--user-default)" : `var(--bot-${color}-fill)`);
@@ -145,21 +145,21 @@
     renderComposer(bot);
     renderStatus(bot);
 
-    const items = Orbit.messages();
+    const items = Skydocked.messages();
     const box = $("messages");
     if (switched) box.replaceChildren();
-    const note = Orbit.config.simulated && !Orbit.quiet ? [{ id: "simulated", kind: "note", label: "Simulated conversation. No model is connected." }] : [];
+    const note = Skydocked.config.simulated && !Skydocked.quiet ? [{ id: "simulated", kind: "note", label: "Simulated conversation. No model is connected." }] : [];
     const list = [...note, ...items];
     let added = false;
-    Orbit.patchList(box, list.map((item, i) => Orbit.messageEntry(item, list[i - 1])), {
+    Skydocked.patchList(box, list.map((item, i) => Skydocked.messageEntry(item, list[i - 1])), {
       onNew(el) {
         added = true;
         if (!switched) el.classList.add("is-new");
       },
     });
-    if (switched || (added && (pinnedToEnd || items.at(-1)?.from === "user"))) Orbit.scrollToEnd(!switched);
-    else if (pinnedToEnd) Orbit.scrollToEnd();
-    Orbit.renderFind();
+    if (switched || (added && (pinnedToEnd || items.at(-1)?.from === "user"))) Skydocked.scrollToEnd(!switched);
+    else if (pinnedToEnd) Skydocked.scrollToEnd();
+    Skydocked.renderFind();
   };
 
   function matches(query) {
@@ -180,7 +180,7 @@
     return found;
   }
 
-  Orbit.renderFind = function () {
+  Skydocked.renderFind = function () {
     const bar = $("find");
     const { find } = state;
     bar.hidden = !find;
@@ -213,7 +213,7 @@
       find.moved = false;
       const box = ranges[index].getBoundingClientRect();
       const scroller = $("chat-scroll");
-      if (box.top < 120 || box.bottom > scroller.clientHeight - 130) scroller.scrollBy({ top: box.top - scroller.clientHeight / 2, behavior: Orbit.frozen ? "instant" : "smooth" });
+      if (box.top < 120 || box.bottom > scroller.clientHeight - 130) scroller.scrollBy({ top: box.top - scroller.clientHeight / 2, behavior: Skydocked.frozen ? "instant" : "smooth" });
     }
   };
 })();

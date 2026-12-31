@@ -14,7 +14,7 @@
     "tauri": "node scripts/tauri.mjs",
     "test": "npm run test:unit && npm run test:interact && npm run test:saving && npm run test:vault-form && npm run test:home",
     "test:unit": "node --test --test-concurrency=4 test/*.test.mjs",
-    "test:interact": "node -e \"process.env.ORBIT_PAGE='dist/index.html'; import('../tools/visual/interact.mjs')\"",
+    "test:interact": "node -e \"process.env.SKYDOCKED_PAGE='dist/index.html'; import('../tools/visual/interact.mjs')\"",
     "test:saving": "node ../tools/visual/saving.mjs",
     "test:home": "node ../tools/visual/home-settings.mjs",
     "test:vault-form": "node ../tools/visual/vault-form.mjs"

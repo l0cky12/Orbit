@@ -108,7 +108,7 @@ Finish this list before you push the tag.
 
 - [ ] The [smoke checks](#smoke-checks) pass with the packages from that run.
 
-To repeat the checks of `CI` on your computer, use the Node version from `engines` in `package.json`, and install bubblewrap. `npm --prefix app test` and `npm run verify:live` also need Chromium. Set `ORBIT_CHROMIUM` to its path.
+To repeat the checks of `CI` on your computer, use the Node version from `engines` in `package.json`, and install bubblewrap. `npm --prefix app test` and `npm run verify:live` also need Chromium. Set `SKYDOCKED_CHROMIUM` to its path.
 
 ```sh
 npm ci && npm run build

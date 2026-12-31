@@ -196,10 +196,10 @@ test("Ctrl+Enter submits once from the header, never while editing another field
 test("read aliases toggle the same Bot and an unavailable room cannot be created", async ({ page }) => {
   await page.locator('#sidebar [data-bot="marlow"]').click();
   await page.keyboard.press("Control+Alt+u");
-  await expect.poll(() => page.evaluate(() => !!window.Orbit!.current()?.unread)).toBe(true);
+  await expect.poll(() => page.evaluate(() => !!window.Skydocked!.current()?.unread)).toBe(true);
   await expect(page.getByText("Marked as unread", { exact: true })).toBeVisible();
   await page.keyboard.press("Control+Shift+u");
-  await expect.poll(() => page.evaluate(() => !!window.Orbit!.current()?.unread)).toBe(false);
+  await expect.poll(() => page.evaluate(() => !!window.Skydocked!.current()?.unread)).toBe(false);
   await expect(page.getByText("Marked as read", { exact: true })).toBeVisible();
   await page.keyboard.press("Control+Shift+n");
   await expect(page.getByText("Rooms need a connected Skydocked desktop")).toBeVisible();

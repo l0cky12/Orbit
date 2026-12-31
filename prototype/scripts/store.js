@@ -1,11 +1,11 @@
 (function () {
   const params = new URLSearchParams(location.search);
-  Orbit.params = params;
-  Orbit.frozen = params.has("freeze");
+  Skydocked.params = params;
+  Skydocked.frozen = params.has("freeze");
 
   let saved = {};
   try {
-    if (!Orbit.frozen) saved = JSON.parse(localStorage.getItem(Orbit.config.storageKey)) || {};
+    if (!Skydocked.frozen) saved = JSON.parse(localStorage.getItem(Skydocked.config.storageKey)) || {};
   } catch {
     saved = {};
   }
@@ -36,46 +36,46 @@
   };
   const listeners = new Set();
 
-  Orbit.state = state;
-  Orbit.on = (fn) => listeners.add(fn);
-  Orbit.set = function (patch) {
+  Skydocked.state = state;
+  Skydocked.on = (fn) => listeners.add(fn);
+  Skydocked.set = function (patch) {
     const changed = Object.keys(patch).filter((k) => state[k] !== patch[k]);
     Object.assign(state, patch);
-    if (changed.some((k) => PERSISTED.includes(k)) && !Orbit.frozen) {
+    if (changed.some((k) => PERSISTED.includes(k)) && !Skydocked.frozen) {
       try {
-        localStorage.setItem(Orbit.config.storageKey, JSON.stringify(Object.fromEntries(PERSISTED.map((k) => [k, state[k]]))));
+        localStorage.setItem(Skydocked.config.storageKey, JSON.stringify(Object.fromEntries(PERSISTED.map((k) => [k, state[k]]))));
       } catch {
       }
     }
     for (const fn of listeners) fn(new Set(changed));
   };
-  Orbit.touch = (...areas) => {
+  Skydocked.touch = (...areas) => {
     for (const fn of listeners) fn(new Set(areas));
   };
 
-  Orbit.bot = (id) => Orbit.data.bots.find((b) => b.id === id);
-  Orbit.current = () => Orbit.bot(state.selected);
-  Orbit.messages = (id = state.selected) => (Orbit.data.conversations[id] ??= []);
-  Orbit.statusOf = (id) => state.status[id];
-  Orbit.detailsOpen = () => (state.narrow ? state.drawer === "details" : state.details);
-  Orbit.moodOf = (id) => Orbit.statusOf(id)?.state || (Orbit.bot(id).resting ? "sleeping" : "idle");
+  Skydocked.bot = (id) => Skydocked.data.bots.find((b) => b.id === id);
+  Skydocked.current = () => Skydocked.bot(state.selected);
+  Skydocked.messages = (id = state.selected) => (Skydocked.data.conversations[id] ??= []);
+  Skydocked.statusOf = (id) => state.status[id];
+  Skydocked.detailsOpen = () => (state.narrow ? state.drawer === "details" : state.details);
+  Skydocked.moodOf = (id) => Skydocked.statusOf(id)?.state || (Skydocked.bot(id).resting ? "sleeping" : "idle");
 
   function build(html) {
     const holder = document.createElement("template");
     holder.innerHTML = html.trim();
     return holder.content.firstElementChild;
   }
-  Orbit.build = build;
+  Skydocked.build = build;
 
-  Orbit.patchList = function (container, entries, { onNew } = {}) {
+  Skydocked.patchList = function (container, entries, { onNew } = {}) {
     const existing = new Map([...container.children].map((el) => [el.dataset.key, el]));
     let cursor = container.firstElementChild;
     for (const entry of entries) {
       let el = existing.get(entry.key);
-      if (!el || el.orbitSig !== entry.sig) {
+      if (!el || el.skydockedSig !== entry.sig) {
         const next = build(entry.html());
         next.dataset.key = entry.key;
-        next.orbitSig = entry.sig;
+        next.skydockedSig = entry.sig;
         if (el) {
           if (cursor === el) cursor = next;
           el.replaceWith(next);
@@ -95,6 +95,6 @@
     for (const el of existing.values()) el.remove();
   };
 
-  Orbit.actions = {};
-  Orbit.announce = (text) => (document.getElementById("live").textContent = text);
+  Skydocked.actions = {};
+  Skydocked.announce = (text) => (document.getElementById("live").textContent = text);
 })();

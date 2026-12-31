@@ -19,13 +19,13 @@ try {
     await cdp.send("Performance.enable");
     await cdp.send("Emulation.setCPUThrottlingRate", { rate });
     await page.evaluate((count) => {
-      const bot = Orbit.current();
-      Orbit.data.bots = Array.from({ length: count }, (_, i) => ({
+      const bot = Skydocked.current();
+      Skydocked.data.bots = Array.from({ length: count }, (_, i) => ({
         ...bot, id: "bench" + i, name: "Helper " + i, pinned: i < 3, primary: i === 0,
         unread: false, hidden: false, resting: false, routines: [],
       }));
-      Orbit.data.conversations = {};
-      Orbit.set({ selected: "bench0" });
+      Skydocked.data.conversations = {};
+      Skydocked.set({ selected: "bench0" });
     }, bots);
     await page.waitForFunction((n) => document.querySelectorAll("#sidebar [data-bot]").length === n, bots);
     // Stagger sampling across blink/wander phases, equally for each build.

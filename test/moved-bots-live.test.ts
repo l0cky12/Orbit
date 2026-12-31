@@ -5,7 +5,7 @@ import { enlist } from './cast.js';
 import { FakeClouds, FLY_TOKEN } from './fake-clouds.js';
 import { call, makeHome, runEverything, Session, startInProcess, until } from './helpers.js';
 
-const images = (process.env.ORBIT_BOX_TEST_IMAGES ?? '').split(',').filter(Boolean);
+const images = (process.env.SKYDOCKED_BOX_TEST_IMAGES ?? '').split(',').filter(Boolean);
 const KEY = 'sk-or-canary-model-key-0123456789';
 const docker = (...command: string[]) => execFileSync('docker', command, { encoding: 'utf8' }).trim();
 const run = (sh: string) => call('run_command', { program: 'sh', args: ['-c', sh] });
@@ -27,7 +27,7 @@ require('node:http').createServer(async (request, response) => {
   response.writeHead(200, { 'content-type': 'text/event-stream' }).end(part({ delta, finish_reason: null }) + part({ delta: {}, finish_reason: asked ? 'tool_calls' : 'stop' }) + 'data: [DONE]\\n\\n');
 }).listen(9100, '127.0.0.1');`;
 
-/** A real box in a container, with only the cloud API and the model as stand-ins: `ORBIT_BOX_TEST_IMAGES=orbit-box:debian13 npx vitest run test/moved-bots-live.test.ts`. It stops its containers and leaves them, with the label `orbit.test`. */
+/** A real box in a container, with only the cloud API and the model as stand-ins: `SKYDOCKED_BOX_TEST_IMAGES=orbit-box:debian13 npx vitest run test/moved-bots-live.test.ts`. It stops its containers and leaves them, with the label `orbit.test`. */
 describe.skipIf(images.length === 0)('a Bot on a real box', () => {
   for (const image of images) it(`finishes its work there while this computer is off: ${image}`, { timeout: 150_000 }, async ({ expect }) => {
     const token = 'b'.repeat(64);

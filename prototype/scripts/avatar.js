@@ -81,9 +81,9 @@
       <path class="face-smile" d="M-19 4q7 -11 14 0M5 4q7 -11 14 0"/>
     </g>`;
 
-  Orbit.avatar = function (bot, { size, state = "idle", track = false, ring = false, label = "" } = {}) {
+  Skydocked.avatar = function (bot, { size, state = "idle", track = false, ring = false, label = "" } = {}) {
     const seed = seedOf(bot.id);
-    const elapsed = Orbit.frozen ? 0 : performance.now();
+    const elapsed = Skydocked.frozen ? 0 : performance.now();
     const phase = -Math.round(elapsed + seed * 9000);
     const [ex, ey] = shapes[bot.shape].eyes;
     const d = outline(bot.shape);
@@ -99,17 +99,17 @@
       </svg><span class="avatar-z" aria-hidden="true"><i>z</i><i>z</i></span></span>`;
   };
 
-  Orbit.avatarSheen = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-    <radialGradient id="orbit-sheen" cx="36%" cy="22%" r="85%">
+  Skydocked.avatarSheen = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <radialGradient id="skydocked-sheen" cx="36%" cy="22%" r="85%">
       <stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/>
       <stop offset="1" stop-color="#000" stop-opacity=".12"/>
     </radialGradient></defs></svg>`;
 
-  Orbit.shapes = shapes;
-  Orbit.colors = ["white", "brown", "red", "orange", "amber", "green", "teal", "blue", "purple", "pink", "grey"];
+  Skydocked.shapes = shapes;
+  Skydocked.colors = ["white", "brown", "red", "orange", "amber", "green", "teal", "blue", "purple", "pink", "grey"];
 
   const REACH = 7;
-  Orbit.trackPointer = function (root) {
+  Skydocked.trackPointer = function (root) {
     root.addEventListener("pointermove", (event) => {
       for (const el of root.querySelectorAll(".avatar[data-track]")) {
         const box = el.getBoundingClientRect();

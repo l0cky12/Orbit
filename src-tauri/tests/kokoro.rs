@@ -228,11 +228,11 @@ async fn downloads_and_speaks_with_the_real_kitten() {
 }
 
 #[tokio::test]
-#[ignore = "requires ORBIT_TEST_LEGACY_DIR with the extracted v1.1 model and pinned sherpa runtime"]
+#[ignore = "requires SKYDOCKED_TEST_LEGACY_DIR with the extracted v1.1 model and pinned sherpa runtime"]
 async fn keeps_an_existing_legacy_voice_usable_and_removable() {
     let data = tempfile::tempdir().unwrap();
     let old_folder = data.path().join("kokoro-heart");
-    let source = env::var_os("ORBIT_TEST_LEGACY_DIR").expect("legacy fixture folder");
+    let source = env::var_os("SKYDOCKED_TEST_LEGACY_DIR").expect("legacy fixture folder");
     assert!(Command::new("cp").arg("-a").arg(source).arg(&old_folder).status().unwrap().success());
     let manager = Kokoro::new(old_folder.clone(), executable());
     let legacy = manager.pack(Pack::Legacy);
@@ -299,7 +299,7 @@ async fn conversation_voices_install_speak_and_remove() {
             assert_pcm(&audio);
             assert!(!previous.contains(&audio));
             println!("{pack:?} {speaker}: {} samples at {rate} Hz", audio.len() / 2);
-            if let Some(dir) = env::var_os("ORBIT_TEST_VOICE_SAMPLES") {
+            if let Some(dir) = env::var_os("SKYDOCKED_TEST_VOICE_SAMPLES") {
                 let file = PathBuf::from(dir).join(format!("{pack:?}-{speaker}-{rate}.pcm"));
                 fs::write(file, &audio).unwrap();
             }

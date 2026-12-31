@@ -1,5 +1,5 @@
 // From the repo root: taskset -c 2,3 node e2e/find-bench.mjs BASE.html CANDIDATE.html
-// Optional: ORBIT_FIND_CASE=dense:4, ORBIT_FIND_ROUNDS=1 or ORBIT_FIND_PROFILE=/tmp/find-profile
+// Optional: SKYDOCKED_FIND_CASE=dense:4, SKYDOCKED_FIND_ROUNDS=1 or SKYDOCKED_FIND_PROFILE=/tmp/find-profile
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -7,13 +7,13 @@ import { chromium } from "playwright";
 
 const files = process.argv.slice(2);
 assert.equal(files.length, 2, "Pass baseline and candidate production HTML paths");
-const scenario = process.env.ORBIT_FIND_CASE;
-const rounds = Number(process.env.ORBIT_FIND_ROUNDS ?? 5);
-const profile = process.env.ORBIT_FIND_PROFILE;
+const scenario = process.env.SKYDOCKED_FIND_CASE;
+const rounds = Number(process.env.SKYDOCKED_FIND_ROUNDS ?? 5);
+const profile = process.env.SKYDOCKED_FIND_PROFILE;
 const steps = 8;
 const fixtures = { ordinary: [100, 1], dense: [4000, 1], sparse: [4000, 10] };
-assert(!scenario || /^(ordinary|dense|sparse):[14]$/.test(scenario), "Pass fixture:rate to ORBIT_FIND_CASE");
-assert(Number.isInteger(rounds) && rounds > 0, "ORBIT_FIND_ROUNDS must be a positive integer");
+assert(!scenario || /^(ordinary|dense|sparse):[14]$/.test(scenario), "Pass fixture:rate to SKYDOCKED_FIND_CASE");
+assert(Number.isInteger(rounds) && rounds > 0, "SKYDOCKED_FIND_ROUNDS must be a positive integer");
 
 async function run(browser, file, size, stride, rate, profilePath) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, offline: true });

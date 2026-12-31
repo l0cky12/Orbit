@@ -1,5 +1,5 @@
 (function () {
-  const { icon, escape } = Orbit;
+  const { icon, escape } = Skydocked;
   const host = () => [...document.querySelectorAll("dialog[open]")].at(-1) || document.getElementById("overlays");
   const EDGE = 8;
   let stack = [];
@@ -35,18 +35,18 @@
       entry.onClose?.();
     }
   }
-  Orbit.closeMenus = function (restoreFocus) {
+  Skydocked.closeMenus = function (restoreFocus) {
     const first = stack[0];
     closeFrom(0);
     if (restoreFocus) first?.returnTo?.focus?.({ preventScroll: true });
   };
-  Orbit.menuOpen = () => stack.length > 0;
+  Skydocked.menuOpen = () => stack.length > 0;
 
-  Orbit.menu = function (anchor, items, options = {}) {
+  Skydocked.menu = function (anchor, items, options = {}) {
     const level = options.level || 0;
-    if (level === 0 && stack[0]?.anchor === anchor) return Orbit.closeMenus(true);
+    if (level === 0 && stack[0]?.anchor === anchor) return Skydocked.closeMenus(true);
     closeFrom(level);
-    const el = Orbit.build(`<div class="menu ${options.className || ""}" role="menu">${items.map(itemHtml).join("")}</div>`);
+    const el = Skydocked.build(`<div class="menu ${options.className || ""}" role="menu">${items.map(itemHtml).join("")}</div>`);
     if (options.width) el.style.width = `${options.width}px`;
     host().append(el);
     /* A running entrance transform makes a dialog the containing block of its fixed menus, and moves the anchor. */
@@ -58,11 +58,11 @@
     const activate = (button, viaKeyboard) => {
       const item = items[Number(button.dataset.index)];
       if (item.sub) {
-        Orbit.menu(button, item.sub, { level: level + 1, side: "right" });
+        Skydocked.menu(button, item.sub, { level: level + 1, side: "right" });
         if (viaKeyboard) move(stack.at(-1).el, 0);
         return;
       }
-      Orbit.closeMenus(true);
+      Skydocked.closeMenus(true);
       item.run?.();
     };
     el.addEventListener("click", (e) => {
@@ -89,8 +89,8 @@
         const { anchor: parent } = stack[level];
         closeFrom(level);
         parent.focus();
-      } else if (e.key === "Escape") Orbit.closeMenus(true);
-      else if (e.key === "Tab") Orbit.closeMenus(true);
+      } else if (e.key === "Escape") Skydocked.closeMenus(true);
+      else if (e.key === "Tab") Skydocked.closeMenus(true);
       else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && e.key !== " ") {
         const next = [...buttons.slice(at + 1), ...buttons].find((b) => b.textContent.trim().toLowerCase().startsWith(e.key.toLowerCase()));
         next?.focus();
@@ -111,14 +111,14 @@
   }
   document.addEventListener("pointerdown", (e) => {
     if (!stack.length || e.target.closest(".menu") || stack[0].anchor === e.target || stack[0].anchor.contains?.(e.target)) return;
-    Orbit.closeMenus();
+    Skydocked.closeMenus();
   }, true);
-  addEventListener("resize", () => Orbit.closeMenus());
-  addEventListener("blur", () => !Orbit.frozen && Orbit.closeMenus());
+  addEventListener("resize", () => Skydocked.closeMenus());
+  addEventListener("blur", () => !Skydocked.frozen && Skydocked.closeMenus());
 
-  Orbit.dialog = function ({ className = "", title, label, html, onOpen, onClose }) {
-    Orbit.closeMenus();
-    const el = Orbit.build(`<dialog class="dialog ${className}" aria-label="${escape(label || title || "")}">
+  Skydocked.dialog = function ({ className = "", title, label, html, onOpen, onClose }) {
+    Skydocked.closeMenus();
+    const el = Skydocked.build(`<dialog class="dialog ${className}" aria-label="${escape(label || title || "")}">
       ${title ? `<header class="dialog-head"><h2>${escape(title)}</h2></header>` : ""}${html}
       <button class="dialog-close" data-action="close-dialog" aria-label="Close">${icon("close", 18)}</button></dialog>`);
     document.getElementById("overlays").append(el);
@@ -127,7 +127,7 @@
     el.addEventListener("click", (e) => e.target === el && from === el && el.close());
     el.addEventListener("close", () => {
       onClose?.();
-      if (Orbit.frozen) return el.remove();
+      if (Skydocked.frozen) return el.remove();
       el.classList.add("is-closing");
       setTimeout(() => el.remove(), 160);
     });
@@ -135,14 +135,14 @@
     onOpen?.(el);
     return el;
   };
-  Orbit.closeDialog = () => [...document.querySelectorAll("dialog[open]")].at(-1)?.close();
+  Skydocked.closeDialog = () => [...document.querySelectorAll("dialog[open]")].at(-1)?.close();
 
   let toastTimer = 0;
-  Orbit.toast = function (text) {
+  Skydocked.toast = function (text) {
     document.querySelector(".toast")?.remove();
-    const el = Orbit.build(`<div class="toast">${escape(text)}</div>`);
+    const el = Skydocked.build(`<div class="toast">${escape(text)}</div>`);
     host().append(el);
-    Orbit.announce(text);
+    Skydocked.announce(text);
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.remove(), 2600);
   };

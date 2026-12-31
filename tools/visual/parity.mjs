@@ -6,7 +6,7 @@ import { launch } from "./browser.mjs";
 const root = join(fileURLToPath(import.meta.url), "../../..");
 const out = join(root, "verification/parity");
 const prototype = pathToFileURL(join(root, "prototype/index.html")).href;
-const app = pathToFileURL(process.env.ORBIT_PAGE || join(root, "app/dist/index.html")).href;
+const app = pathToFileURL(process.env.SKYDOCKED_PAGE || join(root, "app/dist/index.html")).href;
 
 const BOTS = ["marlow", "pip", "quill", "tally", "sprocket", "juno", "fern", "launch-crew"];
 const OVERLAY = "dialog[open], .menu, .toast";
@@ -14,7 +14,7 @@ const cases = [];
 const add = (name, roots, steps = [], { width = 1536, height = 912, theme = "dark", layout = "" } = {}) =>
   cases.push({ name: `${name}, ${theme}${width === 1536 ? "" : `, ${width} wide`}`, roots, steps, width, height, theme, layout });
 
-const set = (patch) => (t) => t.evaluate(`Orbit.set(${JSON.stringify(patch)})`);
+const set = (patch) => (t) => t.evaluate(`Skydocked.set(${JSON.stringify(patch)})`);
 const run = (expression) => (t) => t.evaluate(expression);
 const act = (action, nth = 0) => (t) => t.mark(`[...document.querySelectorAll('[data-action="${action}"]:not(:disabled)')].filter((el) => el.checkVisibility()).at(${nth})`);
 const pick = (label) => (t) => t.mark(`[...document.querySelectorAll(".menu [role^=menuitem]")].findLast((el) => el.innerText.trim().startsWith(${JSON.stringify(label)}))`);
@@ -25,10 +25,10 @@ const widths = [{}, { theme: "light" }, { width: 1000 }, { width: 800 }, { width
 
 for (const size of widths) add("sidebar", "#sidebar", size.width === 500 ? [act("open-drawer")] : [], size);
 add("sidebar compact", "#sidebar", [], { layout: "compact" });
-for (const bot of ["marlow", "fern", "launch-crew"]) add(`sidebar bot menu ${bot}`, ".menu", [run(`Orbit.botMenu({ x: 112, y: 207 }, Orbit.bot("${bot}"))`)]);
-add("sidebar with sections", "#sidebar", [run(`Orbit.bot("fern").section = "Garden"; Orbit.bot("quill").section = "Work"; Orbit.render()`)]);
-add("sidebar section dialog", "dialog[open]", [run(`Orbit.botMenu({ x: 112, y: 207 }, Orbit.bot("fern"))`), pick("Move to")]);
-add("sidebar section submenu", ".menu", [run(`Orbit.bot("fern").section = "Garden"; Orbit.render(); Orbit.botMenu({ x: 112, y: 207 }, Orbit.bot("fern"))`), pick("Move to")]);
+for (const bot of ["marlow", "fern", "launch-crew"]) add(`sidebar bot menu ${bot}`, ".menu", [run(`Skydocked.botMenu({ x: 112, y: 207 }, Skydocked.bot("${bot}"))`)]);
+add("sidebar with sections", "#sidebar", [run(`Skydocked.bot("fern").section = "Garden"; Skydocked.bot("quill").section = "Work"; Skydocked.render()`)]);
+add("sidebar section dialog", "dialog[open]", [run(`Skydocked.botMenu({ x: 112, y: 207 }, Skydocked.bot("fern"))`), pick("Move to")]);
+add("sidebar section submenu", ".menu", [run(`Skydocked.bot("fern").section = "Garden"; Skydocked.render(); Skydocked.botMenu({ x: 112, y: 207 }, Skydocked.bot("fern"))`), pick("Move to")]);
 for (const look of wide) add("sidebar account menu", ".menu", [act("account-menu")], look);
 add("sidebar account more", ".menu", [act("account-menu"), pick("More")]);
 add("sidebar account theme", ".menu", [act("account-menu"), pick("Theme")]);
@@ -57,7 +57,7 @@ add("chat accent", "#chat", [set({ accent: "White" })]);
 add("chat composer text", "#chat", [run(`document.getElementById("composer-input").focus()`), type("A longer message that wraps over several lines. ".repeat(6))]);
 add("chat find", "#chat", [set({ find: { query: "the", index: 1 } })]);
 add("chat find nothing", "#chat", [set({ find: { query: "zzz", index: 0 } })]);
-add("chat reply", "#chat", [run(`Orbit.messageMenu({ x: 620, y: 400 }, Orbit.messages().find((m) => m.kind === "text"))`), pick("Reply")]);
+add("chat reply", "#chat", [run(`Skydocked.messageMenu({ x: 620, y: 400 }, Skydocked.messages().find((m) => m.kind === "text"))`), pick("Reply")]);
 add("chat dictation", "#chat", [act("dictate")]);
 add("chat voice", "#chat", [act("voice-chat")]);
 add("chat voice muted", "#chat", [act("voice-chat"), act("voice-mute")]);
@@ -65,9 +65,9 @@ add("chat approval", ".card.approval", [set({ selected: "sprocket" })]);
 add("chat draft edit", "#chat", [set({ selected: "pip" }), act("draft-edit")]);
 for (const look of wide) add("chat composer menu", ".menu", [act("composer-menu")], look);
 for (const from of ["user", "bot"]) {
-  add(`chat message menu ${from}`, ".menu", [run(`Orbit.messageMenu({ x: 620, y: 300 }, Orbit.messages().findLast((m) => m.kind === "text" && (m.from === "user") === ${from === "user"}))`)]);
+  add(`chat message menu ${from}`, ".menu", [run(`Skydocked.messageMenu({ x: 620, y: 300 }, Skydocked.messages().findLast((m) => m.kind === "text" && (m.from === "user") === ${from === "user"}))`)]);
 }
-add("chat emoji picker", ".menu", [run(`Orbit.messageMenu({ x: 620, y: 300 }, Orbit.messages().find((m) => m.kind === "text"))`), (t) => t.mark(`document.querySelector(".menu-reactions > :last-child")`)]);
+add("chat emoji picker", ".menu", [run(`Skydocked.messageMenu({ x: 620, y: 300 }, Skydocked.messages().find((m) => m.kind === "text"))`), (t) => t.mark(`document.querySelector(".menu-reactions > :last-child")`)]);
 
 const dialogs = [
   ["create", [act("create-bot")], "open-drawer"],
@@ -75,24 +75,24 @@ const dialogs = [
   ["manage", [act("manage")], "toggle-details"],
   ["share", [act("share")]],
   ["computer", [act("open-computer")], "toggle-details"],
-  ["shortcuts", [run("Orbit.openShortcuts()")]],
-  ["palette", [run(`Orbit.actions["open-palette"]()`)]],
-  ["settings general", [run("Orbit.openSettings()")]],
+  ["shortcuts", [run("Skydocked.openShortcuts()")]],
+  ["palette", [run(`Skydocked.actions["open-palette"]()`)]],
+  ["settings general", [run("Skydocked.openSettings()")]],
 ];
 for (const [name, steps, pane] of dialogs) {
   for (const look of [{}, { theme: "light" }]) add(`dialog ${name}`, OVERLAY, steps, look);
   add(`dialog ${name}`, OVERLAY, pane ? [act(pane), ...steps] : steps, { width: 500 });
 }
-for (const page of ["usage", "bots", "permissions"]) add(`dialog settings ${page}`, OVERLAY, [run(`Orbit.openSettings(${JSON.stringify(page)})`)]);
-add("dialog settings picker", OVERLAY, [run("Orbit.openSettings()"), (t) => t.click('[data-pick="theme"]')]);
-add("dialog settings scrolled", OVERLAY, [run(`Orbit.openSettings(); document.querySelector(".settings-page").scrollTop = 600`)]);
-add("dialog palette query", OVERLAY, [run(`Orbit.actions["open-palette"]()`), type("se")]);
-add("dialog palette nothing", OVERLAY, [run(`Orbit.actions["open-palette"]()`), type("zzzz")]);
-add("dialog delete", OVERLAY, [run(`Orbit.botMenu({ x: 112, y: 207 }, Orbit.bot("fern"))`), pick("Delete")]);
+for (const page of ["usage", "bots", "permissions"]) add(`dialog settings ${page}`, OVERLAY, [run(`Skydocked.openSettings(${JSON.stringify(page)})`)]);
+add("dialog settings picker", OVERLAY, [run("Skydocked.openSettings()"), (t) => t.click('[data-pick="theme"]')]);
+add("dialog settings scrolled", OVERLAY, [run(`Skydocked.openSettings(); document.querySelector(".settings-page").scrollTop = 600`)]);
+add("dialog palette query", OVERLAY, [run(`Skydocked.actions["open-palette"]()`), type("se")]);
+add("dialog palette nothing", OVERLAY, [run(`Skydocked.actions["open-palette"]()`), type("zzzz")]);
+add("dialog delete", OVERLAY, [run(`Skydocked.botMenu({ x: 112, y: 207 }, Skydocked.bot("fern"))`), pick("Delete")]);
 add("dialog new routine", OVERLAY, [set({ selected: "pip" }), act("add-routine")]);
 add("dialog edit routine", OVERLAY, [set({ selected: "pip" }), act("edit-routine")]);
 add("dialog library file", OVERLAY, [set({ selected: "pip", tab: "library" }), act("open-library-item")]);
-add("dialog image", OVERLAY, [run(`Orbit.set({ selected: Orbit.data.bots.find((b) => Orbit.data.conversations[b.id].some((m) => m.kind === "images")).id })`), act("open-image")]);
+add("dialog image", OVERLAY, [run(`Skydocked.set({ selected: Skydocked.data.bots.find((b) => Skydocked.data.conversations[b.id].some((m) => m.kind === "images")).id })`), act("open-image")]);
 
 const READ = (roots) => `(() => {
   const skip = /^(style|id|for|name|value|open|autofocus|checked|data-probe|aria-labelledby|aria-controls|aria-describedby|aria-activedescendant|tabindex)$/;

@@ -11,8 +11,8 @@ import { seedIso } from '../src/boxes/vm-seed.js';
 import { makeHome, onFileFinished, until } from './helpers.js';
 
 const run = promisify(execFile);
-const image = process.env.ORBIT_VM_TEST_IMAGE;
-const repository = process.env.ORBIT_BOX_SOURCE;
+const image = process.env.SKYDOCKED_VM_TEST_IMAGE;
+const repository = process.env.SKYDOCKED_BOX_SOURCE;
 
 const freePort = () =>
   new Promise<number>((resolve) => {
@@ -77,11 +77,11 @@ class Qemu implements VmDriver {
   }
 }
 
-/** Takes about ten minutes, and needs KVM, a Debian 13 cloud image and the source to build: `ORBIT_VM_TEST_IMAGE=debian-13-genericcloud-amd64.qcow2 ORBIT_BOX_SOURCE=https://github.com/l0cky12/grok-bot-clone.git#main npx vitest run test/vm-live.test.ts` */
+/** Takes about ten minutes, and needs KVM, a Debian 13 cloud image and the source to build: `SKYDOCKED_VM_TEST_IMAGE=debian-13-genericcloud-amd64.qcow2 SKYDOCKED_BOX_SOURCE=https://github.com/l0cky12/grok-bot-clone.git#main npx vitest run test/vm-live.test.ts` */
 describe.skipIf(!image || !repository)('a new VM', () => {
   it('sets itself up, runs a box that only its own keys reach, and has it again after a restart', { timeout: 60 * 60_000 }, async () => {
     const { path: home } = makeHome();
-    const driver = new Qemu(process.env.ORBIT_VM_TEST_FOLDER ?? join(home, 'vms'));
+    const driver = new Qemu(process.env.SKYDOCKED_VM_TEST_FOLDER ?? join(home, 'vms'));
     const machines = new MachineFile(home);
     const provider = new VmHostProvider({ host: 'qemu', platform: 'pve', home, machines, repository: repository ?? '', driver: () => Promise.resolve(driver) });
     onFileFinished(async () => provider.close());

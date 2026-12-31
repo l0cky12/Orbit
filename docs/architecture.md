@@ -12,16 +12,16 @@ The React app is compared with it.
 
 Browsers block ES modules on pages opened from disk, so the scripts are classic scripts.
 They share one global object, `Skydocked`.
-`tools/build-prototype.mjs` joins the styles, scripts, and font into one file, `dist/orbit.html`.
+`tools/build-prototype.mjs` joins the styles, scripts, and font into one file, `dist/skydocked.html`.
 
 ### State and rendering
 
-`scripts/store.js` holds the interface state in `Orbit.state`.
-`scripts/data.js` holds the fictional Bots, conversations, and files in `Orbit.data`.
+`scripts/store.js` holds the interface state in `Skydocked.state`.
+`scripts/data.js` holds the fictional Bots, conversations, and files in `Skydocked.data`.
 
 A change follows one path:
 
-1. An action calls `Orbit.set` with new state, or edits the data and calls `Orbit.touch` with the name of the area it changed.
+1. An action calls `Skydocked.set` with new state, or edits the data and calls `Skydocked.touch` with the name of the area it changed.
 2. The store tells its listeners which keys changed.
 3. `scripts/main.js` uses that list to choose which panes to render again.
 4. Each pane updates a keyed list, and an entry is rebuilt only when its content changes.
@@ -30,7 +30,7 @@ The fourth step keeps running animations alive.
 Without it, a new message would restart every avatar on the page.
 
 All clicks go through one listener, which reads the `data-action` attribute of the element.
-Keyboard shortcuts come from `Orbit.shortcuts` in `scripts/settings.js`.
+Keyboard shortcuts come from `Skydocked.shortcuts` in `scripts/settings.js`.
 The shortcuts dialog reads the same list.
 
 ### Message kinds
@@ -171,7 +171,7 @@ The edge distance is the pass condition, because the text and the artwork differ
 
 Three scripts need no private files:
 
-- `interact.mjs` runs 64 interaction checks against the prototype, or against the page in `ORBIT_PAGE`.
+- `interact.mjs` runs 64 interaction checks against the prototype, or against the page in `SKYDOCKED_PAGE`.
 - `saving.mjs` runs 87 checks for saving, loading, and Bot editing against the React app. It serves the page on `127.0.0.1` with a random port while it runs.
 - `parity.mjs` puts the prototype and the React app in the same 116 states, and compares the markup, the position of each element, and every pixel.
 
@@ -439,9 +439,9 @@ The Conversation filter matches both source and speaker ID. It includes the seve
 - **Sound.** `speak_kokoro` answers with the sample rate as four little-endian bytes, then mono samples of 16 bits. The model speaks at the chosen speed. Playback never changes the speed, because that would shift the pitch.
 - **Recommendation.** `recommendedPack` in `app/src/core/voice/local-speech.ts` uses the physical cores and the memory from `detect_hardware`.
 
-For just the conversation voices, run `cargo test --manifest-path src-tauri/Cargo.toml --test kokoro conversation_voices_install_speak_and_remove -- --ignored --nocapture`. It downloads about 970 MB in a temporary directory. Set `ORBIT_TEST_VOICE_SAMPLES` to an existing output directory to keep the raw PCM files. Each filename includes its sample rate.
+For just the conversation voices, run `cargo test --manifest-path src-tauri/Cargo.toml --test kokoro conversation_voices_install_speak_and_remove -- --ignored --nocapture`. It downloads about 970 MB in a temporary directory. Set `SKYDOCKED_TEST_VOICE_SAMPLES` to an existing output directory to keep the raw PCM files. Each filename includes its sample rate.
 
-No pack uses the graphics card. `cargo test --manifest-path src-tauri/Cargo.toml --test kokoro -- --ignored` downloads each pack and checks every speaker. One of these tests also needs an old Kokoro installation in `ORBIT_TEST_LEGACY_DIR`.
+No pack uses the graphics card. `cargo test --manifest-path src-tauri/Cargo.toml --test kokoro -- --ignored` downloads each pack and checks every speaker. One of these tests also needs an old Kokoro installation in `SKYDOCKED_TEST_LEGACY_DIR`.
 
 ### Quick Chat layouts
 
@@ -698,7 +698,7 @@ To publish the image of another branch under its commit tag only, start the work
 | `docker/orbit-box-debian13/` | The image: the desktop, `agentd`, and the bridge |
 | `scripts/proxmox-box-host.sh` | Turns a Debian 13 VM into a host |
 
-`test/box-contract.ts` holds the tests for the contract. They run against a stand-in for the Docker Engine, and against real Docker when `ORBIT_BOX_TEST_HOST` names one. `test/bot-computers-live.test.ts` gives four Bots computers on that host.
+`test/box-contract.ts` holds the tests for the contract. They run against a stand-in for the Docker Engine, and against real Docker when `SKYDOCKED_BOX_TEST_HOST` names one. `test/bot-computers-live.test.ts` gives four Bots computers on that host.
 
 ### How a Bot works in a box
 

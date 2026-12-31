@@ -16,7 +16,7 @@ import { makeHome } from './helpers.js';
 const BODY = 'Orbit trusted CA test';
 // The cloud image uses Linux command sandboxes and Chromium's NSS database.
 const LINUX = process.platform === 'linux';
-const chromium = findChromium(process.env.ORBIT_CHROMIUM);
+const chromium = findChromium(process.env.SKYDOCKED_CHROMIUM);
 const hasCertutil = LINUX && spawnSync('certutil', ['-H'], { stdio: 'ignore' }).error === undefined;
 
 async function fixture() {

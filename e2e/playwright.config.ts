@@ -4,8 +4,8 @@ import { fileURLToPath } from "node:url";
 
 const e2eDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(e2eDir, "..");
-const port = Number(process.env.ORBIT_E2E_PORT ?? 4173);
-const baseURL = process.env.ORBIT_E2E_BASE_URL ?? `http://127.0.0.1:${port}`;
+const port = Number(process.env.SKYDOCKED_E2E_PORT ?? 4173);
+const baseURL = process.env.SKYDOCKED_E2E_BASE_URL ?? `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: e2eDir,

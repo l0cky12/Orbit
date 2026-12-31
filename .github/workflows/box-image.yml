@@ -54,7 +54,7 @@ jobs:
       - name: Start it the way Fly.io does, and check that it is healthy
         run: |
           sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
-          ORBIT_BOX_IMAGE_TEST="$IMAGE:$TAG" npx vitest run test/box-image-live.test.ts
+          SKYDOCKED_BOX_IMAGE_TEST="$IMAGE:$TAG" npx vitest run test/box-image-live.test.ts
       - name: Sign in to GHCR
         run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
         env:

@@ -93,10 +93,10 @@ const handle = {
 
 declare global {
   interface Window {
-    Orbit?: typeof handle;
+    Skydocked?: typeof handle;
   }
 }
 
 export const attachInspector = () => {
-  window.Orbit = handle;
+  window.Skydocked = handle;
 };

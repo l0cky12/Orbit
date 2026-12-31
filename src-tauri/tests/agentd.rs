@@ -210,15 +210,15 @@ struct Squatter {
 }
 
 impl Squatter {
-    /// `ORBIT_TEST_OTHER_USER` is the start of a command that runs a program as another user, with the network of this one.
+    /// `SKYDOCKED_TEST_OTHER_USER` is the start of a command that runs a program as another user, with the network of this one.
     async fn listen(port: u16) -> Option<Self> {
-        let as_other_user = match env::var("ORBIT_TEST_OTHER_USER") {
+        let as_other_user = match env::var("SKYDOCKED_TEST_OTHER_USER") {
             Ok(command) => command,
             #[cfg(unix)]
             Err(_) => "sudo -n -u nobody".to_owned(),
             #[cfg(windows)]
             Err(_) => {
-                eprintln!("another Windows account requires ORBIT_TEST_OTHER_USER");
+                eprintln!("another Windows account requires SKYDOCKED_TEST_OTHER_USER");
                 return None;
             }
         };

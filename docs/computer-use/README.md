@@ -128,7 +128,7 @@ Use test data. The scripts create disposable X servers, application profiles and
 # xdotool, x11-utils, x11-xserver-utils, x11-apps, xclip, Mousepad, ffmpeg, gir1.2-gstreamer-1.0,
 # gstreamer1.0-plugins-base, and optionally sway and libxkbcommon.
 export PYTHONPATH="$PWD/sidecar:$PWD/sidecar/computer_use"
-ORBIT_TEST_XVFB=1 xvfb-run -a python3 -m pytest -q sidecar/computer_use/tests
+SKYDOCKED_TEST_XVFB=1 xvfb-run -a python3 -m pytest -q sidecar/computer_use/tests
 python3 sidecar/computer_use/tests/demo.py --record
 python3 sidecar/computer_use/tests/benchmark.py
 npm run build

@@ -107,8 +107,8 @@ async function usePage({ agent, step, folder, bots }) {
       const { version, value } = JSON.parse(saved);
       const [first] = value.world.bots;
       const team = Object.keys(bots).map((id, index) => ({ ...first, id, name: id[0].toUpperCase() + id.slice(1), primary: index === 0 }));
-      const orbit = JSON.stringify({ version, value: { ...value, view: { ...value.view, selected: team[0].id }, world: { ...value.world, bots: team } } });
-      await tab.call('Page.addScriptToEvaluateOnNewDocument', { source: `globalThis.savedDocuments = ${JSON.stringify({ orbit, onboarding_completed: JSON.stringify({ version: 1, value: true }) })}` });
+      const profile = JSON.stringify({ version, value: { ...value, view: { ...value.view, selected: team[0].id }, world: { ...value.world, bots: team } } });
+      await tab.call('Page.addScriptToEvaluateOnNewDocument', { source: `globalThis.savedDocuments = ${JSON.stringify({ orbit: profile, onboarding_completed: JSON.stringify({ version: 1, value: true }) })}` });
       await tab.open(`${page.url}/?theme=dark`);
       await shows('#composer-input');
       await becomes(`[...document.querySelectorAll('.msg-shared')].some((line) => line.innerText.includes('Shared with all your Bots: Works until 3. It replaces: Works until 5'))`);

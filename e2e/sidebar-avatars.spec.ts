@@ -57,8 +57,8 @@ test("removed rows leave the shared observer", async ({ page }) => {
   const row = page.locator("#roster .row").last();
   const removed = await row.evaluateHandle((el) => el);
   await removed.evaluate((el) => {
-    const orbit = window.Orbit!;
-    orbit.data.bots = orbit.data.bots.filter((bot) => bot.id !== el.getAttribute("data-bot"));
+    const skydocked = window.Skydocked!;
+    skydocked.data.bots = skydocked.data.bots.filter((bot) => bot.id !== el.getAttribute("data-bot"));
   });
   await expect.poll(() => removed.evaluate((el) => !el.isConnected && el.hasAttribute("data-unobserved"))).toBe(true);
 });
@@ -70,7 +70,7 @@ test("the Skydive shelf wraps pins without clipping avatars or hiding the roster
   await expect(sidebar.locator(".sidebar-top button:visible")).toHaveCount(1);
   await expect(sidebar.locator(".unread, .unread-count")).toHaveCount(0);
   await page.evaluate(() => {
-    const { data } = window.Orbit!;
+    const { data } = window.Skydocked!;
     data.bots = data.bots.map((bot, i) => ({ ...bot, pinned: i < 7 }));
   });
   const pins = sidebar.locator("#pinned .pin");

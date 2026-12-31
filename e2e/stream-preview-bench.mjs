@@ -8,7 +8,7 @@ import { chromium } from "playwright";
 const [baselinePath, candidatePath, mode = "raw"] = process.argv.slice(2);
 assert.ok(baselinePath && candidatePath && ["raw", "count", "behavior", "slow", "profile"].includes(mode),
   "Usage: node e2e/stream-preview-bench.mjs BASELINE.html CANDIDATE.html [raw|count|behavior|slow|profile]");
-if (mode === "profile") assert.ok(process.env.ORBIT_PROFILE_DIR, "Set ORBIT_PROFILE_DIR for CPU profiles");
+if (mode === "profile") assert.ok(process.env.SKYDOCKED_PROFILE_DIR, "Set SKYDOCKED_PROFILE_DIR for CPU profiles");
 const bundles = {
   baseline: await readFile(baselinePath),
   candidate: await readFile(candidatePath),
@@ -293,7 +293,7 @@ async function sample(build, oldReplies, round) {
       if (cdp) {
         const { profile } = await cdp.send("Profiler.stop");
         await cdp.detach();
-        await writeFile(join(process.env.ORBIT_PROFILE_DIR, `${build}-${temperature}.cpuprofile`), JSON.stringify(profile));
+        await writeFile(join(process.env.SKYDOCKED_PROFILE_DIR, `${build}-${temperature}.cpuprofile`), JSON.stringify(profile));
       }
       assert.deepEqual(failures, []);
       console.log(JSON.stringify({ build, round, oldReplies, temperature, ...result, errors: 0 }));
