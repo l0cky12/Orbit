@@ -45,6 +45,7 @@ import { AppChange, Permissions } from './permissions.js';
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
 import { AccountAction } from './provider-accounts.js';
 import { findCliTool, type Providers } from './providers.js';
+import { KeysLocked } from './saved-keys.js';
 import type { RoutineRun, Routines } from './routines/routines.js';
 import type { MessageSearch } from './search.js';
 import type { Secrets } from './secrets.js';
@@ -320,7 +321,8 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
     try {
       return await change();
     } catch (error) {
-      throw new HttpError(500, `cannot change secrets.json: ${error instanceof z.ZodError ? 'it must hold only names with text values' : errorMessage(error)}`);
+      if (error instanceof KeysLocked) throw error;
+      throw new HttpError(500, `cannot change the saved API keys: ${error instanceof z.ZodError ? 'secrets.json must hold only names with text values' : errorMessage(error)}`);
     }
   };
   const changeKey = async (request: Request, value: string | null) => {
@@ -832,7 +834,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
         return ok(await orBadGateway(() => askAboutScreen(providers.resolve(chosen ?? null), asked, request.signal)));
       },
     ],
-    ['GET', '/v1/speech-providers', () => ok({ providers: speech.overview() })],
+    ['GET', '/v1/speech-providers', async () => ok({ providers: await speech.overview() })],
     ['PUT', '/v1/speech-providers/:provider/key', async (request) => changeSpeechKey(request, (await request.body(SaveKey)).value)],
     ['DELETE', '/v1/speech-providers/:provider/key', (request) => changeSpeechKey(request, null)],
     [
@@ -1175,6 +1177,7 @@ const BOX_STATUS: Record<BoxProblem, number> = {
 function toHttpError(error: unknown): HttpError | null {
   if (error instanceof HttpError) return error;
   if (error instanceof OfflineRouteRefused) return new HttpError(400, error.message);
+  if (error instanceof KeysLocked) return new HttpError(503, error.message);
   if (error instanceof CloudProblem) return new HttpError(error.kind === 'refused' ? 400 : 502, error.message);
   if (error instanceof ConnectorProblem) return new HttpError(PROBLEM_STATUS[error.kind], error.message);
   if (error instanceof BoxError) return new HttpError(BOX_STATUS[error.kind], error.message);

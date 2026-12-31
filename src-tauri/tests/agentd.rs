@@ -613,17 +613,19 @@ async fn a_key_is_saved_replaced_and_deleted_without_being_shown() {
     let home = home();
     let mut shell = Shell::start(home.path(), Some(daemon()));
     shell.connected().await;
-    let secrets = || fs::read_to_string(home.path().join("agentd/secrets.json")).unwrap_or_default();
+    let secrets = || {
+        let read = |name: &str| fs::read_to_string(home.path().join("agentd").join(name)).unwrap_or_default();
+        read("secrets.json") + &read("provider-keys.enc")
+    };
     let mut replies = String::new();
     for key in ["fake-key-number-one", "fake-key-number-two"] {
         let saved = serde_json::to_value(shell.client.save_key("xai", key).await.unwrap()).unwrap();
-        assert_eq!((&saved["key"]["configured"], &saved["key"]["source"]), (&json!(true), &json!("secrets.json")));
-        assert!(secrets().contains(key));
+        assert_eq!((&saved["key"]["configured"], &saved["key"]["source"]), (&json!(true), &json!("provider-keys.enc")));
+        assert!(!secrets().contains(key));
         let overview = serde_json::to_value(shell.client.providers(false).await.unwrap()).unwrap();
         assert!(overview["api"].as_array().unwrap().contains(&saved));
         replies += &format!("{saved}{overview}");
     }
-    assert!(!secrets().contains("fake-key-number-one"));
     let refused = shell.client.save_key("xai", "fake key with spaces").await.unwrap_err();
     assert!(matches!(refused, ApiError::Refused(_)), "{refused:?}");
     let deleted = serde_json::to_value(shell.client.delete_key("xai").await.unwrap()).unwrap();

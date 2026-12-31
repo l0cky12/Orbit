@@ -16,7 +16,7 @@ const memory = () => {
 const launch = (storage, hasSavedData = false) => createFirstRun({ storage: () => storage, hasSavedData });
 
 const [claude, codex] = sampleOverview.cli;
-const key = { name: "OPENAI_API_KEY", configured: true, source: "secrets.json", shadowedBy: null };
+const key = { name: "OPENAI_API_KEY", configured: true, source: "provider-keys.enc", shadowedBy: null };
 const overviewOf = (change) => ({ ...sampleOverview, configured: { provider: "openai", model: "gpt-sample", effort: null }, ...change });
 const apiOf = (provider, change = {}) => ({ provider, key, problem: null, models: [], modelsProblem: null, ...change });
 const withApi = (entry) => overviewOf({ api: [apiOf("openai", entry)] });
@@ -155,9 +155,9 @@ test("a signed-in subscription comes before an API key that was only in the envi
   const signedIn = [{ ...claude, signedIn: true }];
   assert.equal(startingModel(withKey(stray, signedIn))?.provider, "claude-cli");
   assert.equal(startingModel(withKey(stray, [{ ...claude, signedIn: false }]))?.provider, "anthropic");
-  assert.equal(startingModel(withKey({ ...stray, source: "secrets.json" }, signedIn))?.provider, "anthropic");
+  assert.equal(startingModel(withKey({ ...stray, source: "provider-keys.enc" }, signedIn))?.provider, "anthropic");
   assert.equal(mayHaveSubscription(withKey(stray, [])), true);
-  assert.equal(mayHaveSubscription(withKey({ ...stray, source: "secrets.json" }, [])), false);
+  assert.equal(mayHaveSubscription(withKey({ ...stray, source: "provider-keys.enc" }, [])), false);
 });
 
 test("a new Skydocked starts with a model that is turned off only when no other one answers", () => {

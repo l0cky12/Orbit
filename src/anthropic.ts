@@ -49,7 +49,7 @@ const createClient = (baseURL: string | undefined, key: FoundKey | undefined) =>
     logLevel: 'off',
     fetchOptions: { redirect: 'manual' },
     ...(baseURL !== undefined && { baseURL }),
-    ...(key?.source === 'secrets.json' && {
+    ...(key && key.source !== 'environment' && {
       apiKey: key.value,
       // The SDK applies ANTHROPIC_CUSTOM_HEADERS after authentication. Keep the primary account's credentials out of saved accounts.
       defaultHeaders: [['x-api-key', null], ['authorization', `Bearer ${key.value}`]],
