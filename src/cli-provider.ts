@@ -1,11 +1,12 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Writable } from 'node:stream';
 import { z } from 'zod';
 import { prepareEditor, startEditor, takeEditor } from './claude-editor.js';
 import type { CliRunner } from './cli-runner.js';
 import type { CommandResult } from './process.js';
 import { AccessRefused, estimateTokens, newCallId, parseJson, RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider } from './provider.js';
-import { ModelName, nativeEffort, type CliKind, type Effort, type ListedModel, type NativeEffort } from './selection.js';
+import { ModelName, nativeEffort, PlanName, type CliKind, type Effort, type ListedModel, type NativeEffort } from './selection.js';
 import type { ProviderSkills } from './skills/installed-skills.js';
 
 export type LoginMethod = 'browser' | 'device';
@@ -21,7 +22,10 @@ type TurnArgs = {
   model: string | undefined;
   effort: NativeEffort | undefined;
 };
-export type Query = (args: string[], input?: string) => Promise<CommandResult>;
+/** With `until`, the program keeps its input open and ends as soon as its output has the answer. */
+export type Query = (args: string[], input?: string, until?: (output: string) => boolean) => Promise<CommandResult>;
+/** The plan is the program's own word for it, such as `pro`. A program that bills an API key uses no plan. */
+export type Plan = { plan: string | null; usesApiKey: boolean };
 
 const Answer = z.object({ text: z.string(), tool_calls: z.array(z.object({ name: z.string(), input: z.string() })) });
 /** `refused` means that a saved sign-in no longer works. A program with `missing` finds none, and may also say so about one that expired. */
@@ -48,6 +52,8 @@ export type CliTool = {
   skills: ProviderSkills;
   login: { args: Partial<Record<LoginMethod, string[]>>; domains: string[]; acceptsCode: boolean };
   models(query: Query, folder: string): Promise<ListedModel[]>;
+  /** What the account pays for. A program that cannot tell leaves this out. */
+  plan?(query: Query): Promise<Plan>;
   /** Tells that a saved name such as `opus` means this listed model. */
   isAlias?(saved: string, id: string): boolean;
   /** The CLI can advertise an alias for this ID but run a different version when the ID is unavailable. */
@@ -57,7 +63,7 @@ export type CliTool = {
   inputWithImage?(transcript: string, image: ImageBlock): string;
   readTurn(stdout: string, stderr: string, form: AnswerForm): CliReply;
 };
-export type CliStatus = { provider: CliKind; name: string; path: string | null; version: string | null; signedIn: boolean | null; models: ListedModel[]; problem: string | null };
+export type CliStatus = { provider: CliKind; name: string; path: string | null; version: string | null; signedIn: boolean | null; models: ListedModel[]; problem: string | null; plan: string | null; usesApiKey: boolean };
 
 const TURN_TIMEOUT_MS = 30 * 60_000;
 const QUERY_TIMEOUT_MS = 20_000;
@@ -130,15 +136,22 @@ function writeIn(folder: string, name: string, content: string | Buffer): string
 
 const queryIn =
   (tool: CliTool, runner: CliRunner, folder: string, signal: AbortSignal): Query =>
-  (args, input = '') =>
-    runner.run(tool.program, args, { env: tool.isolate?.(folder) ?? {}, feed: (stdin) => void stdin.end(input), timeoutMs: QUERY_TIMEOUT_MS, signal });
+  (args, input = '', until) => {
+    const answered = new AbortController();
+    let output = '';
+    const onOutput = (chunk: Buffer, from: 'stdout' | 'stderr') => {
+      if (from === 'stdout' && until?.((output += chunk.toString()))) answered.abort();
+    };
+    const feed = (stdin: Writable) => void (until ? stdin.write(input) : stdin.end(input));
+    return runner.run(tool.program, args, { env: tool.isolate?.(folder) ?? {}, feed, onOutput, timeoutMs: QUERY_TIMEOUT_MS, signal: AbortSignal.any([signal, answered.signal]) });
+  };
 
 /** Two answers can come from one command, and it needs to run only once. */
 function askedOnce(query: Query): Query {
   const answers = new Map<string, Promise<CommandResult>>();
-  return (args, input) => {
+  return (args, input, until) => {
     const question = JSON.stringify([args, input]);
-    const answer = answers.get(question) ?? query(args, input);
+    const answer = answers.get(question) ?? query(args, input, until);
     answers.set(question, answer);
     return answer;
   };
@@ -161,9 +174,38 @@ export async function readSignIn(tool: CliTool, runner: CliRunner): Promise<bool
   return runner.withFolder((folder) => queryIn(tool, runner, folder, new AbortController().signal)(tool.statusArgs).then(tool.isSignedIn, () => null));
 }
 
-export async function readStatus(tool: CliTool, runner: CliRunner): Promise<CliStatus> {
+// Some programs ask their service for the plan, and the desktop looks at the providers each time its window gets the focus.
+const PLAN_KEPT_MS = 10 * 60_000;
+const NO_PLAN_KEPT_MS = 60_000;
+const NO_PLAN: Plan = { plan: null, usesApiKey: false };
+const knownPlans = new WeakMap<CliRunner, Map<string, { plan: Promise<Plan>; until: number }>>();
+
+/** `login` names the last sign-in, because a new one can bring another plan. */
+function planOf(tool: CliTool, runner: CliRunner, query: Query, login: string): Promise<Plan> {
+  if (!tool.plan) return Promise.resolve(NO_PLAN);
+  const known = knownPlans.get(runner) ?? new Map<string, { plan: Promise<Plan>; until: number }>();
+  knownPlans.set(runner, known);
+  const key = JSON.stringify([tool.kind, tool.account, login]);
+  const kept = known.get(key);
+  if (kept && Date.now() < kept.until) return kept.plan;
+  const entry = {
+    plan: tool.plan(query).then(
+      (found) => ({ ...found, plan: PlanName.safeParse(found.plan).data ?? null }),
+      () => NO_PLAN,
+    ),
+    until: Number.POSITIVE_INFINITY,
+  };
+  known.set(key, entry);
+  // An answer without a plan can come from a service that was away for a moment, so it is asked again sooner.
+  void entry.plan.then(({ plan }) => {
+    entry.until = Date.now() + (plan === null ? NO_PLAN_KEPT_MS : PLAN_KEPT_MS);
+  });
+  return entry.plan;
+}
+
+export async function readStatus(tool: CliTool, runner: CliRunner, login = ''): Promise<CliStatus> {
   const path = runner.find(tool.program);
-  const found = { provider: tool.kind, name: tool.name, path, version: null, signedIn: null, models: [], problem: null };
+  const found = { provider: tool.kind, name: tool.name, path, version: null, signedIn: null, models: [], problem: null, ...NO_PLAN };
   if (path === null) return found;
   return runner.withFolder(async (folder) => {
     const query = askedOnce(queryIn(tool, runner, folder, new AbortController().signal));
@@ -171,9 +213,13 @@ export async function readStatus(tool: CliTool, runner: CliRunner): Promise<CliS
     const version = /\d+\.\d+\.\d+\S*/.exec(answer?.stdout.bytes.toString() ?? '')?.[0] ?? null;
     const problem = answer && tool.versionProblem?.(answer);
     if (problem) return { ...found, version, problem: `${tool.name} cannot be used: ${problem}` };
-    const [signedIn, models] = await Promise.all([query(tool.statusArgs).then(tool.isSignedIn, () => null), tool.models(query, folder).catch(() => [])]);
+    const [signedIn, models, plan] = await Promise.all([
+      query(tool.statusArgs).then(tool.isSignedIn, () => null),
+      tool.models(query, folder).catch(() => []),
+      planOf(tool, runner, query, login),
+    ]);
     rememberClaude(runner, tool, models);
-    return { ...found, version, signedIn, models: models.filter(({ id }) => ModelName.safeParse(id).success) };
+    return { ...found, version, signedIn, ...(signedIn === false ? NO_PLAN : plan), models: models.filter(({ id }) => ModelName.safeParse(id).success) };
   });
 }
 

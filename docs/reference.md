@@ -541,7 +541,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/routines/:id/hook-secret` | | 201 and `{secret}`. Makes a new secret for a webhook, and the old one stops working at once. |
 | `POST /v1/triggers/test` | `{schedule, routineId?}` | `{results}`: which samples and recent events the filter matches. Starts and records nothing. |
 | `POST /hooks/:id` | An event, signed | 202 and `{accepted}`. Needs no token and accepts any `Host` header. It takes up to 256 KB, which must arrive within 5 seconds. |
-| `GET /v1/providers` | | `{configured, cli, api, accounts, connected, setAside}`. Each entry in `cli` and `api` lists its `models`. `worksSignedOut` says that some models of a program need no account. |
+| `GET /v1/providers` | | `{configured, cli, api, accounts, connected, setAside}`. Each entry in `cli` and `api` lists its `models`. `worksSignedOut` says that some models of a program need no account. `plan` is the provider's word for the plan, or null. `usesApiKey` says that a program pays with an API key. `configured.isStock` says that config.json names no provider. |
 | `POST /v1/providers/:provider/accounts` | A [provider account action](#provider-accounts) | `{id, login}`. The reply never contains an API key. |
 | `PUT /v1/providers/:provider/key` | `{value}` | The entry of the provider in `api`. The reply never contains the key. |
 | `DELETE /v1/providers/:provider/key` | | The entry of the provider in `api` |
@@ -552,6 +552,9 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/providers/:provider/install` | | The installation, or `null` if none has started |
 | `POST /v1/providers/:provider/install` | | 202 and the installation |
 | `POST /v1/providers/:provider/install/cancel` | | The installation |
+| `GET /v1/local-ai` | | What Ollama can do on this computer: `memory`, `gpu`, `server`, `plan`, the `model` to try first, the one that is `ready`, `isSlow`, the size of the `download`, `hasRoom`, and the last `run` |
+| `POST /v1/local-ai/setup` | `{cloud?}` | 202 and the run. It installs and starts Ollama when needed, then downloads and tries a model. With `cloud`, it signs in to Ollama and uses a model of the plan. 409 while a run is on, or when Ollama is on another computer |
+| `POST /v1/local-ai/cancel` | | The run |
 | `GET /v1/speech-providers` | | `{providers}`. Each entry has `id`, `name`, `model`, and `key`, which says where the key comes from and never contains it. |
 | `PUT /v1/speech-providers/:provider/key` | `{value}` | The entry of the provider. OpenAI and xAI share the key with their chat models. |
 | `DELETE /v1/speech-providers/:provider/key` | | The entry of the provider |

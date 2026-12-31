@@ -66,6 +66,8 @@ function standInShell(session) {
     },
   };
   globalThis.isTauri = true;
+  globalThis.openedPages = [];
+  globalThis.open = (url) => void globalThis.openedPages.push(url);
   globalThis.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
   globalThis.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: 'main' } },
@@ -150,6 +152,8 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
   });
   await step('the first sign-in makes the only account, which is used at once', async () => {
     await addAccount('Work');
+    await becomes('globalThis.openedPages.length > 0');
+    assert.deepEqual(await tab.evaluate('globalThis.openedPages'), [await tab.evaluate(`document.querySelector('.login-panel a').href`)]);
     await finishSignIn('.account-options');
     await until('the account', async () => (await names('claude-cli')).join() === 'Work*');
     await sees('.account-detail', 'Configured model');

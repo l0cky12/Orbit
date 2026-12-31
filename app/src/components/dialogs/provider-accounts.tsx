@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { brandOf, brands, EFFORT_NAMES, isConnected, isUsable, modelsOf } from "../../core/providers/catalog";
 import type { AccountAction, ApiProvider, CliStatus, LoginMethod, Overview, ProviderAccount } from "../../core/providers/types";
 import { troubleOf } from "../../native/bridge";
-import { providers } from "../../ui/models";
+import { aimAt, opensSignIn, providers } from "../../ui/models";
 import { Icon } from "../Icon";
 import { BrandLogo } from "../models/BrandLogo";
 import { textIn } from "./form";
@@ -165,6 +165,10 @@ function AccountDetail({ entry, overview }: { entry: Entry; overview: Overview }
   const change = async (action: AccountAction) => {
     setError("");
     setBusy(true);
+    if (action.action === "add") {
+      aimAt(provider);
+      if (cli && action.method === cli.methods[0]) opensSignIn(cli.provider);
+    }
     try {
       const id = await providers.account(provider, action);
       focusDefault.current = action.action === "default";

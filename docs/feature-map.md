@@ -529,6 +529,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Skip the interview | Skip interview, above the composer | `node tools/visual/saving.mjs "a skipped interview gives the composer back" "skipping the interview works while"` |
 | Tell setup your name, name your Bot, choose its look and pick topics, or skip all of it | First start of the desktop app | `npm --prefix e2e test -- onboarding.spec.ts`, `node --test app/test/introduction.test.mjs` |
 | See whether Skydocked can answer, and connect an AI account on one screen | First start of the desktop app, after Continue | `npm --prefix e2e test -- onboarding.spec.ts` |
+| Set up an AI service with one button, and get a model that fits the plan | Setup, **Set up** next to a service | `npm --prefix e2e test -- onboarding.spec.ts`, `node --test app/test/model-defaults.test.mjs`, `npx vitest run test/cli-providers.test.ts -t "reads the plan of each subscription"` |
+| Set up Ollama with the best model for the computer | Setup, **Set up** next to Ollama, `GET /v1/local-ai`, `POST /v1/local-ai/setup`, `POST /v1/local-ai/cancel` | `npm --prefix e2e test -- onboarding.spec.ts`, `npx vitest run test/local-ai.test.ts` |
 | Open setup again | Settings, General, Set up Skydocked | `npm --prefix e2e test -- onboarding.spec.ts` |
 | See why Bots can't run commands, and chat without them | Setup, below the AI accounts | `npm --prefix e2e test -- onboarding.spec.ts`, `node --test app/test/onboarding.test.mjs` |
 | Look around in the offline demo, then go back to setup | Setup, Try the offline demo | `node tools/visual/saving.mjs "one click opens the offline demo"` |

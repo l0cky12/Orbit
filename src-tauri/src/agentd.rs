@@ -33,7 +33,7 @@ use windows::serves_port;
 
 use crate::{
     journal::{self, Level},
-    providers::{AccountAnswer, ApiProvider, Cli, Install, Login, LoginAnswer, LoginMethod, Overview, Selection},
+    providers::{AccountAnswer, ApiProvider, Cli, Install, LocalAi, LocalAiRun, Login, LoginAnswer, LoginMethod, Overview, Selection},
     store::Sessions,
 };
 
@@ -842,6 +842,18 @@ impl Client {
     pub async fn cancel_login(&self, cli: Cli) -> Result<Option<Login>, ApiError> {
         let path = format!("{}/cancel", cli.login_path());
         login_in(self.call(reqwest::Method::POST, &path, Some(json!({}))).await?)
+    }
+
+    pub async fn local_ai(&self) -> Result<LocalAi, ApiError> {
+        understood(self.call(reqwest::Method::GET, "/v1/local-ai", None).await?)
+    }
+
+    pub async fn set_up_local_ai(&self, cloud: bool) -> Result<LocalAiRun, ApiError> {
+        understood(self.call(reqwest::Method::POST, "/v1/local-ai/setup", Some(json!({ "cloud": cloud }))).await?)
+    }
+
+    pub async fn cancel_local_ai(&self) -> Result<LocalAiRun, ApiError> {
+        understood(self.call(reqwest::Method::POST, "/v1/local-ai/cancel", Some(json!({}))).await?)
     }
 
     pub async fn install(&self, cli: Cli) -> Result<Option<Install>, ApiError> {

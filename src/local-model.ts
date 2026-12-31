@@ -106,8 +106,10 @@ export class LocalModel implements Provider {
   static readonly #sizes = new Map<string, number>();
   readonly #server: LocalServer;
   readonly #model: string;
+  readonly #effort: string | undefined;
 
-  constructor(server: LocalServer, model: string) {
+  constructor(server: LocalServer, model: string, effort?: string) {
+    this.#effort = effort;
     this.#server = server;
     this.#model = model.replace(/:local$/i, '');
   }
@@ -116,10 +118,10 @@ export class LocalModel implements Provider {
     if (isCloudModel(this.#model)) throw new OfflineRouteRefused('This Ollama model runs in the cloud. Choose an installed local chat model.');
     const { capabilities, contextLength } = await readLocalModel(this.#server, this.#model, signal);
     const tools = request.allowTools ? request.tools.map(toolToWire) : [];
-    if (tools.length > 0 && !capabilities.includes('tools')) throw new Error(`The local model ${this.#model} cannot use tools. Choose another one in Settings > Usage.`);
+    if (tools.length > 0 && !capabilities.includes('tools')) throw new Error(`The local model ${this.#model} cannot use tools. Choose another one.`);
     const names = new Map<string, string>();
     const messages = [{ role: 'system', content: request.system }, ...request.messages.flatMap((message) => toWire(message, capabilities.includes('vision'), names))];
-    const body = { model: `${this.#model}:local`, stream: true, truncate: false, shift: false, messages, ...(tools.length > 0 && { tools }) };
+    const body = { model: `${this.#model}:local`, stream: true, truncate: false, shift: false, messages, ...(tools.length > 0 && { tools }), ...(this.#effort !== undefined && capabilities.includes('thinking') && { think: this.#effort }) };
     const known = `${this.#server.baseURL} ${this.#model}`;
     const needed = Math.max(estimateTokens(JSON.stringify([messages, tools])) + ROOM_FOR_REPLY, LocalModel.#sizes.get(known) ?? 0);
     const sizes = [...new Set(CONTEXT_SIZES.map((size) => Math.min(size, contextLength)))];

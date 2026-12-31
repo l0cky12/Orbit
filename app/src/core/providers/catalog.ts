@@ -38,6 +38,8 @@ export interface Model {
   readonly selection: Pick<Selection, "provider" | "model"> | null;
   readonly isConfigured: boolean;
   readonly configuredEffort?: Effort | null;
+  /** The effort that fits the plan, on a model that Skydocked picked. */
+  readonly pickedEffort?: Effort | null;
 }
 
 /** What the next message will use. */

@@ -18,7 +18,8 @@ const Result = z.object({
 });
 
 const ListedByClaude = z.object({ value: z.string(), resolvedModel: z.string().optional(), displayName: z.string(), supportedEffortLevels: z.array(z.string()).default([]) });
-const Initialized = z.object({ type: z.literal('control_response'), response: z.object({ response: z.object({ models: z.array(ListedByClaude).min(1) }) }) });
+const Account = z.object({ subscriptionType: z.string().optional(), apiKeySource: z.string().optional() });
+const Initialized = z.object({ type: z.literal('control_response'), response: z.object({ response: z.object({ models: z.array(ListedByClaude).min(1), account: Account.optional().catch(undefined) }) }) });
 
 const FAMILIES = ['Fable', 'Opus', 'Sonnet', 'Haiku'].map((name): ListedModel => ({ id: name.toLowerCase(), name, efforts: [...EFFORTS], defaultEffort: null }));
 const STREAMED = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
@@ -41,10 +42,12 @@ function versionedName(id: string): string | undefined {
 }
 
 /** Claude Code answers this request before any turn, so it uses no part of the subscription. */
-async function listedByClaude(query: Query): Promise<z.infer<typeof ListedByClaude>[]> {
+async function initialized(query: Query) {
   const { stdout } = await query([...STREAMED, ...ISOLATED], INITIALIZE);
-  return stdout.bytes.toString().split('\n').flatMap((line) => Initialized.safeParse(parseJson(line)).data?.response.response.models ?? []);
+  return stdout.bytes.toString().split('\n').flatMap((line) => Initialized.safeParse(parseJson(line)).data?.response.response ?? []);
 }
+
+const listedByClaude = async (query: Query) => (await initialized(query)).flatMap(({ models }) => models);
 
 async function listModels(query: Query): Promise<ListedModel[]> {
   const listed = await listedByClaude(query);
@@ -68,6 +71,12 @@ export const claudeCli: CliTool = {
   async models(query) {
     const models = await listModels(query).catch(() => []);
     return models.length > 0 ? models : FAMILIES;
+  },
+  /** An API key wins over the subscription in Claude Code, and then the plan pays for nothing. */
+  async plan(query) {
+    const account = (await initialized(query)).find((reply) => reply.account)?.account;
+    const usesApiKey = account?.apiKeySource !== undefined && account.apiKeySource !== 'none' && account.apiKeySource !== 'oauth';
+    return { plan: usesApiKey ? null : (account?.subscriptionType ?? null), usesApiKey };
   },
   isAlias,
   async aliasOf(id, query) {

@@ -9,17 +9,18 @@ import { CliLogins, type LoginView } from './cli-login.js';
 import { CliProvider, loginMethods, readSignIn, readStatus, type CliStatus, type CliTool, type LoginMethod } from './cli-provider.js';
 import type { CliRunner } from './cli-runner.js';
 import { codexCli } from './codex-cli.js';
-import type { ProviderConfig } from './config.js';
+import { isStockProvider, type ProviderConfig } from './config.js';
 import type { AccessNeeded } from './events.js';
 import { FakeProvider } from './fake.js';
 import { GeminiProvider } from './gemini.js';
 import { grokCli } from './grok-cli.js';
+import { LocalAi } from './local-ai/setup.js';
 import { isCloudModel, isOnThisComputer, listLocalModels, LocalModel, type LocalServer } from './local-model.js';
 import { errorMessage } from './logger.js';
 import { OpenAICompatibleProvider } from './openai-compat.js';
 import { openCodeCli } from './opencode-cli.js';
 import { PRIMARY, type AccountAction, type ProviderAccounts } from './provider-accounts.js';
-import type { AccessRefused, Provider } from './provider.js';
+import { RequestRejected, type AccessRefused, type Provider } from './provider.js';
 import { KeysLocked } from './saved-keys.js';
 import { nativeEffort, publicEffort, selectionSchema, type CliKind, type Selection } from './selection.js';
 import { OfflineRouteRefused, type VoiceCall } from './voice/call-mode.js';
@@ -30,7 +31,7 @@ type ApiProviderView = Selection & ModelList & { key: KeyStatus | null; problem:
 type CliView = CliStatus & { worksSignedOut: boolean; methods: LoginMethod[]; login: LoginView | null; install: { command: string; run: InstallView | null } };
 type AccountView = { provider: string; id: string; label: string; isDefault: boolean; isNew: boolean; login: LoginView | null; key: KeyStatus | null };
 type Overview = {
-  configured: Selection;
+  configured: Selection & { isStock: boolean };
   api: ApiProviderView[];
   cli: CliView[];
   /** One with `isNew` is still signing in for the first time, so it does not count yet. */
@@ -43,6 +44,9 @@ type Overview = {
 
 const CLI_TOOLS: Record<CliKind, CliTool> = { 'claude-cli': claudeCli, 'codex-cli': codexCli, 'grok-cli': grokCli, 'opencode-cli': openCodeCli };
 
+const OLLAMA_URL = 'http://127.0.0.1:11434/v1';
+/** How Ollama says it, in this and in older versions. */
+const CONTEXT_TOO_SMALL = /context (length|size|window)/i;
 const SONNET: Record<string, string | undefined> = { 'claude-cli': 'sonnet', anthropic: 'claude-sonnet-5-6' };
 
 /** Models that passed scripts/chat-routing. A provider without an entry gets no such call. */
@@ -82,6 +86,7 @@ function withChoice(config: ProviderConfig, { model, effort }: Selection): Provi
 export class Providers {
   readonly logins: CliLogins;
   readonly installs: CliInstalls;
+  readonly localAi: LocalAi;
   readonly selection;
   /** The provider of a turn that chose none. */
   readonly configured: string;
@@ -92,11 +97,15 @@ export class Providers {
   readonly #accounts: ProviderAccounts;
   readonly #models = new ApiModels();
   readonly #override: Provider | undefined;
+  /** The models on this computer that Ollama gave too little context for a Bot. */
+  readonly #outgrown = new Set<string>();
   #default: Provider | undefined;
 
-  constructor(config: ProviderConfig, configs: ProviderConfig[], keys: ApiKeys, runner: CliRunner, accounts: ProviderAccounts, override?: Provider) {
+  constructor(config: ProviderConfig, configs: ProviderConfig[], keys: ApiKeys, runner: CliRunner, accounts: ProviderAccounts, home: string, override?: Provider) {
     this.logins = new CliLogins(runner);
-    this.installs = new CliInstalls(runner);
+    this.installs = new CliInstalls(runner, home);
+    const ollama = configs.find((each) => each.kind === 'ollama');
+    this.localAi = new LocalAi(home, ollama?.baseURL ?? OLLAMA_URL, (name) => runner.find(name), () => this.keysChanged());
     this.selection = selectionSchema(configs.map(({ kind }) => kind));
     this.configured = config.kind;
     this.#config = config;
@@ -164,6 +173,7 @@ export class Providers {
       if (config.apiKeyName !== undefined && !key) throw new OfflineRouteRefused(noKey(config.kind, config.apiKeyName).message);
       return offlineOllama(config, key);
     }
+    if (this.isFree(selection) && !(selection === null && this.#override)) return this.#onThisComputer(selection);
     return selection ? this.#create(this.#selected(selection), selection.account) : (this.#override ?? (this.#default ??= this.#create(this.#config)));
   }
 
@@ -180,6 +190,31 @@ export class Providers {
     if (provider !== 'ollama') return false;
     const config = this.findApiProvider(provider);
     return isOnThisComputer(config?.baseURL) && !isCloudModel(model ?? config?.model ?? '');
+  }
+
+  /**
+   * A model that the user installed runs with the settings of their Ollama, until a prompt does not fit in its context.
+   * From then on it gets a larger one, like a model that Skydocked set up. The two kinds of request that need a fixed form go the way they do for every other provider.
+   */
+  #onThisComputer(selection: Selection | null): Provider {
+    const config = selection ? this.#selected(selection) : this.#config;
+    const compatible = this.#create(config, selection?.account);
+    if (config.kind !== 'ollama' || !config.model || new URL(config.baseURL).pathname !== '/v1') return compatible;
+    const { model, effort } = config;
+    const sized = new LocalModel({ baseURL: config.baseURL, key: this.#key(config, selection?.account) }, model, effort);
+    return {
+      complete: async (request, signal, listener) => {
+        if (request.outputSchema || request.dictation) return compatible.complete(request, signal, listener);
+        if (this.hasSizedContext(selection)) return sized.complete(request, signal, listener);
+        try {
+          return await compatible.complete(request, signal, listener);
+        } catch (error) {
+          if (!(error instanceof RequestRejected) || !CONTEXT_TOO_SMALL.test(error.message)) throw error;
+          this.#outgrown.add(model);
+          return sized.complete(request, signal, listener);
+        }
+      },
+    };
   }
 
   standIn(model: string): Provider {
@@ -208,6 +243,12 @@ export class Providers {
     const config = this.#configs.find(({ kind }) => kind === selection.provider);
     if (!config) throw new Error(`the provider ${selection.provider} is no longer configured`);
     return withChoice(config, selection);
+  }
+
+  /** Skydocked chooses the context of a model that it set up, and of one that needed more than Ollama gave it. */
+  hasSizedContext(selection: Selection | null): boolean {
+    const model = selection?.model ?? this.findApiProvider('ollama')?.model;
+    return model !== undefined && (model === this.localAi.model || this.#outgrown.has(model)) && this.isFree(selection);
   }
 
   /** Scheduled routines use the daemon default. Reading this route never queries provider models. */
@@ -259,7 +300,7 @@ export class Providers {
       return needsNoKey(config) && api.some(({ provider, models }) => provider === config.kind && models.length > 0);
     };
     return {
-      configured: selectionOf(this.#config),
+      configured: { ...selectionOf(this.#config), isStock: isStockProvider(this.#config) },
       api,
       cli,
       accounts,
@@ -373,10 +414,12 @@ export class Providers {
 
   async #viewCli(tool: CliTool): Promise<CliView> {
     const isUnused = this.#accounts.defaultOf(tool.kind) === PRIMARY && this.#accounts.isSetAside(tool.kind);
-    const status = await readStatus(isUnused ? tool : this.#accounts.tool(tool), this.#runner);
+    const used = isUnused ? tool : this.#accounts.tool(tool);
+    const latest = this.logins.view(used);
+    const status = await readStatus(used, this.#runner, latest ? `${latest.startedAt} ${latest.state}` : '');
     return {
       ...status,
-      ...(isUnused && { signedIn: false }),
+      ...(isUnused && { signedIn: false, plan: null, usesApiKey: false }),
       worksSignedOut: tool.worksSignedOut ?? false,
       methods: loginMethods(tool),
       login: this.logins.view(tool),

@@ -134,6 +134,8 @@ struct Configured {
     provider: String,
     model: Option<String>,
     effort: Option<Effort>,
+    #[serde(rename = "isStock", default)]
+    is_stock: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -148,6 +150,9 @@ struct CliStatus {
     works_signed_out: bool,
     models: Vec<Model>,
     problem: Option<String>,
+    plan: Option<String>,
+    #[serde(default)]
+    uses_api_key: bool,
     #[serde(default)]
     methods: Vec<LoginMethod>,
     login: Option<Login>,
@@ -201,6 +206,43 @@ pub struct Install {
     started_at: String,
 }
 
+#[derive(Debug, Deserialize, Serialize)]
+struct LocalGpu {
+    name: String,
+    memory: u64,
+}
+
+/// What Ollama can do on this computer, and how far its setup is.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalAi {
+    memory: u64,
+    gpu: Option<LocalGpu>,
+    server: String,
+    plan: Option<String>,
+    model: Option<String>,
+    ready: Option<String>,
+    is_slow: bool,
+    download: Option<u64>,
+    has_room: bool,
+    run: Option<LocalAiRun>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalAiRun {
+    state: String,
+    step: String,
+    model: Option<String>,
+    received: u64,
+    total: Option<u64>,
+    #[serde(deserialize_with = "https_only")]
+    sign_in_url: Option<String>,
+    error: Option<String>,
+    result: Option<String>,
+    wait_seconds: Option<u64>,
+}
+
 #[derive(Deserialize)]
 pub(crate) struct LoginAnswer {
     pub login: Option<Login>,
@@ -220,7 +262,7 @@ mod tests {
     #[test]
     fn the_overview_keeps_which_accounts_exist() {
         let answer = json!({
-            "configured": { "provider": "claude-cli", "model": null, "effort": null },
+            "configured": { "provider": "claude-cli", "model": null, "effort": null, "isStock": true },
             "api": [],
             "cli": [],
             "accounts": [{ "provider": "claude-cli", "id": "primary", "label": "Work", "isDefault": true, "isNew": true, "key": null, "login": null }],

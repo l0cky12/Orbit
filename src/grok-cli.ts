@@ -37,6 +37,14 @@ const Result = z.object({
   modelUsage: z.record(z.string(), z.unknown()).default({}),
 });
 
+/** Grok prints no plan, and only its agent protocol tells it. This sends no message to a model. */
+const BILLING_REQUEST = [
+  { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1, clientCapabilities: {} } },
+  { jsonrpc: '2.0', id: 2, method: '_x.ai/billing', params: {} },
+].map((line) => `${JSON.stringify(line)}\n`).join('');
+const BillingReply = z.object({ id: z.literal(2), result: z.object({ subscription_tier: z.string().nullish() }).optional() });
+const billingIn = (output: string) => output.split('\n').flatMap((line) => BillingReply.safeParse(parseJson(line)).data ?? [])[0];
+
 const signedIn = (answer: string) => (/^You are logged in/m.test(answer) ? true : /not authenticated/i.test(answer) ? false : null);
 
 export const grokCli: CliTool = {
@@ -63,6 +71,10 @@ export const grokCli: CliTool = {
       const efforts = publicEfforts(info?.reasoning_efforts?.map(({ value }) => value) ?? []);
       return [{ id, name: info?.name ?? id, efforts, defaultEffort: publicEffort(info?.reasoning_effort) ?? null }];
     });
+  },
+  async plan(query) {
+    const { stdout } = await query(['agent', 'stdio'], BILLING_REQUEST, (output) => billingIn(output) !== undefined);
+    return { plan: billingIn(stdout.bytes.toString())?.result?.subscription_tier ?? null, usesApiKey: false };
   },
   turnArgs({ instructionsFile, schema, image, model, effort }) {
     if (image) {

@@ -2,7 +2,7 @@ import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } fro
 import { join } from 'node:path';
 
 const [directory, program, ...args] = process.argv.slice(2);
-const { signedIn = true, catalogue = true, version, replies = [], review, rejects = [], login = '', install = {} } = JSON.parse(readFileSync(join(directory, `${program}.json`), 'utf8'));
+const { signedIn = true, catalogue = true, version, replies = [], review, rejects = [], login = '', install = {}, plan, apiKey = false } = JSON.parse(readFileSync(join(directory, `${program}.json`), 'utf8'));
 const print = (value) => process.stdout.write(`${typeof value === 'string' ? value : JSON.stringify(value)}\n`);
 const flag = (name) => args[args.indexOf(name) + 1];
 const record = (call) => appendFileSync(join(directory, `${program}.jsonl`), `${JSON.stringify({ pid: process.pid, args, env: process.env, ...call })}\n`);
@@ -80,7 +80,7 @@ function listClaudeModels() {
     model('preview', 'internal-preview', 'Preview'),
   ];
   print({ type: 'system', subtype: 'status' });
-  print({ type: 'control_response', response: { subtype: 'success', request_id: 'models', response: { models } } });
+  print({ type: 'control_response', response: { subtype: 'success', request_id: 'models', response: { models, account: { email: 'person@example.com', apiKeySource: apiKey ? 'ANTHROPIC_API_KEY' : 'none', ...(plan && { subscriptionType: plan }) } } } });
 }
 
 function listGrokModels() {
@@ -90,6 +90,20 @@ function listGrokModels() {
     writeFileSync(join(process.env.GROK_HOME, 'models_cache.json'), JSON.stringify({ models }));
   }
   print(`${signedIn ? 'You are logged in with grok.com.' : 'You are not authenticated.'}\n\nDefault model: grok-4.7\n\nAvailable models:\n  * grok-4.7 (default)\n  - grok-4.5\n  - grok-secret`);
+}
+
+/** Answers each line of a conversation in JSON, and leaves at the end of the input, as Codex does. */
+async function talk(answers) {
+  let input = '';
+  for await (const chunk of process.stdin.setEncoding('utf8')) {
+    input += chunk;
+    const lines = input.split('\n');
+    input = lines.pop();
+    for (const line of lines) {
+      const { id, method } = JSON.parse(line);
+      if (id) print({ id, ...(answers[method] ? { result: answers[method] } : { error: { code: -32601, message: 'Method not found' } }) });
+    }
+  }
 }
 
 function installPackage() {
@@ -120,6 +134,10 @@ else if (program === 'claude' && args.includes('--input-format') && !args.includ
   if (catalogue) listClaudeModels();
   else process.exitCode = 1;
 } else if (program === 'grok' && command === 'models') listGrokModels();
+else if (program === 'codex' && command === 'app-server') {
+  const account = apiKey ? { type: 'apiKey' } : signedIn ? { type: 'chatgpt', email: 'person@example.com', planType: plan ?? 'unknown' } : null;
+  await talk({ initialize: {}, 'account/read': { account, requiresOpenaiAuth: true } });
+} else if (program === 'grok' && command === 'agent stdio') await talk({ initialize: {}, ...(plan && { '_x.ai/billing': { config: {}, subscription_tier: plan } }) });
 else if (command === 'auth list') print(signedIn ? [{ id: 'opencode', type: 'oauth' }] : []);
 else if (command === 'models') print('ollama/qwen2.5:0.5b\nopencode/big-pickle\n');
 else if (command === 'auth status') {
