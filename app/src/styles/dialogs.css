@@ -118,7 +118,7 @@
 .settings-page .settings-back + h2 { padding-top: 8px; outline: none; }
 .settings-page h3, .dialog-keys h3, .computer-view h3 { padding: 0 15px 7px; color: var(--text-soft); font-size: var(--label-size); line-height: var(--label-line); }
 .settings-page section + section { margin-top: 23.6px; }
-.settings-page > :is(.cloud, .permissions, .home-settings) + :is(section, .permissions, .home-link) { margin-top: 23.6px; }
+.settings-page > .home-link, .settings-page > :is(.cloud, .permissions, .home-settings) + :is(section, .permissions) { margin-top: 23.6px; }
 .dialog-settings .dialog-close { top: 9.5px; right: 9px; }
 .setting-card { border: 1px solid var(--panel-border); border-radius: 16px; background: var(--surface); }
 .setting-row { display: flex; align-items: center; gap: 12px; min-height: 56px; margin: 0 14px; padding: 9px 0; }

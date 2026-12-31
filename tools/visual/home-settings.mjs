@@ -78,6 +78,7 @@ function desktop(options) {
       unregisterCallback() {},
       invoke: async (command, args) => {
         calls.push({ command, args });
+        if (options.down && ["box_overview", "byo_clouds", "cloud_view", "get_permissions"].includes(command)) throw options.down;
         return answers[command]?.(args) ?? null;
       },
     },
@@ -330,6 +331,19 @@ check("a managed Skydocked Cloud asks for the email and password only", async (t
   assert.equal(await t.evaluate("document.querySelector('.home-settings > [role=alert]').innerText"), "Skydocked Home needs a Skydocked Cloud plan.");
   assert.equal(await t.evaluate("calls.some((c) => c.command === 'home_restart')"), false);
 }, { query: "theme=dark", width: 420, height: 820 });
+
+check("while agentd does not answer, Boxes still shows BYO Cloud and Account still leads to the sign-in", async (t) => {
+  await launch(t, false, { down: "agentd does not answer." });
+  await openSettings(t, "boxes");
+  await t.see(".boxes-page > .boxes-trouble", "agentd does not answer.");
+  await t.see('.boxes-page [aria-label="BYO Cloud"]', "Run Skydocked on a server in your own cloud account.");
+  assert.equal(await t.evaluate("document.querySelector('.boxes-page [aria-label=\"BYO Cloud\"] h3').innerText"), "BYO Cloud");
+  await t.click('[data-page="account"]');
+  await t.see(".settings-page", "agentd does not answer.");
+  assert.ok(await t.evaluate("parseFloat(getComputedStyle(document.querySelector('.home-link')).marginTop)") > 16);
+  await t.click('[data-action="open-home"]');
+  await t.see(".home-settings", "Sign in and restart");
+}, { query: "theme=dark" });
 
 check("without a managed address, an operator enters the service address", async (t) => {
   await launch(t, false);

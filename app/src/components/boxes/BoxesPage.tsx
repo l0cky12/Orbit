@@ -301,7 +301,7 @@ function Hosts({ data, open, discovery, selected, select, message, done }: Shown
             <BoxIcon name="cloud" /><span className="box-grow"><b>BYO Cloud</b><small>Fly.io, Hetzner</small></span>
           </button>
         </nav>
-        {inCloud ? <section className="box-details" aria-label="BYO Cloud"><ByoCloudPage /></section> : <HostDetail key={host?.name ?? ""} data={data} open={open} host={host}>
+        {inCloud ? <section className="box-details" aria-label={BYO_CLOUD}><ByoCloudPage /></section> : <HostDetail key={host?.name ?? ""} data={data} open={open} host={host}>
           {host ? (
             <section className="box-platforms"><span>Platform</span><ul><Attached data={data} open={open} host={host} /></ul></section>
           ) : <LocalPlatforms data={data} open={open} discovery={discovery} done={done} />}
@@ -348,7 +348,7 @@ export function BoxesPage({ find }: { find?: string | undefined }) {
     <div className="boxes-page">
       {trouble && <p className="boxes-trouble" role="alert">{trouble}</p>}
       {overview ? <Content data={directory(overview.hosts, overview.placement, bots)} first={find === BYO_CLOUD ? find : ""} />
-        : <><Heading title="Your hosts" />{trouble ? <ByoCloudPage /> : <p role="status">Looking at your hosts</p>}</>}
+        : <><Heading title="Your hosts" />{trouble ? <section aria-label={BYO_CLOUD}><h3>{BYO_CLOUD}</h3><ByoCloudPage /></section> : <p role="status">Looking at your hosts</p>}</>}
     </div>
   );
 }
