@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import type { LiveMeeting, Meetings, PastMeeting } from "../../core/meetings";
 import type { Bot } from "../../core/types";
 import { useStore } from "../../lib/store";
-import { isNative, shell, troubleOf } from "../../native/bridge";
+import { isNative, troubleOf } from "../../native/bridge";
 import { registeredBots } from "../../native/roster";
 import { copyText } from "../../ui/actions";
 import { openDialog, toast } from "../../ui/overlay-state";
@@ -53,12 +53,11 @@ export function MeetingButton({ bot }: { bot: Bot }) {
 function HeaderButton({ tracker, open }: { tracker: Tracker; open: () => void }) {
   useEffect(tracker.watch, [tracker]);
   const active = useStore(tracker.state, (state) => !!state.data?.active);
-  const recording = useStore(tracker.state, (state) => !!state.data?.active?.recording);
-  const label = recording ? "View recording" : active ? "View meeting" : "Add meeting";
+  const label = active ? "View meeting" : "Add meeting";
   return (
     <button className="pill meet-open" data-active={active} aria-label={label} title={label} onClick={open}>
       <Icon name="calendar" size={16} />
-      <span>{recording ? "Recording" : label}</span>
+      <span>{label}</span>
     </button>
   );
 }
@@ -73,7 +72,6 @@ function MeetingPanel({ bot, tracker }: { bot: Bot; tracker: Tracker }) {
   useEffect(tracker.watch, [tracker]);
   const { data, error, busy } = useStore(tracker.state, (value) => value);
   const [past, setPast] = useState<PastMeeting | null>(null);
-  const [sendsBot, setSendsBot] = useState(false);
   if (past && data?.history.some((entry) => entry.id === past.id)) {
     return <Notes botId={bot.id} tracker={tracker} past={past} back={() => setPast(null)} />;
   }
@@ -87,15 +85,8 @@ function MeetingPanel({ bot, tracker }: { bot: Bot; tracker: Tracker }) {
       {!data && !error && <p role="status">Checking meeting settings…</p>}
       {data?.error && <p role="alert" className="meet-warning">{data.error}</p>}
       {data && (data.active
-        ? data.active.recording
-          ? <LiveRecording meeting={data.active} app={data.active.recording.app} tracker={tracker} busy={busy} />
-          : <Live meeting={data.active} tracker={tracker} busy={busy} />
-        : isNative && !sendsBot
-          ? <Record tracker={tracker} busy={busy} />
-          : <Join bot={bot} tracker={tracker} data={data} busy={busy} />)}
-      {data && !data.active && isNative && <div className="meet-links">
-        <button disabled={busy} onClick={() => setSendsBot(!sendsBot)}>{sendsBot ? "Record on this computer instead" : `Send ${bot.name} to a Google Meet call instead`}</button>
-      </div>}
+        ? <Live meeting={data.active} tracker={tracker} busy={busy} />
+        : <Join bot={bot} tracker={tracker} data={data} busy={busy} />)}
       {data && data.history.length > 0 && (
         <section className="meet-history">
           <h3>Past meetings</h3>
@@ -198,100 +189,10 @@ const progress = {
   leaving: "Leaving the meeting…", finishing: "Saving notes…",
 };
 
-const BROWSER = /chrom|brave|edge|firefox|zen|helium|librewolf|opera|vivaldi|zoom|teams|webex/i;
-const EVERYTHING = "";
-
-/** Browsers appear only while they play sound, so look again while the form is open. */
-function usePrograms() {
-  const [programs, setPrograms] = useState<readonly string[]>([]);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let timer: number;
-    let done = false;
-    const look = async () => {
-      try {
-        const next = await shell.playingPrograms();
-        if (done) return;
-        setPrograms(next);
-        setError("");
-      } catch (reason) {
-        if (done) return;
-        setError(troubleOf(reason));
-      }
-      timer = window.setTimeout(look, 2000);
-    };
-    void look();
-    return () => { done = true; clearTimeout(timer); };
-  }, []);
-  return { programs, error };
-}
-
-function Record({ tracker, busy }: { tracker: Tracker; busy: boolean }) {
-  const { programs, error } = usePrograms();
-  const [choice, setChoice] = useState<string | null>(null);
-  const [useModel, setUseModel] = useState(false);
-  const app = choice ?? programs.find((name) => BROWSER.test(name)) ?? EVERYTHING;
-  // A chosen program can pause its sound. Keep it, because the recording waits for it.
-  const options = app && !programs.includes(app) ? [app, ...programs] : programs;
-  return (
-    <form className="meet-form" onSubmit={(event) => {
-      event.preventDefault();
-      if (!busy) void tracker.record({ app: app || null, useModel });
-    }}>
-      <p>Join your call as usual. Skydocked listens on this computer and takes the notes, so nobody has to let a Bot in.</p>
-      <label className="field">
-        <span>Where is the call?</span>
-        <select name="app" value={app} disabled={busy} onChange={(event) => setChoice(event.target.value)}>
-          {options.map((name) => <option key={name} value={name}>{name}</option>)}
-          <option value={EVERYTHING}>Everything this computer plays</option>
-        </select>
-      </label>
-      {error && <p className="meet-warning" role="alert">{error}</p>}
-      <p className="meet-account">{app
-        ? <>Records all sound from <b>{app}</b>, including other tabs, and your microphone.</>
-        : <>Records everything you hear, including music, and your microphone. If you join the call first, you can choose only its browser here.</>} Muting yourself in the call does not mute this recording.</p>
-      <div className="setting-card">
-        <div className="setting-row">
-          <span>
-            <b>Use the Bot’s model</b>
-            <small>{useModel
-              ? "Sends the transcript to the Bot’s model provider for a summary."
-              : "Skydocked groups the words into notes on this computer."} It saves no audio.</small>
-          </span>
-          <Switch type="button" label="Use the Bot’s model" on={useModel} onToggle={() => setUseModel(!useModel)} />
-        </div>
-      </div>
-      <p>Tell everyone first, because they can’t see that you record. By starting, you confirm that they agreed.</p>
-      <button className="pill is-solid" type="submit" disabled={busy}>{busy ? "Starting…" : "Start recording"}</button>
-    </form>
-  );
-}
-
-function LiveRecording({ meeting, app, tracker, busy }: { meeting: LiveMeeting; app: string | null; tracker: Tracker; busy: boolean }) {
-  const { id, status, muted, warning } = meeting;
-  const ending = status === "leaving" || status === "finishing";
-  return (
-    <section className="meet-live">
-      <p className="meet-title" role="status">{ending ? meeting.useModel ? "Writing a summary…" : "Saving notes…" : meeting.count ? "Recording" : "Recording. Waiting for the first words…"}</p>
-      <p>{app ?? "Everything this computer plays"}{muted ? "" : " and your microphone"} · {meeting.useModel ? "Bot’s model" : "Local notes"}</p>
-      {!ending && warning && <p className="meet-warning" role="status">{warning}</p>}
-      <Preview meeting={meeting} title="Latest words" />
-      {ending ? status === "finishing" && meeting.useModel && <>
-        <p>Skydocked saved the transcript. You can close this window, or stop the summary and use the excerpts now.</p>
-        <button className="pill" disabled={busy} onClick={() => void tracker.refresh({ kind: "skipSummary", id })}>Use saved excerpts</button>
-      </> : <>
-        <p>You can close this window. Keep Skydocked running and this computer awake.</p>
-        <button className="pill" disabled={busy} onClick={() => void tracker.muteRecording(id, !muted)}>{muted ? "Record my microphone again" : "Mute my microphone here"}</button>
-        <button className="pill is-danger" disabled={busy} onClick={() => void tracker.stopRecording(id)}>{busy ? "One moment…" : "Stop recording"}</button>
-      </>}
-    </section>
-  );
-}
-
-function Preview({ meeting: { count, recent }, title }: { meeting: LiveMeeting; title: string }) {
+function Preview({ meeting: { count, recent } }: { meeting: LiveMeeting }) {
   return count > 0 && (
     <div className="meet-preview setting-card">
-      <h3>{title} · {count} total</h3>
+      <h3>Recent captions · {count} total</h3>
       {recent.map((line, index) => <p key={index}>{line}</p>)}
     </div>
   );
@@ -313,7 +214,7 @@ function Live({ meeting, tracker, busy }: { meeting: LiveMeeting; tracker: Track
       {listening && chat === "off" && <p>Chat replies are off.</p>}
       {listening && chat === "unavailable" && <p>Meet chat is unavailable. The Bot can still take notes.</p>}
       {!ending && warning && <p className="meet-warning" role="status">{warning}</p>}
-      <Preview meeting={meeting} title="Recent captions" />
+      <Preview meeting={meeting} />
       {!ending && <p>The Bot is in the call in the background. You can close this window. Keep Skydocked running and this computer awake.</p>}
       {listening && chat !== "off" && <button className="pill" disabled={busy} onClick={mute}>{meeting.muted ? "Answer questions again" : "Stop answering questions"}</button>}
       {summarizing ? <>

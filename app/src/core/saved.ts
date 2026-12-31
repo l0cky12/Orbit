@@ -103,6 +103,7 @@ export const item = byKind<Item>({
     { id, kind: oneOf(["images"]), from: sender, items: list(object<Picture>({ name: text, scene }, { pending: flag })) },
     {},
   ),
+  meeting: object({ id, kind: oneOf(["meeting"]), meeting: text, text }, { catchUp: number }),
 });
 
 const libraryItem = object<LibraryItem>(

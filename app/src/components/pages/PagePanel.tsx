@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect } from "react";
 import type { PageFormat, PageView } from "../../core/pages";
 import { shell, troubleOf } from "../../native/bridge";
 import { copyLater, saveFile } from "../../ui/actions";
@@ -8,6 +8,7 @@ import { Loading } from "../Loading";
 import "./pages.css";
 import { PageFrame } from "./PageFrame";
 import { openPageShare } from "./PageShare";
+import { usePanelFocus } from "./panel-focus";
 import { closePage, reloadPage, showVersion, usePage, useViewer } from "./state";
 
 const NOT_EXPORTED = "The Page could not be exported";
@@ -39,14 +40,7 @@ export function exportsOf({ id, version }: PageView): MenuEntry[] {
 function Panel({ botId, id }: { botId: string; id: string }) {
   const viewer = useViewer();
   const { page, trouble } = usePage(botId, id, viewer);
-  const close = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    const opener = document.activeElement;
-    close.current?.focus();
-    return () => {
-      if (opener instanceof HTMLElement) requestAnimationFrame(() => opener.focus({ preventScroll: true }));
-    };
-  }, []);
+  const close = usePanelFocus();
   return (
     <aside className="page-panel" id="page-panel" aria-label="Page">
       <header className="page-head">
@@ -82,7 +76,7 @@ function Panel({ botId, id }: { botId: string; id: string }) {
 }
 
 export function PagePanel({ botId }: { botId: string }) {
-  const { id } = useViewer();
+  const { id, shows } = useViewer();
   useEffect(() => closePage, [botId]);
-  return id === null ? null : <Panel botId={botId} id={id} key={id} />;
+  return id === null || shows !== "page" ? null : <Panel botId={botId} id={id} key={id} />;
 }

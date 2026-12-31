@@ -1,10 +1,8 @@
-import type { MeetingAction, Meetings, RecordMeeting } from "../../core/meetings";
-import { speechEngine } from "../../core/voice/config";
+import type { MeetingAction, Meetings } from "../../core/meetings";
 import { createStore } from "../../lib/store";
 import { agentdCall } from "../../native/agentd-call";
 import { isNative, isSimulated, isWindows, shell, troubleOf } from "../../native/bridge";
 import { mode } from "../../ui/session";
-import { voiceOf } from "../../ui/voice";
 
 /** The desktop app for Windows runs an agentd without Google Meet. A browser on Windows can show an agentd on Linux. */
 export const localMeetings = mode.kind === "local" && !isSimulated && !(isNative && isWindows());
@@ -25,15 +23,6 @@ async function request<T>(bot: string, action: MeetingAction): Promise<T> {
     case "notes": return send("GET", "/notes/" + encodeURIComponent(action.id));
     case "remove": return send("DELETE", "/notes/" + encodeURIComponent(action.id));
   }
-}
-
-/** A meeting is never sent to a speech service, also when dictation uses one. */
-async function localEngine() {
-  const voice = { ...voiceOf(), engine: "local" as const };
-  if (voice.model) return speechEngine(voice);
-  const { installed: [model] } = await shell.voiceStatus(speechEngine(voice));
-  if (!model) throw new Error("Recording needs a speech model on this computer. Choose one in Settings under Voice.");
-  return speechEngine({ ...voice, model });
 }
 
 interface State {
@@ -71,11 +60,5 @@ export function trackMeetings(bot: string) {
       if (--watching === 0) clearTimeout(timer);
     };
   };
-  // The desktop app records and only sends the words to agentd, so these do not go through its meeting routes.
-  const record = (options: RecordMeeting) => run(async () => shell.startMeetingRecording(bot, {
-    ...options, engine: await localEngine(), microphones: voiceOf().microphones.map(({ id }) => id),
-  }));
-  const stopRecording = (id: string) => run(() => shell.stopMeetingRecording(bot, id));
-  const muteRecording = (id: string, muted: boolean) => run(() => shell.muteMeetingRecording(bot, id, muted));
-  return { state, watch, refresh, record, stopRecording, muteRecording, notes: (id: string) => request<{ notes: string; captions: string }>(bot, { kind: "notes", id }) };
+  return { state, watch, refresh, notes: (id: string) => request<{ notes: string; captions: string }>(bot, { kind: "notes", id }) };
 }

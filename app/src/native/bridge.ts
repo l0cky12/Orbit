@@ -14,7 +14,8 @@ import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTrigger
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
 import type { ReminderAction, Reminder, ReadSource, Choices } from "../core/reminders";
-import type { MeetingAction, Meetings, RecordMeeting } from "../core/meetings";
+import type { MeetingAction } from "../core/meetings";
+import type { RecordingAction, WantedRecording } from "../core/recordings";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
 import type { AccountAction, AccountAnswer, ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
@@ -557,11 +558,11 @@ export const shell = {
   destroyCloudBox: (cloud: string, name: string) => invoke<void>("destroy_cloud_box", { cloud, name }),
   connectCloudBox: (cloud: string, name: string) => invoke<CloudBoxConnection>("connect_cloud_box", { cloud, name }),
 
+  recordings: <T>(action: RecordingAction) => invoke<T>("recordings", { action }),
+  /** agentd holds the answer back until somebody asks for a recording, or for about 25 seconds. */
+  claimRecording: () => invoke<{ readonly start: WantedRecording | null }>("claim_recording"),
+  beginRecording: (recording: WantedRecording & { engine: SpeechEngine | null; microphones: readonly string[] }) => invoke<null>("begin_recording", { ...recording }),
   meeting: <T>(botId: string, action: MeetingAction) => invoke<T>("meeting", { botId, action }),
-  playingPrograms: () => invoke<readonly string[]>("list_playing_programs"),
-  startMeetingRecording: (botId: string, options: RecordMeeting & { engine: SpeechEngine; microphones: readonly string[] }) => invoke<Meetings>("start_meeting_recording", { botId, options }),
-  stopMeetingRecording: (botId: string, id: string) => invoke<Meetings>("stop_meeting_recording", { botId, id }),
-  muteMeetingRecording: (botId: string, id: string, muted: boolean) => invoke<Meetings>("mute_meeting_recording", { botId, id, muted }),
   multiAgent: <T>(action: TeamAction) => invoke<T>("multi_agent", { action }),
 
   googleOverview: () => invoke<GoogleOverview>("google_overview"),

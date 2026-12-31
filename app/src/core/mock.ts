@@ -1,6 +1,7 @@
 import { arranged } from "./arrangement";
 import { forgetFiles } from "./attachments/store";
 import { sampleWithRuns } from "./sample";
+import { sampleRecordings } from "./sample-recordings";
 import { activeRun, isActive, isWaiting, runScript } from "./routines";
 import type { SavedWorld } from "./saved";
 import { greet, replyTo, replyToAnswer, type Script, type Turn } from "./script";
@@ -24,6 +25,8 @@ export interface Mock extends Core {
   inspect(): MockWorld;
   replace(patch: Partial<MockWorld>): void;
 }
+
+const ASKS_TO_JOIN = /\bjoin\b.*\b(?:call|meeting)\b/i;
 
 const EMPTY: MockWorld = { bots: [], runs: [], conversations: {}, library: {}, apps: [], status: {} };
 const LOADING = { phase: "loading" } as const;
@@ -149,10 +152,10 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
     editItems(id, (items) => [...items, full]);
     const fromUser = "from" in item && item.from === "user";
     const unread = !fromUser && viewing !== id;
-    if (item.kind === "text" || unread) {
+    if (item.kind === "text" || item.kind === "meeting" || unread) {
       editBot(id, (bot) => ({
         ...bot,
-        ...(item.kind === "text" && { preview: firstLine(full) }),
+        ...((item.kind === "text" || item.kind === "meeting") && { preview: firstLine(full) }),
         ...(unread && { unread: true }),
       }));
     }
@@ -241,6 +244,11 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
     });
   }
 
+  function join(botId: string) {
+    const started = sampleRecordings.start(botId, (meeting) => push(botId, { kind: "meeting", meeting, text: "The call is over." }));
+    push(botId, { kind: "text", from: "bot", md: started ? "This demo records no sound. In the desktop app the call would open now, and I would listen." : "A call is already being recorded." });
+  }
+
   const stamp = (id: string) => {
     if (stamped.has(id)) return;
     stamped.add(id);
@@ -306,6 +314,7 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
       const quoted = itemsOf(botId).find((item) => item.id === quotedId);
       const turnId = nextId();
       push(botId, { kind: "text", from: "user", md, turnId, ...(quoted && { replyTo: firstLine(quoted) }) });
+      if (ASKS_TO_JOIN.test(md)) return join(botId);
       void run(botId, replyTo(md), turnId);
     },
     stop,

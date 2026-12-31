@@ -170,6 +170,12 @@ const conversations: Readonly<Record<string, readonly NewItem[]>> = {
   ],
 
   juno: [
+    time("Tue, Dec 15"),
+    { kind: "meeting", meeting: "demo-launch", catchUp: 1, text: "Here is the call so far." },
+    { kind: "meeting", meeting: "demo-launch", text: "The report of the call is ready." },
+    { kind: "meeting", meeting: "demo-failed", text: "The report of the call could not be written." },
+    { kind: "meeting", meeting: "demo-local", text: "The transcript of the call is on this computer." },
+    { kind: "meeting", meeting: "demo-deleted", text: "The report of the call is ready." },
     time("Today 1:15 PM"),
     text("user", "Find me a night train to the coast for the 14th"),
     text("bot", "Two good options. The Meridian leaves later and has a dining car."),

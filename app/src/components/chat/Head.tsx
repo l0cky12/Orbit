@@ -5,6 +5,7 @@ import { Avatar } from "../Avatar";
 import { openShare } from "../dialogs/share";
 import { Icon } from "../Icon";
 import { MeetingButton } from "../meetings/Meetings";
+import { RecordingBar } from "../recordings/RecordingBar";
 
 export function Head({ bot, inert }: { bot: Bot; inert: boolean }) {
   const { detailsOpen, sidebarOpen } = useLayout();
@@ -36,6 +37,7 @@ export function Head({ bot, inert }: { bot: Bot; inert: boolean }) {
       </button>
       <MeetingButton bot={bot} />
       <button className="pill share" data-action="share" onClick={() => openShare()}>Share</button>
+      <RecordingBar />
     </header>
   );
 }

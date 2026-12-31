@@ -12,6 +12,7 @@ import { Onboarding } from "./components/onboarding/Onboarding";
 import { Overlays } from "./components/overlays/Overlays";
 import { PaneEdge, paneStyle, usePaneWidths } from "./components/PaneEdge";
 import { PagePanel } from "./components/pages/PagePanel";
+import { MeetingPanel } from "./components/recordings/MeetingPanel";
 import { Sidebar } from "./components/sidebar/Sidebar";
 import type { Bot } from "./core/types";
 import { useStore } from "./lib/store";
@@ -150,6 +151,7 @@ function Panes({ bot }: { bot: Bot }) {
       <MeetingProvider botId={bot.id}>
         <Chat bot={bot} />
         <PagePanel botId={bot.id} />
+        <MeetingPanel />
         <ArtifactPanel botId={bot.id} />
         <aside className="details" id="details" aria-label="Bot details" style={!narrow ? paneStyle(widths.details) : undefined} inert={!detailsOpen}>
           <Details bot={bot} />
