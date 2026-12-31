@@ -99,6 +99,8 @@ export class LocalAi {
     const { ollama, program } = this.#parts;
     if (!this.#isHere || !this.#saved.starts || !program.path() || (await ollama.version())) return;
     await program.start(ollama.origin, () => ollama.version(), new AbortController().signal);
+    // agentd may have asked for the models before this server could answer.
+    this.#changed();
   }
 
   async view(): Promise<LocalAiView> {

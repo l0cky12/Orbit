@@ -61,7 +61,7 @@ describe('what a computer can run', () => {
   });
 });
 
-type Behaviour = { models: string[]; tokensPerSecond: Record<string, number>; plan?: string | undefined; pullFails?: boolean; hangs?: boolean; ignoresTools?: boolean; chatHangs?: boolean; roomy?: boolean };
+type Behaviour = { models: string[]; tokensPerSecond: Record<string, number>; plan?: string | undefined; pullFails?: boolean; hangs?: boolean; ignoresTools?: boolean; chatHangs?: boolean; roomy?: boolean; isDown?: boolean };
 
 /** Answers like Ollama 0.40.26. It proves what Skydocked does with the answers, not what a model says. */
 async function fakeOllama(change: Partial<Behaviour> = {}) {
@@ -79,7 +79,7 @@ async function fakeOllama(change: Partial<Behaviour> = {}) {
     const send = (body: unknown, status = 200) => reply.writeHead(status, { 'content-type': 'application/json' }).end(`${JSON.stringify(body)}\n`);
     if (!['/api/version', '/api/tags', '/api/me', '/api/experimental/model-recommendations'].includes(request.url!)) asked.push(`${request.url} ${model}`);
     switch (request.url) {
-      case '/api/version': return send({ version: '0.40.26' });
+      case '/api/version': return state.isDown ? send({}, 503) : send({ version: '0.40.26' });
       case '/api/tags': return send({ models: state.models.map((name) => ({ name })) });
       case '/api/me': return state.plan ? send({ name: 'person', email: 'person@example.com', plan: state.plan }) : send({ error: 'unauthorized', signin_url: 'https://ollama.com/connect?name=here&key=abc' }, 401);
       // The list that an Ollama has built in, before it has reached ollama.com.
@@ -256,6 +256,17 @@ describe('setting up local AI', () => {
     asked.length = 0;
     await session.send('and again?');
     expect(asked.filter((line) => line.includes('chat'))).toEqual(['/api/chat mine:8b:local']);
+  });
+
+  it('has the models read again after it has started Ollama itself', async ({ expect }) => {
+    const { url, state } = await fakeOllama({ isDown: true });
+    const home = makeHome().path;
+    writeFileSync(join(home, 'local-ai.json'), JSON.stringify({ starts: true, model: null }));
+    const wasDown: (boolean | undefined)[] = [];
+    const local = new LocalAi(home, url, () => null, () => wasDown.push(state.isDown), { program: { ...noProgram, path: () => 'ollama', start: async () => { state.isDown = false; } } });
+    onTestFinished(() => local.close());
+    await local.resume();
+    expect(wasDown).toEqual([false]);
   });
 
   it.skipIf(process.platform === 'win32')('starts one server for everybody who waits, and ends it with what it started', async ({ expect }) => {
