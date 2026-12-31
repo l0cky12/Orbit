@@ -22,6 +22,7 @@ KEEP = {
     "ext_idle_notifier_v1", "ext_idle_notification_v1",
     "zwlr_screencopy_manager_v1", "zwlr_screencopy_frame_v1",
     "hyprland_global_shortcuts_manager_v1", "hyprland_global_shortcut_v1",
+    "zwlr_foreign_toplevel_manager_v1", "zwlr_foreign_toplevel_handle_v1",
 }
 
 

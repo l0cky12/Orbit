@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 
 from test_wayland_harness import OUT0, OUT1, Sway, SwayCase, find_sway  # noqa: F401  (also sets sys.path)
 
@@ -24,7 +25,7 @@ from computer_use.wayland import (
     WaylandOptions,
     WaylandUnsupported,
 )
-from computer_use.wl_guard import StopChannel, SwayIPC
+from computer_use.wl_guard import StopChannel, SwayIPC, TouchStop
 from computer_use.wl_input import Keyboard
 from computer_use.wl_keys import resolve_key
 
@@ -112,6 +113,93 @@ class SessionTests(unittest.TestCase):
         result = subprocess.run(["dbus-run-session", sys.executable, str(script)], env=env, timeout=90,
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+class TouchStopTests(WaylandCase):
+    """Without a stop shortcut, any input of the person ends a hands-free session."""
+
+    def setUp(self):
+        self.human = Human(self.sway)
+        self.addCleanup(self.human.close)
+        time.sleep(0.4)
+        self.drain()
+
+    def start(self) -> Wayland:
+        w = Wayland(None, options=self.options(TouchStop()))
+        self.addCleanup(w.close)
+        w.touch_stops = True
+        return w
+
+    def touch_during(self, action, after):
+        w = self.start()
+        w.perform(action)
+        self.assertIsNone(w.interrupted(), "It stopped by itself")
+
+        def tap():  # Like a key: something at the start and at the end, 80 ms apart.
+            self.human.nudge()
+            time.sleep(0.08)
+            self.human.nudge()
+
+        touch = threading.Timer(after, tap)
+        touch.start()
+        with self.assertRaises(WaylandInterrupted) as stopped:
+            w.perform(action)
+        touch.join()
+        self.assertEqual(stopped.exception.reason, "stop")
+        self.assertIn("mouse or keyboard", w.stop_reason)
+
+    def test_a_tap_at_any_moment(self):
+        for action, moments in (
+            ({"kind": "drag", "x": 0.05, "y": 0.1, "toX": 0.55, "toY": 0.7}, (0.02, 0.06, 0.1, 0.3)),
+            ({"kind": "scroll", "x": 0.3, "y": 0.4, "dy": 10}, (0.02, 0.06, 0.1, 0.3)),
+            ({"kind": "doubleClick", "x": 0.3, "y": 0.4}, (0.02, 0.05)),
+            ({"kind": "type", "text": "z" * 40}, (0.1, 0.13, 0.16, 0.19, 0.22, 0.25)),
+        ):
+            for after in moments:
+                with self.subTest(kind=action["kind"], after=after):
+                    self.drain()
+                    self.touch_during(action, after)
+                    buttons = [e[2] for e in self.events(0, "button")]
+                    self.assertEqual(sum(1 if down else -1 for down in buttons), 0, "a button is still held")
+
+    def test_its_own_last_key_is_not_a_touch(self):
+        """GNOME reports when the last input was. In a pause while typing, that is the bot's own key."""
+        w = self.start()
+        time.sleep(0.5)
+        w._acting = True
+        own_key = time.monotonic()
+
+        def listen():
+            w._on_resumed(own_key)
+            return True
+
+        with mock.patch.object(w, "_wait_idle_alone", listen):
+            w._quiet()
+        w._acting = False
+        self.assertIsNone(w.interrupted())
+
+    def test_a_tap_while_starting_does_not_dull_the_session(self):
+        calm = self.start()._alone_s
+        for after in (0.5, 0.65, 0.8):
+            touch = threading.Timer(after, self.human.nudge)
+            touch.start()
+            self.assertLess(self.start()._alone_s, calm + 0.05)
+            touch.join()
+
+    def test_refuses_to_start_while_the_mouse_keeps_moving(self):
+        done = threading.Event()
+
+        def fidget():
+            while not done.wait(0.03):
+                self.human.nudge(1.0)
+
+        person = threading.Thread(target=fidget, daemon=True)
+        person.start()
+        self.addCleanup(person.join)
+        self.addCleanup(done.set)
+        with mock.patch("computer_use.wayland.HANDS_OFF_S", 2.0):
+            with self.assertRaisesRegex(WaylandUnsupported, "Let go"):
+                self.start()
 
 
 class SwayShortcutTests(SwayCase):
