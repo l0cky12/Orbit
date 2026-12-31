@@ -1,8 +1,8 @@
 (function () {
-  const { icon, avatar, escape } = Orbit;
+  const { icon, avatar, escape } = Skydocked;
 
   function shell() {
-    const { account } = Orbit.data;
+    const { account } = Skydocked.data;
     return `
       <div class="sidebar-top">
         <button class="round" data-action="open-palette" aria-label="Search" data-tip="Search  Ctrl K">${icon("search", 18)}</button>
@@ -24,7 +24,7 @@
   const badge = `<span class="badge-primary" title="Primary Bot">${icon("star", 11)}</span>`;
 
   function pinnedEntry(bot, selected) {
-    const state = Orbit.moodOf(bot.id);
+    const state = Skydocked.moodOf(bot.id);
     return {
       key: bot.id,
       sig: JSON.stringify([bot.name, bot.shape, bot.color, bot.unread, bot.primary, state]),
@@ -39,8 +39,8 @@
   }
 
   function rowEntry(bot, selected) {
-    const status = Orbit.statusOf(bot.id);
-    const state = Orbit.moodOf(bot.id);
+    const status = Skydocked.statusOf(bot.id);
+    const state = Skydocked.moodOf(bot.id);
     const preview = status ? `<span class="shimmer">${escape(status.label)}</span>` : escape(bot.preview || "No messages yet");
     return {
       key: bot.id,
@@ -58,11 +58,11 @@
     };
   }
 
-  Orbit.renderSidebar = function () {
+  Skydocked.renderSidebar = function () {
     const root = document.getElementById("sidebar");
     if (!root.firstElementChild) root.innerHTML = shell();
-    const { selected } = Orbit.state;
-    const visible = Orbit.data.bots.filter((b) => !b.hidden);
+    const { selected } = Skydocked.state;
+    const visible = Skydocked.data.bots.filter((b) => !b.hidden);
     const isPinned = (b) => b.primary || b.pinned;
     const sections = [];
     for (const bot of visible.filter((b) => !isPinned(b))) {
@@ -70,8 +70,8 @@
       if (last && last.name === (bot.section || "")) last.bots.push(bot);
       else sections.push({ name: bot.section || "", bots: [bot] });
     }
-    Orbit.patchList(document.getElementById("pinned"), visible.filter(isPinned).map((b) => pinnedEntry(b, selected)));
-    Orbit.patchList(
+    Skydocked.patchList(document.getElementById("pinned"), visible.filter(isPinned).map((b) => pinnedEntry(b, selected)));
+    Skydocked.patchList(
       document.getElementById("roster"),
       sections.flatMap((s) => [
         ...(s.name ? [{ key: `section-${s.name}`, sig: s.name, html: () => `<h3 class="roster-section">${escape(s.name)}</h3>` }] : []),

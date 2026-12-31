@@ -12,7 +12,7 @@ if [[ ${1:-} != --inside ]]; then
 		rm -rf "$home"
 	}
 	trap clean_up EXIT
-	if [[ -n ${ORBIT_TEST_PREVIEW:-} ]]; then
+	if [[ -n ${SKYDOCKED_TEST_PREVIEW:-} ]]; then
 		docs="$home/data/io.github.l0cky12.Orbit/documents"
 		mkdir -p "$docs"
 		echo '{"version":1,"value":true}' > "$docs/onboarding_completed.json"
@@ -61,9 +61,9 @@ interface_shows() {
 
 wait_until agentd_answers
 wait_until interface_shows
-if [[ -n ${ORBIT_TEST_PREVIEW:-} ]]; then
+if [[ -n ${SKYDOCKED_TEST_PREVIEW:-} ]]; then
 	history="$XDG_DATA_HOME/io.github.l0cky12.Orbit/documents/update_history.json"
-	guide_saved() { [[ -f "$history" ]] && grep -Fq "$ORBIT_TEST_PREVIEW" "$history"; }
+	guide_saved() { [[ -f "$history" ]] && grep -Fq "$SKYDOCKED_TEST_PREVIEW" "$history"; }
 	wait_until guide_saved
 fi
 sleep 1

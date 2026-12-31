@@ -1,5 +1,5 @@
 // Node 24. Compare two built trees, one history size per invocation.
-// flock /tmp/orbit-hunt.lock node scripts/bench-session-view.mjs 2000 11 artifacts/before dist
+// flock /tmp/skydocked-hunt.lock node scripts/bench-session-view.mjs 2000 11 artifacts/before dist
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

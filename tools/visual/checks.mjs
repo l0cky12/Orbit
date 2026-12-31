@@ -10,7 +10,7 @@ const SHARED_BROWSERS = 8;
  * Takes one of the shared browser slots and returns its release, or null when every slot is taken.
  * A slot is an abstract socket, which only Linux has. The kernel frees it when its process dies.
  */
-export async function takeSlot(pool = `orbit-visual-${userInfo().uid}`, size = SHARED_BROWSERS) {
+export async function takeSlot(pool = `skydocked-visual-${userInfo().uid}`, size = SHARED_BROWSERS) {
   if (process.platform !== "linux") return async () => {};
   for (let slot = 0; slot < size; slot++) {
     const server = createServer();
@@ -61,7 +61,7 @@ function helpers(tab, url) {
     },
     async select_bot(id) {
       await tab.click(`#sidebar [data-bot="${id}"]`);
-      await until(`Orbit.state.selected === "${id}"`);
+      await until(`Skydocked.state.selected === "${id}"`);
     },
     async send(text) {
       await tab.click("#composer-input");
@@ -96,10 +96,10 @@ export function suite(page) {
   async function run(wanted) {
     const matches = cases.filter(({ name }) => !wanted.length || wanted.some((w) => name.includes(w)));
     if (!matches.length) throw new Error(`No check matches: ${wanted.join(", ")}`);
-    const shard = process.env.ORBIT_VISUAL_SHARD ?? "1/1";
+    const shard = process.env.SKYDOCKED_VISUAL_SHARD ?? "1/1";
     const [index, count] = shard.split("/").map(Number);
     if (!/^[1-9]\d*\/[1-9]\d*$/.test(shard) || index > count || count > matches.length) {
-      throw new Error(`Invalid ORBIT_VISUAL_SHARD: ${shard}. Expected index/count with 1 <= index <= count <= ${matches.length}`);
+      throw new Error(`Invalid SKYDOCKED_VISUAL_SHARD: ${shard}. Expected index/count with 1 <= index <= count <= ${matches.length}`);
     }
     const queue = matches.filter((_, i) => i % count === index - 1);
     const total = queue.length;

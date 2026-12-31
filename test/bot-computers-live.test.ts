@@ -9,12 +9,12 @@ import { newBoxName } from './box-contract.js';
 import { enlist, type Bots } from './cast.js';
 import { call, makeHome, runEverything, startInProcess, until } from './helpers.js';
 
-const address = process.env.ORBIT_BOX_TEST_HOST;
+const address = process.env.SKYDOCKED_BOX_TEST_HOST;
 const SET_UP_WITHIN_MS = 20 * 60_000;
 
-/** Needs a real Docker host: `ORBIT_BOX_TEST_HOST=unix:///var/run/docker.sock npx vitest run test/bot-computers-live.test.ts`. A host without the image builds it from `ORBIT_BOX_SOURCE`. */
+/** Needs a real Docker host: `SKYDOCKED_BOX_TEST_HOST=unix:///var/run/docker.sock npx vitest run test/bot-computers-live.test.ts`. A host without the image builds it from `SKYDOCKED_BOX_SOURCE`. */
 describe.skipIf(!address)('Bots on real computers', { timeout: 180_000 }, () => {
-  const home = makeHome(process.env.ORBIT_BOX_SOURCE ? { boxSource: process.env.ORBIT_BOX_SOURCE } : {});
+  const home = makeHome(process.env.SKYDOCKED_BOX_SOURCE ? { boxSource: process.env.SKYDOCKED_BOX_SOURCE } : {});
   const shared: Target = { host: 'here', box: newBoxName() };
   const own: Target = { host: 'here', box: newBoxName() };
   let api: ApiClient;

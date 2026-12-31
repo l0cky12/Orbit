@@ -58,4 +58,4 @@ for ref in "$@"; do
   cp "$target/release/routine-bench" "$build/client"
   pairs+=("$build/dist/main.js" "$build/client")
 done
-flock /tmp/orbit-hunt.lock node scripts/bench-routines.mjs "${fixture[@]}" "${pairs[@]}"
+flock /tmp/skydocked-hunt.lock node scripts/bench-routines.mjs "${fixture[@]}" "${pairs[@]}"

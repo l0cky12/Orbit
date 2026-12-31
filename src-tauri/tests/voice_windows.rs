@@ -67,15 +67,15 @@ async fn windows_captures_and_releases_the_microphone() {
 }
 
 #[test]
-#[ignore = "requires ORBIT_TEST_ASR with the pinned runtime and Moonshine Tiny, and ORBIT_TEST_PCM with a 16 kHz mono greeting"]
+#[ignore = "requires SKYDOCKED_TEST_ASR with the pinned runtime and Moonshine Tiny, and SKYDOCKED_TEST_PCM with a 16 kHz mono greeting"]
 fn windows_worker_recognizes_two_turns() {
     use std::{
         io::{Read, Write},
         path::PathBuf,
         process::{Command, Stdio},
     };
-    let root = PathBuf::from(std::env::var_os("ORBIT_TEST_ASR").unwrap());
-    let audio = std::fs::read(std::env::var_os("ORBIT_TEST_PCM").unwrap()).unwrap();
+    let root = PathBuf::from(std::env::var_os("SKYDOCKED_TEST_ASR").unwrap());
+    let audio = std::fs::read(std::env::var_os("SKYDOCKED_TEST_PCM").unwrap()).unwrap();
     let models = orbit_desktop::voice::downloads::Downloads::new(root.clone(), Catalog::of_the_page());
     let args = models.arguments("moonshine-tiny", "").unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_orbit"))

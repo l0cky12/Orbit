@@ -269,7 +269,7 @@ jobs:
             )
             test "$("$RUNNER_TEMP/squashfs-root/AppRun" --verify-preview)" = "$VERSION $PUBLIC_KEY"
           fi
-          ORBIT_TEST_PREVIEW="$PREVIEW" src-tauri/tests/launch.sh "$RUNNER_TEMP/squashfs-root/AppRun" appimage.png
+          SKYDOCKED_TEST_PREVIEW="$PREVIEW" src-tauri/tests/launch.sh "$RUNNER_TEMP/squashfs-root/AppRun" appimage.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: orbit-linux

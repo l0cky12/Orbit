@@ -41,7 +41,7 @@ test("a download is named after the artifact's title and saved with its type", (
 });
 
 function chromium() {
-  if (process.env.ORBIT_CHROMIUM) return process.env.ORBIT_CHROMIUM;
+  if (process.env.SKYDOCKED_CHROMIUM) return process.env.SKYDOCKED_CHROMIUM;
   const cache = join(homedir(), ".cache/ms-playwright");
   const build = readdirSync(cache).filter((dir) => dir.startsWith("chromium_headless_shell-")).sort().at(-1);
   return join(cache, build, "chrome-headless-shell-linux64/chrome-headless-shell");

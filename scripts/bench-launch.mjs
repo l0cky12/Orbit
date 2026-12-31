@@ -147,17 +147,17 @@ class Page {
 
 /** Runs in the page. A mark is the time after the frame that shows it: A is real content, B is saved chats and a usable chat box. */
 function watchPage(lastReply) {
-  if (window.orbitBench) return;
+  if (window.skydockedBench) return;
   // A document that was already loading gets the binding a moment later.
-  if (!window.orbitMark) return void setTimeout(watchPage, 5, lastReply);
-  const seen = (window.orbitBench = {});
+  if (!window.skydockedMark) return void setTimeout(watchPage, 5, lastReply);
+  const seen = (window.skydockedBench = {});
   const now = () => performance.timeOrigin + performance.now();
   const stamp = (name) => {
     seen[name] = true;
-    window.orbitMark(JSON.stringify({ [`${name}Dom`]: now() }));
+    window.skydockedMark(JSON.stringify({ [`${name}Dom`]: now() }));
     requestAnimationFrame(() => {
       const { port1, port2 } = new MessageChannel();
-      port1.onmessage = () => window.orbitMark(JSON.stringify({ [name]: now() }));
+      port1.onmessage = () => window.skydockedMark(JSON.stringify({ [name]: now() }));
       port2.postMessage(0);
     });
   };
@@ -168,7 +168,7 @@ function watchPage(lastReply) {
     if (!seen.b && box && !box.readOnly && !box.disabled && chat && !chat.querySelector('.loading') && !document.querySelector('dialog[open]')
       && !chat.textContent.includes('is not connected') && (!lastReply || chat.textContent.includes(lastReply))) stamp('b');
   };
-  window.orbitMark(JSON.stringify({ attached: now(), navigated: performance.timeOrigin }));
+  window.skydockedMark(JSON.stringify({ attached: now(), navigated: performance.timeOrigin }));
   new MutationObserver(check).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   check();
 }
@@ -285,7 +285,7 @@ async function launch(app, profile, isTimed) {
     page = await Page.open(target.webSocketDebuggerUrl);
     // A document made between these two calls would miss the binding in the other order.
     await page.send('Runtime.enable');
-    await page.send('Runtime.addBinding', { name: 'orbitMark' });
+    await page.send('Runtime.addBinding', { name: 'skydockedMark' });
     const watch = `(${watchPage})(${JSON.stringify(options.profile === 'large' ? LAST_REPLY : '')})`;
     // The window can still show its first empty document, so the watcher also runs in the document that replaces it.
     await page.send('Page.enable');

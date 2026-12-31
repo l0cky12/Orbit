@@ -5,7 +5,7 @@
   measure.py runs NAME y POS FROM TO     colour runs along column x=POS
   measure.py ink  NAME X0 Y0 X1 Y1       ink rows inside a box, with extents and peak colour
 
-Coordinates are physical pixels. The reference directory comes from ORBIT_REFERENCE.
+Coordinates are physical pixels. The reference directory comes from SKYDOCKED_REFERENCE.
 """
 import os
 import sys
@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image
 
 REF = os.environ.get(
-    "ORBIT_REFERENCE",
+    "SKYDOCKED_REFERENCE",
     os.path.expanduser("~/Projects/grok-bot-clone/reference/transfer/reference/media"),
 )
 

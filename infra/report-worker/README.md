@@ -25,7 +25,7 @@ node tools/visual/saving.mjs 'bug report'
 cargo test --locked --manifest-path src-tauri/Cargo.toml --test reports
 ```
 
-The visual checks use a local desktop stand-in and headless Chromium. Set `ORBIT_CHROMIUM` to the browser executable if Playwright has no Chromium installed. The Rust tests use a loopback HTTP server.
+The visual checks use a local desktop stand-in and headless Chromium. Set `SKYDOCKED_CHROMIUM` to the browser executable if Playwright has no Chromium installed. The Rust tests use a loopback HTTP server.
 
 ## Enable direct posting
 
