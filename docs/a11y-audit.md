@@ -44,8 +44,8 @@ The browser preview uses the mock conversation and sample providers. Native desk
 ### Findings
 
 1. **Accepted exception. The message field shows no focus ring.**
-   Browsers match `:focus-visible` on a text field after a click too, so the 2px accent outline was on screen whenever someone typed. The product owner asked to remove it. The text cursor is the only focus cue there, which is weaker than WCAG 2.2 success criterion 2.4.7 intends for keyboard users. Every other control keeps its ring. The picture shows the field before and after. The main chrome test in `e2e/a11y.spec.ts` checks both.
-   ![The message field with the blue outline, and below it without one](images/message-field.png)
+   Browsers match `:focus-visible` on a text field after a click too, so the 2px accent outline was on screen whenever someone typed. The product owner asked to remove it. Instead, the border of the field turns a stronger grey, and the text cursor blinks. This is quieter than the ring that every other control keeps. The picture shows the field at rest and with focus, in both themes. The main chrome test in `e2e/a11y.spec.ts` checks the border and the missing ring.
+   ![The message field at rest and with a stronger grey border while it has focus, in the dark and the light theme](images/message-field.png)
 
 2. **Several other fields also hide the native outline.**  
    Find, palette search, library search, picker search, and some option inputs set `outline: none`. Some of those wrappers change border color on `:focus-within`, which is a weaker but visible cue. Picker search uses that pattern.  

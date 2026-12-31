@@ -37,7 +37,7 @@ On Windows the bot’s pointer is a click-through overlay. The controller hit-te
 
 ## Hands-free desktop control on X11
 
-On X11, the composer action and the **Start hands-free** option in Settings both authorize clicks, typing and shortcuts in any app for this session. A small pill near the bottom center of the primary display says what the bot is doing, for example **Typing in Notepad**, and has a **Stop** button. It never shows the typed text. The bot can make changes without another prompt, including sending a message or changing an account. Stay nearby. Use **Start with review** for sensitive tasks.
+On X11, the composer action and the **Start hands-free** option in Settings both authorize clicks, typing and shortcuts in any app for this session. A small pill near the bottom center of the primary display says what the bot is doing, for example **Typing in Notepad**, and has a **Stop** button. While Skydocked stays open, the chat shows the same step above the message field with the full window title, for example **Typing in Inbox - Firefox**. In a browser, that names the open tab. Neither shows the typed text. The bot can make changes without another prompt, including sending a message or changing an account. Stay nearby. Use **Start with review** for sensitive tasks.
 
 An arrow in the chosen color appears on the first pointer action. Skydocked creates a second XInput2 master pointer, so your mouse stays where you left it. Keyboard focus is shared. The bot can bring a different app to the front. Chrome can change the shape of your stationary pointer while the bot hovers over a link. If X11 cannot create or keep the separate pointer, pointer input fails without taking over yours. Stop removes the extra pointer.
 

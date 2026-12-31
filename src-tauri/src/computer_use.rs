@@ -2,6 +2,7 @@ use std::{collections::HashSet, process::Stdio, sync::LazyLock, time::Duration};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tauri::ipc::JavaScriptChannelId;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
     process::{Child, ChildStdin, ChildStdout, Command},
@@ -43,6 +44,8 @@ pub(crate) struct ChatTask {
     resume: Option<uuid::Uuid>,
     target: Option<String>,
     browser: Option<Page>,
+    /// Gets a line for each action, such as "Typing in Inbox - Firefox".
+    steps: JavaScriptChannelId,
 }
 
 impl ChatTask {
@@ -61,6 +64,9 @@ enum Event {
     OpenPage,
     /// The desktop does not tell where windows are, so the bot could click on Skydocked.
     HideWindow,
+    Step {
+        text: String,
+    },
     Plan {
         observation: Value,
     },
@@ -246,6 +252,7 @@ impl Supervisor {
                 json!(browser.map(|browser| { json!({ "name": browser.name, "path": browser.path, "opens": page_url.is_some() }) }));
         }
         self.input.write_all(format!("{setup}\n").as_bytes()).await?;
+        let steps = chat.map(|task| task.steps.channel_on::<_, String>(window.as_ref().clone()));
         while let Some(line) = self.events.next_line().await? {
             let event = serde_json::from_str(&line).map_err(|_| ApiError::Refused("Invalid Computer Use event.".into()))?;
             match event {
@@ -260,6 +267,11 @@ impl Supervisor {
                     self.hid_window = true;
                     window.hide().map_err(|error| ApiError::Refused(error.to_string()))?;
                     self.input.write_all(b"{}\n").await?;
+                }
+                Event::Step { text } => {
+                    if let Some(steps) = &steps {
+                        let _ = steps.send(text);
+                    }
                 }
                 Event::Plan { mut observation } => {
                     if let Some(task) = chat {
@@ -323,6 +335,7 @@ mod tests {
             resume: None,
             target: None,
             browser: None,
+            steps: "__CHANNEL__:1".parse().unwrap(),
         };
         assert!(task.claim(&mut used, "different").is_err());
         assert!(task.claim(&mut used, "original").is_ok());

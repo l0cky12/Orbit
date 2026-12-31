@@ -610,6 +610,8 @@ check("Computer Use starts the full desktop from a draft and keeps setup in sett
   await t.type("Open the editor");
   await t.key("Enter");
   await t.see(".chat-follow-ups", "Press Esc to stop.");
+  await t.evaluate(`review.chat.steps.onmessage("Typing in Inbox - Firefox")`);
+  await t.see(".chat-follow-ups", "Typing in Inbox - Firefox");
   await t.key("Escape");
   await t.see(".msg", "Computer Use stopped.");
   equal(await t.evaluate("review.chat.sessionId"), "desktop-test", "bound to the local chat");

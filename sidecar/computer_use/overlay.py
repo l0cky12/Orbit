@@ -224,8 +224,16 @@ def app_name(title):
     return re.split(r"\s[-–—]\s", title.strip())[-1].strip()
 
 
+DOING = {"type": "Typing in", "focus": "Opening", "key": "Pressing keys in", "scroll": "Scrolling in", "click": "Clicking in",
+         "doubleClick": "Clicking in", "rightClick": "Clicking in", "drag": "Dragging in"}
+
+
+def step(action, title):
+    """What the bot does, and in which window. A browser window has the title of its tab."""
+    title = (title or "").strip()
+    return f"{DOING.get(action['kind'], 'Using')} {title}" if title else "Working"
+
+
 def caption(action, title):
-    app = app_name(title or "")
-    if not app:
-        return "Working"
-    return {"type": "Typing in ", "focus": "Opening "}.get(action["kind"], "Using ") + app
+    """The same, short enough for the pill."""
+    return step(action, app_name(title or ""))

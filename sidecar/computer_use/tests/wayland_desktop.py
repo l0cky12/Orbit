@@ -121,7 +121,8 @@ def exercise(person, picture=None):
 
         def receive(expected="plan"):
             assert select.select([session.stdout], [], [], 40)[0], "Supervisor timed out"
-            event = json.loads(session.stdout.readline())
+            while (event := json.loads(session.stdout.readline()))["event"] == "step":
+                assert event["text"], "Every step has a line for the chat"
             if event["event"] == "hideWindow":
                 assert not HYPRLAND and not SWAY, "Skydocked has to stay visible here"
                 send()

@@ -206,6 +206,9 @@ export function offerDesktop(bot: Bot, text: string) {
         botId, requestId: id, sessionId,
         ...(isWindows() && previous?.requestId && (route.browser || target) && { resume: previous.requestId }),
         ...(target && { target }), ...(route.browser && { browser: route.browser }),
+      }, (step) => {
+        const running = desktopChat.get().request;
+        if (running?.id === id) desktopChat.set({ request: { ...running, step } });
       }),
     finish(message) {
       if (invalidated || !core.snapshot().bots.some(b => b.id === botId)) return;

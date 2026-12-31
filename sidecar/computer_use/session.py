@@ -373,10 +373,11 @@ class Monitor:
             backend.stack_border()
 
     def announce(self, action):
-        """Say in the pill what the bot does next."""
+        """Say in the pill and in the chat what the bot does next."""
         if self.hands_free:
             title = action["title"] if action["kind"] == "focus" else self.backend.front()
             self.label.set_text(overlay.caption(action, title))
+            emit("step", text=overlay.step(action, title))
 
     def finish(self, word):
         """Show how the session ended, then leave the screen."""

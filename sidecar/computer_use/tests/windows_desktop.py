@@ -56,11 +56,14 @@ def main():
         watchdog.daemon = True
         watchdog.start()
 
+        steps = []
+
         def send(**payload):
             print(json.dumps(payload), file=session.stdin, flush=True)
 
         def receive(expected="plan"):
-            event = json.loads(session.stdout.readline() or '{"event": "nothing"}')
+            while (event := json.loads(session.stdout.readline() or '{"event": "nothing"}'))["event"] == "step":
+                steps.append(event["text"])
             assert event["event"] == expected, event
             return event.get("observation") or event["message"]
 
@@ -83,6 +86,8 @@ def main():
             seen = act(kind="key", keys=["Control", "s"])
             until(lambda: (folder / name).read_text("utf-8").strip() == text, f"{name} holds {text!r}")
         print("ok   switches apps, clicks, types and saves", flush=True)
+        assert any(step.startswith("Typing in ") and "First.txt" in step for step in steps), steps
+        print("ok   names each step and its window", flush=True)
 
         send(action=dict(kind="wait"))
         receive()

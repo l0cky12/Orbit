@@ -110,7 +110,7 @@ function DesktopDecision({ botId }: { botId: string }) {
     if (desktopChat.get().request?.botId === botId) decision?.cancel();
   }, [botId]);
   if (!request || request.botId !== botId) return null;
-  const { phase, selection, route: { program, browser } } = request;
+  const { phase, selection, step, route: { program, browser } } = request;
   const page = browser && (browser.url === undefined ? "the open tab" : browser.url === "about:blank" ? "a new tab" : new URL(browser.url).host);
   const where = program ?? (browser ? `${page} in ${browser.name ?? "your browser"}` : "your desktop");
   return <div className="chat-follow-ups" role="status">
@@ -118,6 +118,7 @@ function DesktopDecision({ botId }: { botId: string }) {
       <p>This build cannot invoke $cua-driver. No action was taken.</p>
       <button type="button" className="pill is-quiet" onClick={() => void decision?.run()}>Use native Computer Use instead</button>
     </> : <p>{phase === "running" ? `${selection?.model} is working in ${where}. Press Esc to stop.` : `Starting Computer Use in ${where}…`}</p>}
+    {step && <p className="desktop-step" title={step}>{step}</p>}
     <button type="button" className="pill is-bare" onClick={() => { stopDesktop(); focusComposer(); }}>{phase === "running" ? "Stop" : "Cancel"}</button>
   </div>;
 }

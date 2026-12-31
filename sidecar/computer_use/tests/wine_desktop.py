@@ -46,7 +46,8 @@ def exercise(server, python, stop):
 
     def receive(expected="plan"):
         assert select.select([session.stdout], [], [], 8)[0], "Supervisor timed out"
-        event = json.loads(session.stdout.readline())
+        while (event := json.loads(session.stdout.readline()))["event"] == "step":
+            pass
         assert event["event"] == expected, event.get("message")
         return event.get("observation")
 

@@ -283,9 +283,11 @@ class Desktop:
         self.repaint()
 
     def announce(self, action):
-        """Say in the pill what the bot does next."""
+        """Say in the pill and in the chat what the bot does next."""
         if self.hands_free:
-            text = overlay.caption(action, action["title"] if action["kind"] == "focus" else self.front())
+            name = action["title"] if action["kind"] == "focus" else self.front()
+            emit("step", text=overlay.step(action, name))
+            text = overlay.caption(action, name)
             if text != self.text:
                 self.text = text
                 self.repaint()

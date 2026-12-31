@@ -195,10 +195,14 @@ test("Escape cancels a request that is starting and stops one that runs", async 
 
   const original = answers.start_computer_use;
   const session = Promise.withResolvers();
-  answers.start_computer_use = () => session.promise;
+  let steps;
+  answers.start_computer_use = ({ chat }) => { steps = channel(chat.steps); return session.promise; };
   submit(task);
   await settled();
   assert.equal(request()?.phase, "running");
+  assert.equal(request().step, undefined);
+  steps("Typing in Inbox - Firefox");
+  assert.equal(request().step, "Typing in Inbox - Firefox", "the chat says what the bot does now");
   assert.equal(press("Escape"), true);
   await settled();
   assert.deepEqual(stopped, [true]);
@@ -208,6 +212,8 @@ test("Escape cancels a request that is starting and stops one that runs", async 
   session.resolve("Computer Use stopped.");
   await settled();
   assert.equal(request(), null);
+  steps("Clicking in Inbox - Firefox");
+  assert.equal(request(), null, "a late step does not bring the session back");
   answers.start_computer_use = original;
 });
 

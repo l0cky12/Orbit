@@ -43,6 +43,15 @@ test.describe("Skydocked accessibility", () => {
     const composer = await focusedDescriptor(page);
     expect(composer.id).toBe("composer-input");
     expect(composer.outlineStyle).toBe("none");
+    // The field shows focus with a grey border, which is not a ring.
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+      const border = () => page.locator("#composer").evaluate((el) => getComputedStyle(el).borderTopColor);
+      const focused = await border();
+      await page.locator("#composer-input").evaluate((el) => el.blur());
+      expect(focused, theme).not.toBe(await border());
+      await page.locator("#composer-input").focus();
+    }
   });
 
   test("keeps Settings in a modal tab cycle and closes it with Escape", async ({ page }) => {

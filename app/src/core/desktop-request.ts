@@ -9,6 +9,8 @@ export interface DesktopRequest {
   selection?: Selection;
   sessionId?: string;
   phase: "driver" | "checking" | "running";
+  /** What the bot does now, such as "Typing in Inbox - Firefox". */
+  step?: string;
 }
 
 interface Checks {
