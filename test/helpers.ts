@@ -90,8 +90,8 @@ export const BEFORE_MEMORY_SOURCES = `
 
 export type Home = { path: string; workspace: string; file(name: string): string; read(name: string): string | null };
 
-export function makeHome(config: Record<string, unknown> = {}, secrets: Record<string, string> = {}): Home {
-  const path = realpathSync(mkdtempSync(join(tmpdir(), 'agentd-test-')));
+export function makeHome(config: Record<string, unknown> = {}, secrets: Record<string, string> = {}, folder = tmpdir()): Home {
+  const path = realpathSync(mkdtempSync(join(folder, 'agentd-test-')));
   if (WINDOWS) windowsPrivateStorage([path], { action: 'secure' });
   writeFileSync(join(path, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, ...config }));
   writeFileSync(join(path, 'secrets.json'), JSON.stringify(secrets), { mode: 0o600 });

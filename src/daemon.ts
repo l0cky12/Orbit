@@ -47,7 +47,7 @@ import { startHomeGateway } from './home/gateway.js';
 import { Moves } from './home/move.js';
 import { addImportRoutes } from './home/snapshot.js';
 import { addProfileRoutes, HomeProfile } from './home/profile.js';
-import { addRoutes, createApi, HttpError, listen } from './http.js';
+import { addRoutes, createApi, HttpError, listen, ok } from './http.js';
 import { sharedKeychain, type Keychain, type KeychainKind } from './keychain.js';
 import { Library } from './library.js';
 import { LinkPreviews } from './link-preview.js';
@@ -409,6 +409,8 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   addSlackRoutes(server, slack);
   addVoiceCallRoutes(server, { calls: voiceCalls, selection: providers.selection });
   if (isOpenBox()) addRoutes(server, botToolRoutes({ tools: [...builtIn, ...await localCommands], browsers: botBrowsers, workspace, config, secrets }));
+  // The app asks this before it restarts for an update.
+  addRoutes(server, [['GET', '/v1/working', () => ok({ working: engine.isWorking || voiceCalls.hasLiveCall || meetings?.isInCall === true })]]);
   addVaultRoutes(server, vaultStore);
   addPageRoutes(server, pages);
   const calls = new Calls(loopback);

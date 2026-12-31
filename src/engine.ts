@@ -88,7 +88,7 @@ type Route = { sessionId: string; selection: Selection | null; voiceCall: VoiceC
 type CalendarReview = {
   token: string; expires: number; account: string; generation: string; options: Parameters<typeof checkCalendar>[2]; revision: string; confirmed: boolean;
 };
-type Run = { controller: AbortController; done: Promise<void>; asksModel: boolean };
+type Run = { controller: AbortController; done: Promise<void>; asksModel: boolean; isRemote: boolean };
 
 /** A routine uses its owner's packs without acquiring the owner's private memory or persona. */
 const skillScope = (scope: Scope, origin: SessionOrigin) =>
@@ -264,6 +264,11 @@ export class Engine {
       });
       if (closed) this.#kick(sessionId);
     }
+  }
+
+  /** Whether a restart would cut off a turn. One that waits for an approval or runs on a cloud computer goes on after it. */
+  get isWorking(): boolean {
+    return [...this.#running.values()].some((run) => !run.isRemote);
   }
 
   async stop(): Promise<void> {
@@ -471,7 +476,7 @@ export class Engine {
   #kick(sessionId: string): void {
     if (this.#shuttingDown || this.#running.has(sessionId)) return;
     const controller = new AbortController();
-    const run: Run = { controller, asksModel: false, done: Promise.resolve().then(() => this.#advance(sessionId, run)) };
+    const run: Run = { controller, asksModel: false, isRemote: false, done: Promise.resolve().then(() => this.#advance(sessionId, run)) };
     this.#running.set(sessionId, run);
   }
 
@@ -493,6 +498,7 @@ export class Engine {
         const step = this.#nextStep(sessionId, state, events);
         if (state.turn?.isRemote) {
           remoteTurn = state.turn.turnId;
+          run.isRemote = true;
           await this.#remote?.run(sessionId, state.turn, signal);
           break;
         }

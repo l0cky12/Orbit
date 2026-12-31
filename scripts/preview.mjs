@@ -9,10 +9,13 @@ const repo = 'l0cky12/Skydocked';
 const stable = process.env.STABLE === 'true';
 const manifestName = 'latest.json';
 const gh = (...args) => execFileSync('gh', ['release', ...args, '--repo', repo], { stdio: 'inherit' });
-const { GITHUB_OUTPUT, GITHUB_RUN_NUMBER, GH_TOKEN } = process.env;
+const { GITHUB_EVENT_NAME, GITHUB_OUTPUT, GITHUB_RUN_NUMBER, GH_TOKEN } = process.env;
+
+// An upload blocks this script for so long that GitHub closes the idle connection. The next request then fails once.
+const read = (url, options) => fetch(url, options).catch(() => fetch(url, options));
 
 async function api(path, optional = false) {
-  const result = await fetch(`https://api.github.com/repos/${repo}/${path}`, {
+  const result = await read(`https://api.github.com/repos/${repo}/${path}`, {
     headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json' },
   });
   if (optional && result.status === 404) return null;
@@ -83,7 +86,7 @@ async function previousRelease(file = manifestName) {
   if (!release.prerelease) throw new Error('Refusing to change a stable release');
   const latest = release.assets.find((asset) => asset.name === file);
   if (!latest) return null;
-  const response = await fetch(latest.url, { headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/octet-stream' } });
+  const response = await read(latest.url, { headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/octet-stream' } });
   if (!response.ok) throw new Error('Cannot read the current Nightly manifest');
   const previous = await response.json();
   if (!/^[0-9a-f]{40}$/.test(previous.revision)) throw new Error('Missing Nightly revision');
@@ -105,7 +108,14 @@ async function plan() {
     const runs = async (workflow) => (await api(`actions/workflows/${workflow}.yml/runs?branch=main&head_sha=${sha}&per_page=100`))
       .workflow_runs.filter(run => ['push', 'workflow_dispatch'].includes(run.event));
     const [ci, desktop] = await Promise.all([runs('ci'), runs('desktop')]);
-    if (!desktop.length || !selectRevision([sha], null, ci, desktop)) return console.log('Waiting for CI and Desktop on this exact revision.');
+    if (!desktop.length || !selectRevision([sha], null, ci, desktop)) {
+      // A merge can wait for its checks. The daily run fails instead, because updates stop for everyone until main passes.
+      const failed = [ci, desktop].map(([latest]) => latest).filter((run) => run?.conclusion && run.conclusion !== 'success');
+      if (GITHUB_EVENT_NAME === 'schedule' && failed.length) {
+        throw new Error(`Nightly is stuck at ${previous?.version ?? 'nothing'}, because main does not pass: ${failed.map((run) => run.html_url).join(' ')}`);
+      }
+      return console.log('Waiting for CI and Desktop on this exact revision.');
+    }
     const published = await api('releases/latest', true);
     const date = new Date().toISOString().slice(0, 10).replaceAll('-', '');
     version = nextVersion(git('show', `${sha}:src-tauri/Cargo.toml`), published?.tag_name, previous?.version, date, GITHUB_RUN_NUMBER);

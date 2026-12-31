@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
-import { homedir, tmpdir, totalmem } from 'node:os';
+import { homedir, tmpdir, totalmem, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
@@ -14,8 +14,8 @@ import { makeHome, onFileFinished, sleepers, sleepTwice, scripted, uniqueNap, un
 const succeeded = { kind: 'exited', code: 0 };
 const PATH = process.env.PATH ?? '';
 
-async function openHome(): Promise<Home> {
-  const home = makeHome();
+async function openHome(folder?: string): Promise<Home> {
+  const home = makeHome({}, {}, folder);
   mkdirSync(home.workspace);
   const problem = await sandboxProblem(home.path, home.workspace);
   if (problem !== null) throw new Error(problem);
@@ -119,7 +119,8 @@ describe.runIf(process.platform === 'win32').concurrent('the Windows sandbox', (
   });
 
   it('refuses to make a junction that leads out of the workspace', async ({ expect }) => {
-    const home = await openHome();
+    // Drive D: of some GitHub runners refuses every junction from the sandbox, also inside the workspace. The system drive does not.
+    const home = await openHome(join(userInfo().homedir, 'AppData', 'Local', 'Temp'));
     const targets = [home.path, 'C:\\Windows'];
     const { outcome, stdout } = await js(home, `fs.mkdirSync('inside'); ${tryEach(`${JSON.stringify([...targets, 'W:\\inside'])}.map((path, index) => [path, (target) => fs.symlinkSync(target, 'to' + index, 'junction')])`)} fs.rmdirSync('to2');`);
     expect(outcome).toEqual(succeeded);

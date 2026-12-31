@@ -161,6 +161,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - A routine with an interval of zero is refused in the app ([#30])
 - `agentd` writes a backup of its database before an upgrade changes it, and a failed upgrade leaves the database as it was ([#76])
 - `agentd` leaves the database of a newer version as it is when it refuses it ([#76])
+- An update no longer cuts off a Bot that starts to work, a call or a meeting after you choose **Restart to update**
+- A lost connection during the download of an update no longer stops all later updates until you restart Skydocked
 
 ### Security
 
@@ -175,7 +177,7 @@ These changes are not on `main`. Some of them may move to a later version.
 
 - Connect one Google app or all nine with a single browser sign-in. You can choose a different default account for each app. Skydocked now supports Drive file details, Tasks, Slides and Contacts.
 - Before downgrading, back up the Google account files in your Skydocked data directory. Older builds cannot read the new account defaults. Restore a backup made by the older build or move the newer files aside and sign in again.
-- **Packages.** An AUR package, a signed `SHA256SUMS` file, and a button in the app that installs updates.
+- **Packages.** An AUR package and a signed `SHA256SUMS` file.
 - **Sandbox.** No network for commands by default, limits on memory and processes, and no secrets in the process list ([#33])
 - **Restart of agentd.** Tests and limits for how Skydocked restarts a daemon that crashed ([#34])
 - **Activity log.** A list of what a Bot did, and one Stop for chats and routines ([#26], [#31])
@@ -185,7 +187,8 @@ These changes are not on `main`. Some of them may move to a later version.
 ### Known limitations
 
 - The app switches in **Manage** are examples only.
-- The desktop app does not take attachments or update itself.
+- The desktop app does not take attachments.
+- The Arch package and the `.deb` do not update themselves. The AppImage and the Windows installers do.
 - Skydocked is not tested on a real Hyprland session yet.
 
 ## [0.2.0] - 2026-12-28

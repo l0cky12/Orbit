@@ -158,11 +158,23 @@ Open **Settings → General → Updates** to see the installed version and choos
 
 ### Linux AppImage updates
 
-The signed [Nightly AppImage](https://github.com/l0cky12/Skydocked/releases/tag/nightly) is for Linux x86_64. Keep it in a writable folder on a filesystem that supports hard links. Use the same file each time. It uses your regular Skydocked profile and starts its bundled service when no service is already running. Back up your profile before switching. A manually installed Arch package, Debian package or development binary needs a one-time switch to this AppImage.
+The signed [Nightly AppImage](https://github.com/l0cky12/Skydocked/releases/tag/nightly) is for Linux x86_64. Keep it in a writable folder on a filesystem that supports hard links. Use the same file each time. It uses your regular Skydocked profile and starts its bundled service when no service is already running. Back up your profile before switching.
+
+An Arch package, a Debian package or a development binary cannot update itself. To get automatic updates, switch to this AppImage once. It keeps your Bots, chats and settings.
+
+1. Quit Skydocked from its tray menu.
+
+2. If you enabled the `agentd` service, turn it off. Otherwise the AppImage keeps using the old `agentd` of the package, also after an update.
+
+	```sh
+	systemctl --user disable --now agentd
+	```
+
+3. [Remove the package](#remove-skydocked), then open the AppImage.
 
 Each AppImage defaults to its own channel. An existing Preview preference becomes Nightly. Switching channels never downgrades the app. With **Download updates automatically** on, the app checks at startup, when the window becomes visible, when connectivity returns and every 15 minutes. Data Saver pauses automatic checks where the system reports it. You can still check and download manually.
 
-- **Update ready** means you can review the notes. Once the download is verified, **Restart to update** works offline. Finish active calls, recordings and bot work first.
+- **Update ready** means you can review the notes. Once the download is verified, **Restart to update** works offline. Finish active calls, recordings and bot work first. If a Bot starts to work after you click, Skydocked does not restart and keeps the download.
 - If another build appears, **Get latest** replaces the pending download only after verification. Leaving it alone keeps your original download.
 - After an update, reopen **Updates** to see the guide. **Use prompt** fills an empty draft for review. You decide whether to send it. When the previous revision is unknown, the guide shows recent changes.
 
@@ -241,7 +253,7 @@ Use a GitHub environment named `preview` restricted to the `main` branch. Store 
 Set `SKYDOCKED_PREVIEW_ENABLED` to `true` for the Package workflow. The existing secret and variable names keep older Preview installations on the same signing key.
 
 - **Merge approved changes** checks open pull requests from this repository after PR checks and every 15 minutes. A non-author with write access must approve the current commit. Drafts, forks, requested changes and incomplete or failing checks block merging. The job squash-merges one eligible PR at a time and starts both checks on `main`. Disable this workflow in Actions to pause auto-merge.
-- **Nightly** starts when CI and Desktop pass for the same commit on `main`. The Package workflow checks again at 3:17 AM Central and skips unchanged builds. Both platforms use one version, such as `0.2.2-nightly.20261231.102`. The suffix is the UTC date and the Package run number. Gaps are normal. The initial 0.2.2 target sorts above earlier Linux Preview builds.
+- **Nightly** starts when CI and Desktop pass for the same commit on `main`. The Package workflow checks again at 3:17 AM Central and skips unchanged builds. If CI or Desktop failed on `main`, this daily run fails too, because no update reaches anyone until `main` passes. Both platforms use one version, such as `0.2.2-nightly.20261231.102`. The suffix is the UTC date and the Package run number. Gaps are normal. The initial 0.2.2 target sorts above earlier Linux Preview builds.
 - **Promote to Stable** from **Actions → Package → Run workflow** on `main` by selecting only **Stable**. The workflow rebuilds the exact revision in the latest shared Nightly, tests both platforms and creates a draft without the Nightly suffix. Review the packages and notes before publishing it as the latest full release. The next Nightly advances the patch number automatically. The version in `src-tauri/Cargo.toml` provides the starting version before the first publication.
 
 The [Nightly release](https://github.com/l0cky12/Skydocked/releases/tag/nightly) has direct downloads and a changelog. Both signed packages must pass before publication. The workflow keeps 64 builds per platform and mirrors the combined `latest.json` to the old Windows and Preview endpoints. Keep the legacy Preview prerelease so older clients can upgrade.

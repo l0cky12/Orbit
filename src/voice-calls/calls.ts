@@ -274,6 +274,10 @@ export class VoiceCalls {
     return { state: 'writing' };
   }
 
+  get hasLiveCall(): boolean {
+    return this.#live.size > 0;
+  }
+
   /** Whether a call runs, or has words that no report holds yet. */
   get isBusy(): boolean {
     return this.#live.size > 0 || this.#deps.words.sessions().length > 0;
