@@ -366,6 +366,7 @@ check("Account keeps the Skydocked Cloud plan, reserves the Home box and leads t
   await openSettings(t, "account");
   await t.see(".cloud", "Manage billing");
   await t.see(".cloud", "Skydocked Home runs on this box");
+  assert.doesNotMatch(await t.evaluate("document.querySelector('.settings-page').innerText"), /Sam Okafor|fictional/);
   assert.deepEqual(await t.evaluate("[...document.querySelectorAll('[data-open-box]')].map((el) => el.dataset.openBox)"), ["work"]);
   await t.click('[aria-label="More for Home box"]');
   assert.deepEqual(await t.evaluate("[...document.querySelectorAll('.menu [role^=menuitem]')].map((el) => el.innerText.trim())"), ["Restart"]);
@@ -392,7 +393,7 @@ check("signed in to Skydocked Home, Account has its status and sign-out, and no 
   await t.see(".home-settings", "Sign out");
   await t.see(".home-settings", "Plan and billing cannot be changed while you are signed in to Skydocked Home.");
   assert.equal(await t.evaluate("document.querySelectorAll('.cloud, [data-action^=cloud-], [data-open-box]').length"), 0);
-  assert.doesNotMatch(await t.evaluate("document.querySelector('.settings-page').innerText"), /Local profile|Start over/);
+  assert.doesNotMatch(await t.evaluate("document.querySelector('.settings-page').innerText"), /Start over/);
   assert.equal(await t.evaluate("calls.some((c) => ['cloud_view', 'act_on_cloud'].includes(c.command))"), false);
 }, { query: "theme=dark" });
 

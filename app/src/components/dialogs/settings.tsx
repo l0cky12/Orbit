@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ComponentType } from "react";
 import { defaultBot } from "../../core/default-bot";
-import { account } from "../../core/sample";
 import type { IconName } from "../../lib/icon-paths";
 import { closeDialog, openDialog } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
@@ -138,10 +137,6 @@ export const HOME = "home";
 const LocalAccount = ({ go }: PageProps) => (
   <>
     <h2>Account</h2>
-    <Section title="Profile">
-      <Fact lead={<Icon name="skydocked" size={24} />} label="Name" value={account.name} />
-      <Fact label="Plan" value={account.plan} note="This person is fictional" />
-    </Section>
     <h2 className="settings-group">Skydocked Cloud</h2>
     <CloudPage />
     <CloudNetwork />

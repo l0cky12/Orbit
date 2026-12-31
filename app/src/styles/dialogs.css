@@ -112,6 +112,7 @@
 .settings-page { flex: 1; min-width: 0; padding: 0 30px 32px 32.6px; outline: none; }
 .settings-page h2 { padding: 31px 15px 28px; font-size: 23px; font-weight: var(--weight-medium); line-height: 28px; letter-spacing: -0.02em; }
 .settings-page .settings-group { margin-top: 8px; padding-block: 24px 14px; font-size: 17px; line-height: 24px; }
+.settings-page h2 + .settings-group { margin-top: 0; padding-top: 0; }
 .settings-back { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin-top: 18px; padding: 0 12px 0 8px; border-radius: 16px; color: var(--text-soft); }
 .settings-back .icon { rotate: 180deg; }
 .settings-back:hover { background: var(--menu-hover); color: var(--text); }
