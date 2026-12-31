@@ -238,7 +238,7 @@ impl Client {
                     last = Some(listing);
                 }
                 Ok(_) => {}
-                Err(error) => eprintln!("orbit: cannot read the routines: {error:?}"),
+                Err(error) => crate::journal::error("the routines could not be read", &format!("{error:?}")),
             }
             let now = Instant::now();
             let due = kept.take().filter(|due| *due > now).unwrap_or(now + REFRESH);

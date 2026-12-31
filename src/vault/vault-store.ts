@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { VaultFormProblem, type Saved as FormSave, type VaultForm } from '../cards/vault-form/form.js';
 import { loadSecrets, saveSecrets } from '../config.js';
 import type { Keychain } from '../keychain.js';
-import { errorMessage, type Logger } from '../logger.js';
+import type { Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
 import type { LiveSecret, LiveSecrets, Secrets } from '../secrets.js';
 import { Entry, Fields, hiddenValues, identityOf, reservedNames, valuesOf, viewOf, wantedHandle, withChange, type Draft, type EntryView, type NamedValue } from './entries.js';
 import { formEntry, formIn, legacyForms, recoverForms, type Unfinished } from './forms.js';
@@ -74,7 +75,7 @@ export class VaultStore implements LiveSecrets {
         const entry = entries.get(id);
         if (entry) entries.set(id, { ...entry, lastUsed });
       }
-    }).catch((error: unknown) => this.#logger.error('cannot save when a Vault entry was used', { error: errorMessage(error) }));
+    }).catch((error: unknown) => this.#logger.error('cannot save when a Vault entry was used', describeError(error)));
   }
 
   /**

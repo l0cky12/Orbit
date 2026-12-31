@@ -282,7 +282,7 @@ describe('the routine clock', () => {
       return post.apply(engine, args);
     };
     routines.tick(at('10:05:00'));
-    expect(logged).toEqual(['disk full']);
+    expect(logged).toEqual(['disk full', 'routine run started']);
     expect(slots(broken)).toEqual([]);
     await latest(other, 'completed');
     engine.post = post;

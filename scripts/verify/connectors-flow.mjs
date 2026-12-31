@@ -196,7 +196,7 @@ async function useTab(tab, { agent, step, folder, remote }) {
 
 export const connectorsFlow = daemonFlow({
   name: 'connectors',
-  causes: ['sign in to use this connector', 'vercel is not signed in', 'the server refused the token'],
+  causes: ['sign in to use this connector', 'SignInNeeded', 'the server refused the token'],
   async run({ agent, step, folder }) {
     const [remote, page, browser] = await Promise.all([startRemoteMcp(), servePage(agent), launch()]);
     try {

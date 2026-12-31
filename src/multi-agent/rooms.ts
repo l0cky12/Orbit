@@ -17,6 +17,7 @@ import { Refused } from './schema.js';
 import { speakerCommand } from './speaker-command.js';
 import type { SubagentView, Subagents } from './subagents.js';
 import type { Outcome, Turns } from './turns.js';
+import { describeError } from '../log-fields.js';
 
 const SHOWN = 200;
 const CAUGHT_UP_MESSAGES = 40;
@@ -208,8 +209,8 @@ export class Rooms {
       this.#routing.set(roomId, controller);
       void this.#route(roomId, messageId, controller.signal).finally(() => {
         if (this.#routing.get(roomId) === controller) this.#routing.delete(roomId);
-      }).then(schedule, () => {
-        logger.error('could not settle a room routing decision, will retry');
+      }).then(schedule, (error: unknown) => {
+        logger.error('could not settle a room routing decision, will retry', describeError(error));
       });
     }
   }
@@ -240,7 +241,10 @@ export class Rooms {
       SELECT author_name AS "from", text FROM room_messages
       WHERE room_id = ? AND seq < ? AND kind != 'note' ORDER BY seq DESC LIMIT 8`).all(roomId, message.seq).reverse();
     const chosen = ready
-      ? await chooseSeats(engine, candidates, secrets.redactDeep(recent), secrets.redact(message.text), signal).catch(() => new Set<string>())
+      ? await chooseSeats(engine, candidates, secrets.redactDeep(recent), secrets.redact(message.text), signal).catch((error: unknown) => {
+        if (!stop.aborted) this.#deps.logger.error('no Bot could be chosen to answer in a room', describeError(error));
+        return new Set<string>();
+      })
       : new Set<string>();
     if (stop.aborted) return;
     log.transaction(() => {
