@@ -1,5 +1,5 @@
 import { untilAborted } from '../abort.js';
-import { errorMessage } from '../logger.js';
+import { describeError } from '../log-fields.js';
 import type { Secrets } from '../secrets.js';
 import { endedSessionIn, PageClosed, type CdpEvent } from './cdp.js';
 import { launchChromium, type Chromium, type ChromiumOptions } from './chromium.js';
@@ -312,7 +312,7 @@ export class Browser {
     const steps = isShared || tab.contextId === null
       ? tab.pages.map(({ targetId }) => chromium.send('Target.closeTarget', { targetId }))
       : [chromium.send('Target.disposeBrowserContext', { browserContextId: tab.contextId })];
-    await Promise.all(steps).catch((error: unknown) => this.#options.logger.info('a page did not close', { error: errorMessage(error) }));
+    await Promise.all(steps).catch((error: unknown) => this.#options.logger.info('a page did not close', describeError(error)));
   }
 
   async #stop(): Promise<void> {

@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
-import { formatEntry, readLogLines } from '../src/cli-logs.js';
+import { readLogLines } from '../src/cli-logs.js';
+import { formatEntry } from '../src/report.js';
 import { collectDiagnostics } from '../src/diagnostics.js';
 import { finished, makeHome, onFileFinished, root, runCli, startCli, until, type Home } from './helpers.js';
 

@@ -124,7 +124,7 @@ pub async fn run(
             Ok(())
         };
         if let Err(error) = update() {
-            eprintln!("orbit: cannot update tray: {error}");
+            crate::journal::error("the tray could not be updated", &error);
         }
         let changed = tokio::select! {
             changed = desktop.changed() => changed,

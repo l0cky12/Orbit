@@ -16,6 +16,7 @@
     "allow-home-revision",
     "allow-home-status",
     "allow-load-documents",
-    "allow-show-point-and-chat"
+    "allow-show-point-and-chat",
+    "allow-log-event"
   ]
 }

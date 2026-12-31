@@ -9,6 +9,7 @@ import { untilAborted } from '../abort.js';
 import { isProgram } from '../cli-runner.js';
 import { browserFolder } from '../config.js';
 import { errorMessage, type Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
 import { findChromium, launchChromium } from './chromium.js';
 
 /** What a person sees when a Bot has no browser yet. `unsupported` means that only they can install one. */
@@ -102,7 +103,7 @@ export class ManagedChrome {
       .then(
         () => done(null),
         (error: unknown) => {
-          this.#options.logger.error('Chrome for Bots could not be installed or updated', { error: errorMessage(error) });
+          this.#options.logger.error('Chrome for Bots could not be installed or updated', describeError(error));
           done(reasonFor(error));
         },
       )
@@ -211,7 +212,7 @@ export class ManagedChrome {
       try {
         rmSync(join(this.#folder, name), { recursive: true, force: true });
       } catch (error) {
-        this.#options.logger.error('an old browser file could not be removed', { error: errorMessage(error) });
+        this.#options.logger.error('an old browser file could not be removed', describeError(error));
       }
     }
   }

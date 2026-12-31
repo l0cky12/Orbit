@@ -31,6 +31,7 @@
     "allow-send-draft-card",
     "allow-send-message",
     "allow-settle-question-card",
-    "allow-stop-turn"
+    "allow-stop-turn",
+    "allow-log-event"
   ]
 }

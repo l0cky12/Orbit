@@ -64,7 +64,7 @@ async fn register_app(app_id: &str) -> bool {
         Ok(id) => in_time(ashpd::register_host_app(id)).await,
         Err(error) => Err(error),
     };
-    registered.inspect_err(|error| eprintln!("orbit: the desktop portal did not register the app: {error}")).is_ok()
+    registered.inspect_err(|error| crate::journal::error("the desktop portal did not register the app", error)).is_ok()
 }
 
 async fn in_time<T>(answer: impl Future<Output = ashpd::Result<T>>) -> ashpd::Result<T> {
@@ -78,11 +78,11 @@ async fn hold(
     refused: &'static str,
 ) -> Result<(), &'static str> {
     let portal = in_time(GlobalShortcuts::new()).await.map_err(|error| {
-        eprintln!("orbit: no GlobalShortcuts portal: {error}");
+        crate::journal::error("there is no portal for shortcuts", &error);
         "This desktop cannot register it."
     })?;
     listen(&portal, switched_off, actions, state).await.map_err(|error| {
-        eprintln!("orbit: the desktop portal did not keep the shortcut: {error}");
+        crate::journal::error("the desktop portal did not keep the shortcut", &error);
         refused
     })
 }

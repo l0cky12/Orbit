@@ -2,7 +2,8 @@ import { createHmac, randomBytes } from 'node:crypto';
 import type { Db } from './db.js';
 import type { Engine } from './engine.js';
 import type { EventLog } from './events.js';
-import { errorMessage, type Logger } from './logger.js';
+import type { Logger } from './logger.js';
+import { describeError } from './log-fields.js';
 import type { Secrets } from './secrets.js';
 import type { Selection } from './selection.js';
 
@@ -201,7 +202,7 @@ export class ChatFollowUps {
       });
     };
     const kick = (id: string) => void dispatch(id).catch((error: unknown) => {
-      logger.error('could not start a chat follow-up', { sessionId: id, error: errorMessage(error) });
+      logger.error('could not start a chat follow-up', { sessionId: id, ...describeError(error) });
     });
     const unsubscribe = log.subscribe(kick);
     return { kick, close() { closed = true; unsubscribe(); } };
