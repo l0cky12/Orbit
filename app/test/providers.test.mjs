@@ -117,7 +117,7 @@ test("the models that are switched off are still off after a save and a reload",
     setItem: (name, value) => { kept.set(name, value); },
     removeItem: (name) => { kept.delete(name); },
   };
-  const open = () => openDocument({ storage: () => storage, key: "orbit", version: 1, parse: parseView, onTrouble: assert.fail });
+  const open = () => openDocument({ storage: () => storage, key: "skydocked", version: 1, parse: parseView, onTrouble: assert.fail });
   const disabledModels = ["claude-cli:claude-opus-5-6", "ollama:qwen2.5:0.5b"];
   open().write({ ...firstView, prefs: { ...firstView.prefs, disabledModels } });
   assert.deepEqual(open().read().prefs.disabledModels, disabledModels);

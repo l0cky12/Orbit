@@ -158,8 +158,8 @@ export function safeName(name: string): string {
 /** The desktop app replaces a download of the same name without asking. */
 export const fileTime = (now: Date): string => now.toLocaleString("sv-SE").replace(" ", "-").replaceAll(":", "");
 
-export const CONVERSATION_FORMAT = "orbit-conversation";
-export const WORKSPACE_FORMAT = "orbit-workspace";
+export const CONVERSATION_FORMAT = "skydocked-conversation";
+export const WORKSPACE_FORMAT = "skydocked-workspace";
 export const EXPORT_VERSION = 1;
 
 export type ExportFormat = "md" | "json";

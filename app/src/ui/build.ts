@@ -28,7 +28,7 @@ const browser = {
     title: "Start over?",
     text: "Your Bots, messages and settings on this computer are replaced, and only the Chief of Staff and imported copies stay. You can't undo this.",
   },
-  conversationId: (botId: string) => `orbit-demo-${botId}`,
+  conversationId: (botId: string) => `skydocked-demo-${botId}`,
   requestId: (itemId: string) => `demo-${itemId}`,
 };
 

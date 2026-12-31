@@ -5,6 +5,7 @@ use std::{
     mem,
     path::{Path, PathBuf},
     sync::Mutex,
+    time::SystemTime,
 };
 
 use serde::{Deserialize, Serialize};
@@ -30,6 +31,31 @@ fn sync_folder(folder: &Path) -> io::Result<()> {
     #[cfg(not(unix))]
     let _ = folder;
     Ok(())
+}
+
+/// Documents that had another name when the app was called Orbit.
+/// The old name stays as a second link to the same file, so an older version still finds its data.
+const RENAMED: [(&str, &str); 2] = [("orbit", "skydocked"), ("orbit-imports", "skydocked-imports")];
+
+/// Puts `from` in the place of `to` in one step. A file system without hard links gets a copy.
+fn link_over(from: &Path, to: &Path) -> io::Result<()> {
+    let folder = to.parent().ok_or_else(|| io::Error::other("the file has no folder"))?;
+    let spare = tempfile::Builder::new().make_in(folder, |spare| {
+        fs::hard_link(from, spare).or_else(|error| match error.kind() {
+            io::ErrorKind::AlreadyExists => Err(error),
+            _ => fs::copy(from, spare).map(drop),
+        })
+    })?;
+    spare.persist(to)?;
+    sync_folder(folder)
+}
+
+fn saved_at(path: &Path) -> io::Result<Option<SystemTime>> {
+    match fs::metadata(path) {
+        Ok(file) => file.modified().map(Some),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 pub struct Documents {
@@ -71,10 +97,22 @@ impl Documents {
     pub(crate) fn load_for_window(&self) -> io::Result<LoadedDocuments> {
         let mut unreadable = self.unreadable.lock().unwrap();
         let mut documents = LoadedDocuments::default();
+        for (old, new) in RENAMED {
+            let (from, to) = (self.path(old)?, self.path(new)?);
+            // The old name is newer only when an older version of the app saved it.
+            let is_newer = |from, to| Ok::<_, io::Error>(saved_at(from)? > saved_at(to)?);
+            let moved = is_newer(&from, &to).and_then(|newer| if newer { link_over(&from, &to) } else { Ok(()) });
+            if let Err(error) = moved {
+                documents.errors.insert(new.to_owned(), ReadError { error: error.to_string() });
+            }
+        }
         for entry in fs::read_dir(&self.folder)? {
             let path = entry?.path();
             let key = path.file_name().and_then(|name| name.to_str()?.strip_suffix(".json"));
-            if let Some(key) = key.filter(|key| self.path(key).is_ok()) {
+            if let Some(key) = key.filter(|key| self.path(key).is_ok() && RENAMED.iter().all(|(old, _)| old != key)) {
+                if documents.errors.contains_key(key) {
+                    continue;
+                }
                 match fs::read_to_string(&path) {
                     Ok(text) => {
                         documents.texts.insert(key.to_owned(), text);
@@ -100,14 +138,35 @@ impl Documents {
     }
 
     pub fn save(&self, key: &str, text: &str) -> io::Result<()> {
-        self.write(key, |path| replace_file(path, text))
+        self.write(key, |path| {
+            replace_file(path, text)?;
+            if let Some(old) = self.old_path(key)? {
+                // Without the link only an older version misses this change.
+                let _ = link_over(path, &old);
+            }
+            Ok(())
+        })
     }
 
     pub fn remove(&self, key: &str) -> io::Result<()> {
-        self.write(key, |path| match fs::remove_file(path) {
+        let remove = |path: &Path| match fs::remove_file(path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
+        };
+        self.write(key, |path| {
+            // The old name goes first. If it stayed alone, the next load would bring the document back.
+            if let Some(old) = self.old_path(key)? {
+                remove(&old)?;
+            }
+            remove(path)
         })
+    }
+
+    /// The file under the old name of this document, when an older version left one.
+    fn old_path(&self, key: &str) -> io::Result<Option<PathBuf>> {
+        let Some((old, _)) = RENAMED.iter().find(|(_, new)| *new == key) else { return Ok(None) };
+        let path = self.path(old)?;
+        Ok(path.try_exists()?.then_some(path))
     }
 }
 
@@ -309,14 +368,82 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let folder = home.path().join("documents");
         let documents = Documents::open(folder.clone()).unwrap();
-        documents.save("orbit", "one").unwrap();
-        documents.save("orbit", "two").unwrap();
-        documents.save("orbit.unreadable", "old").unwrap();
-        documents.remove("orbit.unreadable").unwrap();
-        documents.remove("orbit.unreadable").unwrap();
+        documents.save("skydocked", "one").unwrap();
+        documents.save("skydocked", "two").unwrap();
+        documents.save("skydocked.unreadable", "old").unwrap();
+        documents.remove("skydocked.unreadable").unwrap();
+        documents.remove("skydocked.unreadable").unwrap();
 
         let loaded = Documents::open(folder).unwrap().load().unwrap();
-        assert_eq!(loaded, BTreeMap::from([("orbit".to_owned(), "two".to_owned())]));
+        assert_eq!(loaded, BTreeMap::from([("skydocked".to_owned(), "two".to_owned())]));
+    }
+
+    #[test]
+    fn a_document_from_orbit_keeps_its_text_under_the_new_name() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("orbit.json"), "bots").unwrap();
+        fs::write(root.path().join("orbit-imports.json"), "copies").unwrap();
+        let documents = Documents::open(root.path().into()).unwrap();
+        let expected = BTreeMap::from([("skydocked".to_owned(), "bots".to_owned()), ("skydocked-imports".to_owned(), "copies".to_owned())]);
+        assert_eq!(documents.load().unwrap(), expected);
+        assert_eq!(documents.load().unwrap(), expected);
+    }
+
+    #[test]
+    fn an_older_version_and_this_one_see_each_others_changes() {
+        let root = tempfile::tempdir().unwrap();
+        let old = root.path().join("orbit.json");
+        fs::write(&old, "before the update").unwrap();
+        let documents = Documents::open(root.path().into()).unwrap();
+        documents.load().unwrap();
+
+        documents.save("skydocked", "after the update").unwrap();
+        assert_eq!(fs::read_to_string(&old).unwrap(), "after the update");
+
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        replace_file(&old, "after going back").unwrap();
+        assert_eq!(documents.load().unwrap()["skydocked"], "after going back");
+
+        documents.save("skydocked", "updated again").unwrap();
+        assert_eq!(documents.load().unwrap()["skydocked"], "updated again");
+    }
+
+    #[test]
+    fn a_stop_before_the_old_name_is_linked_keeps_the_new_text() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("orbit.json"), "old").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(root.path().join("skydocked.json"), "new").unwrap();
+        let documents = Documents::open(root.path().into()).unwrap();
+        assert_eq!(documents.load().unwrap(), BTreeMap::from([("skydocked".to_owned(), "new".to_owned())]));
+    }
+
+    #[test]
+    fn a_removed_document_does_not_come_back_from_its_old_name() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("orbit.json"), "damaged").unwrap();
+        let documents = Documents::open(root.path().into()).unwrap();
+        documents.load().unwrap();
+        documents.remove("skydocked").unwrap();
+        assert!(documents.load().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_old_document_that_cannot_move_blocks_only_itself() {
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir(root.path().join("orbit.json")).unwrap();
+        fs::write(root.path().join("other.json"), "text").unwrap();
+        let documents = Documents::open(root.path().into()).unwrap();
+        assert_eq!(documents.load().unwrap(), BTreeMap::from([("other".to_owned(), "text".to_owned())]));
+        assert!(documents.save("skydocked", "default").is_err());
+    }
+
+    #[test]
+    fn a_new_install_has_no_old_name() {
+        let root = tempfile::tempdir().unwrap();
+        let documents = Documents::open(root.path().into()).unwrap();
+        documents.save("skydocked", "text").unwrap();
+        assert!(!root.path().join("orbit.json").exists());
     }
 
     #[test]

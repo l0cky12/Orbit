@@ -8,7 +8,7 @@ Object.assign(document, { querySelectorAll: () => [], getElementById: () => ({})
 let saved;
 let list;
 answers.save_document = ({ key, text }) => {
-  if (key === "orbit") saved = text;
+  if (key === "skydocked") saved = text;
 };
 answers.follow_routines = ({ updates }) => void (list = channel(updates));
 answers.follow = ({ updates }) => channel(updates)({ kind: "opening", lastSeq: 0 });

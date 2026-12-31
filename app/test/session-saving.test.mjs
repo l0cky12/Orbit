@@ -8,7 +8,7 @@ test("a deferred draft write can be retried unchanged after the shell rejects it
   document.querySelectorAll = () => [];
   document.getElementById = (id) => id === "overlays" ? {} : null;
   const disk = answers.load_documents();
-  const before = JSON.parse(disk.orbit);
+  const before = JSON.parse(disk.skydocked);
   const writes = [];
   let started = Promise.withResolvers();
   answers.save_document = ({ key, text }) => {
@@ -27,8 +27,8 @@ test("a deferred draft write can be retried unchanged after the shell rejects it
   const first = await started.promise;
   assert.equal(writes.length, 1);
   first.reject({ kind: "refused", message: "Storage is offline" });
-  assert.equal(await savedToDisk("orbit"), false);
-  assert.deepEqual(JSON.parse(disk.orbit), before);
+  assert.equal(await savedToDisk("skydocked"), false);
+  assert.deepEqual(JSON.parse(disk.skydocked), before);
 
   started = Promise.withResolvers();
   view.set({ query: "transient" });
@@ -39,11 +39,11 @@ test("a deferred draft write can be retried unchanged after the shell rejects it
   const second = await started.promise;
   assert.equal(writes.length, 2);
   assert.deepEqual(writes[1], writes[0]);
-  assert.deepEqual(JSON.parse(disk.orbit), before);
+  assert.deepEqual(JSON.parse(disk.skydocked), before);
   second.resolve();
   assert.equal(await retry, true);
   before.value.view.drafts[id] = "Final";
   before.value.view.replyTargets = { [id]: "t17" };
   before.value.view.selected = "pip"; // The desktop app starts on the default Bot.
-  assert.deepEqual(JSON.parse(disk.orbit), before);
+  assert.deepEqual(JSON.parse(disk.skydocked), before);
 });

@@ -6,7 +6,7 @@ import { parseCachedWorld, parseWorld, type SavedWorld } from "../core/saved";
 import type { Bot, Item, Mood, Status, World } from "../core/types";
 import { newAnnouncements } from "../core/text";
 import { number, object } from "../lib/parse";
-import { openDocument, type StorageTrouble } from "../lib/storage";
+import { movedKey, openDocument, type StorageTrouble } from "../lib/storage";
 import { createStore, useStore } from "../lib/store";
 import { firstVoice } from "../core/voice/config";
 import { isNative, isWindows, shell, troubleOf } from "../native/bridge";
@@ -75,11 +75,15 @@ export const uiStorage = () => shellStorage ?? localStorage;
 /** The desktop app writes to disk after `setItem` returns, so a write that must not get lost waits for this. */
 export const savedToDisk = async (key: string) => shellStorage?.settled(key) ?? true;
 
+/** On the desktop, `Documents` in store.rs moves the old names. */
+export const movedDocument = (from: string, to: string) => isNative ? to : movedKey(() => localStorage, from, to);
+
+const APP_KEY = movedDocument("orbit", "skydocked");
 const appDocument = params.frozen || mode.kind === "error"
   ? null
   : openDocument<Saved>({
       storage: uiStorage,
-      key: "orbit",
+      key: APP_KEY,
       version: 1,
       parse: object<Saved>({ view: parseView }, { world: shared ? parseCachedWorld : parseWorld, draftRevision: number }),
       onTrouble,
@@ -237,7 +241,7 @@ function content(): Saved {
   const draftRevision = home?.draftRevision();
   return { ...(world && { world }), view: savedPart(view.get()), ...(draftRevision !== undefined && { draftRevision }) };
 }
-export const saveViewToDisk = async () => Boolean(appDocument?.write(content())) && await savedToDisk("orbit");
+export const saveViewToDisk = async () => Boolean(appDocument?.write(content())) && await savedToDisk(APP_KEY);
 appDocument?.markCurrent(content());
 let saving = false;
 function save() {
@@ -267,7 +271,7 @@ if (isNative && isMainWindow && isWindows()) {
 /** Writes the Bots list even when it did not change, because the disk can have refused the same list before. */
 export async function saveNow() {
   if (appDocument && !appDocument.write(content())) return false;
-  return savedToDisk("orbit");
+  return savedToDisk(APP_KEY);
 }
 
 const selector = SELECTORS.find((each) => each === params.selector);

@@ -28,7 +28,7 @@ async function run(browser, file, size, stride, rate, profilePath) {
     await page.locator("#composer-input").fill("seed the offline conversation");
     await page.keyboard.press("Enter");
     const seed = await page.waitForFunction(() => {
-      const saved = localStorage.getItem("orbit");
+      const saved = localStorage.getItem("skydocked");
       return saved && JSON.parse(saved).value.world?.conversations?.marlow && saved;
     }).then((value) => value.jsonValue());
     await page.addInitScript(({ seed, size, stride }) => {
@@ -41,7 +41,7 @@ async function run(browser, file, size, stride, rate, profilePath) {
             : `Please review the new ${term} for item ${i}.`,
         };
       });
-      localStorage.setItem("orbit", JSON.stringify(saved));
+      localStorage.setItem("skydocked", JSON.stringify(saved));
     }, { seed, size, stride });
     await page.reload();
     await page.locator(`[data-id="item${size - 1}"]`).waitFor({ state: "attached" });

@@ -63,7 +63,7 @@ export function firstRunShell(first) {
   });
   const SANDBOX_LOG = { missing: "spawn bwrap ENOENT", blocked: "bwrap: setting up uid map: Permission denied", other: "the test command ended with {\"kind\":\"timed_out\"}" };
   const report = () => ({
-    collectedAt: "2026-01-01T00:00:00Z", orbitVersion: "0.2.0", nodeVersion: "v24.0.0",
+    collectedAt: "2026-01-01T00:00:00Z", skydockedVersion: "0.2.0", nodeVersion: "v24.0.0",
     os: { platform: state.platform, name: state.platform === "win32" ? "Windows 11" : "Ubuntu 26.04 LTS", kernel: "7.0.0", arch: "x64" },
     bwrap: { available: state.sandbox !== "missing", version: state.sandbox === "missing" ? null : "0.11.0" },
     daemon: { state: "running", home: "/home/sample/.agentd", url: "http://127.0.0.1", workspace: "/home/sample/workspace", config: "readable", provider: "anthropic" },

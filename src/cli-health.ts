@@ -159,7 +159,7 @@ async function countItems(api: ApiClient): Promise<Counts> {
 /** `sessions` counts the newest 50 sessions at most, because the daemon lists no more. */
 export async function readStatus(home: string): Promise<DaemonStatus> {
   const report = await collectDiagnostics({ home, maxLogLines: 0 });
-  const known = { url: report.daemon.url, version: report.orbitVersion };
+  const known = { url: report.daemon.url, version: report.skydockedVersion };
   const redact = createHomeRedactor(home);
   const reached = await reachDaemon(home, report, redact);
   const unreachable = (error: string) => ({ ...known, state: 'unreachable' as const, error });

@@ -34,9 +34,9 @@ test("one failed document is protected without disabling the others", async () =
 
 for (const copies of [0, 1, 3]) {
   test(`a failed recovery lookup after ${copies} backups leaves every copy intact`, async () => {
-    const disk = { orbit: "{" };
+    const disk = { skydocked: "{" };
     for (let n = 1; n <= copies + 1; n++) {
-      disk[n === 1 ? "orbit.unreadable" : `orbit.unreadable-${n}`] = n <= copies ? "old" : { error: "permission denied" };
+      disk[n === 1 ? "skydocked.unreadable" : `skydocked.unreadable-${n}`] = n <= copies ? "old" : { error: "permission denied" };
     }
     const before = { ...disk };
     answers.load_documents = () => disk;
@@ -45,12 +45,12 @@ for (const copies of [0, 1, 3]) {
     const storage = await openShellStorage(() => {});
     const { openDocument } = await load("/src/lib/storage.ts");
     const trouble = [];
-    const doc = openDocument({ storage: () => storage, key: "orbit", version: 1, parse: (x) => x, onTrouble: (problem) => trouble.push(problem) });
+    const doc = openDocument({ storage: () => storage, key: "skydocked", version: 1, parse: (x) => x, onTrouble: (problem) => trouble.push(problem) });
     assert.equal(doc.read(), null);
     assert.deepEqual(trouble, ["unsaved"]);
     assert.equal(doc.write("defaults"), false);
-    assert.equal(storage.getItem("orbit"), "{");
-    assert.equal(await storage.settled("orbit"), false);
+    assert.equal(storage.getItem("skydocked"), "{");
+    assert.equal(await storage.settled("skydocked"), false);
     assert.deepEqual(disk, before);
   });
 }

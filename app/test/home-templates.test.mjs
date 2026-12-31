@@ -34,7 +34,7 @@ test("Skydocked Home asks for direct links, waits for sync and accepts returns t
   await runMainWindow();
   await settled();
   await watchTemplates();
-  const link = `orbit-bot://install/dr-eggbot/${eggbot.version}`;
+  const link = `skydocked-bot://install/dr-eggbot/${eggbot.version}`;
   await emit("deep-link://new-url", [link]);
   assert.deepEqual(core.snapshot().bots.map(({ name }) => name), ["Ada"]);
   const dialog = overlays.get().dialogs.at(-1);

@@ -9,6 +9,23 @@ export interface SavedDocument<T> {
 
 export type DocumentStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
+/**
+ * Moves a value that was saved under an old name, and answers with the name that holds it now.
+ * An older version that runs again saves under the old name again, so the old name holds the latest value.
+ */
+export function movedKey(storage: () => DocumentStorage, from: string, to: string): string {
+  try {
+    const saved = storage().getItem(from);
+    if (saved === null) return to;
+    storage().setItem(to, saved);
+    storage().removeItem(from);
+    return to;
+  } catch {
+    // The storage can be too full for two copies. The value then stays where it is.
+    return from;
+  }
+}
+
 export const nowhere = { read: () => null, write: () => true };
 
 export function openDocument<T>({ storage, key, version, parse, onTrouble, serialize = (value, version) => JSON.stringify({ version, value }) }: {

@@ -42,6 +42,12 @@ describe('Vault transfer', () => {
     expect(entries.map(({ fields }) => fields.category === 'login' && fields.password)).toEqual([password, 'other', 'last']);
   });
 
+  it('opens a backup that Orbit made', async ({ expect }) => {
+    const backup = '{"format":"orbit-vault","version":1,"kdf":{"name":"scrypt","N":131072,"r":8,"p":1,"salt":"agCjTRxi7KtS5gxWVS5BGQ=="},"cipher":"aes-256-gcm","sealed":{"iv":"HpbiZt8Q27V4fRVf","tag":"cZoMb0jsUoYD15Dqke/gcQ==","data":"aizuL74vIK4tZ07RJUTognGDFnjwYFw7uHctl/YhIUYufajtm2xhAEIvyqMa6HjFkqS5tUbjmj+d2hhRwT3ZqaOoq4ZHoF37YTXMdMEGORDXoOER77J1xi9NAl+DOLD+wBA7OJ6yaGmXy5OPLWQpfDQ4XuQQAht++MFeXTSlFnU0UT/nAXPhDbPJYAQkDzBAPV5mxLYFlrgdrIdxrM8qVt7aDjJRmHY6m4XfHNUUYOCLzqKoUk5E3OLPkA0fvZuhDeKCvzmEtKvuDIU4rwcK4gw0BFStmIJqrlt+r6Oy"}}';
+    expect((await openBackup(backup, 'a made-up phrase')).map(({ fields }) => fields)).toEqual([{ category: 'api_key', name: 'EXAMPLE', provider: null, value: 'made-up value' }]);
+    await expect(openBackup(backup.replace('orbit-vault', 'skydocked-vault'), 'a made-up phrase')).rejects.toThrow('does not open the backup');
+  });
+
   it('exports only encrypted bundles within the restore limit', async ({ expect }) => {
     const entries = Array.from({ length: 267 }, (_, i): Entry => ({
       id: randomUUID(), handle: `KEY_${i}`, lastUsed: null, updatedAt: '2026-01-01T00:00:00.000Z',

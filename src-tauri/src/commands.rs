@@ -1367,7 +1367,7 @@ mod home_commands {
             };
             get_ipc_response(&window, request).map(|answer| answer.deserialize::<Value>().unwrap())
         };
-        let save = |page, text: &str| call(page, "save_document", json!({"key":"orbit","text":text}));
+        let save = |page, text: &str| call(page, "save_document", json!({"key":"skydocked","text":text}));
         let accounts = app.state::<Accounts>();
         let switch = || tauri::async_runtime::block_on(accounts.switch());
 
@@ -1384,13 +1384,13 @@ mod home_commands {
         assert_eq!(call(1, "home_status", json!({})).unwrap()["kind"], "home");
         assert_eq!(call(1, "load_documents", json!({})).unwrap(), json!({}));
         save(1, "home").unwrap();
-        running.documents.save("orbit", "local, saved during the switch").unwrap();
-        assert_eq!(call(1, "load_documents", json!({})).unwrap(), json!({"orbit":"home"}));
+        running.documents.save("skydocked", "local, saved during the switch").unwrap();
+        assert_eq!(call(1, "load_documents", json!({})).unwrap(), json!({"skydocked":"home"}));
 
         std::fs::remove_file(&selection).unwrap();
         assert_eq!(switch().unwrap(), 2);
         assert!(save(1, "late home").is_err());
-        assert_eq!(call(2, "load_documents", json!({})).unwrap(), json!({"orbit":"local, saved during the switch"}));
+        assert_eq!(call(2, "load_documents", json!({})).unwrap(), json!({"skydocked":"local, saved during the switch"}));
 
         crate::home::write_settings(&selection, "damaged").unwrap();
         assert!(switch().is_err());

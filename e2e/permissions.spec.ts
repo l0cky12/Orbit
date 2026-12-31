@@ -124,11 +124,11 @@ test.describe("Permissions settings", () => {
 
   test("wraps 100 long rules, then clears old blocks without losing them", async ({ page }, info) => {
     await page.evaluate(() => {
-      sessionStorage.setItem("orbit.demo.permissions", JSON.stringify({
+      sessionStorage.setItem("skydocked.demo.permissions", JSON.stringify({
         mode: "auto", askFirst: [], neverAsk: [], neverAllow: Array.from({ length: 100 }, (_, i) => i + "x".repeat(995)),
         computer: "deny", groups: { "mcp__calendar:writes": "deny" }, routeThroughComputer: false, certs: [], cloud: true,
       }));
-      sessionStorage.setItem("orbit.demo.tool-rules", JSON.stringify({ write_file: "deny" }));
+      sessionStorage.setItem("skydocked.demo.tool-rules", JSON.stringify({ write_file: "deny" }));
     });
     await page.reload();
     await expect(page.locator("#composer-input")).toBeVisible();

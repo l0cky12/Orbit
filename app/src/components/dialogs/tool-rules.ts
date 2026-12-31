@@ -43,8 +43,8 @@ export function sampleRules(): RulesClient {
     routeThroughComputer: false, certs: [], routeActive: false, cloud: true,
   };
   const demoStorage = typeof window === "undefined" ? undefined : window.sessionStorage;
-  const settingsKey = "orbit.demo.permissions";
-  const rulesKey = "orbit.demo.tool-rules";
+  const settingsKey = "skydocked.demo.permissions";
+  const rulesKey = "skydocked.demo.tool-rules";
   let permissions = defaults;
   let overrides: Record<string, ToolRuleChoice | null> = {};
   try {

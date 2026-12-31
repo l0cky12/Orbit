@@ -34,7 +34,7 @@ test.describe("Skydocked export", () => {
 
     expect(name).toBe("skydocked-marlow.json");
     const exported = JSON.parse(text);
-    expect(exported).toMatchObject({ format: "orbit-conversation", version: 1, bot: { id: "marlow", name: "Marlow" } });
+    expect(exported).toMatchObject({ format: "skydocked-conversation", version: 1, bot: { id: "marlow", name: "Marlow" } });
     expect(new Date(exported.exportedAt).toISOString()).toBe(exported.exportedAt);
     expect(exported.items).toContainEqual(expect.objectContaining({ kind: "text", from: "user", md: firstUserMessage }));
     expect(exported.items).toContainEqual(expect.objectContaining({ kind: "text", from: "bot" }));

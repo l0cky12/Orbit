@@ -50,7 +50,6 @@
       "\"scheme\": \\[\"skydocked\", \"orbit\"\\]",
       "\\(\\?:skydocked\\|orbit\\)(-bot)?:",
       "\\borbit://",
-      "\\borbit-bot://",
       "x-scheme-handler/orbit(-bot)?\\b",
       "\\borbit-bot-links\\b",
       "Classes\\\\+orbit(-bot)?\\b",
@@ -89,10 +88,7 @@
     "names": [
       "\\bmcp__orbit-",
       "\\borbit-(calendar|docs|gmail|meet|sheets|sites|slack|tasks)\\b",
-      "`orbit-\\$\\{(service|id)\\}`",
-      "AGENT = 'orbit'",
-      "'--agent', 'orbit'",
-      "agents: \\{ orbit:"
+      "`orbit-\\$\\{(service|id)\\}`"
     ]
   },
   {
@@ -156,7 +152,12 @@
       "\\borbit-routine-alert-",
       "\\bdocuments/orbit\\.json\\b",
       "\\borbit-bots\\b",
-      "[\"'`]orbit-workspace[\"'`]"
+      "[\"'`]orbit-workspace[\"'`]",
+      "\\(\\?:skydocked\\|orbit\\)-bot",
+      "\\b(that|from|an) [Oo]rbit (made|chat|keeps)\\b",
+      "_from_orbit_keeps_",
+      "\\bjoin\\(\"orbit\\.json\"\\)",
+      "\\bwhen the app was called Orbit\\b"
     ]
   },
   {
@@ -198,26 +199,14 @@
     "files": [
       "app/src/ui/session.ts",
       "app/test/**",
-      "src-tauri/src/commands.rs",
       "src-tauri/src/store.rs",
-      "src-tauri/tests/home.rs",
-      "scripts/verify/memory-flow.mjs",
-      "docs/architecture.md",
-      "e2e/**",
-      "tools/visual/**"
+      "docs/architecture.md"
     ],
     "names": [
       "[\\\"']orbit[\\\"']",
-      "\\b(documents|disk)\\.orbit\\b",
       "\\borbit: ",
       "\\borbit\\.unreadable",
-      "\\bshell:orbit\\b",
-      "\\{ orbit(?=[,: ])",
-      "\\bdocuments\\??\\.orbit\\b",
-      "\\b(doc|test):orbit\\b",
-      "\\banswer\\.orbit\\b",
-      "\\)\\)\\.orbit\\b",
-      "\\b[Tt]he `orbit` document\\b"
+      "\\{ orbit(?=[,: ])"
     ]
   },
   {

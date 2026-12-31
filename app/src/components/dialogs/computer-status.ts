@@ -12,7 +12,7 @@ interface LogEntry {
 
 interface Report {
   readonly os: { readonly platform: string | null; readonly name: string; readonly kernel: string; readonly arch: string };
-  readonly orbitVersion: string | null;
+  readonly skydockedVersion: string | null;
   readonly nodeVersion: string;
   readonly bwrap: { readonly available: boolean; readonly version: string | null };
   readonly daemon: {
@@ -61,7 +61,7 @@ function parseReport(raw: string): Report {
   const entries: unknown = asObject(report.log)?.entries;
   return {
     os: { platform: asText(os.platform), name: asText(os.name) ?? asText(os.platform) ?? "Unknown", kernel, arch: asText(os.arch) ?? "Unknown" },
-    orbitVersion: asText(report.orbitVersion),
+    skydockedVersion: asText(report.skydockedVersion ?? report.orbitVersion),
     nodeVersion: asText(report.nodeVersion) ?? "Unknown",
     bwrap: { available: bwrap?.available === true, version: asText(bwrap?.version) },
     daemon: {
@@ -189,7 +189,7 @@ function groupsOf(report: Report, health: Health, now: Date): ComputerView["grou
     {
       title: "Skydocked",
       facts: [
-        { label: "Skydocked version", value: report.orbitVersion ?? "Unknown" },
+        { label: "Skydocked version", value: report.skydockedVersion ?? "Unknown" },
         { label: "Node.js", value: report.nodeVersion },
       ],
     },

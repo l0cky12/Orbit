@@ -142,7 +142,7 @@ test("the JSON file holds the items as the app holds them", () => {
     const { name, type, text } = exportConversation({ bots: all, conversations: { [id]: { phase: "ready", items } } }, id, "json", now);
     const bot = all.find((one) => one.id === id);
     assert.deepEqual(JSON.parse(text), {
-      format: "orbit-conversation", version: 1, exportedAt: "2026-12-01T09:00:00.000Z", bot: { id, name: bot.name }, items,
+      format: "skydocked-conversation", version: 1, exportedAt: "2026-12-01T09:00:00.000Z", bot: { id, name: bot.name }, items,
     });
     assert.equal(type, "application/json");
     assert.match(name, /^skydocked-[a-z-]+\.json$/);

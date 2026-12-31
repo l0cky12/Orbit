@@ -79,7 +79,7 @@ export async function openTab(browser: Chromium, join: Join, signal: AbortSignal
   // window, leaving the reply in the composer when the user works elsewhere.
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   const readerIn = async (session: string, frame: string, panel: boolean): Promise<Reader> => {
-    const { executionContextId } = await browser.send<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId: frame, worldName: 'orbit-meet' }, session);
+    const { executionContextId } = await browser.send<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId: frame, worldName: 'skydocked-meet' }, session);
     const { result: { objectId } } = await browser.send<Result<unknown>>('Runtime.callFunctionOn', {
       functionDeclaration: MEET_PAGE, executionContextId, arguments: [code, name, signedIn, replies, MAX_TEXT, panel].map((value) => ({ value })),
     }, session);

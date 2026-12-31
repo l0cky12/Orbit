@@ -23,7 +23,7 @@ await settled();
 const world = core.inspect();
 const roster = world.bots;
 const [first, second] = roster.filter((bot) => !bot.hidden).map(({ id }) => id);
-const saved = (bots) => ({ orbit: JSON.stringify({ version: 1, value: { world: { ...world, bots }, view: savedPart(view.get()) } }) });
+const saved = (bots) => ({ skydocked: JSON.stringify({ version: 1, value: { world: { ...world, bots }, view: savedPart(view.get()) } }) });
 const made = (id) => ({ ...roster[0], id, name: "Made" });
 const reported = () => reads.splice(0);
 

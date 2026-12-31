@@ -19,7 +19,7 @@ test("applies a change of a Bot once, saves its id with it, and undoes it", asyn
     syncs.push(action);
     return { changes: waiting };
   };
-  answers.save_document = ({ key, text }) => { if (key === "orbit") files.push(JSON.parse(text).value); };
+  answers.save_document = ({ key, text }) => { if (key === "skydocked") files.push(JSON.parse(text).value); };
   await start();
   const chief = core.snapshot().bots[0].id;
   const other = core.createBot({ name: "Mail", shape: "pebble", color: "blue" });

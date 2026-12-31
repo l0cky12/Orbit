@@ -353,7 +353,7 @@ test("review and edit a Dr. Eggbot proposal before creating the bot", async ({ p
     const id = skydocked.current()!.id;
     skydocked.data.bots = skydocked.data.bots.map((bot) => bot.id === id ? { ...bot, templateId: "dr-eggbot", name: "Dr. Eggbot" } : bot);
     skydocked.data.conversations = {
-      [id]: [{ kind: "text", id: "proposal", from: "bot", md: "````orbit-bot\nNotes bot\nSummarizes notes.\nReport tasks and owners.\n```\nTask: owner\n```\nNever guess.\n````" }],
+      [id]: [{ kind: "text", id: "proposal", from: "bot", md: "````skydocked-bot\nNotes bot\nSummarizes notes.\nReport tasks and owners.\n```\nTask: owner\n```\nNever guess.\n````" }],
     };
   });
   await page.getByRole("button", { name: "Review bot: Notes bot" }).click();
