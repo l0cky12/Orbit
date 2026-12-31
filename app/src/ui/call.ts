@@ -7,6 +7,7 @@ import type { Bot } from "../core/types";
 import { checkRoute, conversation, type CallMode, type CallStatus } from "../core/voice/call";
 import { CLOUD_NAMES, speechEngine } from "../core/voice/config";
 import { shell, troubleOf } from "../native/bridge";
+import { callLog } from "../native/log";
 import { instructionsOf } from "../native/core";
 import { cancelActiveRecording, newRecordingId } from "../native/dictation";
 import { liveVoice } from "../native/live-speaking";
@@ -67,10 +68,15 @@ export function offerCall(bot: Bot) {
     /** Until agentd has the call, what the caller says waits here. */
     let session: Promise<void> | null = null;
     const clicked = performance.now();
-    const timed = <T>(step: string, work: Promise<T>) => work.finally(() => performance.measure(`call: ${step}`, { start: clicked }));
+    const log = callLog(mode, engine.runtime);
+    const timed = <T>(step: "session" | "voice" | "microphone", work: Promise<T>) => work.then((result) => {
+      log.step(`${step} ready`);
+      return result;
+    }).finally(() => performance.measure(`call: ${step}`, { start: clicked }));
     const stop = () => shell.stopVoiceCall(id).catch((error: unknown) => toast(troubleOf(error)));
     const fail = (error: unknown, missingPack = false) => {
       if (closed) return;
+      log.failed(error);
       cancel();
       if (missingPack || error === NO_VOICES) return askForVoice(bot, troubleOf(error));
       void voiceFailed(bot, troubleOf(error));
@@ -106,6 +112,7 @@ export function offerCall(bot: Bot) {
     });
     function cancel() {
       if (closed) return;
+      log.step("ended");
       closed = true;
       active = null;
       leaveCore();

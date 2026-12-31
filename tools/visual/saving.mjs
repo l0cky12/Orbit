@@ -4475,6 +4475,13 @@ function reportShell(enabled, slow, unavailable) {
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
     if (slow && command === "collect_diagnostics") await new Promise((resolve) => { globalThis.finishChecks = resolve; });
     if (command === "bug_reporting_enabled") return enabled;
+    if (command === "problem_report") return "System\nSkydocked: 0.2.0\n\nLog\nmeeting failed step=opening\n";
+    if (command === "debug_logging") return globalThis.debugMode ?? false;
+    if (command === "set_debug_logging") {
+      if (globalThis.refusesDebug) throw "the disk is full";
+      globalThis.debugMode = args.on;
+      return null;
+    }
     if (command === "installed_version") return unavailable ? "" : "0.2.0";
     if (command === "collect_diagnostics" && unavailable) throw { kind: "refused", message: "private path" };
     if (command === "submit_bug_report") {
@@ -4647,6 +4654,38 @@ check("bug report in an unconfigured build offers a manual copy without sending 
   await t.until('clipboard[0]?.includes("The window went blank")');
   equal(await t.evaluate("reports"), [], "manual copy never posts");
   equal(await t.evaluate('clipboard[0].includes("private")'), false, "no private log data");
+});
+
+check("bug report saves the description and the log in one file without posting anything", async (t) => {
+  await openReport(t);
+  await t.evaluate(`URL.createObjectURL = (blob) => { globalThis.savedFile = blob; return "blob:saved"; };
+    HTMLAnchorElement.prototype.click = function () { globalThis.savedName = this.download; }; void 0`);
+  await t.until(`!document.querySelector('[data-action="save-report"]').disabled`);
+  await fill(t, "description", "My reminder never came.");
+  await t.click(".report-file summary");
+  await t.see(".report-file pre", "My reminder never came.");
+  await t.see(".report-file pre", "meeting failed step=opening");
+  await t.act("save-report");
+  await t.until("globalThis.savedFile");
+  const text = await t.evaluate("savedFile.text()");
+  equal(text, "Skydocked problem report\n\nWhat went wrong\nMy reminder never came.\n\nSystem\nSkydocked: 0.2.0\n\nLog\nmeeting failed step=opening\n", "saved text");
+  equal(await t.evaluate("/^skydocked-report-\\d{4}-\\d\\d-\\d\\d\\.txt$/.test(savedName)"), true, "file name");
+  equal(await t.evaluate("reports"), [], "nothing posted");
+});
+
+check("Debug mode turns on without a restart, and goes back when it cannot be saved", async (t) => {
+  await openReport(t);
+  await openDesktopSettings(t);
+  const on = `document.querySelector('[data-toggle="debug"]').getAttribute("aria-checked")`;
+  await t.until(`!document.querySelector('[data-toggle="debug"]').disabled`);
+  equal(await t.evaluate(on), "false", "off at first");
+  await t.click('[data-toggle="debug"]');
+  await t.until("globalThis.debugMode === true");
+  equal(await t.evaluate(on), "true", "on");
+  await t.evaluate("globalThis.refusesDebug = true");
+  await t.click('[data-toggle="debug"]');
+  await seesToast(t, "Debug mode was not changed");
+  equal(await t.evaluate(on), "true", "still on");
 });
 
 async function openComputerView(t, report, agentd) {

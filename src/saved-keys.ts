@@ -4,20 +4,20 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { ApiKeyValue } from './api-keys.js';
-import { ACCOUNTS_KEY, readSecretsFile, writePrivateJson, writeSecretsFile } from './config.js';
+import { ACCOUNTS_KEY, KEYS_FILE, readSecretsFile, writePrivateJson, writeSecretsFile } from './config.js';
 import type { Keychain } from './keychain.js';
-import { errorMessage, type Logger } from './logger.js';
+import { describeError } from './log-fields.js';
+import type { Logger } from './logger.js';
 import type { Secrets } from './secrets.js';
 import { KEY_BYTES, seal, Sealed, unseal } from './vault/seal.js';
 
-const FILE = 'provider-keys.enc';
 const KEY_NAME = 'provider-keys-key';
 const CONTEXT = 'agentd-provider-keys-v1';
 const KeysFile = z.object({ version: z.literal(1), sealed: Sealed });
 const Contents = z.array(z.tuple([z.string(), z.string()]));
 const PlainAccounts = z.array(z.looseObject({ id: z.string(), value: ApiKeyValue.optional() })).default([]);
 
-export type SavedKey = { value: string; source: typeof FILE | 'secrets.json' };
+export type SavedKey = { value: string; source: typeof KEYS_FILE | 'secrets.json' };
 
 export class KeysLocked extends Error {
   constructor(message = 'The saved API keys are locked. Unlock the keyring of this computer and try again.', options?: ErrorOptions) {
@@ -54,7 +54,7 @@ export class SavedKeys {
 
   constructor(deps: { home: string; names: Iterable<string>; openKeychain: () => Promise<Keychain>; secrets: Secrets; logger: Logger }) {
     this.#home = deps.home;
-    this.#path = join(deps.home, FILE);
+    this.#path = join(deps.home, KEYS_FILE);
     this.#names = new Set(deps.names);
     this.#openKeychain = deps.openKeychain;
     this.#secrets = deps.secrets;
@@ -83,7 +83,7 @@ export class SavedKeys {
       throw new KeysLocked();
     }
     const value = this.#encrypted.get(name);
-    return value === undefined ? undefined : { value, source: FILE };
+    return value === undefined ? undefined : { value, source: KEYS_FILE };
   }
 
   set(name: string, value: string): Promise<void> {
@@ -158,8 +158,7 @@ export class SavedKeys {
 
   #reportPlain(error: unknown): void {
     this.#hasTriedToMove = true;
-    const cause = error instanceof KeysLocked && error.cause !== undefined ? error.cause : error;
-    this.#logger.error('some API keys stay in secrets.json without encryption', { error: errorMessage(cause) });
+    this.#logger.error('some API keys stay in secrets.json without encryption', describeError(error));
   }
 
   #read(key: Buffer): Map<string, string> {

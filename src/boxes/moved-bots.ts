@@ -5,6 +5,7 @@ import { ApiClient } from '../client.js';
 import type { Db } from '../db.js';
 import type { AgentEvent, EventBody, EventLog, Persona } from '../events.js';
 import { errorMessage, type Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
 import { personaOf, type Agent } from '../multi-agent/roster.js';
 import type { ToolPolicy } from '../policy.js';
 import type { Secrets } from '../secrets.js';
@@ -139,7 +140,7 @@ export class MovedBots {
   }
 
   forget(botId: string): void {
-    this.bringBack(botId).catch((error: unknown) => this.#deps.logger.error('a cloud computer may stay on after its Bot was deleted', { error: errorMessage(error) }));
+    this.bringBack(botId).catch((error: unknown) => this.#deps.logger.error('a cloud computer may stay on after its Bot was deleted', describeError(error)));
   }
 
   /** A form of a moved Bot belongs to the Vault of its box, so the values go there and are never kept here. */
@@ -306,7 +307,7 @@ export class MovedBots {
           await (await this.#clientOf(row)).stopTurn(row.session_id, turnId);
           return;
         } catch (error) {
-          if (tries === STOP_TRIES) return this.#deps.logger.error('a cloud computer did not hear that its work was stopped. It hears it with the next message.', { box: row.box, error: errorMessage(error) });
+          if (tries === STOP_TRIES) return this.#deps.logger.error('a cloud computer did not hear that its work was stopped. It hears it with the next message.', describeError(error));
           await sleep(this.#deps.retryMs ?? RETRY_MS);
         }
       }

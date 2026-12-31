@@ -843,9 +843,9 @@ async fn diagnostics_are_redacted_and_work_with_and_without_a_running_daemon() {
     let line = json!({ "level": "error", "message": "request failed", "error": format!("it said {FAKE_KEY} and {token}") });
     fs::write(&log, format!("{line}\n")).unwrap();
 
-    let running = daemon().diagnostics(&agentd, &log).await.unwrap();
+    let running = daemon().diagnostics(&agentd, Some(&log)).await.unwrap();
     shell.quit().await;
-    let stopped = daemon().diagnostics(&agentd, &log).await.unwrap();
+    let stopped = daemon().diagnostics(&agentd, Some(&log)).await.unwrap();
     for (text, state) in [(running, "running"), (stopped, "stopped")] {
         let report: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(report["daemon"]["state"], state);
@@ -864,10 +864,10 @@ async fn output_that_is_not_a_finished_report_is_never_passed_on() {
         format!("throw new Error('{FAKE_KEY}')"),
     ] {
         fs::write(&script, body).unwrap();
-        let refused = Launch::at(script.clone()).diagnostics(home.path(), &home.path().join("agentd.log")).await.unwrap_err();
+        let refused = Launch::at(script.clone()).diagnostics(home.path(), Some(&home.path().join("agentd.log"))).await.unwrap_err();
         assert!(matches!(&refused, ApiError::Refused(message) if message == "agentd gave no report"), "{refused:?}");
     }
-    let missing = Launch::at(home.path().join("missing")).diagnostics(home.path(), &home.path().join("agentd.log")).await;
+    let missing = Launch::at(home.path().join("missing")).diagnostics(home.path(), Some(&home.path().join("agentd.log"))).await;
     assert!(matches!(missing, Err(ApiError::Unreachable(_))), "{missing:?}");
 }
 

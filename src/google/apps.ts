@@ -15,6 +15,7 @@ import { AccountId, describeEnd, GoogleOAuth, GoogleRefusal, GrantEnded, randomT
 import { labelOf, scopesOf, serverNameOf, SERVICES, ServiceId } from './services.js';
 import { needsCalendarCheck } from './calendar.js';
 import { TOOLS, type Google } from './tools.js';
+import { describeError } from '../log-fields.js';
 
 const LOGIN_TIMEOUT_MS = 15 * 60_000;
 const RENEW_CHECK_MS = 60_000;
@@ -29,7 +30,7 @@ export const StartGoogleLogin = z.strictObject({ service: z.enum([...ServiceId.o
 export const GoogleNickname = z.strictObject({ nickname: Nickname });
 export const GoogleDefault = z.strictObject({ account: AccountId });
 
-const ApiRefusal = z.object({ error: z.object({ message: z.string() }) });
+const ApiRefusal = z.object({ error: z.object({ message: z.string(), status: z.string().optional().catch(undefined), errors: z.array(z.object({ reason: z.string() })).optional().catch(undefined) }) });
 
 type Step = { state: string; verifier: string; url: string; isLast: boolean };
 type Login = { attempt: string | undefined; service: ServiceId; account: string | null; expiresAt: number; step: Step | null; error: string | null; isSaving: boolean };
@@ -45,9 +46,12 @@ function refusalText(code: string): string {
 
 export class GoogleRequestFailed extends Error {
   readonly status: number;
-  constructor(status: number, reason: string) {
+  /** Why, in a word of Google such as `insufficientPermissions`. */
+  readonly code: string | undefined;
+  constructor(status: number, reason: string, code?: string) {
     super(`Google answered ${status}: ${reason}`);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -411,7 +415,19 @@ export class GoogleApps {
       checkBeforeSend();
       return fetch(url, init);
     };
-    return async ({ api, path, method = 'GET', query = {}, body, ifMatch }) => {
+    const logged = (request: Google): Google => async (asked) => {
+      const startedAt = performance.now();
+      const about = () => ({ service: asked.api, method: asked.method ?? 'GET', ms: Math.round(performance.now() - startedAt) });
+      try {
+        const answer = await request(asked);
+        this.#log.debug?.('Google answered', about());
+        return answer;
+      } catch (error) {
+        if (!signal.aborted && !(error instanceof ConnectionChanged)) this.#log.error('a Google request failed', { ...about(), ...describeError(error) });
+        throw error;
+      }
+    };
+    return logged(async ({ api, path, method = 'GET', query = {}, body, ifMatch }) => {
       const url = new URL(`${this.#urls[api]}${path}`);
       for (const [name, value] of Object.entries(query)) for (const each of [value ?? []].flat()) url.searchParams.append(name, String(each));
       const init: RequestInit = { method, signal, ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) };
@@ -443,8 +459,9 @@ export class GoogleApps {
       const answer: unknown = await response.json().catch(() => null);
       stillCurrent();
       if (response.ok) return answer;
-      const reason = ApiRefusal.safeParse(answer).data?.error.message ?? 'it gave no reason';
-      throw new GoogleRequestFailed(response.status, reason.slice(0, MAX_REFUSAL_LENGTH));
-    };
+      const refusal = ApiRefusal.safeParse(answer).data?.error;
+      const reason = refusal?.message ?? 'it gave no reason';
+      throw new GoogleRequestFailed(response.status, reason.slice(0, MAX_REFUSAL_LENGTH), refusal?.errors?.[0]?.reason ?? refusal?.status);
+    });
   }
 }

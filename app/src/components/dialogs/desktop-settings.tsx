@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
-import { isWindows, shell, type AgentdState, type QuickLayout, type ShortcutState } from "../../native/bridge";
+import { isWindows, shell, troubleOf, type AgentdState, type QuickLayout, type ShortcutState } from "../../native/bridge";
 import { refreshStatus, setOpenAtLogin, useDesktopStatus } from "../../native/desktop";
 import { copyDiagnostics, copyText } from "../../ui/actions";
 import { openComputerUse } from "../../ui/computer-use";
+import { followDebug } from "../../native/log";
+import { toast } from "../../ui/overlay-state";
 import { currentBot, useView, view } from "../../ui/session";
 import { withTelemetry } from "../../ui/state";
 import { Switch } from "../Switch";
+import { openReport } from "./bug-report";
 import { ComputerUseColor } from "./computer-use-color";
 import { Fact, PickRow, Row, Section, setPref, ToggleRow, type Choice } from "./setting-rows";
 
@@ -42,6 +45,28 @@ function connection(agentd: AgentdState): [value: string, note?: string] {
   }
 }
 
+function DebugMode() {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => void shell.debugLogging().then(setOn, () => setOn(null)), []);
+  const label = "Debug mode";
+  const toggle = async () => {
+    const next = !on;
+    setOn(next);
+    try {
+      await shell.setDebugLogging(next);
+      followDebug(next);
+    } catch (error) {
+      setOn(!next);
+      toast(`Debug mode was not changed: ${troubleOf(error)}`);
+    }
+  };
+  return (
+    <Row label={label} note="Keeps a more detailed log on this computer, up to 25 MB. Your messages, names and files are left out.">
+      <Switch large on={on === true} disabled={on === null} label={label} data={{ "data-toggle": "debug" }} onToggle={() => void toggle()} />
+    </Row>
+  );
+}
+
 function Diagnostics() {
   const [collecting, setCollecting] = useState(false);
   const telemetry = useView((v) => v.prefs.telemetryId !== undefined);
@@ -52,6 +77,10 @@ function Diagnostics() {
   const label = "Send crash and health reports";
   return (
     <Section title="Diagnostics">
+      <DebugMode />
+      <Row label="Report a bug" note="Describe what went wrong and save it in one file with the recent log.">
+        <button className="pill is-quiet" data-action="report-bug" onClick={openReport}>Report a bug</button>
+      </Row>
       <Row label="For a bug report" note="Keys, tokens and messages are left out. Read the text before you share it.">
         <button className="pill is-quiet" data-action="copy-diagnostics" disabled={collecting} onClick={copy}>Copy Redacted Diagnostics</button>
       </Row>
