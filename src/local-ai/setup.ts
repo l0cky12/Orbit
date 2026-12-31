@@ -6,7 +6,7 @@ import { errorMessage } from '../logger.js';
 import { loopbackUrl } from '../voice/local-api.js';
 import { cloudModel, hasRoom, isQuickEnough, localModels, secondsToFirstWord, type Trial } from './choose.js';
 import { bestGpus, thisComputer, type Computer } from './computer.js';
-import { downloadSize, Ollama, type Account } from './ollama.js';
+import { downloadSize, Ollama, recommendedModels, type Account } from './ollama.js';
 import { OllamaProgram, programSize, UNPACKED } from './program.js';
 
 export const SetUpLocalAi = z.strictObject({ cloud: z.boolean().default(false) });
@@ -51,7 +51,7 @@ const FILE = 'local-ai.json';
 /** `starts` says that Ollama did not run by itself, so agentd starts it. `model` is the one that passed its trial. */
 const Saved = z.object({ starts: z.boolean().default(false), model: z.string().nullable().default(null) });
 
-type Parts = { ollama: Ollama; program: Pick<OllamaProgram, 'path' | 'install' | 'start' | 'close'>; computer: () => Promise<Computer>; sizeOf: typeof downloadSize; trialMs: number };
+type Parts = { ollama: Ollama; program: Pick<OllamaProgram, 'path' | 'install' | 'start' | 'close'>; computer: () => Promise<Computer>; sizeOf: typeof downloadSize; recommended: typeof recommendedModels; trialMs: number };
 
 export class LocalAi {
   readonly #home: string;
@@ -74,7 +74,7 @@ export class LocalAi {
     } catch {
       this.#isHere = false;
     }
-    this.#parts = { ollama: new Ollama(baseURL), program: new OllamaProgram(home, find), computer: () => thisComputer(home), sizeOf: downloadSize, trialMs: TRIAL_MS, ...parts };
+    this.#parts = { ollama: new Ollama(baseURL), program: new OllamaProgram(home, find), computer: () => thisComputer(home), sizeOf: downloadSize, recommended: recommendedModels, trialMs: TRIAL_MS, ...parts };
   }
 
   get model(): string | null {
@@ -105,7 +105,7 @@ export class LocalAi {
     // A window asks each second while a setup runs, and only the run changes then.
     if (this.#run?.state === 'pending' && this.#seen) return { ...this.#seen, run: this.#run };
     const { ollama, program } = this.#parts;
-    const [computer, version, recommendations] = await Promise.all([this.#parts.computer(), ollama.version(), ollama.recommendations()]);
+    const [computer, version, recommendations] = await Promise.all([this.#parts.computer(), ollama.version(), this.#parts.recommended()]);
     const account = version ? await ollama.account().catch((): Account => ({ signedIn: false, url: null })) : null;
     const gpu = bestGpus(computer.gpus);
     const { models: [model = null], isSlow } = localModels(recommendations, computer);
@@ -172,7 +172,7 @@ export class LocalAi {
       await program.start(ollama.origin, () => ollama.version(), signal);
       this.#save({ starts: true });
     }
-    const recommendations = await ollama.recommendations();
+    const recommendations = await this.#parts.recommended();
     if (cloud) {
       run.step = 'sign_in';
       const plan = await this.#signIn(run, signal);

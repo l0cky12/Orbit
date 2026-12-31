@@ -10,7 +10,7 @@ export const CONTEXT_TOKENS = 32_768;
 const KEPT_FREE = 6 * GB;
 const DISK_KEPT_FREE = 5 * GB;
 
-/** From https://ollama.com/api/experimental/model-recommendations on 2026-12-30, for an Ollama that does not answer this question. */
+/** From https://ollama.com/api/experimental/model-recommendations on 2026-12-30, for a computer that cannot reach it now. */
 export const FALLBACK: readonly Recommendation[] = [
   { model: 'glm-5.3-flash:cloud', vramBytes: null, requiredPlan: 'pro' },
   { model: 'qwen3.5:4b', vramBytes: 6 * GB, requiredPlan: null },

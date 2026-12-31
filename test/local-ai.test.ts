@@ -82,6 +82,8 @@ async function fakeOllama(change: Partial<Behaviour> = {}) {
       case '/api/version': return send({ version: '0.40.26' });
       case '/api/tags': return send({ models: state.models.map((name) => ({ name })) });
       case '/api/me': return state.plan ? send({ name: 'person', email: 'person@example.com', plan: state.plan }) : send({ error: 'unauthorized', signin_url: 'https://ollama.com/connect?name=here&key=abc' }, 401);
+      // The list that an Ollama has built in, before it has reached ollama.com.
+      case '/api/experimental/model-recommendations': return send({ recommendations: [{ model: 'gemma4', vram_bytes: 12 * GB }, { model: 'qwen3.5', vram_bytes: 14 * GB }] });
       case '/api/pull':
         if (state.hangs) return void reply.writeHead(200).write(`${JSON.stringify({ status: 'pulling', digest: 'sha256:a', total: 100, completed: 40 })}\n`);
         if (state.pullFails) return send({ error: 'no space left on device' });
@@ -111,7 +113,7 @@ const noProgram = { path: () => null, install: () => Promise.reject(new Error('n
 
 function localAi(url: string, here: Partial<Computer>, sizes = 5 * GB) {
   let changes = 0;
-  const local = new LocalAi(makeHome().path, url, () => null, () => { changes += 1; }, { computer: async () => computer(here), sizeOf: async () => sizes, program: noProgram });
+  const local = new LocalAi(makeHome().path, url, () => null, () => { changes += 1; }, { computer: async () => computer(here), sizeOf: async () => sizes, recommended: async () => FALLBACK, program: noProgram });
   onTestFinished(() => local.close());
   const ended = () => until('local AI to be set up', async () => { const { run } = await local.view(); return run && run.state !== 'pending' && run; });
   return { local, ended, changes: () => changes };
@@ -129,6 +131,15 @@ describe('setting up local AI', () => {
     expect(changes()).toBe(1);
     expect(local.model).toBe('gemma4:12b');
     expect(await local.view()).toMatchObject({ ready: 'gemma4:12b' });
+  });
+
+  it('sets up the model that it offered, also while Ollama still gives its built-in list', async ({ expect }) => {
+    const { asked, url } = await fakeOllama();
+    const { local, ended } = localAi(url, {});
+    const { model } = await local.view();
+    local.start({ cloud: false });
+    expect(await ended()).toMatchObject({ state: 'completed', result: model });
+    expect(asked[0]).toBe('/api/pull qwen3.5:4b');
   });
 
   it('falls back to a smaller model when one is slow, and deletes only what it downloaded', async ({ expect }) => {

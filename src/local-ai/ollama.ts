@@ -8,6 +8,7 @@ import { CONTEXT_TOKENS, FALLBACK, type Recommendation, type Trial } from './cho
 
 const QUICK_MS = 5_000;
 const REGISTRY = 'https://registry.ollama.ai/v2/library';
+const RECOMMENDATIONS = 'https://ollama.com/api/experimental/model-recommendations';
 
 const Version = z.object({ version: z.string() });
 const Me = z.object({ plan: PlanName.default('free') });
@@ -72,14 +73,6 @@ export class Ollama {
     return { signedIn: false, url: SignIn.safeParse(answer).data?.signin_url ?? null };
   }
 
-  /** Ollama marks this route as experimental, so an answer that does not fit counts as none. */
-  recommendations(): Promise<readonly Recommendation[]> {
-    return this.#read('/api/experimental/model-recommendations', undefined, Recommendations, AbortSignal.timeout(QUICK_MS)).then(
-      ({ recommendations }) => recommendations.map(({ model, vram_bytes, required_plan }) => ({ model, vramBytes: vram_bytes ?? null, requiredPlan: required_plan ?? null })),
-      () => FALLBACK,
-    );
-  }
-
   async models(signal: AbortSignal): Promise<string[]> {
     return (await this.#read('/api/tags', undefined, Tags, signal)).models.map(({ name }) => name);
   }
@@ -121,6 +114,19 @@ export class Ollama {
 }
 
 /** How much Ollama will download for this model, or null when its registry does not say. */
+/**
+ * The models that Ollama recommends today. An Ollama that just started gives an old list until it has reached ollama.com, so its server is not asked.
+ * The route is marked as experimental, so an answer that does not fit counts as none.
+ */
+export async function recommendedModels(): Promise<readonly Recommendation[]> {
+  try {
+    const { recommendations } = Recommendations.parse(await (await fetch(RECOMMENDATIONS, { signal: AbortSignal.timeout(QUICK_MS) })).json());
+    return recommendations.map(({ model, vram_bytes, required_plan }) => ({ model, vramBytes: vram_bytes ?? null, requiredPlan: required_plan ?? null }));
+  } catch {
+    return FALLBACK;
+  }
+}
+
 export async function downloadSize(model: string, signal: AbortSignal = AbortSignal.timeout(QUICK_MS)): Promise<number | null> {
   const [name, tag = 'latest'] = model.split(':');
   try {

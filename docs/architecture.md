@@ -526,7 +526,7 @@ The CLIs come from npm. On a computer without npm, `src/npm.ts` downloads one ve
 | `ollama.ts` | The requests to the Ollama server on this computer |
 | `setup.ts` | The steps, their progress, and what is undone after a failure |
 
-Ollama names the models it recommends, with the video memory that each one needs. Skydocked tries the largest one that fits. Without a graphics card it tries only the smallest one, and warns first.
+agentd reads the models that Ollama recommends from ollama.com, with the video memory that each one needs. It does not ask the Ollama server, which gives an old list until it has reached ollama.com itself. Skydocked tries the largest one that fits. Without a graphics card it tries only the smallest one, and warns first.
 A Bot sends about 18,500 tokens with its first message, and Ollama gives a model 4,096 on most computers and drops the rest without a word. So a model that Skydocked set up answers through `LocalModel`, which asks for enough context and forbids Ollama to cut the prompt. `local-ai.json` in the home folder names that model.
 A model is used only after it has called a tool correctly, writes at least 8 tokens in a second, and can read a first message within 90 seconds. Otherwise the next smaller one gets a try, and what Skydocked downloaded for the last one is deleted.
 
