@@ -111,7 +111,7 @@ const lostIn =
   ({ url, signal }: ApiRequest, problem: string) =>
   (error: unknown): never => {
     signal.throwIfAborted();
-    throw new Error(`${problem} ${new URL(url).host} (${NetworkError.safeParse(error).data?.cause.code ?? 'network error'})`);
+    throw new Error(`${problem} ${new URL(url).host} (${NetworkError.safeParse(error).data?.cause.code ?? 'network error'})`, { cause: error });
   };
 
 async function send(request: ApiRequest, init: { method: string; body?: string }, requestFetch: typeof fetch = fetch): Promise<Response> {
@@ -173,6 +173,22 @@ export async function* streamJson<T>(request: JsonPost, schema: z.ZodType<T>): A
     const event = schema.safeParse(json);
     if (!event.success) throw malformed(host);
     yield event.data;
+  }
+}
+
+/** Reads a reply with one JSON object on each line. */
+export async function* streamLines<T>(request: JsonPost, schema: z.ZodType<T>): AsyncGenerator<T> {
+  const { host } = new URL(request.url);
+  const response = await post(request);
+  if (!response.body) return;
+  for await (const line of eventLines(response.body, lostIn(request, 'lost the connection to'))) {
+    if (line.trim() === '') continue;
+    const json = parseJson(line);
+    const failure = Failure.safeParse(json).data?.error;
+    if (failure) throw failureFrom(host, request.key, failure.code, failure.message);
+    const part = schema.safeParse(json);
+    if (!part.success) throw malformed(host);
+    yield part.data;
   }
 }
 

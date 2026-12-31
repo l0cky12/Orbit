@@ -156,7 +156,7 @@ pub(crate) fn requested() -> bool {
     }
     let library = arguments.next().map(PathBuf::from).unwrap_or_default();
     if let Err(error) = run(&library, &arguments.collect::<Vec<_>>()) {
-        eprintln!("orbit: {error}");
+        crate::journal::error("the speech recognizer failed", &error);
         process::exit(1);
     }
     true

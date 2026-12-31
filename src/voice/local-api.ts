@@ -7,7 +7,7 @@ export function loopbackUrl(address: string): URL {
   const url = new URL(address);
   if (url.hostname === 'localhost') url.hostname = '127.0.0.1';
   if (!['127.0.0.1', '[::1]'].includes(url.hostname) || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-    throw new OfflineRouteRefused('Offline calls need an Ollama server on this computer. Set its base URL to a loopback address.');
+    throw new OfflineRouteRefused('This needs an Ollama server on this computer. Set its base URL to a loopback address.');
   }
   return url;
 }

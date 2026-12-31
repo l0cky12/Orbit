@@ -1,5 +1,5 @@
 import type { LocalSpeech, VoicePack } from "../core/voice/local-speech";
-import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { Channel, invoke as send, isTauri, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { BoxConnection, BoxHost, Detection, NewHost, Placement, Target } from "../core/boxes/types";
@@ -24,6 +24,7 @@ import type { AccessChange, PulledSkills, Skill, SkillList, SkillReview, SkillTe
 import type { EventLog, EventSchedule, TestResult } from "../core/triggers/types";
 import type { RoutineHealth, RoutineRun } from "../core/types";
 import type { UsageCall } from "../core/usage";
+import type { LimitChange, UsageLimits } from "../core/usage-limits";
 import type { ImportPreview, KeyTest, LoginCode, Saved, VaultCategory, VaultFields, VaultOverview } from "../core/vault";
 import type { CleanupSetup, SpokenText } from "../core/voice/cleanup";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
@@ -33,10 +34,13 @@ import type { HostedSpeech } from "../core/voice/read-aloud";
 import type { Hardware } from "../core/voice/recommend";
 import type { Listed } from "../core/voice/voices";
 import { params } from "../ui/params";
+import { logged } from "./log";
 import type { AgentEvent } from "./events";
 import type { HomeStatus, LoginDetails, Profile, ProfileBot } from "./home";
 import type { TeamAction } from "./roster";
 import type { OfferRef, RoutineReadAccess, Suggested, SuggestionDraft, SuggestionSettings, SuggestionTurn } from "./routine-offer";
+
+const invoke = <T>(command: string, input?: InvokeArgs, options?: InvokeOptions): Promise<T> => logged(command, send<T>(command, input, options));
 
 /** The offline demo is the browser preview inside the desktop window, so it never reaches agentd or the saved conversations. */
 export const isDemo = isTauri() && params.demo;
@@ -426,6 +430,8 @@ export const shell = {
   testTrigger: (schedule: EventSchedule, routineId?: string) => invoke<TestResult[]>("test_trigger", { schedule, routineId }),
 
   weeklyUsage: (start: string, end: string) => invoke<{ calls: UsageCall[] }>("weekly_usage", { start, end }),
+  usageLimits: () => invoke<UsageLimits>("usage_limits"),
+  changeUsageLimits: (change: LimitChange) => invoke<UsageLimits>("change_usage_limits", { change }),
   providerAccount: (provider: string, action: AccountAction) => invoke<AccountAnswer>("provider_account", { provider, action }),
   providerOverview: (configuredOnly = false) => invoke<Overview>("provider_overview", { configuredOnly }),
   loginStatus: (provider: Cli) => invoke<Login | null>("login_status", { provider }),
@@ -448,6 +454,9 @@ export const shell = {
   submitBugReport: (report: BugReport) => invoke<Submission>("submit_bug_report", { report }),
   bugReportStatus: (number: number) => invoke<IssueState>("bug_report_status", { number }),
   collectDiagnostics: () => invoke<string>("collect_diagnostics"),
+  problemReport: () => invoke<string>("problem_report"),
+  debugLogging: () => invoke<boolean>("debug_logging"),
+  setDebugLogging: (on: boolean) => invoke<void>("set_debug_logging", { on }),
 
   installedVersion: () => invoke<string>("installed_version"),
   checkForUpdate: (channel: ReleaseChannel) => invoke<UpdateOffer | null>("check_for_update", { channel }),

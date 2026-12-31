@@ -801,6 +801,11 @@ test("writing statuses follow the request regardless of the note-taking app", ()
   assert.equal(label("Look in Obsidian for the brief"), "Looking into this…");
 });
 
+test("says in the chat that a local model goes on after a weekly limit", () => {
+  const chat = addEvents(emptyChat, [started(1, "Hi"), { seq: 2, at: at(0), turnId: "turn-1", kind: "limit_reached", limit: { kind: "bot", tokens: 100 }, model: "qwen3:8b" }]);
+  assert.deepEqual(chat.items.at(-1), { id: "limit2", kind: "note", label: "This Bot reached its weekly limit. qwen3:8b on this computer goes on." });
+});
+
 test("a blocked action stays visible in chat with a local explanation", () => {
   const pending = addEvents(emptyChat, [started(1, "Write a note"), { seq: 2, at: at(0), turnId: "turn-1", kind: "review_started" }]);
   assert.equal(pending.status.label, "Checking…");

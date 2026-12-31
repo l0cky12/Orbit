@@ -1,8 +1,9 @@
 import type { ChatFollowUps } from '../chat-follow-ups.js';
 import type { Db } from '../db.js';
 import type { Engine, TurnHooks } from '../engine.js';
-import { type EventLog, type TurnSource } from '../events.js';
-import { errorMessage, type Logger } from '../logger.js';
+import type { EventLog, TurnSource } from '../events.js';
+import type { Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
 import { renderText } from '../output.js';
 import type { Secrets } from '../secrets.js';
 import type { PendingCards } from '../pending-cards.js';
@@ -124,8 +125,8 @@ export class Orchestrator {
       for (const { id, sessionId } of cleared) {
         try {
           if (this.roster.get(id)?.sessionId !== sessionId) onBotCleared(id);
-        } catch {
-          logger.error('could not clean up after a removed Bot');
+        } catch (error) {
+          logger.error('could not clean up after a removed Bot', describeError(error));
         }
       }
     });
@@ -184,7 +185,7 @@ export class Orchestrator {
       try {
         step();
       } catch (error) {
-        this.#deps.logger.error(`multi-agent ${name} failed; it is tried again`, { error: errorMessage(error) });
+        this.#deps.logger.error('a step between Bots failed; it is tried again', { service: name, ...describeError(error) });
       }
     }
   }
@@ -277,7 +278,7 @@ export class Orchestrator {
     for (const {turn_id} of db.prepare<[string], {turn_id:string}>('SELECT turn_id FROM chat_pending WHERE session_id=?').all(sessionId)) log.append(sessionId, [{kind:'chat_cancel',turnId:turn_id}]);
     this.#inbox.drop(sessionId);
     this.subagents.halt(sessionId, 'forgotten');
-    engine.stopTurn(sessionId).catch((error: unknown) => logger.error('the work of a removed Bot could not be stopped', { sessionId, error: errorMessage(error) }));
+    engine.stopTurn(sessionId).catch((error: unknown) => logger.error('the work of a removed Bot could not be stopped', { sessionId, ...describeError(error) }));
   }
 }
 

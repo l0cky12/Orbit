@@ -12,6 +12,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 #### Desktop app
 
 - **Set up browser** downloads Google Chrome for the Bots on Linux and keeps it up to date, so web pages and Google Meet work without a browser of your own
+- A log that says which step of a request, call, meeting, reminder or routine failed and why. It stays on this computer, survives a restart, takes up to 25 MB for 30 days, and leaves out messages, names, links and files. **Debug mode** in **Settings > General** keeps more details
+- **Save report** in **Report a bug**, which puts your description, facts about the computer and the log in one file that you can read first
 - Skydocked as a native Linux app, with several Bots, a details pane, search, and dark and light themes ([#11], [#13])
 - Nine accent colors as swatches in the settings, and a **Compact** chat density next to the usual **Cozy** one
 - Hands-free Computer Use keeps working while you move your mouse, waits while you click or type, and ends by itself when the task is done
@@ -39,6 +41,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Schedule builder in the routine dialog, which shows the next five runs before you save
 - **Settings > Vault** for API keys, website logins with 2FA codes, contacts, and payment cards for your Bots. A card always asks before a command or a file gets a value from it, and Bots do not see the user name of a login. It tests keys, imports `.env` files and exports of 1Password, Bitwarden, and Chrome, and makes an encrypted backup. The iPhone app has it too
 - Gmail, Google Calendar, Sheets, Docs, and Sites in **Connect apps**, with several accounts for each and one sign-in for each account
+- Google sign-in works in a Skydocked that you build yourself, also with `makepkg`. The build downloads the Google client and says so when it cannot.
 - [Google Meet](docs/google-meet.md) in a local Bot’s chat. Paste a link and ask the Bot to join. It takes notes from the captions, answers in the Meet chat when someone says or types its name, and posts its notes in your chat after the call. It works in the background without a browser window, and leaves when everyone else has left
 - Slack in **Connect apps**, with several workspaces over Socket Mode or the Events API. A message, a mention, or a reaction can start a routine, and a routine can post its reply to a channel that you allow. Everything else that a Bot posts waits for your approval
 - Group rooms start in **Auto**. The Bots decide who should answer each message. Use `@` to ask one or more Bots directly in any mode, and send the next message without waiting
@@ -64,6 +67,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Copy as Markdown**, **Send again**, and **Ask again** in the message menu. The last two send a new message and keep the old ones
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - **Settings > Usage** shows the tokens of this week by source, Bot, routine, provider or model, with a bar, a legend and a chart by day. Pick a provider to see its models
+- **Weekly limits** in **Settings > Usage** for each Bot and each routine. At the limit, a free Ollama model on your computer goes on, or the Bot stops and says why. After a limit, actions that need a check wait for you
 - Links in a reply show as pills with their domain. A reply gets up to three cards with the title and description of pages you sent or a tool returned. `agentd` reads the pages, never the window, and refuses private addresses
 - Pages: a Bot writes a report, plan or dashboard with tables, charts, KPI tiles and diagrams, and changes it in place. A card in the chat opens it beside the chat or in the whole window, with its earlier versions, copy and download as Markdown or HTML, and a read-only share link
 - Draft & Send cards: a Bot writes an email or a Slack message as a card in the chat, on the desktop and the iPhone. You edit it and select **Send** or **Discard**, and it is sent at most once for each click. Slack cards cannot be sent yet, also when Slack is connected

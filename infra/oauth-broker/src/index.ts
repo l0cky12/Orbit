@@ -1,4 +1,4 @@
-import { type Env, readCredentials, readPublicOrigin, readStateKey, readTurnstile } from './config';
+import { type Env, readCredentials, readDesktopClient, readPublicOrigin, readStateKey, readTurnstile } from './config';
 import { BrokerError } from './errors';
 import { challengeFor, clearedCookie, createVerifier, parseFlowRequest, readVerifier, signState, verifierCookie, verifyState } from './flow';
 import { isProviderId, PROVIDERS, type ProviderId } from './providers';
@@ -99,16 +99,24 @@ async function refresh({ request, env, provider }: Call): Promise<Response> {
   return Response.json({ error: 'provider_unavailable' }, { status: 502 });
 }
 
+const notFound = () => new BrokerError(404, 'not_found', 'There is nothing here.');
+
+async function desktopClient({ env, provider }: Call): Promise<Response> {
+  if (provider !== 'google') throw notFound();
+  return Response.json(readDesktopClient(env));
+}
+
 const ROUTES = {
   start: { method: 'GET', handle: start },
   callback: { method: 'GET', handle: callback },
   refresh: { method: 'POST', handle: refresh },
+  'desktop-client': { method: 'GET', handle: desktopClient },
 } as const;
 
 async function route(request: Request, env: Env): Promise<Response> {
   const { pathname, searchParams: params } = new URL(request.url);
-  const [, provider = '', action = ''] = /^\/oauth\/([^/]+)\/(start|callback|refresh)$/.exec(pathname) ?? [];
-  if (!isProviderId(provider)) throw new BrokerError(404, 'not_found', 'There is nothing here.');
+  const [, provider = '', action = ''] = /^\/oauth\/([^/]+)\/(start|callback|refresh|desktop-client)$/.exec(pathname) ?? [];
+  if (!isProviderId(provider)) throw notFound();
   const { method, handle } = ROUTES[action as keyof typeof ROUTES];
   if (request.method !== method) throw new BrokerError(405, 'method_not_allowed', `Use ${method}.`, { allow: method });
   const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';

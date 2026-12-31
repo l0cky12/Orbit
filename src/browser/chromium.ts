@@ -5,7 +5,8 @@ import { delimiter, join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { isProgram } from '../cli-runner.js';
 import { chromiumProfile } from '../config.js';
-import { errorMessage, type Logger } from '../logger.js';
+import type { Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
 import { kill, ownerEnv } from '../process.js';
 import { trustedCAs } from '../trusted-ca.js';
 import { connectCdp, type Cdp } from './cdp.js';
@@ -114,7 +115,7 @@ export async function launchChromium({ program, args, home, logger, isAllowed, r
     try {
       if (!session?.keep) await removeProfile(profile);
     } catch (error) {
-      logger.error('could not remove the Chromium profile', { error: errorMessage(error) });
+      logger.error('could not remove the Chromium profile', describeError(error));
     }
   });
 

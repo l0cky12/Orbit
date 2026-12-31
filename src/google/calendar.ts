@@ -101,7 +101,7 @@ export async function checkCalendar(apps: GoogleApps, call: Change, options: Opt
   const target = 'eventId' in event ? await asked(Target, google({
     api: 'calendar', path: eventsPath(calendarId) + '/' + encodeURIComponent(event.eventId),
     query: { fields: 'id,etag,start,end,recurrence,status,attendees(email),attendeesOmitted' },
-  })).catch(() => { throw new Error(`Could not verify the event and its guests on ${calendarId}. Check access and try again.`); }) : undefined;
+  })).catch((error: unknown) => { throw new Error(`Could not verify the event and its guests on ${calendarId}. Check access and try again.`, { cause: error }); }) : undefined;
   if ('eventId' in event && (target?.id !== event.eventId || target.status === 'cancelled' || target.attendeesOmitted)) {
     throw new Error('The event or guest list is unavailable. Review the event in Google Calendar.');
   }
@@ -120,7 +120,7 @@ export async function checkCalendar(apps: GoogleApps, call: Change, options: Opt
   let zone = '';
   for (const id of calendars) {
     const result = await availability(google, id, bounds, id === normalize(calendarId) ? target?.id : undefined)
-      .catch(() => { throw new Error(`Could not check all events on ${id}. Check Calendar access and try again.`); });
+      .catch((error: unknown) => { throw new Error(`Could not check all events on ${id}. Check Calendar access and try again.`, { cause: error }); });
     if (!zone) zone = result.zone;
     for (const [eventId, range] of result.busy) busy.push({ ...range, key: digest(id, eventId) });
   }

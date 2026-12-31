@@ -1,6 +1,7 @@
 import type { Db } from '../db.js';
 import type { AgentEvent, EventLog } from '../events.js';
-import { errorMessage, type Logger } from '../logger.js';
+import type { Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
 import type { Secrets } from '../secrets.js';
 import { alertFor, lastReply, messageOf, summaryOf, TEST_ALERT, withoutPrefix, type Alert, type Message } from './alerts.js';
 import { DeadToken, type Apns } from './apns.js';
@@ -158,7 +159,7 @@ export class Notifications {
         }
       }
     } catch (error) {
-      this.#logger.error('new events could not be read for notifications', { error: errorMessage(error) });
+      this.#logger.error('new events could not be read for notifications', describeError(error));
     }
   }
 
@@ -184,7 +185,7 @@ export class Notifications {
   }
 
   #send(device: Device, alert: Alert, result?: RoutineResult): void {
-    this.#deliver(device, alert, result).catch((error: unknown) => this.#logger.error('a notification could not be saved', { error: errorMessage(error) }));
+    this.#deliver(device, alert, result).catch((error: unknown) => this.#logger.error('a notification could not be saved', describeError(error)));
   }
 
   /** The run before this one failed for the same reason, and the user heard about that. */
@@ -248,7 +249,7 @@ export class Notifications {
       try {
         await send(messageOf(alert, device.showPreview), this.#closing.signal, at);
       } catch (error) {
-        this.#logger.error('a notification could not be sent over this channel', { channel, error: errorMessage(error) });
+        this.#logger.error('a notification could not be sent over this channel', { channel, ...describeError(error) });
         if (error instanceof DeadToken && device.apnsToken) this.#devices.forgetToken(id, device.apnsToken);
         continue;
       }

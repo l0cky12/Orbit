@@ -1,3 +1,6 @@
+#[allow(dead_code, unused_imports, reason = "windows.rs needs it")]
+#[path = "../src/journal.rs"]
+mod journal;
 #[allow(dead_code, reason = "the tests need only the rules, not the windows")]
 #[path = "../src/windows.rs"]
 mod windows;

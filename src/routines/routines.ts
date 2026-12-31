@@ -4,7 +4,8 @@ import type { Db } from '../db.js';
 import type { Engine } from '../engine.js';
 import type { SessionOrigin, TurnStatus } from '../events.js';
 import { HttpError } from '../http.js';
-import { errorMessage, type Logger } from '../logger.js';
+import type { Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
 import type { Secrets } from '../secrets.js';
 import { forgetCursor, startCursor } from '../triggers/cursors.js';
 import { fencedPrompt, type EventSchedule, type TriggerEvent } from '../triggers/event.js';
@@ -274,7 +275,7 @@ export class Routines {
       try {
         this.#db.transaction(() => this.#fire(toRoutine(row), row.nextRunAt, now)).immediate();
       } catch (error) {
-        this.#logger.error('routine could not start; it is tried again on the next tick', { routineId: row.id, error: errorMessage(error) });
+        this.#logger.error('routine could not start; it is tried again on the next tick', { routineId: row.id, ...describeError(error) });
       }
     }
   }
@@ -286,7 +287,7 @@ export class Routines {
     if (active) {
       this.#db.prepare(`INSERT INTO routine_health (routine_id, blocked_by) VALUES (?, ?)
         ON CONFLICT (routine_id) DO UPDATE SET blocked_by = excluded.blocked_by`).run(routine.id, active.sessionId);
-      this.#logger.info('routine skipped a slot, because its last run is still active', { routineId: routine.id, scheduledFor: due });
+      this.#logger.info('routine skipped a slot, because its last run is still active', { routineId: routine.id });
     } else if (!recorded && !this.#removing.has(routine.id)) {
       this.#db.prepare('UPDATE routine_health SET blocked_by = NULL WHERE routine_id = ?').run(routine.id);
       this.#start(routine, { id: randomUUID(), trigger: 'schedule', scheduledFor: due }, now);
@@ -306,6 +307,7 @@ export class Routines {
       .prepare('INSERT INTO routine_runs (id, routine_id, trigger, scheduled_for, started_at, session_id) VALUES (@id, @routineId, @trigger, @scheduledFor, @startedAt, @sessionId)')
       .run(run);
     this.#engine.post(sessionId, prompt, run.id, undefined, undefined, undefined, undefined, undefined, 'routine');
+    this.#logger.info('routine run started', { routineId, sessionId, kind: start.trigger });
     return run;
   }
 

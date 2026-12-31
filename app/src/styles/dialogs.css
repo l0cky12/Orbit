@@ -257,6 +257,10 @@ button.memory-source:hover { text-decoration: underline; }
 .report-content [role="alert"] { color: var(--danger); }
 .report-content li { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--hairline); flex-wrap: wrap; }
 .report-content li .pill { height: 30px; }
+.report-content h3 { margin-top: 18px; font-size: inherit; font-weight: 600; }
+.report-file summary { margin-top: 10px; cursor: pointer; }
+.report-text { max-height: 220px; margin-top: 8px; overflow: auto; }
+.report-text pre { margin: 0; font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
 .dialog-palette { top: 136px; bottom: auto; width: var(--palette-width); border-color: var(--menu-border); background: var(--menu); }
 .palette-field { display: flex; align-items: center; gap: 13.4px; height: 51px; padding: 0 15.6px; }

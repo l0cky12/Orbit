@@ -280,11 +280,24 @@ In local mode, the shell reads `endpoint.json` and `token` from the home of `age
 If an `agentd` already answers, the shell uses it and leaves it running when Skydocked quits.
 If none answers, the shell starts one, and stops it when Skydocked quits.
 Linux also stops that daemon if Skydocked crashes or is killed, because the shell asks for a parent-death signal.
-The daemon writes its messages to `agentd.log` in the data folder of the app, and each start empties that file.
+The daemon and the desktop app write a log to the `logs` folder in the home of `agentd`. In Skydocked Home, the app uses `logs` in its data folder.
+`agentd.log` in the data folder of the app has only the standard error of the daemon, up to about 1 MB of log lines. Each start empties it, and the shell reads its last line to say why a daemon ended.
 A daemon that ends too early is started again after a delay that grows with each failure.
 
 The shell starts the program in `ORBIT_AGENTD`, or else the `agentd` on the `PATH`.
 A debug build with neither starts `dist/main.js` from the repository.
+
+### The log
+
+`src/journal.ts` writes the files of the daemon and `src-tauri/src/journal.rs` those of the app. Each writer has its own files, so no two processes share one. A line goes to the disk at once, so it survives a crash.
+
+- **Files**: `<service or app>-<normal or debug>-<time of the first line>.jsonl`. A file holds one day or 2 MB (1 MB for the app), whichever comes first. The oldest files go first, at 20 MB for the daemon and 4 MB (5 MB for debug lines) for the app. No file stays longer than 30 days.
+- **Debug mode**: the file `debug-on` in the folder. Both writers look for it, so the switch needs no restart and works while the daemon is stopped.
+- **Fields**: a line can have only the fields in `src/log-fields.ts`. The type checker refuses other fields and messages that are not fixed text, and the writer drops them.
+- **Text of an error**: only the words in `src/log-words.json` stay. All others become `…`. Add a word there if an error of Skydocked is hard to read, and never one that can be a name.
+- **Attempts**: `startAttempt` in `src/logger.ts` gives the lines of one meeting, call, model request or tool the same `attempt` id.
+
+`test/log-diagnosis.test.ts` breaks one feature at a time and checks that the log names the cause and holds no private words.
 
 ### Saved data in the desktop app
 

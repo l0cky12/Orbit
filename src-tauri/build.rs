@@ -50,6 +50,7 @@ const COMMANDS: &[&str] = &[
     "create_routine",
     "create_suggested_routine",
     "create_skill",
+    "debug_logging",
     "decide",
     "decide_run",
     "delete_cloud_token",
@@ -117,6 +118,7 @@ const COMMANDS: &[&str] = &[
     "load_documents",
     "load_pulled_skill",
     "load_skill",
+    "log_event",
     "login_status",
     "looking_at",
     "make_memory_private",
@@ -124,6 +126,7 @@ const COMMANDS: &[&str] = &[
     "multi_agent",
     "mute_voice_call",
     "prepare_voice_call",
+    "problem_report",
     "release_voice_call",
     "notify",
     "open_main",
@@ -168,6 +171,7 @@ const COMMANDS: &[&str] = &[
     "search_messages",
     "send_draft_card",
     "send_message",
+    "set_debug_logging",
     "set_google_default",
     "set_obsidian_skills",
     "set_open_at_login",
@@ -229,6 +233,8 @@ const COMMANDS: &[&str] = &[
     "voice_sample",
     "voice_status",
     "weekly_usage",
+    "usage_limits",
+    "change_usage_limits",
 ];
 
 fn main() {

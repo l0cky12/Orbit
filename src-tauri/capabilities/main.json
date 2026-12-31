@@ -233,6 +233,12 @@
     "allow-voice-preflight",
     "allow-voice-sample",
     "allow-voice-status",
-    "allow-weekly-usage"
+    "allow-weekly-usage",
+    "allow-debug-logging",
+    "allow-log-event",
+    "allow-problem-report",
+    "allow-set-debug-logging",
+    "allow-usage-limits",
+    "allow-change-usage-limits"
   ]
 }

@@ -3,7 +3,8 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import type { EventLog } from '../events.js';
 import { addRoutes, hasToken, isLocal, ok } from '../http.js';
-import { errorMessage, type Logger } from '../logger.js';
+import type { Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
 import type { Calls } from './calls.js';
 import { calledSession } from './path.js';
 
@@ -33,7 +34,7 @@ export function addCallRoutes(server: Server, deps: CallDeps): void {
       if (typeof session !== 'string') return refuse(socket, session);
       sockets.handleUpgrade(incoming, socket, head, (caller) => deps.calls.start(session, caller));
     } catch (error) {
-      deps.logger.error('a call could not start', { error: errorMessage(error) });
+      deps.logger.error('a call could not start', describeError(error));
       socket.destroy();
     }
   });

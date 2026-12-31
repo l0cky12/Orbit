@@ -177,8 +177,8 @@ export class Moves {
       conflict = error instanceof HttpError && error.status === 409;
       try {
         state = await receipt('cancel', 15_000, JSON.stringify(transfer));
-      } catch {
-        throw new HttpError(503, 'The move is unconfirmed. This copy is paused. Sign in to the same Home and retry the move.');
+      } catch (error) {
+        throw new HttpError(503, 'The move is unconfirmed. This copy is paused. Sign in to the same Home and retry the move.', error);
       }
     }
     if (state === 'installed') {

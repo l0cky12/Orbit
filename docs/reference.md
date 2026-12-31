@@ -457,11 +457,12 @@ If a Hetzner box starts with `run_command` unavailable, see [Recover command exe
 | `agentctl skill off <slug>` | Keeps a provider skill from every Bot. |
 | `agentctl doctor [--json]` | Checks Node, the daemon home, `config.json`, the daemon, the token file, bubblewrap, and the provider. Prints `PASS`, `WARN`, or `FAIL` for each check, with a fix. Exits with 1 when a check fails. Prints no secret. |
 | `agentctl status [--json]` | Prints whether the daemon runs, its address, and the installed Skydocked version. While the daemon runs, also prints the number of sessions (up to 50), calls that wait for you, and routines. Exits with 1 when the daemon does not run or does not answer. |
-| `agentctl logs [--follow] [--lines <n>] [--file <path>]` | Prints the newest 100 entries of the daemon log, with the same fields and the same hidden secrets as `agentd diagnostics`. Reads `--file`, else `agentd.log` in the daemon home, else the log of the Skydocked app. With `--follow`, prints new entries until you press Ctrl+C. |
+| `agentctl logs [--follow] [--lines <n>] [--file <path>]` | Prints the newest 100 entries of the [log](troubleshooting.md#read-the-log) of the daemon and the desktop app. Reads `--file`, else the `logs` folder in the daemon home, else an `agentd.log` of an older version. With `--follow`, prints new entries until you press Ctrl+C. |
 | `agentctl completion <bash\|zsh\|fish>` | Prints a completion script for the commands and flags. For example, add `source <(agentctl completion bash)` to `~/.bashrc`, or run `agentctl completion fish > ~/.config/fish/completions/agentctl.fish`. |
 | `agentctl backup [file] [--json]` | Saves `agentd.sqlite` and the `skills` folder in one file that only you can read. The copy of the database is consistent while the daemon runs. The file starts with one line of JSON: the format version, the time, the `agentd` version, a SHA-256 checksum, and the skill files. The database follows that line. The file leaves out `token`, `secrets.json`, `keychain/`, `config.json`, and the Slack workspaces and triggers. The default file is `agentd-backup-<date>-<time>.backup` in the current folder, with the time in UTC. Never writes over a file. |
 | `agentctl restore <file> [--dry-run] [--json]` | Checks the backup: the format, the version, the checksum, the integrity of the database, its tables, and that every skill file stays in the `skills` folder. With `--dry-run`, prints how many memories, routines, and skills it would restore, and changes nothing. Without it, refuses while the daemon runs, moves the old database and skills to `before-restore/<time>/` in the daemon home, and puts the backup in their place. Exits with 1 when the check fails. |
-| `agentd diagnostics [log]` | Prints a redacted report for a bug report and starts no daemon. The default log is `agentd.log` in the daemon home. |
+| `agentd diagnostics [log]` | Prints a redacted report for a bug report and starts no daemon. It has the newest entries of the `logs` folder in the daemon home, or of the given file if there is no such folder. |
+| `agentd report [folder]` | Prints the text that **Save report** saves, without your description: facts about this computer and the newest 2 MB of the log. The default folder is `logs` in the daemon home. |
 
 A schedule is a cron expression with five fields, or six fields when the first one is seconds.
 
@@ -490,6 +491,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/permissions` | | Returns permissions and cloud route status. `botBlocks` maps Bot IDs to blocked connector names. The read-only `inheritedReviewer` shows the configured model when `reviewer` is omitted. |
 | `PUT /v1/permissions` | Send only `{"botId":"bot-pip","blocked":{"notes":true}}` to change app blocks. Use `false` to remove a block. | Changes only the named connections for that Bot. All accounts on a connection share the block. |
 | `PUT /v1/permissions` | For general settings, send the full GET result. This leaves `botBlocks` unchanged. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. Without either, the chat model reviews, and Sonnet of the same account reviews for a Bot on Claude Haiku. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
+| `GET /v1/usage-limits` | | `{since, limits, model, models, problem}`. Each limit has its `kind` (`bot` or `routine`), `id`, weekly `tokens` and the tokens `used` since Monday. `models` lists the Ollama models on this computer that can take over. See [Weekly limits](#weekly-limits). |
+| `PUT /v1/usage-limits` | `{kind, id, tokens}`, or `{model}`. Use `null` to remove a limit, or to stop at a limit instead of going on. | The same view after the change |
 | `PUT /v1/tools/:name/rule` | Only `{"rule":"deny"}` is accepted. | Older allow and ask requests return HTTP 400. |
 | `DELETE /v1/tools/:name/rule` | | Clears the saved tool block. |
 | `GET /v1/approvals/history?format=json` | Use `format=csv` for a spreadsheet. | Returns decisions by people and rules. |
@@ -887,6 +890,21 @@ The daemon sends a ping every 10 seconds, and ends a call that leaves two of the
 | 1003 | A message was not binary, or held half a sample |
 | 4000 | The session has a newer call |
 
+### Weekly limits
+
+A limit is a number of tokens that a Bot or a routine can use on hosted models from Monday at midnight, local time. It counts what **Settings > Usage** shows, estimates included. A Bot's limit includes its routines, background workers and seats in rooms. Calls to a model that Ollama runs on this computer are free and never count. An Ollama at another address counts. After you change that address, the calls of the week are counted by the new one.
+
+The daemon checks the limit before each model call and each approval review. A call that is already running finishes, so parallel chats can each go over by one call. When the limit is used up, the daemon records `limit_reached`, and the Ollama model that you chose runs the rest of the turn. Without a model, or when Ollama cannot take over, the turn fails with the reason. It never goes back to the hosted model.
+
+- The model must run on this computer. The daemon refuses Ollama cloud models and a server at another address.
+- The local model gets the full prompt. The daemon asks Ollama for a context of 16,384, 32,768 or 65,536 tokens, up to what the model supports, and forbids it to cut the prompt. A chat that adds more than 16,000 tokens to the instructions and tools is summarized first at the start of a turn, and so is one that Ollama refuses as too long.
+- In a chat that used several provider accounts, the local model sees only what the account that it replaces could see.
+- After a limit, no hosted model and no stand-in approves an action. It waits for you, unless the reviewer that you chose in **Permissions** also runs on this computer. Your rules and **Run everything** still apply.
+- After a limit, no hosted model and no stand-in checks a fact either. The Bot can no longer share it, two facts that disagree both stay, and a lookup in an earlier chat finds no answer. The same reviewer exception applies.
+- A new prompt can take minutes on a computer without a graphics card.
+
+Limits do not cover screen questions, computer use, dictation cleanup, meeting notes, Bots on a cloud computer, or Skydocked Home.
+
 ### Events
 
 Each SSE message has the event's `seq` as its `id`, its kind as its `event`, and the whole event as its `data`.
@@ -906,5 +924,6 @@ The daemon sends a comment every 15 seconds to keep the connection open.
 | `approval_decided` | You approve or deny the call, or the daemon records an automatic approval. |
 | `tool_started` | The tool is about to run. |
 | `tool_result` | The tool ends. The status is `ok`, `error`, `denied`, or `interrupted`. |
+| `limit_reached` | A Bot or a routine used up its weekly limit. It names the limit, the local model that runs the rest of the turn, and the provider and account that it replaces. |
 | `request_rejected` | The model API rejects a request, for example because the conversation is too long. The next turn starts with a summary. |
 | `turn_ended` | The turn ends. The status is `completed` or `failed`. |
