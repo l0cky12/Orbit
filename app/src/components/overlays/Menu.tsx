@@ -61,7 +61,8 @@ export function Menu({ menu, level }: { menu: OpenMenu; level: number }) {
     place(el, anchor, menu);
     if (focus === "first") focusButton(el, 0);
     else if (focus !== "none") (el.querySelector("input") ?? el).focus({ preventScroll: true });
-    if (className !== "picker-menu" || !(anchor instanceof HTMLElement)) return;
+    /* A small dialog can load its content after it opens. */
+    if ((className !== "picker-menu" && !dialogLabel) || !(anchor instanceof HTMLElement)) return;
     const reposition = () => place(el, anchor, menu);
     const observer = new ResizeObserver(reposition);
     observer.observe(anchor);
@@ -72,7 +73,7 @@ export function Menu({ menu, level }: { menu: OpenMenu; level: number }) {
       observer.disconnect();
       window.removeEventListener("resize", reposition);
     };
-  }, [menu, anchor, focus, className]);
+  }, [menu, anchor, focus, className, dialogLabel]);
 
   const actionAt = (target: EventTarget) => {
     const button = target instanceof Element ? target.closest<HTMLButtonElement>(".menu-item") : null;

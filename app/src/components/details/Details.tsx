@@ -3,7 +3,7 @@ import type { Bot } from "../../core/types";
 import { toggleDetails } from "../../ui/actions";
 import { useView, view } from "../../ui/session";
 import { TABS, type Tab } from "../../ui/state";
-import { useManage } from "../dialogs/bot-dialogs";
+import { openBotSettings } from "../bot-settings/BotSettings";
 import { Icon } from "../Icon";
 import { Activity } from "./Activity";
 import { Browser } from "./Browser";
@@ -15,7 +15,6 @@ const TAB_LABELS = { activity: "Activity", library: "Library", browser: "Browser
 
 export function Details({ bot }: { bot: Bot }) {
   const tab = useView((v) => v.tab);
-  const manage = useManage(bot);
   const Panel = PANELS[tab];
   const scroll = useRef<HTMLDivElement>(null);
   const positions = useRef(new Map<string, number>());
@@ -44,7 +43,7 @@ export function Details({ bot }: { bot: Bot }) {
         <div className="hero" id="hero">
           <Hero key={bot.id} bot={bot} />
         </div>
-        <button className="round" data-action="manage" aria-label="Manage Bot" title="Manage Bot" onClick={manage}>
+        <button className="round" data-action="manage" aria-label="Manage Bot" title="Manage Bot" onClick={() => openBotSettings(bot)}>
           <Icon name="gear" size={17} />
         </button>
         <button className="round" data-action="toggle-details" aria-label="Close details" title="Close details" onClick={toggleDetails}>

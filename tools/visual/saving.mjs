@@ -1473,34 +1473,24 @@ check("Cancel in the avatar dialog changes nothing", async (t) => {
   await cancel(t);
   equal([await shapes(t), await tones(t)], before, "avatar");
 });
-check("Manage saves the name and description without example switches", async (t) => {
+check("Bot settings save the name and profile as they are typed", async (t) => {
   await t.act("manage");
-  await t.see(OPEN_DIALOG, "App access unavailable");
-  equal(await t.evaluate(`document.querySelectorAll("dialog[open] .app-switches button").length`), 0, "example switches");
-  await fill(t, "name", "Marla");
-  await press(t, ".bot-tabs button:last-child");
-  await fill(t, "about", "Paints signs.");
-  await submit(t);
+  await t.see('[data-setting="apps"]', "Unavailable");
+  await t.click(".bot-name input");
+  await t.key("a", { ctrl: true });
+  await t.type("Marla");
+  await t.click(".bot-about textarea");
+  await t.key("a", { ctrl: true });
+  await t.type("Paints signs.");
+  await t.key("Escape");
+  await t.gone(OPEN_DIALOG);
   for (const again of [false, true]) {
     if (again) await reload(t);
     await t.see("#sidebar", "Marla");
     await t.see(".hero-name", "Marla");
     await t.reveal(".about");
     await t.see(".about", "Paints signs.");
-    await t.act("manage");
-    await cancel(t);
   }
-});
-check("Cancel in Manage changes nothing", async (t) => {
-  const about = await t.evaluate(`document.querySelector(".about").innerText`);
-  await t.act("manage");
-  await fill(t, "name", "Marla");
-  await press(t, ".bot-tabs button:last-child");
-  await fill(t, "about", "Paints signs.");
-  await cancel(t);
-  await t.see(".hero-name", "Marlow");
-  equal(await t.evaluate(`document.querySelector(".about").innerText`), about, "description");
-  await t.act("manage");
 });
 check("an empty name goes back to the old one", async (t) => {
   await rename(t, "");
@@ -3209,10 +3199,13 @@ check("provider accounts keep the Bot pin through a default change and offer a c
   const studio = await t.evaluate('Orbit.providers.overview.accounts.find((each) => each.label === "Studio").id');
   await cancel(t);
   await t.act("manage");
-  await selectOption(t, 'select[name="model"]', "anthropic:claude-opus-5-6");
+  await press(t, '[data-setting="model"]');
+  await press(t, '[data-model="anthropic:claude-opus-5-6"]');
+  await press(t, '[data-setting="model"]');
   await selectOption(t, ".account-select select", studio);
-  await submit(t);
   await t.until(`Orbit.current().selection?.account === ${js(studio)}`);
+  await press(t, '.bot-bar [data-action="close-dialog"]');
+  await t.gone(OPEN_DIALOG);
   await openProviders(t);
   await openProvider(t, "anthropic");
   await press(t, '[aria-label="Set Studio as default"]');
