@@ -1620,7 +1620,7 @@ check("find marks the right letters after a letter that changes length", async (
   equal(await t.evaluate(`[...CSS.highlights.get("find")].map(String).join("|")`), "Zebra (|zebra (", "marked text");
 });
 
-const LOGIN_PAGE = "https://example.com/orbit-sample-sign-in";
+const LOGIN_PAGE = "https://example.com/skydocked-sample-sign-in";
 const press = (t, selector) => t.until(`document.querySelector(${js(selector)})`).then(() => t.click(selector));
 const model = (key) => `[data-model="${key}"]`;
 const effort = (level) => `[data-effort="${level}"]`;
@@ -3546,7 +3546,7 @@ check("memory exports as JSON and imports only the new facts of a file", async (
   await t.see('[data-memory-tool="export"]', "Export all");
   await shootMemory(t, "memory-export", ".memory-search");
   await memoryTool(t, "export");
-  await seesToast(t, "Downloading orbit-memories-");
+  await seesToast(t, "Downloading skydocked-memories-");
   const file = JSON.parse(await savedFile(t));
   equal([file.format, file.memories.map(({ text }) => text), Object.keys(file.memories[0])], ["orbit-memories", before, ["text", "category", "subject", "createdAt", "updatedAt"]], "the export");
 
@@ -4712,7 +4712,7 @@ check("bug report previews safe details, posts once and keeps only an issue numb
   await openAbout(t);
   await t.act("my-reports");
   await t.see(".dialog-report", "Issue #42");
-  equal(await t.evaluate('document.querySelector(".dialog-report a").href'), "https://github.com/l0cky12/Orbit/issues/42", "issue link");
+  equal(await t.evaluate('document.querySelector(".dialog-report a").href'), "https://github.com/l0cky12/Skydocked/issues/42", "issue link");
   equal(await t.evaluate("lookups"), [], "no background lookups");
   await t.click(".dialog-report li button");
   await t.see(".dialog-report", "Closed");
@@ -5921,7 +5921,7 @@ check("a backup of this Skydocked is all duplicates, and importing a changed one
   await keepLastFile(t);
   await openBackup(t);
   await t.act("save-workspace");
-  await seesToast(t, "Downloading orbit-backup-");
+  await seesToast(t, "Downloading skydocked-backup-");
   const backup = JSON.parse(await savedFile(t));
   await chooseFile(t, "backup.json", backup);
   await t.see(".import-preview", "There is nothing new to add.");

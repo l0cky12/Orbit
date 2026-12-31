@@ -4,7 +4,7 @@ The service behind **Settings > Skydocked Cloud**. It keeps accounts, sells plan
 
 Nothing deploys it yet. The tests use stand-ins for Stripe, Fly.io and Hetzner, so make one real purchase in Stripe test mode, and one real box, before you sell anything.
 
-[Skydocked Home](../../docs/orbit-home.md) uses a dedicated, headless box per account. Its bridge verifies signed requests from this service. Ordinary interactive boxes still need the browser `/connect` exchange described [below](#what-a-box-must-do).
+[Skydocked Home](../../docs/skydocked-home.md) uses a dedicated, headless box per account. Its bridge verifies signed requests from this service. Ordinary interactive boxes still need the browser `/connect` exchange described [below](#what-a-box-must-do).
 
 ## Run it
 
@@ -95,7 +95,7 @@ Deploy the matching box image before you enable Home. Set `BOX_IMAGE` to that im
 
 The control plane selects the account's Home and signs a separate, single-use grant for the box, account, HTTP method and request path. The box checks these fields and accepts only supported workspace routes. Its private daemon token stays inside the box. A Home has `ORBIT_HOME_ACCOUNT_ID` set and starts without a VNC desktop. Do not add that variable to ordinary boxes.
 
-Home occupies a plan slot. The ordinary delete and browser connection routes refuse it. When the plan stops covering the box, the service suspends it and keeps the data. Restarting a suspended box later can resume schedules. See [rollback](../../docs/orbit-home.md#rollback) before restoring a local copy.
+Home occupies a plan slot. The ordinary delete and browser connection routes refuse it. When the plan stops covering the box, the service suspends it and keeps the data. Restarting a suspended box later can resume schedules. See [rollback](../../docs/skydocked-home.md#rollback) before restoring a local copy.
 
 ## What a box must do
 

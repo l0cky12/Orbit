@@ -67,7 +67,7 @@ test.describe("Permissions settings", () => {
     const downloading = page.waitForEvent("download");
     await page.getByRole("button", { name: "JSON", exact: true }).click();
     const download = await downloading;
-    expect(download.suggestedFilename()).toMatch(/^orbit-approvals-.+\.json$/);
+    expect(download.suggestedFilename()).toMatch(/^skydocked-approvals-.+\.json$/);
     expect(JSON.parse(await readFile(await download.path(), "utf8")).entries).toHaveLength(2);
   });
 

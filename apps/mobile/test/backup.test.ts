@@ -127,7 +127,7 @@ describe('the desktop format', () => {
 
   test('writes a backup that it can read back', async () => {
     const file = backupFile([conversation(itemsOf(chat)), conversation([text('t1', HOSTILE)], 'b')], now);
-    expect(file).toMatchObject({ name: 'orbit-backup-2026-06-10-090807.json' });
+    expect(file).toMatchObject({ name: 'skydocked-backup-2026-06-10-090807.json' });
     expect(JSON.parse(file.text)).toMatchObject({ format: 'orbit-workspace', version: 1, exportedAt: now.toISOString() });
     expect((await imported(file.text)).map(({ items }) => items)).toEqual([itemsOf(chat), [text('t1', HOSTILE)]]);
   });
@@ -202,7 +202,7 @@ describe('the HTML page', () => {
 
   test('blocks scripts and loads nothing', () => {
     const page = htmlFile(conversation(itemsOf(chat)), now);
-    expect(page).toMatchObject({ name: 'orbit-plan-2026-06-10-090807.html' });
+    expect(page).toMatchObject({ name: 'skydocked-plan-2026-06-10-090807.html' });
     expect(page.text).toContain(`content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"`);
     expect(page.text).not.toMatch(/<(script|link|img|iframe)|src=|url\(/);
   });

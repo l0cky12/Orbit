@@ -38,7 +38,7 @@ Compare each scope to the shipping client. A single app requests only its own pe
 | Gmail routines | A new message can supply addresses, subject, preview and labels while the user is away. | Deliver a fictional message. Inspect the routine input and the model request. |
 | Calendar and Tasks routines | A saved read can run against the daemon's default model. | Remove the Google account after saving a routine. Check that the run stops before reading Google. |
 | Hosted speech | Read Aloud requests permission for the selected reply. Calls identify the playback provider before starting. | Cancel playback and verify the voice provider received no text. Compare with a locally installed voice. |
-| Other copies | Memory, copied text, exports, backups and remote workspaces can carry content beyond the original chat. | Test each enabled route independently. Include [Skydocked Home](orbit-home.md) migration and remote storage in the assessment. |
+| Other copies | Memory, copied text, exports, backups and remote workspaces can carry content beyond the original chat. | Test each enabled route independently. Include [Skydocked Home](skydocked-home.md) migration and remote storage in the assessment. |
 
 ## What the automated tests establish
 
@@ -58,7 +58,7 @@ The tests cover Skydocked’s built-in Google connectors. They cannot establish 
 ## Public release checks
 
 - Verify provider terms for each supported destination. Document retention, subprocessors, deletion, human access and training settings. A subscriber's permission cannot authorize training a shared model on Workspace data. Prevent delivery to unreviewed routes, including proxies and configurable command-line tools, before making a compliance claim.
-- Confirm protection for data in transit and at rest. Check chat databases, saved memory, exported files, backups and remote hosts separately from token storage. Check how long copies last and how a user can remove them. Review the [removal instructions](install.md#remove-orbit) against every supported installation.
+- Confirm protection for data in transit and at rest. Check chat databases, saved memory, exported files, backups and remote hosts separately from token storage. Check how long copies last and how a user can remove them. Review the [removal instructions](install.md#remove-skydocked) against every supported installation.
 - Test indirect transfers. Include saved facts in another chat, shared Bot context, audio sent to a hosted speech service and data moved to another computer. Treat Google text as untrusted input. Test that instructions inside a document cannot authorize another action.
 - Confirm the production OAuth client inventory, domain ownership, support address, developer contact and [privacy policy](https://www.skydocked.com/privacy). Update the public policy to say that sharing with the provider in use is always on, and that removing the Google account is how a user ends it. Publish an affirmative Limited Use statement only after validating it against the deployed configuration.
 - Confirm the assessment scope with Google. Restricted data that passes through or resides on third-party servers can require an annual security assessment. Include hosted inference and Skydocked Home. Keep assessor evidence separate from application tests.

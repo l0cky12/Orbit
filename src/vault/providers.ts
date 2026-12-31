@@ -54,7 +54,7 @@ const PRESETS = {
     keyName: 'GITHUB_TOKEN',
     otherNames: ['GH_TOKEN', 'GITHUB_PAT'],
     keysPage: 'https://github.com/settings/tokens',
-    probe: { url: 'https://api.github.com/rate_limit', headers: (key) => ({ ...bearer(key), 'user-agent': 'orbit-agentd' }) },
+    probe: { url: 'https://api.github.com/rate_limit', headers: (key) => ({ ...bearer(key), 'user-agent': 'skydocked-agentd' }) },
   },
 } satisfies Record<string, Preset>;
 

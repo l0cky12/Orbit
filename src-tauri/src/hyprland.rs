@@ -104,7 +104,7 @@ fn example(syntax: Syntax, layout: Layout, shortcut: Option<&str>) -> String {
             };
             format!(
                 "hl.bind(\"SUPER + SPACE\", {action})\n\
-                 hl.window_rule({{\n  name = \"orbit-quick-chat\",\n  match = {{ title = \"^(Skydocked Quick Chat)$\" }},\n  float = true,\n  pin = true,\n  {place},\n}})"
+                 hl.window_rule({{\n  name = \"skydocked-quick-chat\",\n  match = {{ title = \"^(Skydocked Quick Chat)$\" }},\n  float = true,\n  pin = true,\n  {place},\n}})"
             )
         }
     }

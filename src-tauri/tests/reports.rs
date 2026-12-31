@@ -205,7 +205,7 @@ async fn a_public_issue_is_open_or_closed() {
     let (status, request) = status_of(json_answer("200 OK", r#"{"number":42,"state":"open"}"#), 42).await;
     assert_eq!(status, IssueStatus::Open);
     let request = request.unwrap();
-    assert!(request.starts_with("GET /repos/l0cky12/Orbit/issues/42 HTTP/1.1"), "{request}");
+    assert!(request.starts_with("GET /repos/l0cky12/Skydocked/issues/42 HTTP/1.1"), "{request}");
     assert!(!request.to_ascii_lowercase().contains("authorization"), "{request}");
 
     let long_issue = json!({"state": "closed", "body": "文".repeat(4000), "metadata": "x".repeat(6000)});
@@ -215,7 +215,7 @@ async fn a_public_issue_is_open_or_closed() {
 #[tokio::test]
 async fn anything_else_about_an_issue_is_unknown() {
     let answers = [
-        json_answer("200 OK", r#"{"state":"open","pull_request":{"url":"https://api.github.com/repos/l0cky12/Orbit/pulls/42"}}"#),
+        json_answer("200 OK", r#"{"state":"open","pull_request":{"url":"https://api.github.com/repos/l0cky12/Skydocked/pulls/42"}}"#),
         json_answer("200 OK", r#"{"state":"merged"}"#),
         json_answer("200 OK", r#"{"number":42}"#),
         json_answer("200 OK", "not json"),

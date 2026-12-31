@@ -26,7 +26,7 @@ const MODE_CHOICES: readonly Choice<PermissionSettings["mode"]>[] = [
 async function exportHistory(format: HistoryFormat) {
   try {
     const text = await client.exportHistory(format);
-    saveFile({ name: `orbit-approvals-${fileTime(new Date())}.${format}`, type: format === "csv" ? "text/csv" : "application/json", text });
+    saveFile({ name: `skydocked-approvals-${fileTime(new Date())}.${format}`, type: format === "csv" ? "text/csv" : "application/json", text });
   } catch (error) {
     toast(troubleOf(error));
   }
