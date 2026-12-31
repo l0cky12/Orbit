@@ -53,7 +53,8 @@ export function installStubs(home: Home, scripts: Partial<Record<Program, Script
   /** What came in on stdin so far, also while it is still open. */
   const heard = (program: Program) => journal(`${program}.heard`);
   // A daemon that a test kills cannot stop the program it just started, which could still write here while the folder is removed.
-  onFileFinished(() => until('the stubs to stop', () => {
+  // Windows removes the folder with retries, and gives the id of a program that ended to another one.
+  if (process.platform !== 'win32') onFileFinished(() => until('the stubs to stop', () => {
     const pids = runningStubs(directory);
     for (const pid of pids) {
       try {
