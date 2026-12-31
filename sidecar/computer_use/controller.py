@@ -115,7 +115,7 @@ def run(backend, ui, goal, scope, plan, controls):
             except RuntimeError as error:
                 reason = getattr(error, "reason", None)
                 if reason == "stop":
-                    raise Stopped() from error
+                    raise Stopped(getattr(backend, "stop_reason", "")) from error
                 if reason == "unsent" and unsent < 4:
                     # Nothing reached the app, so the same step is not a repeat.
                     previous = None
