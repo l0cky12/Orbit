@@ -115,6 +115,8 @@ You need Node 22.19 or later. Run the commands in this folder.
 3. Run `npm ci`, then `npm run deploy`.
 4. Set the secrets with `npx wrangler secret put <NAME>`.
 
+To update the Worker of Skydocked itself, skip the first two steps. Run `npm run deploy -- --env production` and add `--env production` to each `wrangler secret` command. A deploy without it turns off the address that Skydocked uses.
+
 | Secret | Value |
 |---|---|
 | `STATE_SIGNING_KEY` | Required. Use the output of `openssl rand -base64 48`. |
