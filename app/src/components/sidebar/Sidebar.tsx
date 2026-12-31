@@ -218,7 +218,7 @@ export const Sidebar = () => (
   <>
     <Toggle />
     <div className="sidebar-top">
-      <strong className="sidebar-brand"><span className="skydocked-mark" aria-hidden="true" />Skydive</strong>
+      <strong className="sidebar-brand"><span className="skydocked-mark" aria-hidden="true" />Skydocked</strong>
       <div className="only-full">
         <button className="round" data-action="open-palette" aria-label="Search" data-tip="Search  Ctrl K" data-tip-end="" onClick={openPalette}>
           <Icon name="search" size={18} />
