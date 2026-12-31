@@ -23,6 +23,8 @@ const Initialized = z.object({ type: z.literal('control_response'), response: z.
 
 const FAMILIES = ['Fable', 'Opus', 'Sonnet', 'Haiku'].map((name): ListedModel => ({ id: name.toLowerCase(), name, efforts: [...EFFORTS], defaultEffort: null }));
 const STREAMED = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
+/** Gives the parts of an answer while the model writes them. */
+const LIVE = [...STREAMED, '--include-partial-messages'];
 const ISOLATED = ['--tools', '', '--safe-mode', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence'];
 const INITIALIZE = `${JSON.stringify({ type: 'control_request', request_id: 'models', request: { subtype: 'initialize' } })}\n`;
 const REJECTED_MODEL = /^There's an issue with the selected model \((.+?)\)\./;
@@ -59,6 +61,40 @@ async function listModels(query: Query): Promise<ListedModel[]> {
   return [...models.values()];
 }
 
+const Part = z.object({
+  type: z.literal('stream_event'),
+  event: z.discriminatedUnion('type', [
+    z.object({ type: z.literal('content_block_start'), content_block: z.object({ type: z.string() }) }),
+    z.object({ type: z.literal('content_block_delta'), delta: z.object({ text: z.string().optional(), partial_json: z.string().optional() }) }),
+  ]),
+});
+const SPOKEN_PART = /^\s*\{\s*"text"\s*:\s*"((?:[^"\\]|\\(?:[^u]|u[\da-fA-F]{4}))*)/;
+
+/**
+ * Reads the text of an answer out of the lines of Claude Code while the model writes them. A structured answer is JSON,
+ * so its text counts only when it comes first. After a second try at the answer, only the finished reply counts.
+ */
+function liveText(isStructured: boolean, onText: (delta: string) => void): (line: string) => void {
+  let answers = 0;
+  let json = '';
+  let given = 0;
+  return (line) => {
+    const event = Part.safeParse(parseJson(line)).data?.event;
+    if (event?.type === 'content_block_start' && event.content_block.type === 'tool_use') answers++;
+    if (event?.type !== 'content_block_delta') return;
+    const { text, partial_json: part } = event.delta;
+    if (!isStructured) return void (text && onText(text));
+    if (!part || answers > 1) return;
+    json += part;
+    const written = SPOKEN_PART.exec(json)?.[1];
+    // Half of an emoji waits for the other half.
+    const whole = written === undefined ? '' : (parseJson(`"${written}"`) as string | undefined)?.replace(/[\uD800-\uDBFF]$/, '') ?? '';
+    if (whole.length <= given) return;
+    onText(whole.slice(given));
+    given = whole.length;
+  };
+}
+
 export const claudeCli: CliTool = {
   kind: 'claude-cli',
   name: 'Claude Code',
@@ -83,14 +119,15 @@ export const claudeCli: CliTool = {
     const listed = await listedByClaude(query);
     return listed.find(({ value, resolvedModel }) => value !== 'default' && resolvedModel === id && isAlias(value, id))?.value;
   },
-  turnArgs: ({ instructionsFile, image, schema, model, effort, form }) => [
-    ...(image || form === 'dictation' ? STREAMED : ['-p', '--output-format', 'json']),
+  turnArgs: ({ instructionsFile, image, schema, model, effort, form, live }) => [
+    ...(live ? LIVE : image || form === 'dictation' ? STREAMED : ['-p', '--output-format', 'json']),
     ...(form === 'structured' ? ['--json-schema', schema] : []),
     '--system-prompt-file', instructionsFile,
     ...ISOLATED,
     ...(model === undefined ? [] : ['--model', model]),
     ...(effort === undefined ? [] : ['--effort', effort]),
   ],
+  liveText,
   inputWithImage: (transcript, image) =>
     `${JSON.stringify({ type: 'user', message: { role: 'user', content: [imageToWire(image), { type: 'text', text: transcript }] } })}\n`,
   readTurn(stdout, _stderr, form) {

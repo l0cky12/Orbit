@@ -122,6 +122,8 @@ pub struct Voice {
     client: Arc<Client>,
     session: Arc<Mutex<Option<Session>>>,
     standby: call::Standby,
+    /// Tells speech from other sounds during a call.
+    ear: fn() -> call::Ear,
     idle: Mutex<Option<Idle>>,
 }
 
@@ -138,6 +140,7 @@ impl Voice {
             client,
             session: Arc::default(),
             standby: Arc::default(),
+            ear: call::hear_speech,
             idle: Mutex::default(),
         }
     }

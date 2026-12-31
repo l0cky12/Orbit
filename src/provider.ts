@@ -15,7 +15,7 @@ export type Message = { role: 'user'; content: UserBlock[] } | { role: 'assistan
 export type Usage = { contextTokens: number; outputTokens: number; estimated?: true };
 export type StopReason = 'tool_use' | 'end_turn' | 'max_tokens' | 'refusal' | 'unsupported';
 
-export type ModelRequest = { system: string; tools: ToolSpec[]; messages: Message[]; allowTools: boolean; dictation?: 'built-in' | 'custom'; outputSchema?: Record<string, unknown> };
+export type ModelRequest = { system: string; tools: ToolSpec[]; messages: Message[]; allowTools: boolean; dictation?: 'built-in' | 'custom'; /** Someone on a call waits for the first words. */ spoken?: true; outputSchema?: Record<string, unknown> };
 export type ModelReply = { content: AssistantBlock[]; stopReason: StopReason; stopDetail: string; usage: Usage; model: string };
 
 export class RequestRejected extends Error {}
@@ -29,10 +29,12 @@ export class RateLimited extends Error {
   constructor(message: string, readonly retryAfterMs: number = 1000) { super(message); }
 }
 
-/** Only visible text deltas, never reasoning. The returned reply remains authoritative. A command-line provider gives none. */
+/** Only visible text deltas, never reasoning. The returned reply remains authoritative. Of the command-line programs, only Claude Code gives them, and only in a call. */
 export type ModelListener = { onText?: (delta: string) => void };
 
 export interface Provider {
+  /** Does what the first answer of a call would otherwise wait for. It sends nothing to a model. */
+  prepareCall?(): Promise<void>;
   /** Does what a dictation with these instructions can do before its text exists. It sends nothing to a model. */
   prepare?(system: string): Promise<void>;
   complete(request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply>;

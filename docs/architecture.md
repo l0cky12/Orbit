@@ -559,6 +559,7 @@ A call on the desktop runs in a session of its own, a child of the Bot's chat. S
 | `src/voice-calls/words.ts` | The words of calls without a report, in `call-words.sqlite` |
 | `src/voice-calls/sentences.ts` | Cuts a reply into sentences while the model still writes it |
 | `src-tauri/src/voice/call/speech.rs` | Finds speech and pauses |
+| `src-tauri/src/voice/call/silero.rs` | Tells speech from other sound, with the Silero model next to it |
 | `src-tauri/src/voice/resident.rs` | Keeps the recognition model loaded during and between calls, and during dictation |
 | `src-tauri/src/voice/call.rs` | The running call, and the line that waits for the next one |
 | `src-tauri/src/voice/windows.rs` | Capture on Windows, and removes the voice of the Bot from it |
@@ -567,9 +568,11 @@ A call on the desktop runs in a session of its own, a child of the Bot's chat. S
 | `app/src/core/voice/call.ts` | What to send, to join and to cut |
 | `app/src/native/live-speaking.ts` | Speaks sentences as they arrive, over one sound output |
 
-**A turn.** Recognition starts after 120 ms of quiet and its text goes out after 240 ms. When the caller goes on within a second, the whole sentence is recognized again and replaces the message, unless part of an answer was already heard. The engine passes text to `onText` while the model writes, and each finished sentence goes to the voice. Reasoning and tool arguments never do. A command-line provider gives its reply only when it is complete.
+**What counts as speech.** A small model, Silero, gives each 32 ms of sound a score for how much it is like speech. Loudness decides nothing, except that near silence is never speech. So a knock, a click or typing does not show **Hearing you** and is not recognized. Speech must score higher to start than to go on, because the score is still high just after a word. A voice on a television is speech too.
 
-**What cuts an answer off.** Sound alone never stops an answer that the caller already hears. Its words do, unless they are a lone word or only a nod such as “okay, got it”. These wait until the answer ends, and count only when it ends with a question. Another lone word counts unless the Bot said it. “Stop”, “wait” and similar words cut it on their own. Without echo cancellation, words that repeat the answer count as echo. Nothing tells the caller from other people near the microphone.
+**A turn.** Recognition starts after 120 ms of quiet and its text goes out after 240 ms. When the caller goes on within a second, the whole sentence is recognized again and replaces the message, unless part of an answer was already heard. The engine passes text to `onText` while the model writes, and each finished sentence goes to the voice. Reasoning and tool arguments never do. Claude Code gives its answer the same way. After each answer, a new process of it starts and waits for the next words. The first answer of a call has to start its own. The other command-line providers give a reply only when it is complete.
+
+**What cuts an answer off.** Sound alone never stops an answer that the caller already hears. While the Bot thinks or works, a lone word such as “mm” or “okay” does not start the turn again. Its words do, unless they are a lone word or only a nod such as “okay, got it”. These wait until the answer ends, and count only when it ends with a question. Another lone word counts unless the Bot said it. “Stop”, “wait” and similar words cut it on their own. Without echo cancellation, words that repeat the answer count as echo. Nothing tells the caller from other people near the microphone.
 
 **The line.** Loading the recognizer, the voice and the microphone takes seconds. The first call loads them when it starts, and after it they stay loaded. The microphone is open but stopped, and `start_call` only starts it. The call shows **Listening** after the first sound arrives.
 

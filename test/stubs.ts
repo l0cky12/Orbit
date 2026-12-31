@@ -5,7 +5,7 @@ import { linuxProcessesNaming, onFileFinished, root, runningPids, until, type Ho
 
 const PROGRAMS = ['claude', 'codex', 'grok', 'opencode', 'npm'] as const;
 export type Program = (typeof PROGRAMS)[number];
-export type Reply = { answer?: { text: string; tool_calls: { name: string; input: string }[] }; error?: string; stderr?: string; ownTool?: string; reconnects?: boolean; refused?: boolean; crash?: boolean; hang?: boolean; lingers?: boolean; noise?: string };
+export type Reply = { answer?: { text: string; tool_calls: { name: string; input: string }[] }; error?: string; stderr?: string; ownTool?: string; reconnects?: boolean; refused?: boolean; crash?: boolean; hang?: boolean; lingers?: boolean; /** Writes its answer and never finishes it. */ stalls?: boolean; noise?: string };
 export type Script = { signedIn?: boolean; plan?: string; apiKey?: boolean; catalogue?: boolean; version?: string; replies?: Reply[]; review?: Reply; rejects?: string[]; login?: 'completes' | 'fails'; install?: { stdout?: string; stderr?: string; code?: number; hang?: boolean } };
 export type RecordedCall = { pid: number; args: string[]; env: Record<string, string>; prompt: string; image?: string; instructions: string };
 

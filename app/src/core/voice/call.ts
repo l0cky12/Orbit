@@ -89,6 +89,13 @@ const asksNothing = (said: string) => NODS.test(said) || POLITE.test(said);
 
 const ECHO_SHARE = 0.7;
 const wordsOf = (text: string) => text.toLowerCase().replaceAll("’", "'").match(/[\p{L}\p{N}']+/gu) ?? [];
+const sameWords = (one: string, other: string) => wordsOf(one).join(" ") === wordsOf(other).join(" ");
+
+/** Whether nothing but a nod follows a sentence that was heard again. Recognition often makes "Mm." or "Thank you." of a noise. */
+function addsNothing(said: string, before: string) {
+  const [words, known] = [wordsOf(said), wordsOf(before)];
+  return sameWords(words.slice(0, known.length).join(" "), before) && asksNothing(words.slice(known.length).join(" "));
+}
 
 /** Whether the microphone only picked up the Bot. Recognition mishears some of it, so most of the words in their order are enough. */
 function isEcho(said: string, spoken: string) {
@@ -199,11 +206,13 @@ export function conversation({ voice, hearsItself, send, status, hangUp, fail: r
 
   function hear(said: string, continues: boolean, earlier: readonly string[] = []) {
     const last = turn;
+    // A noise or a nod while the Bot works must not start its work over.
+    if ((last?.state === "thinking" || last?.state === "acting") && !voice.wasHeard && NODS.test(said) && earlier.length === 0) return;
     const goesOn = continues && !wasPolite;
     wasPolite = POLITE.test(said) && earlier.every(asksNothing) && last !== null && last.state !== "ended";
     if (wasPolite) return;
-    // A noise after the sentence, and not another word.
-    if (goesOn && said === last?.sentence) return;
+    // A noise after the sentence, and not another request. The second time, recognition can set other commas.
+    if (goesOn && last && (sameWords(said, last.sentence) || addsNothing(said, last.sentence))) return;
     const busy = owner ?? (last?.state === "acting" || last?.state === "waiting" ? { ...last, later: [] } : null);
     if (busy?.state === "waiting" && (ANSWERS_CARD.test(said) || (goesOn && !owner))) return;
     // The end of a sentence that began before the action belongs to that request, and so does the wish to stop it.

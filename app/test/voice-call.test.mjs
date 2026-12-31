@@ -240,6 +240,34 @@ test("a stop word ends an answer at once, with the words after it", (t) => {
   }
 });
 
+test("a noise or a nod while the Bot thinks does not start its work over", (t) => {
+  const { call, speak, sent, voice, answer, statuses } = fixture(t);
+  speak("What should I pack for a walk?");
+  call.input({ kind: "speech" });
+  call.input({ kind: "silence" });
+  for (const words of ["Mm.", "Uh", "Thank you.", "Okay.", "Yeah."]) speak(words);
+  // The whole sentence is recognized again when a noise follows it closely.
+  for (const words of ["What should I pack, for a walk?", "What should I pack for a walk? Mm.", "What should I pack for a walk? Thank you."]) speak(words, true);
+  assert.deepEqual(sent.map(({ text }) => text), ["What should I pack for a walk?"]);
+  assert.equal(statuses.at(-1), "Thinking");
+  answer("Bring water.");
+  assert.deepEqual(voice.said, ["Bring water."]);
+});
+
+test("real words while the Bot thinks still join the question or replace it", (t) => {
+  const { speak, sent } = fixture(t);
+  speak("What should I pack for a walk?");
+  speak("What should I pack for a walk tomorrow?", true);
+  speak("Yeah, and for the dog?");
+  speak("Louder.");
+  assert.deepEqual(sent.map(({ text }) => text), [
+    "What should I pack for a walk?",
+    "What should I pack for a walk tomorrow?",
+    "What should I pack for a walk tomorrow? Yeah, and for the dog?",
+    "What should I pack for a walk tomorrow? Yeah, and for the dog? Louder.",
+  ]);
+});
+
 test("a noise only holds the voice", (t) => {
   const { call, speak, sent, voice, answer } = fixture(t);
   speak("Hello");

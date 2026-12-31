@@ -1,23 +1,42 @@
 use std::collections::VecDeque;
 
-use super::super::sound::BYTES_PER_SECOND;
+use super::{super::sound::BYTES_PER_SECOND, silero::Silero};
 
-const FRAME_MS: usize = 24;
+/// One chunk of Silero.
+const FRAME_MS: usize = 32;
 pub(super) const FRAME_BYTES: usize = BYTES_PER_SECOND as usize * FRAME_MS / 1000;
 const ONSET_FRAMES: usize = 2;
-const PREROLL_FRAMES: usize = 6;
+/// Silero is sure of a word only after its first sounds, so the recording begins well before that.
+const PREROLL_FRAMES: usize = 320 / FRAME_MS;
 /// Recognition starts here, so that its text is ready when the sentence turns out to be over.
-pub(super) const EARLY_FRAMES: usize = 120 / FRAME_MS;
+pub(super) const EARLY_FRAMES: usize = 128 / FRAME_MS;
 /// The text goes to the Bot after this pause. Many callers pause as long inside a sentence, so the sentence stays open.
-pub(super) const PAUSE_FRAMES: usize = 240 / FRAME_MS;
+pub(super) const PAUSE_FRAMES: usize = 256 / FRAME_MS;
 /// Speech that goes on within this time belongs to the same sentence. All of it is recognized again, because a model
 /// mishears a sentence that is cut in two.
-pub(super) const CLOSE_FRAMES: usize = 1_008 / FRAME_MS;
-const TAIL_FRAMES: usize = 5;
-const MIN_VOICED_FRAMES: usize = 5;
+pub(super) const CLOSE_FRAMES: usize = 1_024 / FRAME_MS;
+pub(super) const TAIL_FRAMES: usize = 128 / FRAME_MS;
+const MIN_VOICED_FRAMES: usize = 128 / FRAME_MS;
+/// A sound must be this likely to be speech before it counts as a word. Clicks, knocks and typing stay below it.
+const STARTS_SPEECH: f32 = 0.8;
+/// Speech goes on down to here, because the ends of words are less clear.
+const KEEPS_SPEECH: f32 = 0.35;
+/// The RMS of a quiet room, and of what is left of the voice of the Bot after its echo is cancelled.
+const QUIET: f64 = 120.0;
 const MAX_UTTERANCE_BYTES: usize = 24 * BYTES_PER_SECOND as usize;
 
-type Frame = [u8; FRAME_BYTES];
+pub(super) type Frame = [u8; FRAME_BYTES];
+
+/// How likely it is that a frame holds speech, from 0 to 1.
+pub(in crate::voice) type Ear = Box<dyn FnMut(&Frame) -> f32 + Send>;
+
+pub(in crate::voice) fn silero() -> Ear {
+    let mut silero = Silero::default();
+    Box::new(move |frame| {
+        let samples = frame.as_chunks::<2>().0;
+        silero.speech(&std::array::from_fn(|at| f32::from(i16::from_le_bytes(samples[at])) / 32768.0))
+    })
+}
 
 pub(super) enum Detection {
     Started,
@@ -60,19 +79,22 @@ enum Phase {
 
 pub(super) struct Detector {
     phase: Phase,
-    noise: f64,
-}
-
-impl Default for Detector {
-    fn default() -> Self {
-        Self { phase: Phase::Waiting(Waiting::default()), noise: 0.0 }
-    }
+    ear: Ear,
 }
 
 impl Detector {
+    pub(super) fn new(ear: Ear) -> Self {
+        Self { phase: Phase::Waiting(Waiting::default()), ear }
+    }
+
     pub(super) fn frame(&mut self, frame: &Frame) -> Option<Detection> {
-        let (rms, speech_band) = signal(frame);
-        let voiced = speech_band && rms > (2.5 * self.noise).max(120.0);
+        let speech = (self.ear)(frame);
+        let needed = match self.phase {
+            Phase::Speaking(Speaking { open: None, .. }) => KEEPS_SPEECH,
+            _ => STARTS_SPEECH,
+        };
+        // The end of a word is quiet at once, and Silero takes a few frames to notice.
+        let voiced = speech >= needed && loudness(frame) > QUIET;
         match &mut self.phase {
             Phase::Waiting(waiting) => {
                 if waiting.preroll.len() == PREROLL_FRAMES {
@@ -80,7 +102,6 @@ impl Detector {
                 }
                 waiting.preroll.push_back(*frame);
                 if !voiced {
-                    self.noise += (rms - self.noise) * 0.06;
                     waiting.voiced = 0;
                     return None;
                 }
@@ -139,20 +160,77 @@ impl Detector {
     }
 }
 
-/// Ignore DC offsets, sub-bass and broadband hiss before applying the adaptive noise floor.
-fn signal(frame: &Frame) -> (f64, bool) {
+/// The RMS without a DC offset.
+fn loudness(frame: &Frame) -> f64 {
     let samples = frame.as_chunks::<2>().0.iter().map(|sample| f64::from(i16::from_le_bytes(*sample)));
     let count = (FRAME_BYTES / 2) as f64;
     let mean = samples.clone().sum::<f64>() / count;
-    let mut power = 0.0;
-    let mut roughness = 0.0;
-    let mut crossings = 0;
-    let mut previous = 0.0;
-    for sample in samples.map(|sample| sample - mean) {
-        power += sample * sample;
-        roughness += (sample - previous).powi(2);
-        crossings += usize::from((sample > 0.0) != (previous > 0.0));
-        previous = sample;
+    (samples.map(|sample| (sample - mean).powi(2)).sum::<f64>() / count).sqrt()
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+
+    const RATE: usize = BYTES_PER_SECOND as usize / 2;
+
+    /// A recorded question without the header of the file.
+    fn recording(file: &[u8]) -> Vec<i16> {
+        file[44..].as_chunks::<2>().0.iter().map(|sample| i16::from_le_bytes(*sample)).collect()
     }
-    ((power / count).sqrt(), crossings >= 3 && roughness < 1.2 * power)
+
+    pub fn bot() -> Vec<i16> {
+        recording(include_bytes!("fixtures/bot.wav"))
+    }
+
+    pub fn caller() -> Vec<i16> {
+        recording(include_bytes!("fixtures/caller.wav"))
+    }
+
+    /// A mouse that is put down on a desk: a click, and then the table top rings.
+    fn knock() -> Vec<i16> {
+        (0..RATE / 3)
+            .map(|at| {
+                let time = at as f64 / RATE as f64;
+                let ring: [(f64, f64, f64); 3] = [(170.0, 9_000.0, 14.0), (410.0, 5_000.0, 20.0), (930.0, 2_500.0, 35.0)];
+                ring.iter()
+                    .map(|(pitch, loudness, decay)| loudness * (-decay * time).exp() * (std::f64::consts::TAU * pitch * time).sin())
+                    .sum::<f64>() as i16
+            })
+            .collect()
+    }
+
+    /// The pauses that a call hears around the sounds are not perfectly silent.
+    fn quiet(milliseconds: usize) -> Vec<i16> {
+        (0..RATE * milliseconds / 1000).map(|at| (at * 7919 % 41) as i16 - 20).collect()
+    }
+
+    /// How often the call hears someone start to talk, and how many recordings go to recognition.
+    pub fn heard(sound: &[i16]) -> (usize, usize) {
+        let bytes: Vec<u8> = sound.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+        let mut detector = Detector::new(silero());
+        let (mut starts, mut turns) = (0, 0);
+        for frame in bytes.as_chunks::<FRAME_BYTES>().0 {
+            match detector.frame(frame) {
+                Some(Detection::Started) => starts += 1,
+                Some(Detection::Ended { sound: Some(_), .. }) => turns += 1,
+                _ => {}
+            }
+        }
+        (starts, turns)
+    }
+
+    #[test]
+    fn a_knock_on_the_desk_is_no_speech_and_a_question_is() {
+        let knocks = [quiet(500), knock(), quiet(700), knock(), knock(), quiet(1500)].concat();
+        assert_eq!(heard(&knocks), (0, 0));
+        assert_eq!(heard(&[quiet(500), caller(), quiet(1500)].concat()), (1, 1));
+        assert_eq!(heard(&[quiet(500), knock(), quiet(300), bot(), quiet(300), knock(), quiet(1500)].concat()), (1, 1));
+    }
+
+    #[test]
+    fn a_quiet_voice_is_still_heard() {
+        let soft: Vec<_> = caller().iter().map(|sample| sample / 10).collect();
+        assert_eq!(heard(&[quiet(500), soft, quiet(1500)].concat()), (1, 1));
+    }
 }
