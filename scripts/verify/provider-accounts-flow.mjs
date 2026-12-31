@@ -267,6 +267,7 @@ export const providerAccountsFlow = {
   async run(context) {
     const api = await startApi();
     const flow = daemonFlow({
+      causes: ['model request failed'],
       config: () => ({ provider: { kind: 'claude-cli' }, providers: [{ kind: 'openai', baseURL: api.url }, { kind: 'ollama', baseURL: 'http://127.0.0.1:9/v1' }] }),
       async run({ agent, step, folder }) {
         installPrograms(agent);
