@@ -844,14 +844,15 @@ test("an approved calendar change blocked by the final check shows a failure not
 
 test("drafts replace replayed snapshots and settle independently of concurrent chat and Stop", () => {
   const draft = (turnId, text) => ({ seq: 2, at: at(0), kind: "assistant_draft", turnId, text });
-  const a = draft("turn-1", "Hel");
-  const b = draft("turn-2", "Still thinking");
+  const long = "This is the answer. ".repeat(13);
+  const a = draft("turn-1", `${long}Hel`);
+  const b = draft("turn-2", `${long}Still thinking`);
   const replies = chat => chat.items.filter(item => item.from === "bot").map(item => item.md);
   const paused = addEvents(emptyChat, [started(1, "one"), started(2, "two"), a, b]);
-  assert.deepEqual(replies(paused), ["Hel", "Still thinking"]);
-  const resumed = addEvents(paused, [a, draft("turn-1", "Hello"), b]);
-  assert.deepEqual(replies(resumed), ["Hello", "Still thinking"]);
+  assert.deepEqual(replies(paused), [a.text, b.text]);
+  const resumed = addEvents(paused, [a, draft("turn-1", `${long}Hello`), b]);
+  assert.deepEqual(replies(resumed), [`${long}Hello`, b.text]);
   const saved = addEvents(resumed, [{ ...said(3, "Hello!"), turnId: "turn-1" }, { ...ended(4), turnId: "turn-1" }]);
-  assert.deepEqual(replies(saved), ["Hello!", "Still thinking"]);
+  assert.deepEqual(replies(saved), ["Hello!", b.text]);
   assert.deepEqual(replies(addEvents(saved, [{ ...ended(5, "cancelled"), turnId: "turn-2" }, a, b])), ["Hello!"]);
 });

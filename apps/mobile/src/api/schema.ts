@@ -11,7 +11,7 @@ const KnownEffort = z.unknown().transform((text) => (isEffort(text) ? text : und
 const Choice = z.object({ provider: z.string(), model: optional(z.string()), effort: KnownEffort.optional() });
 export const Selection = Choice;
 export type Selection = z.infer<typeof Choice>;
-const Block = z.object({ type: z.string(), text: z.string().optional() });
+const Block = z.object({ type: z.string(), text: z.string().optional(), name: z.string().optional() });
 
 const Answer = z.object({ questionId: z.string(), optionIds: z.array(z.string()), custom: z.string().optional() });
 export type Answer = z.infer<typeof Answer>;
@@ -33,7 +33,7 @@ const KnownEvent = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('review_started'), ...turn }),
   z.object({ kind: z.literal('limit_reached'), ...turn, limit: z.object({ kind: z.enum(['bot', 'routine']) }), model: z.string() }),
   z.object({ kind: z.literal('assistant_message'), ...turn, content: z.array(Block), model: z.string() }),
-  z.object({ kind: z.literal('tool_call'), ...call, sessionId: z.string().optional(), tool: z.string(), input: z.unknown(), access: z.enum(['safe', 'needs_approval', 'rejected']) }),
+  z.object({ kind: z.literal('tool_call'), ...call, sessionId: z.string().optional(), tool: z.string(), input: z.unknown(), access: z.enum(['safe', 'needs_approval', 'rejected']), policyReason: z.string().optional() }),
   z.object({ kind: z.literal('waiting_approval'), ...call, reason: z.string() }),
   z.object({ kind: z.literal('approval_decided'), ...call, decision: z.enum(['approve', 'deny']) }),
   z.object({ kind: z.literal('tool_started'), ...call }),

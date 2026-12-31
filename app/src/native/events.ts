@@ -1,4 +1,5 @@
 import { chatStatus, phraseFor, type ChatActivity } from "../lib/chat-status";
+import { isNote, type HeldNote } from "../lib/chat-status/notes";
 import { describePageTool, endedPageCall } from "../core/pages";
 import type { AgentEvent } from "../core/agent-event";
 import type { ApprovalItem, Item, Status, TextItem, ToolItem } from "../core/types";
@@ -16,6 +17,8 @@ interface RequestStatus extends ChatActivity {
 export interface Chat {
   /** Indexed messages shown in an existing row or as an event instead of a bubble. */
   readonly searchTargets: ReadonlyMap<string, string>;
+  /** Progress notes by turn. A note shows only if its turn needs it. */
+  readonly notes?: ReadonlyMap<string, HeldNote<TextItem>>;
   readonly active?: readonly RequestStatus[];
   readonly approvalOwners?: ReadonlyMap<string, string>;
   readonly items: readonly Item[];
@@ -26,6 +29,9 @@ export interface Chat {
 }
 
 export const emptyChat: Chat = { items: [], turnId: null, status: null, waiting: false, lastAt: 0, searchTargets: new Map() };
+
+/** A live draft can still become a note. The longest of 222 recorded notes had 239 characters. */
+const NOTE_LENGTH = 240;
 
 const THINKING: Status = { state: "thinking", label: "Thinking" };
 const WORKING: Status = { state: "working", label: "Working" };
@@ -214,6 +220,15 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
   });
   const approvalOwners = new Map(chat.approvalOwners);
   let newTargets: Map<string, string> | undefined;
+  const setTarget = (id: string, row: string) => (newTargets ??= new Map(chat.searchTargets)).set(id, row);
+  const notes = new Map(chat.notes);
+  const showNote = (owner: string) => {
+    const note = notes.get(owner);
+    if (!note) return;
+    notes.delete(owner);
+    items.push(note.row);
+    setTarget(note.row.id, note.row.id);
+  };
   const active = new Map(chat.active?.map(request => [request.turnId, request]));
   function track(id: string, text: string, seq: number, queued: boolean) {
     // A queued turn keeps its original bubble when execution starts.
@@ -235,7 +250,8 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
     if (event.kind === "assistant_draft") {
       if (!active.has(event.turnId)) continue;
       const id = `draft:${event.turnId}`;
-      drafts.set(id, { id, kind: "text", from: "bot", md: event.text });
+      if (event.text.length <= NOTE_LENGTH) drafts.delete(id);
+      else drafts.set(id, { id, kind: "text", from: "bot", md: event.text });
       continue;
     }
     if (event.kind === "assistant_message" || event.kind === "turn_ended" || event.kind === "model_deferred" || event.kind === "request_rejected") {
@@ -293,7 +309,21 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
       }
       case "assistant_message": {
         const md = event.content.flatMap(({ type, text }) => (type === "text" && text?.trim() ? [text] : [])).join("\n\n");
-        if (md) items.push({ id: `t${event.seq}`, kind: "text", from: "bot", md, ...(event.turnId && { turnId: event.turnId }) });
+        const owner = event.turnId ?? turnId ?? "";
+        if (!md) {
+          const note = notes.get(owner);
+          if (note) notes.set(owner, { ...note, isLatest: false });
+          break;
+        }
+        const item: TextItem = { id: `t${event.seq}`, kind: "text", from: "bot", md, ...(event.turnId && { turnId: event.turnId }) };
+        if (isNote(event.content)) {
+          notes.set(owner, { row: item, isLatest: true });
+          const question = active.get(owner)?.messageId;
+          target = question && ((newTargets ?? chat.searchTargets).get(question) ?? question);
+        } else {
+          notes.delete(owner);
+          items.push(item);
+        }
         break;
       }
       case "tool_call": {
@@ -308,6 +338,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
           const edit = event.tool === "mcp__orbit-calendar__update_event";
           const calendar = event.tool === "mcp__orbit-calendar__create_event" || (edit && (start || end));
           if (owner) approvalOwners.set(event.callId, owner);
+          if (notes.get(owner ?? "")?.isLatest) showNote(owner ?? "");
           items.push({
             id: event.callId, kind: "approval", at, app: "This computer", icon: about.app, state: "open", title: about.title,
             detail: visible(JSON.stringify(event.input, null, 2)), rule: about.title, expanded: true, ...(event.task?.call && event.turnId && { callTurn: event.turnId }), ...(about.pageCall && { pageCall: about.pageCall }),
@@ -397,6 +428,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
       case "call_result": {
         const request = active.get(event.turnId);
         active.delete(event.turnId);
+        notes.delete(event.turnId);
         const at = items.findIndex(({ id }) => id === request?.messageId);
         const row = items[at];
         if (row?.kind === "event" && ![...active.values()].some(({ messageId }) => messageId === row.id)) items[at] = { ...row, working: false };
@@ -406,6 +438,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         break;
       }
       case "turn_ended":
+        showNote(event.turnId ?? turnId ?? "");
         if (event.status !== "completed") {
           const failed = event.turnId ?? turnId;
           items.push({ id: `end${event.seq}`, kind: "note", label: endLabel(event), ...(event.access && { failure: { access: event.access, turnId: failed, at } }) });
@@ -417,10 +450,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
     }
     const length = items.length;
     const row = placeQuestionCard(items, event) ?? target;
-    if (row && row !== `t${event.seq}`) {
-      newTargets ??= new Map(chat.searchTargets);
-      newTargets.set(`t${event.seq}`, row);
-    }
+    if (row && row !== `t${event.seq}`) setTarget(`t${event.seq}`, row);
     // Removing a failed question shifts existing positions and frees a slot for the next tool.
     if (event.kind === "tool_result" && items.length < length) lookup = callLookup(items, events);
     // The bar of a voice call shows its own status, and no event here would end one.
@@ -436,6 +466,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
   for (const [callId, owner] of approvalOwners) if (!active.has(owner)) approvalOwners.delete(callId);
   return {
     items, turnId, active: requests, lastAt, searchTargets, waiting: approvalOwners.size > 0,
+    ...(notes.size && { notes }),
     ...(approvalOwners.size && { approvalOwners }),
     status: chatStatus(requests, new Set(approvalOwners.values())),
   };

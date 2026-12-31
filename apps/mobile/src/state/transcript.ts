@@ -1,4 +1,5 @@
 import { chatStatus, phraseFor, type ChatActivity } from '../../../../app/src/lib/chat-status';
+import { isNote, type HeldNote } from '../../../../app/src/lib/chat-status/notes';
 import type { AgentEvent, Selection } from '../api/schema';
 import { draftCardOf } from '../cards/draft-send/schema';
 import { describePageTool, writtenPage } from '../pages/calls';
@@ -38,7 +39,8 @@ export type Entry =
 
 type Active = ChatActivity & { text: string };
 type Outcome = Extract<AgentEvent, { kind: 'turn_ended' }>['status'];
-export type Transcript = { outcomes: ReadonlyMap<string, Outcome>; active?: readonly Active[]; entries: readonly Entry[]; turnId: string | null; title: string; lastSeq: number; selection: Selection | null };
+/** `notes` holds progress notes by turn. A note shows only if its turn needs it. */
+export type Transcript = { notes?: ReadonlyMap<string, HeldNote<Entry>>; outcomes: ReadonlyMap<string, Outcome>; active?: readonly Active[]; entries: readonly Entry[]; turnId: string | null; title: string; lastSeq: number; selection: Selection | null };
 
 function callTitle(tool: string, input: unknown): Pick<Call, 'title' | 'icon' | 'teammateReceipt'> {
   const { title, icon } = describePageTool(tool, input) ?? describeCall(tool, input);
@@ -62,6 +64,11 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
   let outcomes: Map<string, Outcome> | undefined;
   const finish = (id: string, outcome: Outcome) => (outcomes ??= new Map(before.outcomes)).set(id, outcome);
   let { turnId, title, lastSeq, selection } = before;
+  const notes = new Map(before.notes);
+  const showNote = (owner: string) => {
+    const note = notes.get(owner);
+    if (note && notes.delete(owner)) entries.push(note.row);
+  };
 
   const edit = (callId: string, change: (call: Call) => Partial<Call>) => {
     for (let index = entries.length - 1; index >= 0; index--) {
@@ -107,12 +114,23 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
         break;
       case 'assistant_message': {
         const text = event.content.flatMap((block) => (block.type === 'text' && block.text?.trim() ? [block.text] : [])).join('\n\n');
-        if (text) entries.push({ kind: 'assistant', id: `e${event.seq}`, turnId: event.turnId, text, model: event.model, at });
+        if (!text) {
+          const note = notes.get(event.turnId);
+          if (note) notes.set(event.turnId, { ...note, isLatest: false });
+          break;
+        }
+        const entry: Entry = { kind: 'assistant', id: `e${event.seq}`, turnId: event.turnId, text, model: event.model, at };
+        if (isNote(event.content)) notes.set(event.turnId, { row: entry, isLatest: true });
+        else {
+          notes.delete(event.turnId);
+          entries.push(entry);
+        }
         break;
       }
       case 'tool_call': {
         active = active.map(item => item.turnId === event.turnId && item.label === 'Checking…' ? { ...item, label: 'Working' } : item);
         const vaultRequest = vaultRequestIn(event);
+        if (event.access === 'needs_approval' && event.policyReason === undefined && notes.get(event.turnId)?.isLatest) showNote(event.turnId);
         entries.push({
           kind: 'call',
           turnId: event.turnId,
@@ -163,6 +181,8 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
         finish(event.turnId, event.kind === 'chat_cancel' ? 'cancelled' : event.status);
         active = active.filter(item => item.turnId !== event.turnId);
         turnId = active.at(-1)?.turnId ?? null;
+        if (event.kind === 'turn_ended') showNote(event.turnId);
+        else notes.delete(event.turnId);
         if (event.kind === 'chat_cancel' || event.status === 'cancelled') entries.push({ kind: 'note', id: `e${event.seq}`, text: 'Stopped', tone: 'quiet' });
         if (event.kind === 'call_result' && event.text) entries.push({ kind: 'assistant', id: `e${event.seq}`, turnId: event.turnId, text: event.text, model: '', at });
         if (event.kind !== 'chat_cancel' && event.status === 'failed') entries.push({ kind: 'note', id: `e${event.seq}`, text: `This turn failed: ${event.reason}`, tone: 'bad' });
@@ -174,7 +194,7 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
     }
     placeQuestionCard(entries, event);
   }
-  return { entries, outcomes: outcomes ?? before.outcomes, turnId, title, lastSeq, selection, ...(active.length && { active }) };
+  return { entries, outcomes: outcomes ?? before.outcomes, turnId, title, lastSeq, selection, ...(active.length && { active }), ...(notes.size && { notes }) };
 }
 
 export const callsOf = ({ entries }: Transcript): readonly Call[] => entries.filter((entry): entry is Call => entry.kind === 'call');
