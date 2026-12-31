@@ -269,6 +269,16 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Search memories | `agentctl memory search`, `GET /v1/memories` | `npm run verify:live -- memory` |
 | Remove a memory | `agentctl memory remove`, `DELETE /v1/memories/:id` | `npm run verify:live -- memory` |
 | A fact a Bot saves stays with that Bot | `memory_write`, `memory_recall`, `memory_forget` | `npx vitest run test/personas.test.ts -t "keep a fact a Bot saves to that Bot"` |
+| Share a fact with every Bot, without a card | `memory_write` with `share` | `npm run verify:live -- memory`, `npx vitest run test/memory-sharing.test.ts -t "shares an ordinary fact without a card"` |
+| Ask before sharing a health, money or legal fact | `memory_write` with `share` | `npx vitest run test/memory-sharing.test.ts -t "sharing a fact"`, `npx vitest run test/memory-sharing.test.ts -t "asking the user"` |
+| Keep a refused, private or doubtful fact with its Bot | `memory_write` with `share` | `npx vitest run test/memory-sharing.test.ts -t "keeps a refused fact"`, `npx vitest run test/memory-sharing.test.ts -t "a request to keep something private"` |
+| Score the sharing checks with a real model | `npm run eval:memory` | `npm run eval:memory -- claude-haiku-5-5 development` |
+| Settle facts that disagree, and keep a history | `memory_write`, `POST /v1/memories` | `npx vitest run test/memory-history.test.ts -t "facts that disagree"` |
+| Take back a shared fact | `POST /v1/memories/undo-share`, `POST /v1/memories/:id/private` | `npx vitest run test/memory-history.test.ts -t "taking a share back"` |
+| List where facts came from, and earlier facts | `GET /v1/memories/sources` | `npx vitest run test/memory-sharing.test.ts -t "other places a fact can come from"` |
+| Check each source against the database | `npm run check:memory` | `npx vitest run test/memory-sharing.test.ts -t "finds a broken link"` |
+| Ask one question about the chat behind a fact | `memory_look_up` | `npx vitest run test/memory-sharing.test.ts -t "reading the original chat"` |
+| Edit a fact and keep its sources | `PATCH /v1/memories/:id` | `npx vitest run test/memory-history.test.ts -t "edits the words in place"` |
 
 ### Voice
 
@@ -687,6 +697,9 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Add, search and delete saved facts | Settings, Memory | `node tools/visual/saving.mjs "the Memory page adds, finds and deletes a fact"` |
 | Show one category of facts | Settings, Memory | `node tools/visual/saving.mjs "the Memory page shows one category at a time"` |
 | See which Bot reads a fact | Settings, Memory | `npx vitest run test/personas.test.ts -t "keep a fact a Bot saves to that Bot"` |
+| Open the message, call or room that a fact came from | Settings, Memory | `npm --prefix e2e test -- memory.spec.ts`, `npm run verify:live -- memory` |
+| See the sharing rules and earlier facts | Settings, Memory | `npm --prefix e2e test -- memory.spec.ts` |
+| Undo a shared fact from the chat | The line under the message | `npm run verify:live -- memory` |
 | Select several facts and delete them with one confirmation | Settings, Memory, Select | `node tools/visual/saving.mjs "Select mode deletes the chosen facts"` |
 | Find near-duplicate facts and keep one of each group | Settings, Memory, Find duplicates | `node tools/visual/saving.mjs "the duplicate finder keeps the chosen fact"` |
 | Export memory as JSON, and import the new facts of such a file after a preview | Settings, Memory, Export all and Import | `node tools/visual/saving.mjs "memory exports as JSON"` |

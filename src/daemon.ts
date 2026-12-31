@@ -74,6 +74,9 @@ import { Meetings } from './meet/meetings.js';
 import { meetingTools } from './meet/tools.js';
 import { addMeetRoutes } from './meet/routes.js';
 import { MemoryStore } from './memory.js';
+import { SourceLinks } from './memories/links.js';
+import { addMemoryRoutes } from './memories/routes.js';
+import { memorySourceTool } from './memories/tool.js';
 import { relayUrl } from './pages/relay.js';
 import { PageRenderer } from './pages/render.js';
 import { addPageRoutes } from './pages/routes.js';
@@ -262,7 +265,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const homeRoute = override.managedAccountId ? startHomeRoute(config.home) : undefined;
   if (homeRoute) releases.push(() => homeRoute.close());
   const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills });
-  const tools = new ToolRegistry([...builtIn, ...commandTools({ config, workspace, secrets, isLocal: false }), webSearch(secrets, config.outputLimitBytes, homeRoute?.dial), openInBrowser(secrets, process.platform === 'win32' && !homeRoute), weather(secrets, config.outputLimitBytes, homeRoute?.dial), askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
+  const tools = new ToolRegistry([...builtIn, memorySourceTool({ memory, log }), ...commandTools({ config, workspace, secrets, isLocal: false }), webSearch(secrets, config.outputLimitBytes, homeRoute?.dial), openInBrowser(secrets, process.platform === 'win32' && !homeRoute), weather(secrets, config.outputLimitBytes, homeRoute?.dial), askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const stopping = new AbortController();
   releases.push(() => stopping.abort());
   const checkedCommandTools = async () => {
@@ -403,6 +406,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   addReminderRoutes(server, reminders);
   addSuggestionRoutes(server, suggestions, routines);
   addNotificationRoutes(server, notifications);
+  addMemoryRoutes(server, { memory, links: new SourceLinks(db, (id) => team.roster.list().find((bot) => bot.sessionId === id)?.id ?? null) });
   addMarketRoutes(server, packs, (id) => !!team.roster.get(id));
   addSlackRoutes(server, slack);
   addVoiceCallRoutes(server, { calls: voiceCalls, selection: providers.selection });

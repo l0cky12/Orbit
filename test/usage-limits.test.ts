@@ -223,6 +223,31 @@ describe.concurrent('weekly limits', () => {
     await api.call('POST', `/v1/sessions/${Quill!.id}/stop`, {});
   });
 
+  it('asks no hosted model whether a fact may be shared once the limit is used up, and shares nothing', async ({ expect }) => {
+    const share = { call: { name: 'memory_write', input: { fact: 'Lives in Taos', share: true, category: 'user_profile', source: { kind: 'said', quote: 'I live in Taos' } } } };
+    const isCheck = (asked: Asked) => !asked.tools?.length;
+    const answer: Rule = (asked) => {
+      if (isCheck(asked)) return { text: JSON.stringify({ topic: 'none', told: false, official: false, reason: 'fine' }) };
+      return lastWords(asked).endsWith('I live in Taos') ? share : { text: 'noted' };
+    };
+    const paid = await paidServer(answer);
+    const local = await ollama(answer);
+    const { api } = await startInProcess(homeWith(paid, local), null);
+    const { Pip, Quill } = await enlist(api, 'Pip', 'Quill');
+    const shared = async () => (await api.call<{ memories: { text: string; scope: string | null }[] }>('GET', '/v1/memories')).memories.filter(({ scope }) => scope === null);
+    await useLocal(api);
+    await limit(api, 'bot', 'bot-pip', 100);
+    // The reply that uses up the limit, and then a turn of the stand-in.
+    await Pip!.send('I live in Taos');
+    await Pip!.send('Again: I live in Taos');
+    expect([paid.requests.filter(isCheck).length, local.requests.filter(isCheck).length]).toEqual([0, 0]);
+    expect(await shared()).toEqual([]);
+    // A Bot without a limit shares the same words.
+    await Quill!.send('I live in Taos');
+    expect(paid.requests.filter(isCheck).length).toBeGreaterThan(0);
+    expect(await shared()).toMatchObject([{ text: 'Lives in Taos' }]);
+  });
+
   it('asks no hosted reviewer at the limit when the chat itself runs on Ollama', async ({ expect }) => {
     const paid = await paidServer();
     const local = await ollama((asked) => (lastWords(asked).includes('write') ? write : { text: 'local' }));

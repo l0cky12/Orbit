@@ -6,6 +6,7 @@ import type { Memory } from '../../api/schema';
 import { relativeTime } from '../../lib/when';
 import { CATEGORY_NAMES, categoriesIn, categoryOf, editNotice, shownMemories, type Category, type Edited } from '../../memory/edit';
 import { CategoryPicker, MemoryEditor } from '../../memory/MemoryEditor';
+import { readersOf, sourceOf } from '../../memory/source';
 import { useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
 import { Button, IconButton } from '../../ui/Button';
@@ -68,6 +69,9 @@ export default function MemoryTab() {
   const client = useClient();
   const resource = useResource(client.memories);
   const { data, error, reload } = resource;
+  const router = useRouter();
+  const { data: sources = [], reload: reloadSources } = useResource(client.memorySources);
+  const { data: bots = [] } = useResource(client.agents);
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<Category | null>(null);
   const [editing, setEditing] = useState<Memory | null>(null);
@@ -83,7 +87,7 @@ export default function MemoryTab() {
       haptics.bad();
       Alert.alert('Could not forget it', problemText(failure));
     }
-    await reload();
+    await Promise.all([reload(), reloadSources()]);
   };
   const confirmRemove = ({ id, text }: Memory) =>
     Alert.alert('Forget this?', text, [
@@ -97,6 +101,7 @@ export default function MemoryTab() {
     const notice = editNotice(edited, data ?? []);
     if (notice) Alert.alert(notice.title, notice.text);
     void reload();
+    void reloadSources();
   };
 
   if (isUnsupported(error)) {
@@ -108,7 +113,7 @@ export default function MemoryTab() {
   }
   return (
     <Screen title="Memory" resource={resource}>
-      <AddMemory onAdded={() => void reload()} />
+      <AddMemory onAdded={() => { void reload(); void reloadSources(); }} />
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : null}
       {data && (data.length > 4 || query !== '') && <Field label="Search" value={query} onChangeText={setQuery} autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search" />}
       {data?.length === 0 && <Notice icon="star" title="Nothing saved yet" text="Skydocked uses these facts in every new chat." />}
@@ -116,6 +121,9 @@ export default function MemoryTab() {
       {data && data.length > 0 && shown?.length === 0 && <Label color="textSoft">No memory matches.</Label>}
       {shown?.map((memory) => {
         const kind = categoryOf(memory);
+        const readers = readersOf(memory, bots ?? []);
+        const source = sourceOf(memory.id, sources ?? [], bots ?? []);
+        const { open } = source ?? {};
         return (
           <Card key={memory.id} style={styles.memory}>
             <View style={styles.words}>
@@ -126,6 +134,10 @@ export default function MemoryTab() {
                   {`Saved ${relativeTime(Date.parse(memory.createdAt))}`}
                 </Label>
               </View>
+              {readers !== '' && <Label variant="small" color="textSoft">{readers}</Label>}
+              {source && (open
+                ? <Label variant="small" color="accent" accessibilityRole="link" onPress={() => router.push({ pathname: open.pathname, params: { id: open.id } })}>{source.text}</Label>
+                : <Label variant="small" color="textFaint">{source.text}</Label>)}
             </View>
             <IconButton icon="pencil" label="Edit this" onPress={() => setEditing(memory)} />
             <IconButton icon="trash" label="Forget this" onPress={() => confirmRemove(memory)} />

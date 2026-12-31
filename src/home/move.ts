@@ -5,7 +5,7 @@ import type { ChatFollowUps } from '../chat-follow-ups.js';
 import type { Db } from '../db.js';
 import { addRoutes, HttpError, ok } from '../http.js';
 import { Account, DeviceToken, homeOrigin } from './account.js';
-import { hasRoomReplies, localLinks, pack, type Storage } from './snapshot.js';
+import { hasRoomReplies, hasTracedFacts, localLinks, pack, type Storage } from './snapshot.js';
 
 const MOVE = '/v1/home/move';
 const FOLLOW_UPS = MOVE + '/follow-ups';
@@ -15,7 +15,7 @@ const ReviewedMessage = z.strictObject({
 });
 const Identity = z.object({ account: Account });
 const Receipt = z.object({ operationId: z.uuid(), state: z.enum(['installed', 'cancelled']) });
-const ImportCapabilities = z.object({ changeAlerts: z.boolean().optional(), restrictedRoutines: z.boolean().optional(), roomReplies: z.boolean().optional(), roomModes: z.boolean().optional() });
+const ImportCapabilities = z.object({ changeAlerts: z.boolean().optional(), restrictedRoutines: z.boolean().optional(), roomReplies: z.boolean().optional(), roomModes: z.boolean().optional(), memorySources: z.boolean().optional() });
 const credentials = { server: z.string().max(2048), token: DeviceToken, accountId: z.uuid() };
 type Departure = { operationId: string; accountId: string; server: string; payload: string | null };
 type Background = { settle(): Promise<void>; pause(): void; resume(): void };
@@ -135,7 +135,7 @@ export class Moves {
         let supported: z.infer<typeof ImportCapabilities> = {};
         const hasRestrictedReads = !!db.prepare('SELECT 1 FROM routine_read_bindings LIMIT 1').get();
         const roomReplies = hasRoomReplies(db);
-        if (roomReplies || hasRestrictedReads || db.prepare('SELECT 1 FROM routine_alerts LIMIT 1').get()) {
+        if (roomReplies || hasRestrictedReads || db.prepare('SELECT 1 FROM memories LIMIT 1').get() || db.prepare('SELECT 1 FROM routine_alerts LIMIT 1').get()) {
           const capabilities = await contact('import-capabilities', 15_000).catch((error: unknown) => {
             if (error instanceof HttpError && error.status === 404) return null;
             throw error;
@@ -147,6 +147,9 @@ export class Moves {
           if ((roomReplies && !supported.roomReplies) || (!supported.roomModes && db.prepare('SELECT 1 FROM room_speakers WHERE agent_id IS NULL LIMIT 1').get())) {
             throw new HttpError(409, 'Update Skydocked Home before moving your rooms. Your work is still on this device.');
           }
+        }
+        if (!supported.memorySources && hasTracedFacts(db)) {
+          throw new HttpError(409, 'Update Skydocked Home before moving your memory. Your work is still on this device.');
         }
         payload = db.transaction(() => {
           const text = prepare(transfer, supported);

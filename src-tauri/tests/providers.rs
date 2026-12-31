@@ -276,17 +276,43 @@ async fn searches_adds_and_deletes_memories() {
     assert_eq!((found.len(), found[0].id, found[0].category), (1, 7, Category::Workstream));
     assert_eq!(serde_json::to_value(&found[0]).unwrap(), saved);
     let new = NewMemory { text: "ships in May".into(), category: Category::Workstream, subject: None };
-    assert_eq!(daemon.client.add_memory(&new).await.unwrap(), found[0]);
+    assert_eq!(daemon.client.add_memory(&new, false).await.unwrap(), found[0]);
     daemon.client.delete_memory(7).await.unwrap();
     daemon.client.delete_memory(8).await.unwrap();
     assert_eq!(daemon.asked()[1], ("POST /v1/memories".into(), json!({ "text": "ships in May", "category": "workstream" })));
 }
 
 #[tokio::test]
+async fn passes_on_where_a_memory_comes_from() {
+    let saved = json!({ "id": 7, "text": "works until 3", "category": "user_profile", "subject": null, "scope": null, "createdAt": "2025-12-31", "updatedAt": "2026-01-01",
+        "kind": "said", "saidAt": "2026-01-01", "endsOn": "2026-01-05", "disagreesWith": 3 });
+    let trace = json!({ "sources": [{ "memoryId": 7, "savedBy": "pip" }], "history": [] });
+    let (listed, traced) = (saved.clone(), trace.clone());
+    let daemon = Daemon::answering(move |line| match line {
+        "GET /v1/memories?query=" => (200, json!({ "memories": [listed.clone()] })),
+        "GET /v1/memories/sources" => (200, traced.clone()),
+        "POST /v1/memories?import=1" => (201, listed.clone()),
+        "POST /v1/memories/7/private" => (200, listed.clone()),
+        _ => (404, json!({ "error": "there is no such memory" })),
+    })
+    .await;
+
+    assert_eq!(serde_json::to_value(&daemon.client.memories("").await.unwrap()[0]).unwrap(), saved);
+    assert_eq!(daemon.client.trace_memories().await.unwrap(), trace);
+    daemon.client.add_memory(&NewMemory { text: "x".into(), category: Category::World, subject: None }, true).await.unwrap();
+    daemon.client.make_memory_private(7).await.unwrap();
+    assert!(matches!(daemon.client.make_memory_private(8).await, Err(ApiError::Missing(_))));
+    assert!(matches!(daemon.client.undo_share("nobody", "call").await, Err(ApiError::Missing(_))));
+
+    let older = Daemon::answering(|_| (404, json!({ "error": "there is no such endpoint" }))).await;
+    assert!(older.client.trace_memories().await.unwrap().is_null());
+}
+
+#[tokio::test]
 async fn tells_why_a_memory_was_refused() {
     let daemon = Daemon::answering(|_| (400, json!({ "error": "this looks like it contains a password" }))).await;
     let new = NewMemory { text: "x".into(), category: Category::World, subject: None };
-    let error = daemon.client.add_memory(&new).await.unwrap_err();
+    let error = daemon.client.add_memory(&new, false).await.unwrap_err();
     assert!(matches!(error, ApiError::Refused(why) if why.contains("a password")));
 }
 

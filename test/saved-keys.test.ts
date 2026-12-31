@@ -82,6 +82,7 @@ describe('a locked keyring', () => {
     const home = makeHome();
     const first = await startInProcess(home);
     await save(first.api, FIRST);
+    const fact = await first.api.call<{ id: number }>('POST', '/v1/memories', { text: 'Likes tea' });
     await first.daemon.stop();
     const locked = noKeychain();
     const provider = new FakeProvider();
@@ -96,6 +97,7 @@ describe('a locked keyring', () => {
       ['/v1/voice/cleanup', { transcript: FIRST }],
     ];
     for (const [path, body] of texts) await expect(api.call('POST', path, body), path).rejects.toThrow('503: The saved API keys are locked');
+    await expect(api.call('PATCH', `/v1/memories/${fact.id}`, { text: FIRST })).rejects.toThrow('503: The saved API keys are locked');
     expect(provider.requests).toEqual([]);
     locked.mockRestore();
     expect(await keyOf(api, 'openai')).toMatchObject({ configured: true });

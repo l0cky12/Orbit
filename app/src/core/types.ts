@@ -217,6 +217,16 @@ export interface ToolItem extends ItemBase<"tool"> {
   readonly at?: number;
   readonly pageCall?: PageCall;
   readonly teammateMessage?: TeammateMessage;
+  /** This call can share a fact with every Bot. */
+  readonly savesFact?: boolean;
+  readonly shared?: SharedFact;
+}
+
+/** A fact that a Bot shared with all the others. `callId` is what Undo takes back. */
+export interface SharedFact {
+  readonly callId: string;
+  readonly text: string;
+  readonly replaced?: string;
 }
 
 export interface ApprovalItem extends ItemBase<"approval"> {
@@ -235,6 +245,7 @@ export interface ApprovalItem extends ItemBase<"approval"> {
   readonly at?: number;
   readonly pageCall?: PageCall;
   readonly teammateMessage?: TeammateMessage;
+  readonly savesFact?: boolean;
   /** The request on a voice call that asked. It becomes a request of the chat when the call is over. */
   readonly callTurn?: string;
 }

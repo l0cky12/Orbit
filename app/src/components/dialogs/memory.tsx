@@ -2,14 +2,17 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DUPLICATE_RULE, duplicateGroups } from "../../core/memories/duplicates";
 import { doneIn, factCount, troubleIn, type Outcome } from "../../core/memories/store";
 import { countEntries, exportMemories, readMemoryFile, type ImportEntry } from "../../core/memories/transfer";
-import { CATEGORY_NAMES, MEMORY_CATEGORIES, type Memory as SavedMemory, type MemoryCategory } from "../../core/memories/types";
+import { dateText, endOf, limitsOf, ownerOf, SHARING_RULES, sourceText } from "../../core/memories/trace";
+import { CATEGORY_NAMES, MEMORY_CATEGORIES, type Memory as SavedMemory, type MemoryCategory, type MemorySource, type OldMemory } from "../../core/memories/types";
 import { troubleOf } from "../../native/bridge";
 import { saveTransfer } from "./export-parts";
 import { memories, useMemories } from "../../ui/memories";
 import { useWorld } from "../../ui/session";
-import { toast } from "../../ui/overlay-state";
+import { closeDialog, toast } from "../../ui/overlay-state";
 import { Icon } from "../Icon";
+import { openRoom } from "../multi-agent/state";
 import { ask, Field, textIn } from "./form";
+import { openMessage } from "./open-message";
 import { PickButton, PickRow, Row, Section, type Choice } from "./setting-rows";
 
 const CATEGORY_CHOICES: readonly Choice<MemoryCategory>[] = MEMORY_CATEGORIES.map((value) => ({ value, label: CATEGORY_NAMES[value] }));
@@ -71,16 +74,14 @@ const askDelete = ({ id, text }: SavedMemory) =>
 const askDeleteMany = (count: number, text: string, onSubmit: () => void) =>
   ask({ title: `Delete ${factCount(count)}?`, text, confirm: `Delete ${factCount(count)}`, danger: true, onSubmit });
 
-const dayOf = (at: string) => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-
-const noteOf = ({ category, subject, updatedAt }: SavedMemory, scope: string) =>
-  [scope, subject, CATEGORY_NAMES[category], dayOf(updatedAt)].filter(Boolean).join(" · ");
+const noteOf = (memory: SavedMemory, scope: string) =>
+  [scope, memory.subject, CATEGORY_NAMES[memory.category], dateText(memory.updatedAt), ...limitsOf(memory)].filter(Boolean).join(" · ");
 
 type ScopeName = (memory: SavedMemory) => string;
 
 function useScopeName(): ScopeName {
   const bots = useWorld((world) => world.bots);
-  return ({ scope }) => (scope === null ? "Every Bot" : `Only ${bots.find(({ id }) => id === scope)?.name ?? "a deleted Bot"}`);
+  return ({ scope }) => (scope === null ? "All your Bots" : `Only ${bots.find(({ id }) => id === scope)?.name ?? "a deleted Bot"}`);
 }
 
 type Mode =
@@ -101,6 +102,76 @@ function FactText({ memory, scopeOf }: { memory: SavedMemory; scopeOf: ScopeName
     </span>
   );
 }
+
+function openSource({ open }: MemorySource) {
+  if (!open) return;
+  // Settings covers the chat.
+  closeDialog();
+  if (open.kind === "room") openRoom(open.roomId);
+  else openMessage(open.botId, open.itemId);
+}
+
+/** Who saved a fact, when, and the way to where they heard it. */
+function Sources({ sources }: { sources: readonly MemorySource[] }) {
+  const bots = useWorld((world) => world.bots);
+  const nameOf = (id: string) => bots.find((bot) => bot.id === id)?.name ?? null;
+  return sources.map((source, index) => {
+    const { label, note } = sourceText(source, nameOf);
+    const canOpen = source.open?.kind === "room" || (source.open !== undefined && nameOf(source.open.botId) !== null);
+    return canOpen ? (
+      <button type="button" className="memory-source" data-memory-source key={index} title={source.passage} onClick={() => openSource(source)}>{label} · {note}</button>
+    ) : (
+      <small className="memory-source" data-memory-source key={index} title={source.passage}>{label} · {note}</small>
+    );
+  });
+}
+
+function SharingRules() {
+  return (
+    <details className="memory-rules">
+      <summary>What your Bots share with each other</summary>
+      {SHARING_RULES.map(([title, rules]) => (
+        <div key={title}>
+          <h4>{title}</h4>
+          <ul>{rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
+        </div>
+      ))}
+    </details>
+  );
+}
+
+function History({ history, facts, scopeOf }: { history: readonly OldMemory[]; facts: readonly SavedMemory[]; scopeOf: ScopeName }) {
+  if (history.length === 0) return null;
+  return (
+    <details className="memory-history" data-memory-history>
+      <summary>Earlier facts ({history.length}). No Bot uses them now.</summary>
+      <div className="setting-card">
+        {history.map((memory) => (
+          <div className="setting-row" data-old-memory={memory.id} key={memory.id}>
+            <span>
+              <b>{memory.text}</b>
+              <small>{noteOf(memory, scopeOf(memory))}</small>
+              <small>{endOf(memory, [...facts, ...history])}</small>
+            </span>
+            <button className="round" aria-label={`Delete ${memory.text}`} onClick={() => askDelete(memory)}><Icon name="trash" size={16} /></button>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+const askPrivate = ({ id, text }: SavedMemory, owner: string) =>
+  ask({
+    title: `Keep this fact with ${owner} only?`,
+    text: `“${text}” Your other Bots stop using it. If it replaced an earlier fact, that one comes back.`,
+    confirm: "Keep it private",
+    onSubmit: () =>
+      void memories.makePrivate(id).then(
+        () => toast(`Only ${owner} has the fact now`),
+        (error: unknown) => toast(troubleOf(error)),
+      ),
+  });
 
 interface GroupProps {
   group: readonly SavedMemory[];
@@ -170,7 +241,8 @@ function ImportPreview({ name, entries, busy, onImport, onCancel }: PreviewProps
 }
 
 export function Memory() {
-  const { found, query, trouble } = useMemories();
+  const { found, query, trace, trouble } = useMemories();
+  const bots = useWorld((world) => world.bots);
   const scopeOf = useScopeName();
   const [category, setCategory] = useState<MemoryCategory | null>(null);
   const [mode, setMode] = useState<Mode>(LIST);
@@ -183,6 +255,10 @@ export function Memory() {
   const chosen = mode.kind === "select" ? mode.chosen : null;
   const picked = chosen && shown ? shown.filter(({ id }) => chosen.has(id)) : [];
   const allPicked = !!shown?.length && picked.length === shown.length;
+
+  const sourcesOf = (id: number) => trace.sources.filter(({ memoryId }) => memoryId === id);
+  const ownerName = (id: number) => bots.find((bot) => bot.id === ownerOf(sourcesOf(id)))?.name;
+  const disagrees = ({ disagreesWith }: SavedMemory) => found?.find(({ id }) => id === disagreesWith)?.text;
 
   const show = (next: Mode) => {
     setNotice(null);
@@ -245,7 +321,8 @@ export function Memory() {
 
   return (
     <div className="memories">
-      <p>A fact you add here reaches every Bot. A fact a Bot saves in its chat stays with that Bot. A Bot asks you before it saves or deletes one.</p>
+      <p>All your Bots use a fact you add here. Bots also share useful facts with each other, and each fact shows where it came from.</p>
+      <SharingRules />
       <AddFact />
       <section>
         <h3>Saved facts</h3>
@@ -316,7 +393,17 @@ export function Memory() {
                     </label>
                   ) : (
                     <div className="setting-row" data-memory={memory.id} key={memory.id}>
-                      <FactText memory={memory} scopeOf={scopeOf} />
+                      <span>
+                        <b>{memory.text}</b>
+                        <small>{noteOf(memory, scopeOf(memory))}</small>
+                        {disagrees(memory) && <small>Disagrees with “{disagrees(memory)}”. Both stay.</small>}
+                        <Sources sources={sourcesOf(memory.id)} />
+                      </span>
+                      {memory.scope === null && ownerName(memory.id) && (
+                        <button className="round" aria-label={`Keep ${memory.text} with one Bot`} title="Keep with one Bot" onClick={() => askPrivate(memory, ownerName(memory.id) ?? "")}>
+                          <Icon name="shield" size={16} />
+                        </button>
+                      )}
                       <button className="round" aria-label={`Delete ${memory.text}`} onClick={() => askDelete(memory)}>
                         <Icon name="trash" size={16} />
                       </button>
@@ -325,6 +412,7 @@ export function Memory() {
                 )}
               </div>
             )}
+            {!chosen && !isFiltered && <History history={trace.history} facts={found ?? []} scopeOf={scopeOf} />}
           </>
         )}
       </section>

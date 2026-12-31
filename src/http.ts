@@ -40,6 +40,7 @@ import { describeError } from './log-fields.js';
 import { CliProgram } from './mcp/cli-accounts.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
 import { ALL_SCOPES, MemoryRefused, type MemoryStore } from './memory.js';
+import { saveSettled } from './memories/sharing.js';
 import { Observation, propose } from './computer-use.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
 import { AppChange, Permissions } from './permissions.js';
@@ -1033,9 +1034,11 @@ function routes({ tasks, placeOf, home, privateHomeCli, cloud, engine, providers
       'POST',
       '/v1/memories',
       async (request) => {
-        const asked = await request.body(AddMemory);
+        const given = await request.body(AddMemory);
         await request.canStoreText();
-        const saved = memory.save(asked, { sessionId: 'api', callId: randomUUID(), scope: null });
+        // An import can hold a thousand facts, so it saves them as they are.
+        const ask = request.url.searchParams.has('import') ? undefined : engine.asker(request.signal);
+        const saved = await saveSettled(memory, given, { sessionId: 'api', callId: randomUUID(), scope: null, evidence: { kind: 'said' } }, ask);
         return ok(saved.memory, saved.isNew ? 201 : 200);
       },
     ],

@@ -20,6 +20,7 @@ export type Call = {
   input: unknown;
   access: 'safe' | 'needs_approval' | 'rejected';
   review?: import('./permissions.js').Review;
+  sharing?: import('./memories/sharing.js').SharingDecision;
   approvalReason: string;
   form?: AppForm;
   approval: Approval | null;
@@ -115,6 +116,7 @@ export function fold(events: AgentEvent[]): SessionState {
           ...(event.computer && { computer: event.computer }),
           ...(event.revision && { revision: event.revision }),
           ...(event.review && { review: event.review }),
+          ...(event.sharing && { sharing: event.sharing }),
           access: event.access,
           approvalReason: '',
           approval: null,

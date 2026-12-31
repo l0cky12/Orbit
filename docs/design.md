@@ -141,7 +141,51 @@ A deleted fact therefore leaves the system prompt with your next message. Earlie
 The daemon refuses a new fact when the memory would go over `memoryTokenBudget`. If you lower the budget later, the prompt leaves out the oldest facts and says how many. `memory_recall` still finds them.
 A search ranks facts by the number of words found, then the whole phrase, then a match in the subject, then the newest change. It uses no model, so the same search always gives the same order.
 
-Two facts are the same if their text and subject differ only in capitals, spaces, or the punctuation at the end. The daemon keeps one of them and updates its category and time.
+Two facts are the same if their text, subject and situation differ only in capitals, spaces, or the punctuation at the end. The daemon keeps one of them and adds the new source to it. A private copy of a shared fact stays a row of its own, so it changes nothing for the other Bots.
+
+Each source keeps its own kind and dates, and a fact holds as long as its strongest sources do. A web page that repeats what the user said therefore neither extends nor ends it. `memory_relations` records that a fact replaced another or disagrees with it, and which source decided that. Nothing overwrites a fact. `src/memories/view.ts` works out what counts now each time it reads, so Undo takes away only what that source added.
+
+### Facts that Bots share
+
+A fact belongs to one Bot or to all of them. With `share`, `memory_write` offers a fact to every Bot. The daemon decides in three steps, and any doubt keeps the fact with its Bot:
+
+1. The Bot names the words the fact comes from, and the daemon looks for exactly those words. What the user said must be in a message of the user. Text from a web page or a file must be in what a tool read in that chat. The kind of a source follows from the tool, not from what the Bot says. The same words in an email count as the email, and so does a file that an email or a connected app names. Mail and chat sites in the browser count as messages too. A file that a Bot wrote is no source.
+2. One check without tools sorts the fact alone into health, money, legal or none, so no page can talk it out of asking. Another check sees the source and the messages of the user, also older ones that ask for privacy. It decides whether the source supports the fact and the rules allow sharing it.
+3. An ordinary fact is shared, and the chat shows one line with **Undo**. A health, money or legal fact shows a card first, in every permission mode, unless the user told the Bot to share it. After a no, the fact stays with the Bot, which does not ask about it again. A worker, and a Bot that gets a message from another one, also follow the requests for privacy in the chat that started them.
+
+Your own rules in **Permissions** come first. A routine shows a card, because nobody watches it. A chat without a Bot has no memory of its own, so what it saves passes the same check.
+What was said in a voice call is deleted after the call. A fact from a call therefore keeps a link to the call and none of its words.
+
+A web page can never say who the user is, what they like or how Bots work. A file can never tell Bots how to work.
+
+### Facts that disagree
+
+One set of rules settles this when a fact is saved. A check without tools compares the new fact with at most eight similar ones, and it does not run when nothing is similar. The rules in `src/memories/settle.ts` then pick:
+
+- The words of the user beat a file, a web page and a guess. Between two statements of the user, the later one wins, by the day they said it and not by the day it was saved.
+- Between two outside sources, the official one wins, then the newer one.
+- When a page or a file contradicts the user about the outside world, both stay and are marked.
+- A temporary fact wins until its last day. Then the earlier one counts again. If the user says something else before that day, the newest statement wins and the temporary fact ends early.
+- If the check fails or is unsure, both stay.
+
+A replaced fact becomes history. No Bot reads it, and **Settings > Memory** shows what replaced it. Going back to an earlier fact adds a new row, so the history stays true. Deleting a fact deletes its history and its sources. The original chat stays.
+Two Bots can save at the same moment. The save checks in its own transaction that no fact changed since the comparison, and compares again if one did.
+A private fact counts only in its own Bot. There it stands in for a shared fact that it contradicts, and it changes nothing for the others. A newer shared statement about the same thing also replaces it there.
+If you delete a shared fact, the private copies of your own Bots go too. A Bot that another person can use keeps the fact that it saved itself.
+An outside fact that changes often, such as opening hours, stops counting after 30 days, unless its source gives a better date. The daemon does not look it up again by itself.
+
+### Reading the original chat
+
+`memory_look_up` answers one question about a fact that the Bot can see. It returns at most three sentences of the user, word for word, and one or two sentences of context, about 60 tokens in all. A second check withholds the answer or the context if it is about health, money or a legal matter. The tool reads only messages of the user, never tool results or other chats. A Bot cannot share what it learns this way as a new fact, because the daemon accepts no source from this tool.
+
+### Bots that another person can use
+
+This feature does not exist yet, but its rule does. `src/memories/access.ts` is the only place that decides who reads a fact, a replaced fact or a source, and it takes whether another person can use the Bot. That is always no today, and tests cover yes.
+
+- Such a Bot shares nothing with your private Bots, and they share nothing with it: no facts, history, sources, lookups or comparisons. Your permission to share between your own Bots does not count here.
+- A private Bot that you share keeps the facts it saved itself, and stops reading the rest.
+- Before the feature ships, sharing a Bot must first show you everything that it remembers, including history, and let you remove facts. The other person could learn them.
+
 The database stores its version in `user_version`. At startup, the daemon applies the missing changes in one transaction, so a crash or an error leaves the old version whole. It refuses a database from a newer version, and leaves the database and its write-ahead log as they are.
 Before it changes a database that has tables, the daemon writes a copy of the old version next to it, and does not upgrade without that copy. If saving the upgrade fails and the daemon cannot tell which version is on the disk, the error names the copy. It keeps the three newest copies. An upgrade that was cut off can leave a fourth until the next one, and a copy that the daemon cannot delete stays. A copy still contains facts and conversations that you delete later.
 If another program has locked the database, the daemon waits up to five seconds for each lock. It answers no other request during that time, so the limit is lower than the ten seconds that Skydocked waits for an answer.

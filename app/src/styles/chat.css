@@ -54,6 +54,10 @@
 }
 .msg-time, .msg-event, .msg-note { align-self: center; color: var(--text-soft); font-size: var(--small-size); line-height: var(--small-line); letter-spacing: var(--small-track); }
 .msg-note { color: var(--text-faint); }
+.msg-shared { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 2px 8px; max-width: 100%; color: var(--text-soft); text-align: center; }
+.msg-shared span { min-width: 0; overflow-wrap: anywhere; }
+.msg-shared button { padding: 2px 4px; border-radius: 6px; color: var(--accent); }
+.msg-shared button:disabled { opacity: 0.5; }
 .msg-event { display: flex; align-items: center; gap: 5px; }
 .msg-event span { color: var(--text); }
 .msg-event .pill { height: 24px; margin-left: 4px; padding: 0 10px; font-size: var(--small-size); line-height: var(--small-line); }

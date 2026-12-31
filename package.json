@@ -12,6 +12,8 @@
     "agentctl": "dist/cli.js"
   },
   "scripts": {
+    "eval:memory": "npm run build && node scripts/memory-sharing/evaluate.mjs",
+    "check:memory": "node scripts/memory-sharing/check-links.mjs",
     "eval:permissions": "node scripts/auto-review/evaluate.mjs",
     "eval:chat-routing": "npm run build && node scripts/chat-routing/evaluate.mjs",
     "build": "tsc -p tsconfig.build.json && node scripts/package-gmail.mjs && node scripts/package-github.mjs",

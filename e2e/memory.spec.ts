@@ -68,4 +68,29 @@ test.describe("Skydocked memory", () => {
     await expect(savedFacts(page)).toHaveCount(0);
     await expect(settings.getByRole("status").filter({ hasText: "Nothing is saved yet." })).toBeVisible();
   });
+
+  test("opens the message that a fact comes from", async ({ page }) => {
+    await openApp(page);
+    const settings = await openSettingsPage(page, "memory");
+    const typed = settings.locator('[data-memory="1"] [data-memory-source]');
+    await expect(typed).toHaveText(/^Added by you/);
+    expect(await typed.evaluate((element) => element.tagName)).toBe("SMALL");
+    const source = settings.locator('[data-memory="3"] button[data-memory-source]');
+    await expect(source).toHaveText(/^Pip, from your chat/);
+    await source.click();
+    await expect(settings).toHaveCount(0);
+    const message = page.locator(".msg.from-user[data-jumped]");
+    await expect(message).toContainText("Move my focus block if the dentist runs late");
+    await expect(message).toBeInViewport();
+  });
+
+  test("shows the sharing rules and the earlier facts", async ({ page }) => {
+    await openApp(page);
+    const settings = await openSettingsPage(page, "memory");
+    await settings.getByText("What your Bots share with each other").click();
+    await expect(settings.getByRole("heading", { name: "They ask you first about these" })).toBeVisible();
+    await settings.getByText("Earlier facts (1)").click();
+    await expect(settings.locator("[data-old-memory]")).toContainText("Replaced by “The beta opens in September”");
+    await expect(savedFacts(page)).toHaveText(SAMPLE_FACTS);
+  });
 });

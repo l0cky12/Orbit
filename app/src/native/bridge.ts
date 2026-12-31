@@ -15,7 +15,7 @@ import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
 import type { ReminderAction, Reminder, ReadSource, Choices } from "../core/reminders";
 import type { MeetingAction } from "../core/meetings";
-import type { Memory, NewMemory } from "../core/memories/types";
+import type { Memory, NewMemory, Trace } from "../core/memories/types";
 import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
 import type { LocalAi, LocalAiRun } from "../core/local-ai";
 import type { AccountAction, AccountAnswer, ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
@@ -471,7 +471,10 @@ export const shell = {
     invoke<void>("install_update", { channel, version, progress: channelTo(onProgress) }),
 
   listMemories: (query: string) => invoke<Memory[]>("list_memories", { query }),
-  addMemory: (memory: NewMemory) => invoke<Memory>("add_memory", { memory }),
+  addMemory: (memory: NewMemory, isImport = false) => invoke<Memory>("add_memory", { memory, isImport }),
+  traceMemories: () => invoke<Trace | null>("trace_memories"),
+  makeMemoryPrivate: (memoryId: number) => invoke<void>("make_memory_private", { memoryId }),
+  undoShare: (botId: string, callId: string) => invoke<Memory>("undo_share", { botId, callId }),
   deleteMemory: (memoryId: number) => invoke<void>("delete_memory", { memoryId }),
 
   listDictionary: () => invoke<string[]>("list_dictionary"),

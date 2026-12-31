@@ -5,7 +5,7 @@ import { openDatabase, type Db } from '../src/db.js';
 import { EventLog, type EventBody } from '../src/events.js';
 import { MessageSearch, type MessageHit } from '../src/search.js';
 import { Secrets } from '../src/secrets.js';
-import { makeHome, onFileFinished, Session, startInProcess } from './helpers.js';
+import { BEFORE_MEMORY_SOURCES, makeHome, onFileFinished, Session, startInProcess } from './helpers.js';
 
 const databasePath = () => join(makeHome().path, 'agentd.sqlite');
 
@@ -336,6 +336,7 @@ describe('the search migration', () => {
       DROP TRIGGER index_new_message; DROP TRIGGER forget_deleted_message; DROP TABLE message_index; DROP VIEW messages;
       DROP TABLE skill_decisions; DROP TABLE dictionary_words; DROP TABLE trigger_events; DROP TABLE trigger_seen; DROP TABLE trigger_polls;
       DROP TRIGGER call_created; ALTER TABLE chat_tasks DROP COLUMN call;
+      ${BEFORE_MEMORY_SOURCES}
       PRAGMA user_version = 2;
     `);
     new EventLog(old, new Secrets({})).append('a', [created('Old'), asked('an old tide'), answered('an old answer')]);

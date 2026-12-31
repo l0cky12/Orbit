@@ -34,6 +34,7 @@ const databaseText = (home: Home) =>
     .map((name) => readFileSync(join(home.path, name), 'latin1'))
     .join('\n');
 
+const COMPARES_FACTS = 'You compare one new fact with saved facts';
 type Reply = { text: string } | { failure: string } | { tool: string; input: unknown };
 
 async function startStubAnthropic(replies: Reply[]) {
@@ -42,7 +43,7 @@ async function startStubAnthropic(replies: Reply[]) {
     let body = '';
     for await (const chunk of request) body += String(chunk);
     bodies.push(body);
-    const reply = body.includes('Review one Skydocked action.') ? { text: 'unclear' } : replies.shift() ?? { text: 'done' };
+    const reply = body.includes('Review one Skydocked action.') || body.includes(COMPARES_FACTS) ? { text: 'unclear' } : replies.shift() ?? { text: 'done' };
     if ('failure' in reply) {
       response.writeHead(400, { 'content-type': 'application/json' });
       return void response.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: reply.failure } }));
@@ -84,7 +85,7 @@ describe.concurrent('secret redaction', () => {
     const home = makeHome({ provider: { kind: 'anthropic', baseURL: stub.url } }, { DEMO: SECRET });
     const daemon = await spawnDaemon(home, { env: { ANTHROPIC_API_KEY: API_KEY, ANTHROPIC_AUTH_TOKEN: '' } });
     const session = await Session.create(daemon.api);
-    await session.post(`my key is ${SECRET}, use it. The other one is ${API_KEY}.`);
+    await daemon.api.call('POST', `/v1/sessions/${session.id}/messages`, { text: `my key is ${SECRET}, use it. The other one is ${API_KEY}.`, persona: { id: 'pip', instructions: '' } });
     expect(await session.approveAll()).toMatchObject({ status: 'idle', lastTurn: { status: 'completed' } });
 
     expect(home.read('received.txt')).toBe(SECRET);
@@ -101,7 +102,10 @@ describe.concurrent('secret redaction', () => {
       api: JSON.stringify([await session.view(), await session.events(), cron, await daemon.api.call('GET', '/v1/memories'), await daemon.api.call('GET', '/v1/sessions')]),
       log: daemon.log.join('\n'),
     };
-    expect(stub.bodies.filter(body => !body.includes('Review one Skydocked action.'))).toHaveLength(7);
+    const comparesFacts = (body: string) => body.includes(COMPARES_FACTS);
+    expect(stub.bodies.filter(body => !body.includes('Review one Skydocked action.') && !comparesFacts(body))).toHaveLength(7);
+    // The second fact is like the first one. The search for secrets below covers this request too.
+    expect(stub.bodies.filter(comparesFacts)).toHaveLength(1);
     expect(stub.bodies.some(body => body.includes('Review one Skydocked action.'))).toBe(true);
     expect(seen.wire).toContain('{{secret:DEMO}}');
     expect(seen.database).toContain('[redacted:DEMO]');

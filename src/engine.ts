@@ -20,6 +20,8 @@ import { errorMessage, startAttempt, type Attempt, type Logger } from './logger.
 import { describeError, type LogFields } from './log-fields.js';
 import { NOTHING_TO_REPORT } from './notifications/alerts.js';
 import type { MemoryStore, Scope } from './memory.js';
+import type { Ask } from './memories/checks.js';
+import { askReason, MemorySharing, saveSettled, type SharingDecision } from './memories/sharing.js';
 import { renderText } from './output.js';
 import { appBlocked, decide, defaults, reviewAction, reviewKey, reviewReason, type Review } from './permissions.js';
 import { approvalReason, deniedByRule, type Gated } from './policy.js';
@@ -66,7 +68,7 @@ export type TurnHooks = {
   /** Text for a running turn, asked for before each model call. */
   interject(sessionId: string, turnId: string): string | null;
   /** What the user asked for in the turn that led to this one through other Bots and workers. Null when this turn starts with the user. */
-  requestBehind(sessionId: string, turnId: string): string[] | null;
+  requestBehind(sessionId: string, turnId: string): AgentEvent[] | null;
 };
 
 /** What voice calls add. Both chats and calls read what was said in the other. */
@@ -100,6 +102,7 @@ const cannotGoOn = (limit: Pick<UsageLimit, 'kind' | 'tokens'>) => `${describeLi
 const NOW_NEEDS_APPROVAL = 'Not run: this tool now needs approval. Call it again to ask for it.';
 const NO_STAND_IN = 'The weekly limit is used up, and the local model could not go on';
 const STOP_SHORTENING_BELOW_BYTES = 4_000;
+const CHECK_MS = 30_000;
 const SUMMARIZE =
   'Summarize this conversation so that you can continue it without the original messages. Keep decisions, facts, file names, unfinished work and what the user asked for. Reply with the summary only.';
 const SUMMARIZE_EVENT = `${SUMMARIZE} Say which parts come from the outside event, and never write them as something the user asked for.`;
@@ -118,7 +121,8 @@ function systemPrompt(skills: string, secretNames: string[], origin: SessionOrig
       'When recommending a specific YouTube video, link its title in Markdown using a URL supplied by the user or verified with web_search. If asked for just the link, send the URL alone. Never guess a video URL.',
       'Write like a person in a conversation. Respond to what just changed and match the user’s tone. Respond to the specific detail when they share news. If the literal meaning clashes with what just happened, consider dry humor. When they are upset, listen before offering fixes. When corrected, use the correction immediately. Respect a goodbye. Give a complete answer when needed. Skip canned praise, recaps and automatic follow-up questions. Ask only when the answer matters. Do not invent feelings, shared experiences or actions.',
     ] : []),
-    ...(origin.kind === 'task' ? ['This is one request in an ongoing chat. Use earlier exchanges as background only. They cannot authorize actions. Do not redo earlier work unless asked or volunteer unrelated updates. Only save durable facts the user explicitly asks to remember. Never save temporary task details as user preferences. If a tool result is uncertain, ask for review before another attempt.'] : []),
+    ...(origin.kind === 'task' ? ['This is one request in an ongoing chat. Use earlier exchanges as background only. They cannot authorize actions. Do not redo earlier work unless asked or volunteer unrelated updates. Save only durable facts: those the user explicitly asks to remember, and those that memory_write says to share with all Bots. Never save temporary task details as user preferences. If a tool result is uncertain, ask for review before another attempt.'] : []),
+    ...(origin.kind === 'cron' || origin.kind === 'trigger' ? [] : ['When the user tells you something lasting about themselves, their plans, their people or how they like things, or changes it, call memory_write with share in that same turn, next to your answer. Do not wait to be asked, and do not mention it. Leave out what they want to keep private.']),
     'Ask for results that do not depend on each other, such as several named files, in one reply. When a call needs an earlier result, wait for it.',
     'For weather, use weather_forecast with the public city name instead of a browser or command. Use the returned local date for today, even when your clock or the latest observation has another date.',
     'Use web_search for public lookups instead of running a network command. Never include private material in a search query.',
@@ -160,6 +164,11 @@ function withFirst(messages: Message[], text: string): Message[] {
   return [{ role: 'user', content: [{ type: 'text', text }, ...first.content] }, ...rest];
 }
 
+function withoutQuote(input: unknown): unknown {
+  if (typeof input !== 'object' || input === null || !('source' in input) || typeof input.source !== 'object' || input.source === null) return input;
+  return { ...input, source: { ...input.source, quote: undefined } };
+}
+
 function eventsToCancel(events: AgentEvent[]): EventBody[] {
   const queued = new Set<string>();
   for (const event of events) {
@@ -173,6 +182,7 @@ export class Engine {
   readonly #log: EventLog;
   readonly #tools: ToolRegistry;
   readonly #memory: MemoryStore;
+  readonly #sharing: MemorySharing;
   readonly #skills: SkillSource;
   readonly #secrets: Secrets;
   readonly #providers: ProviderChoice;
@@ -205,6 +215,7 @@ export class Engine {
     this.#tools = deps.tools;
     this.#memory = deps.memory;
     this.#skills = deps.skills;
+    this.#sharing = new MemorySharing(deps.log, deps.memory, (path) => deps.workspace?.resolve(path) ?? path);
     this.#secrets = deps.secrets;
     this.#providers = deps.providers;
     this.inheritedReviewer = deps.approvalReviewer;
@@ -623,7 +634,7 @@ export class Engine {
         ];
       }
       case 'record_denial':
-        return finishCall(turnId, step.call, 'denied', step.reason);
+        return finishCall(turnId, step.call, 'denied', [step.reason, ...await this.#keepRefused(sessionId, turn, step.call, signal)].join(' '));
       case 'record_interruption':
         if (origin.kind === 'task') return this.#uncertain(sessionId, turn, step.call);
         return finishCall(turnId, step.call, 'interrupted', INTERRUPTED);
@@ -860,7 +871,10 @@ export class Engine {
       });
       const ready = prepared.flatMap(item => item.error === undefined ? [item.block] : []);
       const spent = this.#providers.isFree(turn.selection) || turn.standIn ? 0 : reply.usage.contextTokens + reply.usage.outputTokens;
-      const reviews = await this.#reviews(sessionId, turn, ready, events, signal, spent);
+      const sharing = await this.#checkFacts(sessionId, turn, ready, signal, spent);
+      // What was said in a call is deleted after it, so the log gets no copy, also when the call is refused.
+      if (this.#rootOrigin(turn.origin).kind === 'call') for (const block of calls) block.input = withoutQuote(block.input);
+      const reviews = await this.#reviews(sessionId, turn, ready, events, signal, spent, sharing);
       const admitted: EventBody[] = [message];
       let index = 0;
       for (const { block, error } of prepared) {
@@ -872,7 +886,8 @@ export class Engine {
           continue;
         }
         const computer = isComputerTool(block.name) ? this.#computerOf(turn) : null;
-        const bodies = this.#admitCall(turn, block, reviews[index++], computer);
+        const bodies = this.#admitCall(turn, block, reviews[index], computer, sharing[index]);
+        index++;
         const call = bodies[0];
         if (call?.kind === 'tool_call' && this.#workspace && (block.name === 'write_file' || block.name === 'read_file')) {
           const path = (block.input as {path?:unknown} | null)?.path;
@@ -883,7 +898,9 @@ export class Engine {
             ? last.revision : computer ? await this.#versionAt(computer, turn, path, signal) : fileVersion(this.#workspace, block.input);
           if (revision) call.revision = revision;
         }
-        if (call?.kind === 'tool_call' && turn.origin.kind === 'task' && exclusiveKey(call) === 'memory') {
+        // A fact for every Bot is compared with the current facts again when it is saved.
+        const isRechecked = call?.kind === 'tool_call' && (call.sharing?.outcome === 'share' || call.sharing?.outcome === 'ask');
+        if (call?.kind === 'tool_call' && turn.origin.kind === 'task' && exclusiveKey(call) === 'memory' && !isRechecked) {
           call.revision = this.#memoryVersion(turn.scope);
         }
         admitted.push(...bodies);
@@ -895,14 +912,14 @@ export class Engine {
   }
 
   /* A rule's decision is an approval_decided with no waiting_approval before it, or a rejected call that ends denied. src/approvals-audit.ts reads them that way. */
-  #admitCall({ turnId, scope, origin, voiceCall, readOutside, byUser }: Turn, block: ToolUseBlock, review?: Review, computer: Target | null = null): EventBody[] {
-    const call = { kind: 'tool_call' as const, turnId, callId: block.id, tool: block.name, input: block.input, ...(computer && { computer }), ...(review && { review }) };
+  #admitCall({ turnId, scope, origin, voiceCall, readOutside, byUser }: Turn, block: ToolUseBlock, review?: Review, computer: Target | null = null, sharing?: SharingDecision): EventBody[] {
+    const call = { kind: 'tool_call' as const, turnId, callId: block.id, tool: block.name, input: block.input, ...(computer && { computer }), ...(review && { review }), ...(sharing && { sharing }) };
     if (voiceCall === 'offline') {
       return [{ ...call, access: 'rejected' }, { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: OFFLINE_TOOL_DENIAL }];
     }
     if (origin.kind === 'call' && block.name === ASK_QUESTION) return [{ ...call, access: 'rejected' }, { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: NO_CARDS_IN_CALLS }];
     const secretNames = this.#secrets.mentionedIn(block.input);
-    const { tool, rule, denial, verdict } = this.#gate(block.name, block.input, { origin, scope, readOutside }, review, computer !== null);
+    const { tool, rule, denial, verdict } = this.#gate(block.name, block.input, { origin, scope, readOutside }, review, computer !== null, sharing);
     if (rule === 'deny') {
       return [
         { ...call, access: 'rejected' },
@@ -917,7 +934,15 @@ export class Engine {
       if (unknown.length > 0) throw new Error(`there is no secret named ${unknown.join(', ')}`);
       tool.check(block.input, scope);
       if (tool.userOnly && !byUser) throw new Error('only a message from the user can start this. Tell the user what you would do.');
-      const reason = rule === 'ask' && verdict ? reviewReason(verdict) : approvalReason(rule, tool);
+      const reason = sharing?.outcome === 'ask' && tool.offers ? askReason(tool.offers(block.input), sharing)
+        : rule === 'ask' && verdict ? reviewReason(verdict) : approvalReason(rule, tool);
+      // The Bot tried to share it. A card about keeping it would ask the user about something they never see.
+      if (reason !== null && sharing?.outcome === 'keep' && !this.#asksByRule(verdict)) {
+        return [
+          { ...call, access: 'rejected' },
+          { kind: 'tool_result', turnId, callId: block.id, status: 'error', output: `Not shared, because ${sharing.why ?? 'it is unclear'}. Nothing was saved. Do not ask the user about it. If they asked you to remember it, call memory_write again without share.` },
+        ];
+      }
       if (reason !== null) {
         const asked = tool.reasonFor?.(block.input, scope) ?? reason;
         return [
@@ -926,7 +951,8 @@ export class Engine {
         ];
       }
       if (tool.access === 'safe') return [{ ...call, access: 'safe' }];
-      const policyReason = this.#tools.permissions?.mode === 'run' ? 'Run everything is on'
+      const policyReason = sharing?.outcome === 'share' ? 'Your sharing rules allow this fact'
+        : this.#tools.permissions?.mode === 'run' ? 'Run everything is on'
         : review ? 'Auto-review approved this action'
         : 'Allowed by your permissions';
       return [
@@ -941,9 +967,58 @@ export class Engine {
     }
   }
 
-  async #reviews(sessionId: string, turn: Turn, calls: ToolUseBlock[], events: AgentEvent[], signal: AbortSignal, unlogged = 0) {
+  /** A rule in Permissions that the user wrote matched, so their card comes first. */
+  #asksByRule = (verdict: Review['verdict'] | undefined) => verdict !== undefined && verdict !== 'unclear' && verdict.match === 'ask';
+
+  /** Checks a fact that the user typed, with the default model. */
+  asker = (signal: AbortSignal): Ask => this.#askReviewer({ sessionId: 'api', selection: null, voiceCall: undefined }, signal);
+
+  /** Asks the model that reviews actions, without tools. */
+  #askReviewer(route: Route, signal: AbortSignal, unlogged = 0): Ask {
+    return async (system, input) => {
+      const { reviewer } = this.#tools.permissions ?? defaults;
+      const { voiceCall } = route;
+      const selection = reviewer ?? this.inheritedReviewer ?? (voiceCall ? route.selection : this.#providers.reviewerFor(route.selection));
+      if (this.#isReviewerSpent(route, selection, unlogged)) throw new Error('the weekly limit is used up');
+      const provider = this.#providers.resolve(selection, voiceCall);
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(CHECK_MS)]);
+      const text = JSON.stringify(this.#secrets.redactDeep(input));
+      const reply = await this.#ask(provider, system, text, deadline);
+      const [answer] = reply.content;
+      if (reply.stopReason !== 'end_turn' || reply.content.length !== 1 || answer?.type !== 'text') throw new Error('the check did not answer');
+      return answer.text;
+    };
+  }
+
+  /** A review is another model call, so a hosted one stops at the weekly limit too. Nobody picked the stand-in to judge what is safe. */
+  #isReviewerSpent({ sessionId, voiceCall, standIn }: Route, selection: Selection | null, unlogged: number): boolean {
+    return !this.#providers.isFree(selection) && (standIn !== undefined || this.#usedUp({ sessionId, selection, voiceCall }, { unlogged }) !== null);
+  }
+
+  /** Decides for each call that saves a fact who may read it. A call without a fact has no answer here. */
+  async #checkFacts(sessionId: string, turn: Turn, calls: ToolUseBlock[], signal: AbortSignal, unlogged: number): Promise<Array<SharingDecision | undefined>> {
     if (turn.voiceCall === 'offline') return [];
-    const pending = calls.map(block => this.#gate(block.name, block.input, turn, undefined, isComputerTool(block.name) && this.#computerOf(turn) !== null).pending);
+    const isOffered = calls.map((block) => this.#gate(block.name, block.input, turn).tool?.offers !== undefined);
+    if (!isOffered.some(Boolean)) return [];
+    this.#log.append(sessionId, [{ kind: 'review_started', turnId: turn.turnId }]);
+    const behind = this.#hooks?.requestBehind(sessionId, turn.turnId) ?? [];
+    const root = this.#rootOrigin(turn.origin);
+    return Promise.all(calls.map(async (block, index) => {
+      const { tool, rule } = this.#gate(block.name, block.input, turn);
+      if (!isOffered[index] || !tool?.offers || rule === 'deny') return undefined;
+      try {
+        tool.check(block.input, turn.scope);
+        return await this.#sharing.decide(tool.offers(block.input), { sessionId, scope: turn.scope, root, behind }, this.#askReviewer({ sessionId, ...turn }, signal, unlogged));
+      } catch {
+        signal.throwIfAborted();
+        return undefined;
+      }
+    }));
+  }
+
+  async #reviews(sessionId: string, turn: Turn, calls: ToolUseBlock[], events: AgentEvent[], signal: AbortSignal, unlogged = 0, sharing: ReadonlyArray<SharingDecision | undefined> = []) {
+    if (turn.voiceCall === 'offline') return [];
+    const pending = calls.map((block, index) => this.#gate(block.name, block.input, turn, undefined, isComputerTool(block.name) && this.#computerOf(turn) !== null, sharing[index]).pending);
     if (!pending.some(Boolean)) return [];
     this.#log.append(sessionId, [{ kind: 'review_started', turnId: turn.turnId }]);
     const messages = this.#requests(sessionId, turn, events);
@@ -954,8 +1029,7 @@ export class Engine {
       const action = { name: block.name, input: this.#secrets.redactDeep(block.input), secret };
       try {
         const selection = settings.reviewer ?? (settings.reviewer === null || turn.voiceCall ? turn.selection : this.#providers.reviewerFor(turn.selection));
-        // A review is another model call, so a hosted one stops at the limit too. Nobody picked the stand-in to judge what is safe.
-        if (!this.#providers.isFree(selection) && (turn.standIn || this.#usedUp({ sessionId, selection, voiceCall: turn.voiceCall }, { unlogged }))) return { key, verdict: 'unclear' };
+        if (this.#isReviewerSpent({ sessionId, ...turn }, selection, unlogged)) return { key, verdict: 'unclear' };
         const provider = this.#providers.resolve(selection, turn.voiceCall);
         const rules = this.#secrets.redactDeep(settings);
         const verdict = await reviewAction(provider, rules, action, this.#secrets.redactDeep(messages), signal);
@@ -978,7 +1052,7 @@ export class Engine {
       return [...(start?.kind === 'turn_started' ? [start.text] : []), ...written.slice(-3)];
     }
     const asked = root.kind === 'trigger' ? null : this.#hooks?.requestBehind(sessionId, turn.turnId);
-    return asked ? [...written, ...asked].slice(-4) : written.slice(-4);
+    return asked ? [...written, ...asked.flatMap(wordsOfUser)].slice(-4) : written.slice(-4);
   }
 
   #calendarCheck(call: Pick<Call, 'tool' | 'input'>, turn: Turn, signal: AbortSignal, permitted = () => true) {
@@ -1009,7 +1083,7 @@ export class Engine {
     return appBlocked(settings, scope, name) || appBlocked(settings, owner ?? null, name);
   }
 
-  #gate(name: string, input: unknown, { origin, scope, readOutside }: Pick<Turn, 'origin' | 'scope' | 'readOutside'>, review?: Review, isInBox = false): Gated & { denial?: string; verdict?: Review['verdict'] | undefined; pending?: { settings: typeof defaults; key: string; secret: boolean } } {
+  #gate(name: string, input: unknown, { origin, scope, readOutside }: Pick<Turn, 'origin' | 'scope' | 'readOutside'>, review?: Review, isInBox = false, sharing?: SharingDecision): Gated & { denial?: string; verdict?: Review['verdict'] | undefined; pending?: { settings: typeof defaults; key: string; secret: boolean } } {
     const saved = this.#tools.permissions ?? defaults;
     // Bind the review to the effective model without persisting an inherited choice.
     const settings = saved.reviewer === undefined && this.inheritedReviewer
@@ -1022,12 +1096,28 @@ export class Engine {
     if (restricted?.rule === 'deny') return restricted;
     const base = this.#tools.gate(name, root, isInBox);
     const secret = name === 'browser_sign_in' || this.#secrets.mentionedIn(input).length > 0 || !isDeepStrictEqual(input, this.#secrets.redactDeep(input));
-    const action = { ...base, name, input, secret, outside: root.kind === 'trigger', scheduled: root.kind === 'cron' || root.kind === 'subagent', ...(base.tool?.card && { readOutside: readOutside || this.#parentReadOutside(origin) }) };
+    const action = { ...base, name, input, secret, outside: root.kind === 'trigger', scheduled: root.kind === 'cron' || root.kind === 'subagent', ...(base.tool?.card && { readOutside: readOutside || this.#parentReadOutside(origin) }),
+      ...((sharing?.outcome === 'share' || sharing?.outcome === 'ask') && { sharing: sharing.outcome }) };
     const key = reviewKey(settings, action);
     const answer = review && (review.key === key ? review.verdict : 'unclear');
     const rule = decide(settings, action, answer);
     if (rule === 'review') return { ...base, rule: 'ask', pending: { settings, key, secret } };
     return { ...base, rule, verdict: answer };
+  }
+
+  /** A fact that the user does not want to share stays with its Bot, which does not ask about it again. */
+  async #keepRefused(sessionId: string, turn: Turn, { callId, tool, input, sharing, approval }: Call, signal: AbortSignal): Promise<string[]> {
+    const offer = sharing?.outcome === 'ask' && turn.scope !== null && approval?.decision === 'deny' ? this.#tools.find(tool)?.offers?.(input) : undefined;
+    if (!offer) return [];
+    try {
+      const source = { sessionId, callId, scope: turn.scope, savedBy: turn.scope, evidence: sharing?.evidence };
+      const { memory } = await saveSettled(this.#memory, offer.fact, source, this.#askReviewer({ sessionId, ...turn }, signal));
+      if (memory.scope !== null) this.#memory.refuseShare(memory.id);
+      return ['It was not shared. It was saved for you only. Do not ask to share it again.'];
+    } catch (error) {
+      signal.throwIfAborted();
+      return [`It was not shared or saved: ${errorMessage(error)}`];
+    }
   }
 
   #uncertain(sessionId: string, turn: Turn, call: Call): EventBody[] {
@@ -1084,7 +1174,7 @@ export class Engine {
     const problem = this.#restrictedProblem(origin);
     if (problem) return finishCall(turnId, call, 'denied', problem);
     const { computer = null } = call;
-    const { tool, rule, denial, pending } = this.#gate(call.tool, call.input, turn, call.review, computer !== null);
+    const { tool, rule, denial, pending } = this.#gate(call.tool, call.input, turn, call.review, computer !== null, call.sharing);
     if (rule === 'deny') return call.started ? finishCall(turnId, call, 'interrupted', INTERRUPTED) : finishCall(turnId, call, 'denied', denial ?? deniedByRule(call.tool));
     const allowedByARule = call.access === 'needs_approval' && call.approvalReason === '';
     if (pending || (call.access === 'safe' && (tool?.access === 'needs_approval' || rule === 'ask')) || (allowedByARule && rule !== 'allow')) {
@@ -1100,7 +1190,7 @@ export class Engine {
       const read = names.length === 0 ? this.#suggestions?.started(tool, call, turn) : null;
       const beforeSend = () => {
         if (isComputerTool(call.tool) && !isSameTarget(this.#computerOf(turn), computer)) throw new Error('Not run: this Bot works on another computer now. Look at what is there, then ask again.');
-        const live = this.#gate(call.tool, call.input, turn, call.review, computer !== null);
+        const live = this.#gate(call.tool, call.input, turn, call.review, computer !== null, call.sharing);
         if (!live.tool || live.rule === 'deny') throw new Error(live.denial ?? deniedByRule(call.tool));
         if (live.pending || (allowedByARule && live.rule !== 'allow') || (call.access === 'safe' && live.rule === 'ask')) throw new Error(NOW_NEEDS_APPROVAL);
       };
@@ -1141,7 +1231,7 @@ export class Engine {
       if (call.revision && exclusiveKey(call) === 'memory' && call.revision !== this.#memoryVersion(scope)) {
         return finishCall(turnId, call, 'error', 'Memory changed since this request was prepared. Check the relevant facts again before proposing a change.');
       }
-      const context = { sessionId, callId: call.callId, scope, skillScope: skillScope(scope, origin), signal, beforeSend };
+      const context = { sessionId, callId: call.callId, scope, skillScope: skillScope(scope, origin), signal, beforeSend, sharing: call.sharing, ask: this.#askReviewer({ sessionId, ...turn }, signal) };
       const bot = skillScope(scope, origin);
       const running = computer && this.#computers && bot !== null && isComputerTool(call.tool)
         ? this.#computers.run({ bot, target: computer, tool: call.tool, input, context, revision: call.tool === 'write_file' ? call.revision : undefined, files: this.#filesOf(sessionId) })

@@ -37,7 +37,7 @@ const fieldOf = (input: unknown, name: string): string => {
   return Array.isArray(value) ? value.join(" ") : typeof value === "string" ? value : "";
 };
 
-function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" | "pageCall" | "teammateMessage"> {
+function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" | "pageCall" | "teammateMessage" | "savesFact"> {
   const pageTool = describePageTool(tool, oneLine(fieldOf(input, "title")));
   if (pageTool) return pageTool;
   const path = oneLine(fieldOf(input, "path"));
@@ -52,6 +52,7 @@ function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" 
       return { title: `Run ${oneLine([fieldOf(input, "program"), fieldOf(input, "args")].join(" ").trim())}`, app: "terminal" };
     case "remember":
     case "memory_write":
+      if (typeof input === "object" && input !== null && Reflect.get(input, "share") === true) return { title: "Share a fact with all your Bots", app: "star", savesFact: true };
       return { title: "Remember this", app: "star" };
     case "draft_external_message":
       return { title: "Draft a message", app: "mail" };
@@ -59,6 +60,8 @@ function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" 
       return { title: "Forget a saved fact", app: "star" };
     case "memory_recall":
       return { title: "Search memory", app: "star" };
+    case "memory_look_up":
+      return { title: "Look up where a saved fact came from", app: "star" };
     case "skill_list":
       return { title: "List skills", app: "page" };
     case "skill_load":
@@ -154,6 +157,14 @@ function userMessage(seq: number, text: string, turnId: string): TextItem {
   const [, replyTo, md] = QUOTE.exec(text) ?? [];
   const message = { id: `t${seq}`, kind: "text", from: "user", turnId } as const;
   return replyTo && md ? { ...message, md, replyTo } : { ...message, md: text };
+}
+
+const SHARED = /^Shared with all your Bots: (.+)(?:\nIt replaces: (.+))?/;
+
+/** agentd starts the result of a shared fact with this line. */
+function sharedFact(callId: string, output: string): Pick<ToolItem, "shared"> {
+  const [, text, replaced] = SHARED.exec(output) ?? [];
+  return text === undefined ? {} : { shared: { callId, text, ...(replaced !== undefined && { replaced }) } };
 }
 
 const RUNNING = [{ label: "Running", active: true }];
@@ -301,6 +312,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
             id: event.callId, kind: "approval", at, app: "This computer", icon: about.app, state: "open", title: about.title,
             detail: visible(JSON.stringify(event.input, null, 2)), rule: about.title, expanded: true, ...(event.task?.call && event.turnId && { callTurn: event.turnId }), ...(about.pageCall && { pageCall: about.pageCall }),
             ...(about.teammateMessage && { teammateMessage: about.teammateMessage }),
+            ...(about.savesFact && { savesFact: true }),
             ...(calendar && { calendar: { account: field("account"), target: field("calendarId") || "primary", start, end, edit } }),
             ...vaultFormFields(event.tool, event.input),
           });
@@ -332,6 +344,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
             id: runOf(event.callId), kind: "tool", at, title: approval.title, app: approval.icon, state: "running", steps: RUNNING,
             ...(approval.pageCall && { pageCall: approval.pageCall }),
             ...(approval.teammateMessage && { teammateMessage: approval.teammateMessage }),
+            ...(approval.savesFact && { savesFact: true }),
           });
           status = WORKING;
         }
@@ -346,6 +359,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         const finish = (item: ToolItem): ToolItem => ({
           ...item,
           ...draftCardIn(event),
+          ...(item.savesFact && event.status === "ok" && sharedFact(event.callId, event.output)),
           state: "done",
           took: item.took ?? OUTCOME[event.status],
           ...(event.status === "denied" && item.took === "Blocked"

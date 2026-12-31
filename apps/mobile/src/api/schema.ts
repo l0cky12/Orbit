@@ -102,9 +102,20 @@ export const Run = z.object({
 export type Run = z.infer<typeof Run>;
 export const Runs = z.object({ runs: z.array(Run) });
 
-export const Memory = z.object({ id: z.number(), text: z.string(), createdAt: z.string(), category: z.string().optional(), subject: optional(z.string()) });
+export const Memory = z.object({
+  id: z.number(), text: z.string(), createdAt: z.string(), category: z.string().optional(), subject: optional(z.string()),
+  // An older daemon sends none of these.
+  scope: z.string().nullable().optional(), applies: z.string().optional(), kind: z.string().optional(), endsOn: z.string().optional(), disagreesWith: z.number().optional(),
+});
 export type Memory = z.infer<typeof Memory>;
 export const Memories = z.object({ memories: z.array(Memory) });
+export const MemorySource = z.object({
+  memoryId: z.number(), savedBy: z.string().nullable(), createdAt: z.string(), kind: z.string().optional(), saidAt: z.string().optional(), place: z.string().optional(),
+  typed: z.boolean().optional(), from: z.string().optional(),
+  open: z.union([z.object({ kind: z.literal('chat'), botId: z.string(), itemId: z.string() }), z.object({ kind: z.literal('room'), roomId: z.string() })]).optional(),
+});
+export type MemorySource = z.infer<typeof MemorySource>;
+export const MemoryTrace = z.object({ sources: z.array(MemorySource) });
 
 export const SkillSummary = z.object({ slug: z.string(), name: z.string(), description: z.string(), provider: z.string().optional() });
 export type SkillSummary = z.infer<typeof SkillSummary>;

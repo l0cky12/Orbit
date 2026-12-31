@@ -235,9 +235,10 @@ The table describes a user-started chat in Auto-review. Safe tools and allowed a
 | `browser_type` | auto-review | `site`, `element`, `label`, `text`, and `submit` to press Enter afterwards |
 | `browser_sign_in` | auto-review | `site`, and `username`, `password`, or both. Each is a field, as `element` and `label`. |
 | `browser_screenshot` | safe | |
-| `memory_write` | auto-review | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters |
+| `memory_write` | auto-review; with `share`, the [sharing rules](design.md#facts-that-bots-share) | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters, `share`, `source` with a `kind` and an exact `quote`, `applies`, `ends` as YYYY-MM-DD, `changes_often` |
 | `memory_forget` | auto-review | `fact`, the exact text, and its `subject` if it has one |
 | `memory_recall` | safe | `query`, `category`, `subject`, `limit`, all optional |
+| `memory_look_up` | safe | `fact`, the exact text, its `subject` if it has one, and one `question` about the chat it came from |
 | `list_computers` | safe | |
 | `connect_cloud` | always asks, with a form | `cloud`, `fly` or `hetzner` |
 | `create_cloud_computer` | always asks, with the price | `cloud`, `name`, `region`, `size` |
@@ -567,7 +568,11 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/draft-cards/:id/follow-up` | `{action, revision}` for a sent Gmail card. Use `schedule` with `dueAt`, `cancel`, `check`, or `review` and `send` with `draft`. | `{card}` with the updated follow-up state. Use the follow-up’s own revision. |
 | `POST /v1/draft-cards/:id/discard` | `{revision}` | `{card}`. A stale open draft returns 409. Repeating a discard returns the closed card. |
 | `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
-| `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. |
+| `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. The fact replaces an earlier one of yours that it contradicts. With `?import=1` it is not compared with the others. |
+| `PATCH /v1/memories/:id` | `{text, category?, subject?}` | The memory with its new words. It keeps its sources and the Bots that read it. |
+| `GET /v1/memories/sources` | | `sources`, with the place each fact came from, and `history`, the facts that no longer count |
+| `POST /v1/memories/undo-share` | `{sessionId, callId}` | The fact that this call shared, which is private again. Its `scope` is `null` when you or another Bot shared it too, because then it stays shared. The status is 404 if this call shares nothing any more. |
+| `POST /v1/memories/:id/private` | | The shared fact, which now belongs to the Bot that saved it. The status is 404 if no Bot saved it. |
 | `DELETE /v1/memories/:id` | | `{removed}` |
 | `GET /v1/dictionary` | | `{words}` |
 | `POST /v1/dictionary` | `{words}`, up to 500 of 60 characters each | 201 and `{words}`, the whole list. A word that differs only in case, spaces, or punctuation replaces the saved spelling. |
@@ -908,6 +913,7 @@ The daemon checks the limit before each model call and each approval review. A c
 - The local model gets the full prompt. The daemon asks Ollama for a context of 16,384, 32,768 or 65,536 tokens, up to what the model supports, and forbids it to cut the prompt. A chat that adds more than 16,000 tokens to the instructions and tools is summarized first at the start of a turn, and so is one that Ollama refuses as too long.
 - In a chat that used several provider accounts, the local model sees only what the account that it replaces could see.
 - After a limit, no hosted model and no stand-in approves an action. It waits for you, unless the reviewer that you chose in **Permissions** also runs on this computer. Your rules and **Run everything** still apply.
+- After a limit, no hosted model and no stand-in checks a fact either. The Bot can no longer share it, two facts that disagree both stay, and a lookup in an earlier chat finds no answer. The same reviewer exception applies.
 - A new prompt can take minutes on a computer without a graphics card.
 
 Limits do not cover screen questions, computer use, dictation cleanup, meeting notes, Bots on a cloud computer, or Skydocked Home.
