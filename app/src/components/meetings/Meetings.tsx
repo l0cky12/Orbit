@@ -6,7 +6,7 @@ import { isNative, troubleOf } from "../../native/bridge";
 import { registeredBots } from "../../native/roster";
 import { copyText } from "../../ui/actions";
 import { openDialog, toast } from "../../ui/overlay-state";
-import { changingChat, chatChange } from "../../ui/session";
+import { changingChat, chatChange, useStatus } from "../../ui/session";
 import { BrowserSetup } from "../browser-setup/BrowserSetup";
 import { Field, ask } from "../dialogs/form";
 import { Icon } from "../Icon";
@@ -44,20 +44,29 @@ export function useOpenMeetings(bot: Bot) {
   };
 }
 
-export function MeetingButton({ bot }: { bot: Bot }) {
+/** Opens Google Meet from the composer menu, or is undefined while this Bot cannot join a call. */
+export function useMeetingMenu(bot: Bot) {
   const tracker = useContext(Current);
   const open = useOpenMeetings(bot);
-  return useReady(bot.id) && tracker && <HeaderButton tracker={tracker} open={open} />;
+  return useReady(bot.id) && tracker ? open : undefined;
 }
 
-function HeaderButton({ tracker, open }: { tracker: Tracker; open: () => void }) {
-  useEffect(tracker.watch, [tracker]);
+/** Shows in the header only while the Bot is in a call. */
+export function MeetingButton({ bot }: { bot: Bot }) {
+  const tracker = useContext(Current);
+  return useReady(bot.id) && tracker && <HeaderButton bot={bot} tracker={tracker} />;
+}
+
+function HeaderButton({ bot, tracker }: { bot: Bot; tracker: Tracker }) {
+  const open = useOpenMeetings(bot);
+  // Idle Bots are not polled, and a Bot can join a call when asked in chat. So look again when its turn starts or ends.
+  const working = useStatus(bot.id) !== undefined;
+  useEffect(tracker.watch, [tracker, working]);
   const active = useStore(tracker.state, (state) => !!state.data?.active);
-  const label = active ? "View meeting" : "Add meeting";
-  return (
-    <button className="pill meet-open" data-active={active} aria-label={label} title={label} onClick={open}>
+  return active && (
+    <button className="pill meet-open" aria-label="View meeting" title="View meeting" onClick={open}>
       <Icon name="calendar" size={16} />
-      <span>{label}</span>
+      <span>View meeting</span>
     </button>
   );
 }

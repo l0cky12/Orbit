@@ -7,8 +7,9 @@
   gap: 7px;
   padding: 0 12px;
   font-size: var(--label-size);
+  color: var(--bot-green);
+  border-color: currentColor;
 }
-.chat-head .meet-open[data-active="true"] { color: var(--bot-green); border-color: currentColor; }
 @container chat (min-width: 540px) {
   .chat-head:has(.meet-open) { --meet-space: calc(var(--meet-left) + 142px); }
 }

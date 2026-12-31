@@ -18,7 +18,8 @@ test('managed box restarts recover empty settings and preserve existing settings
   for (const saved of [undefined, '', '{"workspace":"/custom"}', '{"unfinished":']) {
     if (saved !== undefined) writeFileSync(config, saved);
     for (let attempt = 0; attempt < 2; attempt++) {
-      const run = spawnSync('bash', [entrypoint], { env, encoding: 'utf8', timeout: 5000 });
+      // The entrypoint calls sync, which can take seconds on a runner that is still writing node_modules to disk.
+      const run = spawnSync('bash', [entrypoint], { env, encoding: 'utf8', timeout: 30_000 });
       assert.equal(run.status, 1, run.stderr);
       assert.match(run.stderr, /a service stopped/);
       const actual = readFileSync(config, 'utf8');

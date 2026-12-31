@@ -79,6 +79,8 @@
 .bot-chat .jump-latest:not([hidden]) ~ .chat-tools { margin-left: 3px; }
 .bot-chat .chat-head button:hover, .bot-chat .composer-button:not(.is-fill):hover { color: var(--text); background: var(--option-hover); }
 .bot-chat :focus-visible:not(textarea) { outline: 2px solid var(--chat-signal); outline-offset: 2px; }
+/* The message list takes focus only for the scroll keys. Its ring would show as two lines across the chat. */
+.bot-chat .chat-scroll:focus-visible { outline: none; }
 
 /* The scrollport ends above the entire dock, including drafts and attachments. */
 .bot-chat .chat-scroll { position: relative; flex: 1; min-height: 0; scrollbar-gutter: auto; scroll-padding-block: 16px; }
