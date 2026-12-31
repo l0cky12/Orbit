@@ -14,7 +14,7 @@ import { sendMessage, writeMessage } from "../ui/actions";
 import { openMenu } from "../ui/overlay-state";
 import { useItems, useMood, useStatus, useView, useWorld } from "../ui/session";
 import { shell, type QuickLayout } from "./bridge";
-import { chooseBot, lastExchange, listed, openInOrbit, quickLayout, setTalking, stepBot, useTalking } from "./quick-chat";
+import { chooseBot, lastExchange, listed, openInApp, quickLayout, setTalking, stepBot, useTalking } from "./quick-chat";
 
 interface BotProps {
   readonly bot: Bot;
@@ -43,7 +43,7 @@ const Dock = ({ bot }: BotProps) => (
 
 const Corner = () => (
   <span className="quick-corner">
-    <button className="quick-button" aria-label="Open in Skydocked" onClick={openInOrbit}>
+    <button className="quick-button" aria-label="Open in Skydocked" onClick={openInApp}>
       <Icon name="expand" size={15} />
     </button>
     <button className="quick-button" aria-label="Close" onClick={() => void shell.hideQuickChat()}>

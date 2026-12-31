@@ -1,5 +1,5 @@
 {
-  "name": "orbit-app",
+  "name": "skydocked-app",
   "version": "0.2.0",
   "private": true,
   "description": "Skydocked's interface in React and TypeScript. Replies are simulated in a browser and come from agentd in the desktop app.",

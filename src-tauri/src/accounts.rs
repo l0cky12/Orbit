@@ -20,7 +20,7 @@ use crate::{
 };
 
 /// A page sends the number of its account with each command. It has that number from its address.
-const HEADER: &str = "x-orbit-account";
+const HEADER: &str = "x-skydocked-account";
 const LEFT: &str = "Skydocked changed accounts. Try again in the new window.";
 
 /// The open account and the work that belongs to it. A switch replaces all of it, so work that already runs keeps its own account.

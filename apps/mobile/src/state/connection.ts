@@ -27,7 +27,7 @@ const DRAFT_SAVE_MS = 400;
 const FIRST_RETRY_MS = 1_000;
 const LAST_RETRY_MS = 30_000;
 /** The relay answers with this status when Skydocked on the computer does not. */
-const ORBIT_STOPPED = 502;
+const SKYDOCKED_STOPPED = 502;
 /** Answers about the session itself. A 401 there is handled by whoever asked. */
 const ACCOUNT_PATHS = ['/v1/home/account', '/v1/home/session'];
 
@@ -269,7 +269,7 @@ export function createConnection({ vault, resetDevice, now = Date.now, random = 
       const { current } = store.get();
       const home = current.status === 'connected' && current.client.account;
       const path = new URL(url).pathname;
-      if (reply.status === ORBIT_STOPPED || (home && reply.status === 503)) lost('stopped');
+      if (reply.status === SKYDOCKED_STOPPED || (home && reply.status === 503)) lost('stopped');
       else if (path !== '/identity' && !(home && ACCOUNT_PATHS.includes(path))) found();
       if (reply.status === 401 && !changing && !ACCOUNT_PATHS.includes(path)) void verifySession(mine);
       return reply;
