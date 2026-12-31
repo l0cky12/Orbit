@@ -9,7 +9,7 @@ const repo = 'l0cky12/Skydocked';
 const stable = process.env.STABLE === 'true';
 const manifestName = 'latest.json';
 const gh = (...args) => execFileSync('gh', ['release', ...args, '--repo', repo], { stdio: 'inherit' });
-const { GITHUB_OUTPUT, GITHUB_RUN_NUMBER, GH_TOKEN } = process.env;
+const { GITHUB_EVENT_NAME, GITHUB_OUTPUT, GITHUB_RUN_NUMBER, GH_TOKEN } = process.env;
 
 async function api(path, optional = false) {
   const result = await fetch(`https://api.github.com/repos/${repo}/${path}`, {
@@ -105,7 +105,14 @@ async function plan() {
     const runs = async (workflow) => (await api(`actions/workflows/${workflow}.yml/runs?branch=main&head_sha=${sha}&per_page=100`))
       .workflow_runs.filter(run => ['push', 'workflow_dispatch'].includes(run.event));
     const [ci, desktop] = await Promise.all([runs('ci'), runs('desktop')]);
-    if (!desktop.length || !selectRevision([sha], null, ci, desktop)) return console.log('Waiting for CI and Desktop on this exact revision.');
+    if (!desktop.length || !selectRevision([sha], null, ci, desktop)) {
+      // A merge can wait for its checks. The daily run fails instead, because updates stop for everyone until main passes.
+      const failed = [ci, desktop].map(([latest]) => latest).filter((run) => run?.conclusion && run.conclusion !== 'success');
+      if (GITHUB_EVENT_NAME === 'schedule' && failed.length) {
+        throw new Error(`Nightly is stuck at ${previous?.version ?? 'nothing'}, because main does not pass: ${failed.map((run) => run.html_url).join(' ')}`);
+      }
+      return console.log('Waiting for CI and Desktop on this exact revision.');
+    }
     const published = await api('releases/latest', true);
     const date = new Date().toISOString().slice(0, 10).replaceAll('-', '');
     version = nextVersion(git('show', `${sha}:src-tauri/Cargo.toml`), published?.tag_name, previous?.version, date, GITHUB_RUN_NUMBER);

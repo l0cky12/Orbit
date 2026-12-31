@@ -213,7 +213,7 @@ export interface UpdateProgress {
   readonly total: number | null;
 }
 
-export type UpdateTrouble = "unconfigured" | "unpublished" | "offline" | "signature" | "changed" | "failed";
+export type UpdateTrouble = "unconfigured" | "unpublished" | "offline" | "signature" | "busy" | "changed" | "failed";
 
 export interface UpdateProblem {
   readonly kind: UpdateTrouble;

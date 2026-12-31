@@ -157,3 +157,28 @@ it('delivers a queued teammate message once to the first new topic', async ({ ex
   expect(turns.map(t => t.context.includes('check the numbers'))).toEqual([true, false]);
   expect(row()).toEqual({ state: 'done', turn_id: 'Draft a budget' });
 });
+
+it('says that it is working while a reply runs, and not while a card waits', async ({ expect }) => {
+  const reply = gate();
+  const cast = new Cast(async ({ heard }) => {
+    if (heard.includes('write')) return { tool: 'write_file', input: { path: 'draft', content: 'test' } };
+    await reply.opened;
+    return 'done';
+  });
+  const { api } = await startInProcess(makeHome(), cast);
+  const isWorking = async () => (await api.call<{ working: boolean }>('GET', '/v1/working')).working;
+  expect(await isWorking()).toBe(false);
+  const chat = await Session.create(api);
+  await chat.post('talk');
+  try {
+    await until('the reply to start', () => cast.scenes.length === 1);
+    expect(await isWorking()).toBe(true);
+  } finally {
+    reply.open();
+  }
+  await chat.settled();
+  await until('the reply to end', async () => !(await isWorking()));
+  await chat.send('write');
+  expect((await chat.view()).status).toBe('waiting_approval');
+  await until('the card to wait', async () => !(await isWorking()));
+});

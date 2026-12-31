@@ -5,9 +5,10 @@ use std::{
     fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
+    time::Duration,
 };
 use tauri::{AppHandle, Manager, Runtime, Url};
-use tauri_plugin_updater::{Error, Update, Updater, UpdaterExt};
+use tauri_plugin_updater::{Error, Update, Updater, UpdaterBuilder, UpdaterExt};
 use tempfile::NamedTempFile;
 
 const RELEASES: &str = "https://github.com/l0cky12/Skydocked/releases";
@@ -55,6 +56,8 @@ pub enum Trouble {
     Offline,
     /// The signature is missing, made by another key, names another version, or does not match the package.
     Signature,
+    /// A Bot started to work after the user chose to restart. The download stays ready.
+    Busy,
     /// The release changed between the check and the install.
     Changed,
     Failed,
@@ -88,7 +91,7 @@ pub fn for_channel<R: Runtime>(app: &AppHandle<R>, channel: ReleaseChannel) -> R
         let message = "this build has no public key for update signatures".to_owned();
         return Err(Problem { kind: Trouble::Unconfigured, message });
     }
-    let mut builder = app.updater_builder().endpoints(vec![channel.endpoint()])?.timeout(std::time::Duration::from_secs(300));
+    let mut builder = give_up_when_stalled(app.updater_builder().endpoints(vec![channel.endpoint()])?, Duration::from_secs(60));
     if cfg!(windows) && (channel == ReleaseChannel::Nightly) != crate::NIGHTLY {
         return Err(changed());
     }
@@ -96,6 +99,11 @@ pub fn for_channel<R: Runtime>(app: &AppHandle<R>, channel: ReleaseChannel) -> R
         builder = builder.executable_path(image(app)?).target("linux-x86_64-appimage");
     }
     Ok(builder.build()?)
+}
+
+/// The plugin sets no limit on a download. After a lost connection it would wait forever, and block every later check.
+pub fn give_up_when_stalled(builder: UpdaterBuilder, limit: Duration) -> UpdaterBuilder {
+    builder.configure_client(move |client| client.connect_timeout(limit).read_timeout(limit))
 }
 
 pub async fn check(updater: &Updater) -> Result<Option<Offer>, Problem> {

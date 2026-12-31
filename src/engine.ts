@@ -252,6 +252,11 @@ export class Engine {
     }
   }
 
+  /** Whether a turn runs now. One that waits for an approval does not, because it goes on after a restart. */
+  get isWorking(): boolean {
+    return this.#running.size > 0;
+  }
+
   async stop(): Promise<void> {
     this.#shuttingDown = true;
     const runs = [...this.#running.values()];

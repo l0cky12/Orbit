@@ -2,7 +2,9 @@
 //!
 //! `tauri signer sign` made the signatures in `updater/`, like in the release workflow. Nobody kept the private keys.
 
-use std::{fs, path::PathBuf};
+mod stand_in;
+
+use std::{fs, path::PathBuf, time::Duration};
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use orbit_desktop::updater::{self, Offer, Progress, ReleaseChannel, Trouble};
@@ -435,4 +437,52 @@ async fn an_already_installed_preview_is_discarded() {
     let current = Orbit::new("1.2.0", Some(PUBLIC_KEY), manifest("1.2.0", SIGNATURE), ORBIT_1_2_0).await;
     assert!(updater::cached(&current.updater, &path).unwrap().is_none());
     assert!(!path.exists());
+}
+
+/// Sends the package in ten pieces with `gap` between them, like a slow connection.
+async fn slow_download(limit: impl FnOnce(tauri_plugin_updater::UpdaterBuilder) -> tauri_plugin_updater::UpdaterBuilder, gap: Duration) -> Result<Offer, updater::Problem> {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", server.local_addr().unwrap());
+    let mut release = manifest("1.2.0", SIGNATURE);
+    release["platforms"][TARGET]["url"] = json!(format!("{url}/package"));
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = server.accept().await {
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(stream.read_u8().await.unwrap());
+            }
+            let manifest = release.to_string();
+            let (body, pieces) = if request.starts_with(b"GET /package ") { (ORBIT_1_2_0, 10) } else { (manifest.as_bytes(), 1) };
+            stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes()).await.unwrap();
+            for piece in body.chunks(body.len().div_ceil(pieces)) {
+                if stream.write_all(piece).await.is_err() {
+                    break;
+                }
+                tokio::time::sleep(gap).await;
+            }
+        }
+    });
+    let app = app("1.1.0", shipped_config());
+    let endpoint = format!("{url}/latest.json").parse().unwrap();
+    let updater = limit(app.updater_builder().target(TARGET).pubkey(PUBLIC_KEY).no_proxy()).endpoints(vec![endpoint]).unwrap().build().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    updater::stage(&updater, &home.path().join("pending"), "1.2.0", |_| {}).await
+}
+
+#[tokio::test]
+async fn a_slow_download_finishes_and_a_stalled_one_ends() {
+    let limit = Duration::from_millis(500);
+    let patient = |builder| updater::give_up_when_stalled(builder, limit);
+    assert_eq!(slow_download(patient, Duration::from_millis(100)).await.unwrap().version, "1.2.0");
+    assert!(slow_download(patient, Duration::from_secs(2)).await.is_err());
+}
+
+#[tokio::test]
+async fn an_update_waits_for_a_working_agentd_and_not_for_one_that_cannot_say() {
+    for (status, answer, working) in
+        [(200, json!({ "working": true }), true), (200, json!({ "working": false }), false), (404, json!({ "error": "no such route" }), false)]
+    {
+        let daemon = stand_in::Daemon::answering(move |line| if line == "GET /v1/working" { (status, answer.clone()) } else { (500, json!({})) }).await;
+        assert_eq!(daemon.client.is_working().await, working, "{status}");
+    }
 }

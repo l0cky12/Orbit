@@ -992,6 +992,15 @@ async fn download_update(app: AppHandle, channel: ReleaseChannel, version: Strin
     updater::stage(&updater::for_channel(&app, channel)?, &updater::cache(&app, channel)?, &version, |step| drop(progress.send(step))).await
 }
 
+/// The button is off while a Bot works, but a routine, a phone or an approval can start one after the click.
+async fn refuse_while_working(app: &AppHandle) -> Result<(), Problem> {
+    let connection = app.state::<Arc<Connection>>();
+    if connection.local_daemon.is_some() && connection.client.is_working().await {
+        return Err(Problem { kind: updater::Trouble::Busy, message: "A Bot is working".into() });
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String, progress: Channel<Progress>) -> Result<(), Problem> {
     let _guard = UPDATE_LOCK.lock().await;
@@ -1007,7 +1016,7 @@ async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String
                 && output.status.success()
                 && String::from_utf8_lossy(&output.stdout).trim() == format!("{version} {key}")
             {
-                return Ok(());
+                return refuse_while_working(&app).await;
             }
             Err(std::io::Error::other("The new app or its database check failed. Your current version is still installed.").into())
         })
@@ -1016,6 +1025,7 @@ async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String
         #[cfg(windows)]
         {
             drop(progress);
+            refuse_while_working(&app).await?;
             updater::install_windows(&source, &updater::cache(&app, channel)?, &version)?;
         }
         #[cfg(not(windows))]

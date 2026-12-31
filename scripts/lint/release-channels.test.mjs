@@ -79,7 +79,7 @@ test('release planning waits for both checks, skips repeats and promotes the tes
         platforms: { 'linux-x86_64-appimage': { signature: 'linux' }, 'windows-x86_64': { signature: 'windows' } },
       });
       if (url.includes('/runs?')) return Response.json({ workflow_runs: [{
-        head_sha: '${head}', event: 'push', conclusion: url.includes('desktop.yml') ? process.env.DESKTOP : 'success',
+        head_sha: '${head}', event: 'push', html_url: 'https://example.com/run', conclusion: url.includes('desktop.yml') ? process.env.DESKTOP || null : 'success',
       }] });
       return new Response(null, { status: 404 });
     };
@@ -96,6 +96,8 @@ test('release planning waits for both checks, skips repeats and promotes the tes
     return readFileSync(output, 'utf8');
   };
   assert.equal(plan({ DESKTOP: 'failure' }), '');
+  assert.throws(() => plan({ DESKTOP: 'failure', GITHUB_EVENT_NAME: 'schedule' }), /stuck at 0\.2\.2-nightly\.20261231\.101, because main does not pass: https:\/\/example\.com\/run/);
+  assert.equal(plan({ DESKTOP: '', GITHUB_EVENT_NAME: 'schedule' }), '', 'checks that still run are no failure');
   assert.equal(plan({ PREVIOUS: head }), '');
   assert.equal(plan(), `stamp=20261231.102\nsha=${head}\nversion=0.2.2-nightly.20261231.102\nprevious=${previous}\n`);
   assert.equal(plan({ STABLE: 'true' }), `stamp=\nsha=${previous}\nversion=0.2.2\nprevious=${previous}\n`);
