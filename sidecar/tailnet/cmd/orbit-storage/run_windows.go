@@ -23,10 +23,13 @@ func joinJob() error {
 	return windows.AssignProcessToJobObject(job, windows.CurrentProcess())
 }
 
+// The code of a shell when a command does not start. With 1, agentd takes a Codex that cannot start for one that is signed out.
+const notStarted = 127
+
 func runInJob(args []string) int {
 	if err := joinJob(); err != nil {
 		fmt.Fprintln(os.Stderr, "Skydocked could not supervise the command:", err)
-		return 1
+		return notStarted
 	}
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
@@ -36,7 +39,7 @@ func runInJob(args []string) int {
 			return cmd.ProcessState.ExitCode()
 		}
 		fmt.Fprintln(os.Stderr, "Skydocked could not start the command:", err)
-		return 1
+		return notStarted
 	}
 	return 0
 }
