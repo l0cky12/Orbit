@@ -48,6 +48,15 @@ it('shares only redacted plain dialogue from the same bot and provider account',
     ]);
   };
   add('included', 'fake', 'primary');
+  for (const [turnId, account] of [['stood-in', 'primary'], ['stood-in-elsewhere', 'other']] as const) {
+    log.append(turnId, [
+      { kind: 'session_created', title: '', origin: { ...origin, original: turnId } },
+      { kind: 'turn_started', turnId, text: turnId, context: '', userStarted: true },
+      { kind: 'limit_reached', turnId, limit: { kind: 'bot', tokens: 1 }, model: 'local', instead: { provider: 'fake', account } },
+      { kind: 'assistant_message', turnId, provider: 'ollama', model: 'local', stopReason: 'end_turn', usage: { contextTokens: 1, outputTokens: 1 }, content: [{ type: 'text', text: 'from here' }] },
+      { kind: 'turn_ended', turnId, status: 'completed', reason: '' },
+    ]);
+  }
   add('another-bot', 'fake', 'primary', 'other');
   add('another-account', 'fake', 'other');
   add('another-provider', 'elsewhere', 'primary');
@@ -56,5 +65,7 @@ it('shares only redacted plain dialogue from the same bot and provider account',
   expect(messages).toEqual([
     { role: 'user', content: [{ type: 'text', text: 'included' }] },
     { role: 'assistant', content: [{ type: 'text', text: '[redacted:TOKEN] ' + '😀'.repeat(145) + '…' }] },
+    { role: 'user', content: [{ type: 'text', text: 'stood-in' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'from here' }] },
   ]);
 });

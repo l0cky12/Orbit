@@ -176,6 +176,22 @@ export async function* streamJson<T>(request: JsonPost, schema: z.ZodType<T>): A
   }
 }
 
+/** Reads a reply with one JSON object on each line. */
+export async function* streamLines<T>(request: JsonPost, schema: z.ZodType<T>): AsyncGenerator<T> {
+  const { host } = new URL(request.url);
+  const response = await post(request);
+  if (!response.body) return;
+  for await (const line of eventLines(response.body, lostIn(request, 'lost the connection to'))) {
+    if (line.trim() === '') continue;
+    const json = parseJson(line);
+    const failure = Failure.safeParse(json).data?.error;
+    if (failure) throw failureFrom(host, request.key, failure.code, failure.message);
+    const part = schema.safeParse(json);
+    if (!part.success) throw malformed(host);
+    yield part.data;
+  }
+}
+
 export const newCallId = () => `call_${randomBytes(12).toString('hex')}`;
 export const cutShort = (url: string) => new Error(`${new URL(url).host} ended its reply early`);
 export const objectInput = ({ input }: ToolUseBlock) => (typeof input === 'object' && input !== null && !Array.isArray(input) ? input : {});

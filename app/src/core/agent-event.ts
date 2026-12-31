@@ -22,6 +22,7 @@ type ShownEvent =
   | (EventBase & { readonly kind: "review_started"; readonly turnId: string })
   | (EventBase & { readonly kind: "chat_pending"; readonly turnId: string; readonly text: string; readonly notice?: string; readonly clarify?: { readonly prompt?: string; readonly labels?: readonly string[] } })
   | (EventBase & { readonly kind: "chat_cancel"; readonly turnId: string })
+  | (EventBase & { readonly kind: "limit_reached"; readonly turnId: string; readonly limit: { readonly kind: "bot" | "routine"; readonly tokens: number }; readonly model: string })
   | (EventBase & { readonly kind: "turn_started"; readonly turnId: string; readonly text: string; readonly from?: TurnSource; readonly voiceCall?: "standard" | "offline"; readonly assisted?: boolean; readonly card?: Settlement & { readonly callId: string } })
   | (EventBase & { readonly kind: "assistant_message"; readonly content: readonly { readonly type: string; readonly text?: string }[] })
   | (CallEvent & {
