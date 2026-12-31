@@ -30,6 +30,7 @@ pub mod memories;
 pub mod multi_agent;
 #[cfg_attr(windows, path = "notify_windows.rs")]
 mod notify;
+mod old_data;
 pub mod pages;
 mod point_and_chat;
 pub mod policies;
@@ -91,6 +92,9 @@ const NIGHTLY: bool = cfg!(feature = "nightly");
 #[cfg(windows)]
 const NAME: &str = if NIGHTLY { "Skydocked Nightly" } else { "Skydocked" };
 
+/// The app ID from before the rename. Folders, login entries and shortcuts of older versions have it.
+const OLD_ID: &str = if NIGHTLY { "io.github.l0cky12.Orbit.Nightly" } else { "io.github.l0cky12.Orbit" };
+
 const SETTINGS_WITHIN: Duration = Duration::from_secs(5);
 const TRAY_WITHIN: Duration = Duration::from_secs(10);
 
@@ -125,12 +129,19 @@ pub fn run() {
         println!("{version} {key}");
         return;
     }
-    let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
-        let action = asked_for(arguments).unwrap_or(Action::Main(None));
-        if let Some(shell) = app.try_state::<Shell>() {
-            let _ = shell.actions.send(action);
-        }
-    }));
+    let builder = tauri::Builder::default().plugin(
+        // With the old name, a version from before the rename that still runs on Linux is the same app, and the two never
+        // share the data. On Windows the installer closes the old version.
+        tauri_plugin_single_instance::Builder::new()
+            .dbus_id(OLD_ID)
+            .callback(|app, arguments, _| {
+                let action = asked_for(arguments).unwrap_or(Action::Main(None));
+                if let Some(shell) = app.try_state::<Shell>() {
+                    let _ = shell.actions.send(action);
+                }
+            })
+            .build(),
+    );
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
     builder
@@ -161,8 +172,23 @@ fn asked_for(arguments: impl IntoIterator<Item = String>) -> Option<Action> {
     })
 }
 
+fn folder_in_use(folder: PathBuf) -> PathBuf {
+    old_data::in_use(folder.with_file_name(OLD_ID), folder)
+}
+
 fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let data = app.path().app_data_dir()?;
+    let mut not_moved = Vec::new();
+    for folder in [data.clone(), app.path().app_local_data_dir()?, app.path().app_cache_dir()?] {
+        if let Err(error) = old_data::rename(&folder.with_file_name(OLD_ID), &folder) {
+            not_moved.push(error);
+        }
+    }
+    // Hyprland binds a key to the ID and the name of the shortcut, and other desktops remember the key by them.
+    #[cfg(not(windows))]
+    let shortcut_id = if data.with_file_name(OLD_ID).exists() { OLD_ID.to_owned() } else { app.config().identifier.clone() };
+    app.manage(windows::PageData(folder_in_use(app.path().app_local_data_dir()?)));
+    let data = folder_in_use(data);
     #[cfg(windows)]
     let data = env::var_os("SKYDOCKED_DATA_DIR").or_else(|| env::var_os("ORBIT_DATA_DIR")).map(PathBuf::from).unwrap_or(data);
     let executable = tauri::utils::platform::current_exe()?;
@@ -176,6 +202,9 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     };
     let accounts = Accounts::open(data.clone(), agentd::home(), launch)?;
     journal::open(accounts.current().logs(), &app.package_info().version.to_string());
+    for error in not_moved {
+        journal::error("a folder from before the rename was left alone", &error);
+    }
     let app_id = app.config().identifier.clone();
     #[cfg(windows)]
     let autostart = Autostart::new(&app_id, executable.clone());
@@ -193,7 +222,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
         }
         Autostart::new(&app.path().config_dir()?, &app_id, program)
     };
-    if let Err(error) = autostart.follow_update() {
+    if let Err(error) = autostart.follow_rename(OLD_ID).and_then(|()| autostart.follow_update()) {
         journal::error("open at login could not follow an update", &error);
     }
     #[cfg(not(windows))]
@@ -217,7 +246,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     ));
     async_runtime::spawn(shortcut::run(
         #[cfg(not(windows))]
-        app_id.clone(),
+        shortcut_id,
         #[cfg(windows)]
         app.handle().clone(),
         desktop.subscribe(),

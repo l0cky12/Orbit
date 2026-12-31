@@ -1,12 +1,12 @@
 use std::{fs, path::Path, time::Duration};
 
+use reqwest::Method;
+use serde_json::{Value, json};
 use skydocked_desktop::{
     agentd::{ApiError, Client, Launch, Link, supervise},
     pages::{Format, Theme},
     store::Sessions,
 };
-use reqwest::Method;
-use serde_json::{Value, json};
 use tokio::{sync::watch, time::timeout};
 
 const SOON: Duration = Duration::from_secs(20);

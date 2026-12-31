@@ -293,14 +293,14 @@ Tell people to make that copy before they update. It contains API keys, so they 
 	systemctl --user stop agentd
 	```
 
-2. Make a fresh private snapshot for this update. Record the printed path with the installed version. If either copy fails, leave the programs stopped and retry with a new snapshot. Use only a snapshot marked complete.
+2. Make a fresh private snapshot for this update. If `~/.local/share/com.skydocked.Desktop` does not exist, use the old name `io.github.l0cky12.Orbit` in the commands here and in the restore. Record the printed path with the installed version. If either copy fails, leave the programs stopped and retry with a new snapshot. Use only a snapshot marked complete.
 
 	```sh
 	(
 	  set -e
 	  snapshot=$(mktemp -d "$HOME/skydocked-backup.XXXXXXXX")
 	  cp -a "$HOME/.agentd" "$snapshot/agentd"
-	  cp -a "$HOME/.local/share/io.github.l0cky12.Orbit" "$snapshot/desktop"
+	  cp -a "$HOME/.local/share/com.skydocked.Desktop" "$snapshot/desktop"
 	  touch "$snapshot/complete"
 	  printf 'Backup saved in %s\n' "$snapshot"
 	)
@@ -318,9 +318,9 @@ To go back, stop both programs again and install the older package. On Arch Linu
   previous=$(mktemp -d "$HOME/skydocked-before-restore.XXXXXXXX")
   printf 'Saving current data in %s\n' "$previous"
   mv "$HOME/.agentd" "$previous/agentd"
-  mv "$HOME/.local/share/io.github.l0cky12.Orbit" "$previous/desktop"
+  mv "$HOME/.local/share/com.skydocked.Desktop" "$previous/desktop"
   cp -a "$snapshot/agentd" "$HOME/.agentd"
-  cp -a "$snapshot/desktop" "$HOME/.local/share/io.github.l0cky12.Orbit"
+  cp -a "$snapshot/desktop" "$HOME/.local/share/com.skydocked.Desktop"
 )
 ```
 

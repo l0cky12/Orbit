@@ -13,12 +13,12 @@ use std::{
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
+use serde_json::{Value, json};
 use skydocked_desktop::{
     agentd::{ApiError, Link, Message},
     home::{Connection, ProfileBot},
     multi_agent::Action,
 };
-use serde_json::{Value, json};
 use stand_in::{Daemon, TOKEN};
 use tokio::{sync::watch, time::timeout};
 

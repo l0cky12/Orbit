@@ -2,8 +2,8 @@ mod stand_in;
 
 use std::collections::HashMap;
 
-use skydocked_desktop::agentd::ApiError;
 use serde_json::json;
+use skydocked_desktop::agentd::ApiError;
 use stand_in::Daemon;
 
 #[tokio::test]

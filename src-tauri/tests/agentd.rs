@@ -6,6 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use serde_json::{Value, json};
 use skydocked_desktop::{
     agentd::{ApiError, Client, Decision, FollowUpAction, Launch, Link, Message, supervise},
     follow::{Update, follow, follow_run},
@@ -14,7 +15,6 @@ use skydocked_desktop::{
     skills::SkillText,
     store::Sessions,
 };
-use serde_json::{Value, json};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use tokio::{

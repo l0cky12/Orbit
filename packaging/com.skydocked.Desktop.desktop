@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Skydocked
+Comment=Chat with your Bots
+Exec=skydocked %u
+MimeType=x-scheme-handler/skydocked-bot;x-scheme-handler/orbit-bot;
+Icon=com.skydocked.Desktop
+Terminal=false
+Categories=Utility;

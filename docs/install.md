@@ -240,7 +240,9 @@ This removes the program. Your own data stays in these directories:
 | Directory | Contents |
 |---|---|
 | `~/.agentd` | Conversations, memories, routines, API keys, and the default workspace |
-| `~/.local/share/io.github.l0cky12.Orbit` | Skydocked's Bots, settings, and `agentd` log |
+| `~/.local/share/com.skydocked.Desktop` | Skydocked's Bots, settings, and `agentd` log |
+
+Before the rename, the second folder was called `io.github.l0cky12.Orbit`. If you had it, the old name is now a link to the new folder, so an older version still finds your data.
 
 Delete these directories only if you no longer want that data. You cannot undo it.
 

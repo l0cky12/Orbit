@@ -6,8 +6,8 @@
 use std::{fs, path::PathBuf, time::Duration};
 
 use base64::{Engine, prelude::BASE64_STANDARD};
-use skydocked_desktop::updater::{self, Offer, Progress, ReleaseChannel, Trouble};
 use serde_json::{Value, json};
+use skydocked_desktop::updater::{self, Offer, Progress, ReleaseChannel, Trouble};
 use tauri::{
     App,
     test::{MockRuntime, mock_builder, mock_context, noop_assets},
@@ -360,9 +360,12 @@ async fn an_install_reports_progress_and_replaces_skydocked() {
 
 #[tokio::test]
 async fn an_install_refuses_an_unsigned_or_wrongly_signed_release() {
-    for (signature, package) in
-        [("", SKYDOCKED_1_2_0), (SIGNATURE_BY_OTHER_KEY, SKYDOCKED_1_2_0), (SIGNATURE_WITHOUT_VERSION, SKYDOCKED_1_2_0), (SIGNATURE, SKYDOCKED_1_0_0)]
-    {
+    for (signature, package) in [
+        ("", SKYDOCKED_1_2_0),
+        (SIGNATURE_BY_OTHER_KEY, SKYDOCKED_1_2_0),
+        (SIGNATURE_WITHOUT_VERSION, SKYDOCKED_1_2_0),
+        (SIGNATURE, SKYDOCKED_1_0_0),
+    ] {
         let skydocked = Skydocked::new("1.1.0", Some(PUBLIC_KEY), manifest("1.2.0", signature), package).await;
         let problem = updater::install(&skydocked.updater, "1.2.0", |_| {}).await.unwrap_err();
         assert_eq!(problem.kind, Trouble::Signature, "{signature:?}: {}", problem.message);
@@ -388,10 +391,14 @@ async fn preview_stages_then_activates_offline_and_keeps_the_old_image() {
     assert_eq!(skydocked.program(), INSTALLED);
     let offline = updater_at("http://127.0.0.1:1/latest.json");
     assert_eq!(updater::cached(&offline, &path).unwrap(), Some(offer));
-    assert_eq!(updater::activate(&offline, &path, &skydocked.program, "1.3.0", async |_| panic!()).await.unwrap_err().kind, Trouble::Changed);
+    assert_eq!(
+        updater::activate(&offline, &path, &skydocked.program, "1.3.0", async |_| panic!()).await.unwrap_err().kind,
+        Trouble::Changed
+    );
     assert_eq!(skydocked.program(), INSTALLED);
     let failed =
-        updater::activate(&offline, &path, &skydocked.program, "1.2.0", async |_| Err(std::io::Error::other("migration failed").into())).await;
+        updater::activate(&offline, &path, &skydocked.program, "1.2.0", async |_| Err(std::io::Error::other("migration failed").into()))
+            .await;
     assert!(failed.is_err());
     assert_eq!(skydocked.program(), INSTALLED);
     assert!(path.exists());

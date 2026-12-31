@@ -94,11 +94,12 @@ jobs:
           pacman -Qql skydocked > installed-paths
           # The Anthropic SDK ships its own tools directories.
           awk '!/\/node_modules\// && /\/(reference|verification|tools)\// { print; exit 1 }' installed-paths
-          id=io.github.l0cky12.Orbit
+          id=com.skydocked.Desktop
           desktop=/usr/share/applications/$id.desktop
           grep -Fx 'Name=Skydocked' "$desktop"
           grep -Fx 'Exec=skydocked %u' "$desktop"
           grep -Fx "Icon=$id" "$desktop"
+          grep -Fx 'NoDisplay=true' /usr/share/applications/io.github.l0cky12.Orbit.desktop
           test -x /usr/bin/skydocked
           test "$(readlink /usr/bin/orbit)" = skydocked
           test -s /usr/lib/orbit/dist/main.js

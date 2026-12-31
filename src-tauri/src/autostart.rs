@@ -64,6 +64,18 @@ impl Autostart {
         if on { self.register() } else { self.remove() }
     }
 
+    /// The entry of an older version has the name and the icon of the old app ID.
+    pub fn follow_rename(&self, old_id: &str) -> io::Result<()> {
+        let old = self.entry.with_file_name(format!("{old_id}.desktop"));
+        let text = match fs::read_to_string(&old) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            text => text?,
+        };
+        let text = text.replace(&format!("\nIcon={old_id}\n"), &format!("\nIcon={}\n", self.app_id));
+        replace_file(&self.entry, &text)?;
+        fs::remove_file(old)
+    }
+
     /// A new AppImage usually has a new name, so an entry that is on would keep starting the old one, or nothing.
     pub fn follow_update(&self) -> io::Result<()> {
         let text = self.read()?;
@@ -203,7 +215,7 @@ mod tests {
 
     use super::*;
 
-    const APP_ID: &str = "io.github.l0cky12.Orbit";
+    const APP_ID: &str = "com.skydocked.Desktop";
 
     fn at(file: impl Into<PathBuf>) -> Program {
         Program { file: file.into(), flags: "" }
@@ -235,7 +247,7 @@ mod tests {
             assert!(autostart.is_on().unwrap());
         }
         let folder = home.path().join("config/autostart");
-        assert_eq!(files(&folder), [folder.join("io.github.l0cky12.Orbit.desktop")]);
+        assert_eq!(files(&folder), [folder.join("com.skydocked.Desktop.desktop")]);
         for _ in 0..2 {
             autostart.set(false).unwrap();
             assert!(!autostart.is_on().unwrap());
@@ -248,7 +260,7 @@ mod tests {
         assert_eq!(
             entry(APP_ID, &at("/usr/bin/skydocked")).unwrap(),
             "[Desktop Entry]\nType=Application\nName=Skydocked\nComment=Chat with your Bots\nTryExec=/usr/bin/skydocked\n\
-            Exec=\"/usr/bin/skydocked\" --at-login\nIcon=io.github.l0cky12.Orbit\nTerminal=false\nStartupNotify=false\n"
+            Exec=\"/usr/bin/skydocked\" --at-login\nIcon=com.skydocked.Desktop\nTerminal=false\nStartupNotify=false\n"
         );
     }
 
@@ -310,6 +322,27 @@ mod tests {
     }
 
     #[test]
+    fn an_update_moves_the_entry_of_the_old_app_id() {
+        let (home, autostart) = installed();
+        autostart.follow_rename("old.Id").unwrap();
+        assert!(!autostart.is_on().unwrap(), "an update does not turn it on");
+        autostart.set(true).unwrap();
+        let new = fs::read_to_string(&autostart.entry).unwrap();
+        let old = autostart.entry.with_file_name("old.Id.desktop");
+        for text in [new.clone(), format!("{new}Hidden=true\n")] {
+            for stopped_before_the_last_step in [false, true] {
+                if !stopped_before_the_last_step {
+                    fs::remove_file(&autostart.entry).unwrap();
+                }
+                fs::write(&old, text.replace(APP_ID, "old.Id")).unwrap();
+                autostart.follow_rename("old.Id").unwrap();
+                assert_eq!(files(&home.path().join("config/autostart")), [autostart.entry.clone()]);
+                assert_eq!(fs::read_to_string(&autostart.entry).unwrap(), text);
+            }
+        }
+    }
+
+    #[test]
     fn an_update_renames_an_entry_from_before_skydocked() {
         let (_home, autostart) = installed();
         autostart.set(true).unwrap();
@@ -343,7 +376,7 @@ mod tests {
         let (home, autostart) = installed();
         fs::write(home.path().join("config"), "a file in the way").unwrap();
         let error = autostart.set(true).unwrap_err().to_string();
-        assert!(error.starts_with("Skydocked cannot write ") && error.contains("autostart/io.github.l0cky12.Orbit.desktop"), "{error}");
+        assert!(error.starts_with("Skydocked cannot write ") && error.contains("autostart/com.skydocked.Desktop.desktop"), "{error}");
 
         fs::remove_file(home.path().join("config")).unwrap();
         fs::create_dir_all(&autostart.entry).unwrap();
@@ -395,7 +428,10 @@ mod tests {
         assert_eq!(exec("/home/me/Skydocked_1.0-x.AppImage", ""), "/home/me/Skydocked_1.0-x.AppImage %u");
         assert_eq!(exec("/home/me/Téléchargements/Skydocked.AppImage", ""), "/home/me/Téléchargements/Skydocked.AppImage %u");
         assert_eq!(exec("/home/me/My Apps/Skydocked.AppImage", ""), r#""/home/me/My Apps/Skydocked.AppImage" %u"#);
-        assert_eq!(exec("/home/me/Skydocked.AppImage", "--appimage-extract-and-run "), "/home/me/Skydocked.AppImage --appimage-extract-and-run %u");
+        assert_eq!(
+            exec("/home/me/Skydocked.AppImage", "--appimage-extract-and-run "),
+            "/home/me/Skydocked.AppImage --appimage-extract-and-run %u"
+        );
         assert!(Program { file: "/home/me/100%/Skydocked".into(), flags: "" }.link_entry(&["skydocked-bot", "orbit-bot"]).is_err());
     }
 

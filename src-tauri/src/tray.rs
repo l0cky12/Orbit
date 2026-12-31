@@ -225,7 +225,8 @@ pub async fn run(mut desktop: watch::Receiver<Desktop>, mut link: watch::Receive
                 handle = None;
             }
             None if next.tray => {
-                let tray = SkydockedTray { desktop: next, daemon, actions: actions.clone(), shown: shown.clone(), was_offline: false.into() };
+                let tray =
+                    SkydockedTray { desktop: next, daemon, actions: actions.clone(), shown: shown.clone(), was_offline: false.into() };
                 match tray.assume_sni_available(true).spawn().await {
                     Ok(tray) => {
                         tray.update(SkydockedTray::started).await;

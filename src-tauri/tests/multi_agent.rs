@@ -2,11 +2,11 @@ mod stand_in;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use serde_json::{Value, json};
 use skydocked_desktop::{
     agentd::{ApiError, FollowUpAction, Message},
     multi_agent::Action,
 };
-use serde_json::{Value, json};
 use stand_in::Daemon;
 
 fn action(value: Value) -> Action {

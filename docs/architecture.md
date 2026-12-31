@@ -310,7 +310,7 @@ This table describes a local installation. With Skydocked Home the daemon also o
 | The session of each Bot, and the sessions whose work must still stop | Shell | `sessions.json` in the data folder of the app |
 | Names of Bots, settings, theme, and drafts | Shell | `documents/orbit.json` in the data folder of the app |
 
-The data folder is `~/.local/share/io.github.l0cky12.Orbit/`.
+The data folder is `~/.local/share/com.skydocked.Desktop/`.
 Only the main window writes the document.
 The Quick Chat window has no permission to write it, so the two windows cannot overwrite each other.
 

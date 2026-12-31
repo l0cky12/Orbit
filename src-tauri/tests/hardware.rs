@@ -1,7 +1,7 @@
 use std::fs;
 
-use skydocked_desktop::hardware::detect;
 use serde_json::Value;
+use skydocked_desktop::hardware::detect;
 
 const RYZEN: &str = "processor\t: 0\nmodel name\t: AMD Ryzen 9 9950X 16-Core Processor\n\nprocessor\t: 1\nmodel name\t: AMD Ryzen 9 9950X 16-Core Processor\n";
 

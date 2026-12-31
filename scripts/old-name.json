@@ -35,7 +35,7 @@
   },
   {
     "group": "kept for compatibility",
-    "why": "App IDs. The data folder, keychain entries, notifications, signing and store updates depend on them.",
+    "why": "The old app ID. An update finds the data folder, login entry and shortcuts of older versions by it. The phone app keeps its ID, because stores and phones know the app by it.",
     "names": [
       "\\bio\\.github\\.l0cky12\\.Orbit\\b",
       "\\bdev\\.l0cky12\\.orbit\\b",
