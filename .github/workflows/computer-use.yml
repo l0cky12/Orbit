@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     env:
-      PACKAGES: ${{ matrix.desktop == 'labwc' && 'labwc' || matrix.desktop == 'gnome' && 'mutter xdg-desktop-portal-gnome' || 'kwin-wayland xdg-desktop-portal-kde' }}
+      PACKAGES: ${{ matrix.desktop == 'labwc' && 'labwc' || matrix.desktop == 'gnome' && 'mutter xdg-desktop-portal-gnome' || 'kwin-wayland xdg-desktop-portal-kde qt6-wayland breeze' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,8 +52,7 @@ jobs:
           sudo apt-get install --yes --no-install-recommends $PACKAGES python3-gi python3-gi-cairo python3-pil gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-base pipewire wireplumber xdg-desktop-portal dbus-daemon mousepad xwayland libgl1-mesa-dri fonts-dejavu-core grim
       - if: matrix.desktop == 'kde'
         run: |
-          sudo apt-get install --yes "linux-modules-extra-$(uname -r)" || true
-          sudo modprobe vkms || sudo modprobe vgem
+          sudo modprobe vgem  # A render device without a graphics card.
           sleep 2; sudo chmod 666 /dev/dri/*; ls -la /dev/dri
       - run: sidecar/computer_use/tests/desktop.sh ${{ matrix.desktop }}
 

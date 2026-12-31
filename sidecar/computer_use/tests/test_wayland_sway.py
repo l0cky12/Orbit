@@ -130,7 +130,7 @@ class TouchStopTests(WaylandCase):
         w.touch_stops = True
         return w
 
-    def touch_during(self, action, after=0.12):
+    def touch_during(self, action, after):
         w = self.start()
         w.perform(action)
         self.assertIsNone(w.interrupted(), "It stopped by itself")
@@ -148,18 +148,43 @@ class TouchStopTests(WaylandCase):
         self.assertEqual(stopped.exception.reason, "stop")
         self.assertIn("mouse or keyboard", w.stop_reason)
 
-    def test_a_short_touch_during_a_long_drag(self):
-        self.touch_during({"kind": "drag", "x": 0.05, "y": 0.1, "toX": 0.55, "toY": 0.7})
-        buttons = [e[2] for e in self.events(0, "button")]
-        self.assertEqual(buttons, [1, 0, 1, 0], "the button must be released")
+    def test_a_tap_at_any_moment(self):
+        for action, moments in (
+            ({"kind": "drag", "x": 0.05, "y": 0.1, "toX": 0.55, "toY": 0.7}, (0.02, 0.06, 0.1, 0.3)),
+            ({"kind": "scroll", "x": 0.3, "y": 0.4, "dy": 10}, (0.02, 0.06, 0.1, 0.3)),
+            ({"kind": "doubleClick", "x": 0.3, "y": 0.4}, (0.02, 0.05)),
+            ({"kind": "type", "text": "z" * 40}, (0.1, 0.13, 0.16, 0.19, 0.22, 0.25)),
+        ):
+            for after in moments:
+                with self.subTest(kind=action["kind"], after=after):
+                    self.drain()
+                    self.touch_during(action, after)
+                    buttons = [e[2] for e in self.events(0, "button")]
+                    self.assertEqual(sum(1 if down else -1 for down in buttons), 0, "a button is still held")
 
-    def test_a_short_touch_during_a_scroll(self):
-        self.touch_during({"kind": "scroll", "x": 0.3, "y": 0.4, "dy": 10})
+    def test_its_own_last_key_is_not_a_touch(self):
+        """GNOME reports when the last input was. In a pause while typing, that is the bot's own key."""
+        w = self.start()
+        time.sleep(0.5)
+        w._acting = True
+        own_key = time.monotonic()
 
-    def test_a_tap_while_typing_at_any_moment(self):
-        for after in (0.1, 0.13, 0.16, 0.19, 0.22, 0.25):
-            with self.subTest(after=after):
-                self.touch_during({"kind": "type", "text": "z" * 40}, after)
+        def listen():
+            w._on_resumed(own_key)
+            return True
+
+        with mock.patch.object(w, "_wait_idle_alone", listen):
+            w._quiet()
+        w._acting = False
+        self.assertIsNone(w.interrupted())
+
+    def test_a_tap_while_starting_does_not_dull_the_session(self):
+        calm = self.start()._alone_s
+        for after in (0.5, 0.65, 0.8):
+            touch = threading.Timer(after, self.human.nudge)
+            touch.start()
+            self.assertLess(self.start()._alone_s, calm + 0.05)
+            touch.join()
 
     def test_refuses_to_start_while_the_mouse_keeps_moving(self):
         done = threading.Event()

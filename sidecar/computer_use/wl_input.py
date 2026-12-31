@@ -38,7 +38,7 @@ class Pointer:
         # Hooks the owner uses to check the real cursor against what we asked for.
         self.on_moved: Callable[[int, int], None] | None = None
         self.before_press: Callable[[], None] | None = None
-        self.listen: Callable[[], None] | None = None  # Called between short groups of events.
+        self.listen: Callable[[], None] | None = None  # Set where touching is the stop. Waits for quiet.
 
     def move(self, layout: Layout, gx: int, gy: int) -> None:
         # Absolute motion is normalised over the whole layout bounding box.
@@ -55,6 +55,9 @@ class Pointer:
         self.dev.frame()
         (self.held.add if down else self.held.discard)(code)
 
+    def rest(self, seconds: float) -> None:
+        self.listen() if self.listen else self.sleep(seconds)
+
     def click(self, code: int = BTN_LEFT) -> None:
         self.button(code, True)
         self.sleep(0.03)
@@ -62,12 +65,12 @@ class Pointer:
 
     def double_click(self) -> None:
         self.click()
-        self.sleep(0.06)
+        self.rest(0.06)
         self.click()
 
     def drag(self, layout: Layout, start: tuple[int, int], end: tuple[int, int]) -> None:
         self.move(layout, *start)
-        self.sleep(0.05)
+        self.rest(0.05)
         self.button(BTN_LEFT, True)
         try:
             dist = max(abs(end[0] - start[0]), abs(end[1] - start[1]))
@@ -78,17 +81,13 @@ class Pointer:
                 y = start[1] + (end[1] - start[1]) * i // steps
                 self.move(layout, x, y)
                 self.sleep(0.012)
-                if self.listen and i % 4 == 0:
-                    self.listen()
-            self.sleep(0.05)
+            self.rest(0.05)
         finally:
             self.button(BTN_LEFT, False)
 
     def scroll(self, ticks: int) -> None:
         sign = 1 if ticks > 0 else -1
-        for i in range(abs(ticks)):
-            if self.listen and i and i % 3 == 0:
-                self.listen()
+        for _ in range(abs(ticks)):
             self.tick()
             t = now_ms()
             self.dev.axis_source(AXIS_SOURCE_WHEEL)

@@ -64,11 +64,13 @@ CURSOR_TOLERANCE = 2.0  # px between where we put the cursor and where the compo
 DRIFT_TOLERANCE = 4.0  # px of movement we did not make that counts as a human
 KEEP_STOP_S = 1.0  # how often to check that the stop shortcut is still bound
 FOCUS_S = 1.0  # how long a compositor may take to bring a window to the front
+LAND_S = 0.2  # how long our own input may take to arrive
+BURST_S = 0.04  # where touching is the stop, listen for the person after this much input of our own
 LATE_S = 0.02  # quiet this much later than measured means a person. A tap takes about 80 ms, so it cannot hide
 TURN_S = 0.01  # how long to listen before looking at the clock again
 EXCUSED_S = 0.3  # how much delay may be blamed on a slow computer
 HANDS_OFF_S = 10.0  # how long the person has to let go before a session that touching stops
-CLEAN_S = 0.15  # a measurement that took this much longer than the idle time does not count
+CLEAN_S = 0.03  # a measurement that took this much longer than the fastest one does not count
 BUSY_S = 3.0  # a desktop that stays busy this long counts as used by the person
 GRACE_S = 0.03  # input arriving this soon after our last event is treated as ours
 
@@ -124,6 +126,7 @@ class Wayland:
         self.touch_stops = False  # Set for a hands-free session once the person has let go.
         self._keep_at = 0.0
         self._alone_s = 0.0
+        self._burst_from = 0.0
         self._person_seen = False
         self._ours_silent = False  # COSMIC only counts our clicks as activity, so while we type it is the person's.
 
@@ -220,23 +223,29 @@ class Wayland:
                 self._keyboard.chord([resolve_key("Control")])
 
         self._pause = False  # Echoes of our own first keys.
-        self._pointer.listen = self._quiet
         idle_s = self._opts.idle_timeout_ms / 1000
         deadline = time.monotonic() + HANDS_OFF_S
         waits: list[float] = []
         silent = 0
-        # Quiet normally returns right after the idle time. A sample that took longer has the person in it.
+        # Quiet returns after nearly the same time each time. A sample that took longer has the person in it.
         while len(waits) < 5 and silent < 2:
             if time.monotonic() > deadline:
                 raise WaylandUnsupported("The mouse or keyboard was in use. Let go of both and start again.")
             if not self._wait_until(lambda: self._idle.idle, 1.0):
                 continue
-            self._acting = True
-            (tap if silent else wiggle)()
+            self._acting, self._pause = True, False
+            try:
+                (tap if silent else wiggle)()
+            except WaylandInterrupted:
+                if self._stop:
+                    raise
+                self._acting = False
+                continue  # The person is still busy, or this is an echo of our own first keys.
             if self._wait_until(lambda: not self._idle.idle, 0.5):
                 quiet, waited = self._quiet_after(1.0)
-                if quiet and waited < idle_s + CLEAN_S:
-                    waits.append(waited)
+                if quiet:
+                    fastest = min([waited, *waits])
+                    waits = [w for w in (*waits, waited) if w <= fastest + CLEAN_S]
             else:
                 silent += 1
             self._acting = False
@@ -247,6 +256,7 @@ class Wayland:
         # How soon quiet returns after our own input. A computer that is slow or uneven needs more time.
         spread = max(waits) - min(waits) if waits else 0.0
         self._alone_s = max([idle_s, *waits]) + LATE_S + spread
+        self._pointer.listen = self._quiet
         self._grace_until = time.monotonic() + GRACE_S
 
     @property
@@ -278,7 +288,7 @@ class Wayland:
                 # _tick rechecks focus before each press.
                 self._ipc.guard_input()
                 self._pointer.pos = self._cursor()
-            self._acting, self._first_move = True, True
+            self._acting, self._first_move, self._burst_from = True, True, time.monotonic()
             try:
                 self._run(plan, layout)
             finally:
@@ -353,8 +363,9 @@ class Wayland:
             self._pause, self._pause_reason = True, why
 
     def _on_resumed(self, at: float | None = None) -> None:
+        at = time.monotonic() if at is None else at
         # Input after the desktop had gone quiet, outside our own bursts: a person.
-        if self._ours_silent and self._typing or not self._acting and (at or time.monotonic()) >= self._grace_until:
+        if self._ours_silent and self._typing or not self._acting and at >= self._grace_until:
             self._latch_pause("keyboard or mouse used by someone else")
 
     def _lost(self, err: Exception) -> None:
@@ -390,6 +401,9 @@ class Wayland:
 
     def _tick(self):
         self._check()
+        # By the clock, not by the number of keys. On a slow computer a few keys can take half a second.
+        if self._pointer.listen and time.monotonic() - self._burst_from > BURST_S:
+            self._quiet()
         self._before_press()
         if self._typing and self._ipc:
             self._ipc.guard_input()
@@ -431,6 +445,7 @@ class Wayland:
         """Whether the desktop went quiet, and how long that took. Time in which the compositor was busy
         drawing, or this process did not get to run, is left out up to a limit. Both delay the news of our
         own input, but a person who moves the mouse keeps the compositor busy too."""
+        self._land()
         start = turn = time.monotonic()
         busy = 0.0
         while True:
@@ -462,15 +477,29 @@ class Wayland:
     def _quiet(self) -> None:
         """Mid-action listening window: stop injecting and check nobody else is typing."""
         self.conn.roundtrip()
-        self._acting = False
+        self._hands_off()
         try:
             ok = self._wait_idle_alone()
         finally:
-            self._acting = True
+            self._acting, self._burst_from = True, time.monotonic()
         if not ok and not self._stop:
             self._latch_pause(self._pause_reason or "input devices are not quiet")
         if self._stop or not ok:
             raise WaylandInterrupted("stop" if self._stop else "pause", self._pause_reason)
+
+    def _land(self) -> None:
+        """Where the desktop tells when it last had input, wait until our own has arrived. It handles input
+        once per frame, which can take a while."""
+        deadline = time.monotonic() + LAND_S
+        while (self._portal and self._idle.last_input and self._idle.last_input() < self._portal.sent - 0.002
+               and time.monotonic() < deadline):
+            time.sleep(0.002)
+
+    def _hands_off(self) -> None:
+        """Our input ends here. The last of it can reach the desktop as late as it did when we measured it."""
+        self._land()
+        self._grace_until = time.monotonic() + max(GRACE_S, self._alone_s - self._opts.idle_timeout_ms / 1000)
+        self._acting = False
 
     def _finish_burst(self) -> None:
         """Always runs: let go of everything we hold, then let the compositor catch up."""
@@ -484,9 +513,7 @@ class Wayland:
             self._acting = False
             raise WaylandInterrupted("stop", f"compositor connection lost ({e})") from e
         finally:
-            # Our last input can reach the desktop as late as it did when we measured it.
-            self._grace_until = time.monotonic() + max(GRACE_S, self._alone_s - self._opts.idle_timeout_ms / 1000)
-            self._acting = False
+            self._hands_off()
 
     def _settle(self) -> None:
         """After an action the desktop must go quiet again; if it never does, someone is using it."""

@@ -49,6 +49,7 @@ class Session:
         self.Gio, self.GLib = Gio, GLib
         self.closed = False
         self.count = 0
+        self.sent = 0.0  # when the bot last sent input
         try:
             self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         except GLib.Error as e:
@@ -129,6 +130,7 @@ class RemoteDesktop:
             raise WaylandUnsupported("Choose at least one screen in the desktop's dialog.")
 
     def notify(self, method: str, signature: str, *args) -> None:
+        self.session.sent = time.monotonic()
         self.session.call(PORTAL + "RemoteDesktop", method, f"(oa{{sv}}{signature})", self.handle, {}, *args)
 
     def pipewire(self) -> int:
@@ -200,6 +202,7 @@ class MutterDesktop:
         return {1: (42,), 2: (100,), 3: (42, 100)}.get(min(entry.level for entry in entries), ()) if found else ()
 
     def notify(self, method: str, signature: str, *args) -> None:
+        self.session.sent = time.monotonic()
         if method == "NotifyKeyboardKeysym":
             down, levels = bool(args[1]), self._levels(args[0])
             symbol = lambda: self._call("RemoteDesktop.Session", method, "(ub)", args[0], down, path=self.handle)  # noqa: E731
@@ -272,10 +275,11 @@ class Capturer:
 
     def _frame(self, output: Output, pipe) -> Image.Image:
         # A compositor only sends a frame when something changed. No news means the last one still holds.
-        if pipe.get_bus().pop_filtered(self.Gst.MessageType.ERROR | self.Gst.MessageType.EOS):
-            raise WaylandError("The desktop stopped sharing the screen.")
         first = output.wl not in self.last
         sample = pipe.get_by_name("out").emit("try-pull-sample", (10 if first else 0.15) * self.Gst.SECOND)
+        # Only now. A stream that ended during the wait must not pass off its last frame as the present.
+        if pipe.get_bus().pop_filtered(self.Gst.MessageType.ERROR | self.Gst.MessageType.EOS):
+            raise WaylandError("The desktop stopped sharing the screen.")
         while sample and (newer := pipe.get_by_name("out").emit("try-pull-sample", 0)):
             sample = newer
         if sample:
