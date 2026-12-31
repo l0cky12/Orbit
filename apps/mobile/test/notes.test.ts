@@ -48,3 +48,9 @@ describe.each(['chat', 'backup'] as const)('the %s', (name) => {
 test('the status stays while notes are hidden', () => {
   expect(statusOf(addEvents(emptyTranscript, numbered([asked(), ...steps])))).toBe('Looking into this…');
 });
+
+test('a call that a rule already approved does not show its note', () => {
+  const events = [asked(), said('Saving that.', ['write_file']), { ...used('needs_approval'), policyReason: 'Your sharing rules allow this' }];
+  expect(views.chat(events)).not.toContain('Saving that.');
+  expect(views.backup(events)).not.toContain('Saving that.');
+});
