@@ -26,6 +26,7 @@ import { vaultFormTool } from './cards/vault-form/tool.js';
 import { isUnfinished, VaultForms } from './cards/vault-form/vault-forms.js';
 import { openInBrowser } from './open-in-browser.js';
 import { UsageHistory } from './usage.js';
+import { UsageLimits } from './usage-limits.js';
 import { Vault } from './cards/vault-form/vault.js';
 import { addChatFollowUpRoutes, addLocalQueueRoutes } from './chat-follow-up-routes.js';
 import { ChatTasks } from './chat-tasks.js';
@@ -306,7 +307,9 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const boxHosts = new BoxHosts({ home: config.home, source: { image: config.byoBoxImage, repository: config.boxSource }, secrets, openKeychain: openVault, hasBot: (id) => !!team.roster.get(id) });
   releases.push(() => boxHosts.close());
   const botComputers = new BotComputers({ hosts: boxHosts, workspace, attachments, logins: siteLogins });
-  const engine = new Engine({ google, workspace, computers: botComputers, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready: readyForBots, holdFollowUps: (id) => followUps.setPaused(id, true) });
+  const usage = new UsageHistory(db, secrets);
+  const usageLimits = new UsageLimits(db, usage);
+  const engine = new Engine({ google, workspace, usageLimits, computers: botComputers, approvalReviewer: config.approvalReviewer, suggestions, log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready: readyForBots, holdFollowUps: (id) => followUps.setPaused(id, true) });
   // Nobody has checked the sign-in window or the profile's permissions on Windows.
   const meetings = accountId || process.platform === 'win32' ? null : new Meetings({
     db, providers, secrets, logger,
@@ -369,7 +372,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const index = decisionIndex(db, secrets);
   const cards = pendingCards({ index, drafts: draftCards, log, secrets });
   const voiceCalls = new VoiceCalls({ db, log, words, engine, secrets, logger, hasWorker: (sessionId) => team.hasWorker(sessionId), ...override.calls });
-  const server = createApi({ tasks, placeOf: (id) => moved?.placeOf(id) ?? null, home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage: new UsageHistory(db, secrets), skills, availableSkills, pulledSkills, skillAccess, library: new Library(workspace), attachments, browser, chrome, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, config.home, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms, moved ?? undefined), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
+  const server = createApi({ tasks, placeOf: (id) => moved?.placeOf(id) ?? null, home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage, usageLimits, skills, availableSkills, pulledSkills, skillAccess, library: new Library(workspace), attachments, browser, chrome, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, config.home, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms, moved ?? undefined), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
   const dispatch = followUps.connect({ engine, log, ready, logger, active: () => !moves.frozen });
   releases.push(dispatch.close);

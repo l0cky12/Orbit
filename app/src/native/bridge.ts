@@ -24,6 +24,7 @@ import type { AccessChange, PulledSkills, Skill, SkillList, SkillReview, SkillTe
 import type { EventLog, EventSchedule, TestResult } from "../core/triggers/types";
 import type { RoutineHealth, RoutineRun } from "../core/types";
 import type { UsageCall } from "../core/usage";
+import type { LimitChange, UsageLimits } from "../core/usage-limits";
 import type { ImportPreview, KeyTest, LoginCode, Saved, VaultCategory, VaultFields, VaultOverview } from "../core/vault";
 import type { CleanupSetup, SpokenText } from "../core/voice/cleanup";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
@@ -426,6 +427,8 @@ export const shell = {
   testTrigger: (schedule: EventSchedule, routineId?: string) => invoke<TestResult[]>("test_trigger", { schedule, routineId }),
 
   weeklyUsage: (start: string, end: string) => invoke<{ calls: UsageCall[] }>("weekly_usage", { start, end }),
+  usageLimits: () => invoke<UsageLimits>("usage_limits"),
+  changeUsageLimits: (change: LimitChange) => invoke<UsageLimits>("change_usage_limits", { change }),
   providerAccount: (provider: string, action: AccountAction) => invoke<AccountAnswer>("provider_account", { provider, action }),
   providerOverview: (configuredOnly = false) => invoke<Overview>("provider_overview", { configuredOnly }),
   loginStatus: (provider: Cli) => invoke<Login | null>("login_status", { provider }),

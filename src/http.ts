@@ -59,10 +59,12 @@ import type { ToolRegistry } from './tools.js';
 import { OFFLINE_ASSISTANT, offlineCallSystem, OfflineRouteRefused, VoiceCall } from './voice/call-mode.js';
 import { CleanupPreparation, CleanupRequest, cleanTranscript, prepareCleanup } from './voice/cleanup.js';
 import { WordRefused, Words, type Dictionary } from './voice/dictionary.js';
+import { ModelName } from './selection.js';
 import { SpeechRequest } from './voice/speech.js';
 import { VoiceSample } from './voice/voices.js';
 import { EventSchedule } from './triggers/event.js';
 import { UsageWindow, type UsageHistory } from './usage.js';
+import { usageWeekOf, type UsageLimits } from './usage-limits.js';
 import { MAX_HOOK_BYTES, type HookAnswer, type Hooks } from './triggers/hooks.js';
 import type { Pollers } from './triggers/pollers.js';
 import { TestFilter, type Triggers } from './triggers/triggers.js';
@@ -104,6 +106,10 @@ export const RoutineFields = z.strictObject({
     EventSchedule,
   ]),
 });
+const ChangeLimit = z.union([
+  z.strictObject({ kind: z.enum(['bot', 'routine']), id: z.string().min(1).max(200), tokens: z.int().positive().nullable() }),
+  z.strictObject({ model: ModelName.nullable() }),
+]);
 const HistoryIds = z.array(z.string().min(1)).min(1).max(16);
 const CreateRoutine = RoutineFields.extend({ paused: z.boolean().optional(), botId: z.string().min(1).max(200).optional() });
 const RoutineOwners = z.array(z.strictObject({ routineId: z.uuid(), botId: z.string().min(1).max(200) })).min(1).max(200);
@@ -144,6 +150,7 @@ export type ApiDeps = {
   dictionary: Dictionary;
   search: MessageSearch;
   usage: UsageHistory;
+  usageLimits: UsageLimits;
   skills: SkillStore;
   availableSkills: SkillSource;
   pulledSkills: PulledSkillStore;
@@ -295,7 +302,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, skills, availableSkills, pulledSkills, skillAccess, library, attachments, browser, chrome, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
+function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, usageLimits, skills, availableSkills, pulledSkills, skillAccess, library, attachments, browser, chrome, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -365,6 +372,10 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
     const name = ToolName.parse(param(request, 'name'));
     if (!(await tools.specs()).some((spec) => spec.name === name)) throw new HttpError(404, `there is no tool named ${name}`);
     return name;
+  };
+  const limitsView = async () => {
+    const local = await providers.localModels().then((models) => ({ models, problem: null }), (error: unknown) => ({ models: [], problem: errorMessage(error) }));
+    return { since: usageWeekOf(new Date()).start, limits: usageLimits.list(), model: usageLimits.model, ...local };
   };
   const settings = policy.permissions;
   const permissionsView = () => ({
@@ -521,6 +532,16 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       return ok(permissionsView());
     }],
     ['GET', '/v1/usage', (request) => ok({ calls: usage.calls(UsageWindow.parse(Object.fromEntries(request.url.searchParams))) })],
+    ['GET', '/v1/usage-limits', async () => ok(await limitsView())],
+    ['PUT', '/v1/usage-limits', async (request) => {
+      const change = await request.body(ChangeLimit);
+      if ('kind' in change) usageLimits.set(change);
+      else {
+        if (change.model !== null && !(await orBadGateway(() => providers.localModels())).includes(change.model)) throw new HttpError(400, `Ollama on this computer has no model ${change.model} that can use tools.`);
+        usageLimits.model = change.model;
+      }
+      return ok(await limitsView());
+    }],
     ['GET', '/v1/tools', async () => ok({ tools: await toolRules(tools, policy) })],
     [
       'PUT',

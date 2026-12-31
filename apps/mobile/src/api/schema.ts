@@ -31,6 +31,7 @@ const KnownEvent = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('chat_cancel'), ...turn }),
   z.object({ kind: z.literal('turn_started'), ...turn, text: z.string(), selection: optional(Choice), card: SettledCard.optional().catch(undefined), from: z.unknown().transform(sourceOf).optional() }),
   z.object({ kind: z.literal('review_started'), ...turn }),
+  z.object({ kind: z.literal('limit_reached'), ...turn, limit: z.object({ kind: z.enum(['bot', 'routine']) }), model: z.string() }),
   z.object({ kind: z.literal('assistant_message'), ...turn, content: z.array(Block), model: z.string() }),
   z.object({ kind: z.literal('tool_call'), ...call, sessionId: z.string().optional(), tool: z.string(), input: z.unknown(), access: z.enum(['safe', 'needs_approval', 'rejected']) }),
   z.object({ kind: z.literal('waiting_approval'), ...call, reason: z.string() }),

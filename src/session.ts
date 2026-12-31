@@ -27,7 +27,7 @@ export type Call = {
   finished: boolean;
   status?: ToolStatus;
 };
-export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope; origin: SessionOrigin; isAsking: boolean; voiceCall: VoiceCall | undefined; request: string; /** The user wrote the message that started it. */ byUser: boolean; isRemote: boolean; /** The conversation holds text that neither the user nor Skydocked wrote. */ readOutside: boolean };
+export type Turn = { /** The local model that took over when a weekly limit was used up. */ standIn?: string; turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope; origin: SessionOrigin; isAsking: boolean; voiceCall: VoiceCall | undefined; request: string; /** The user wrote the message that started it. */ byUser: boolean; isRemote: boolean; /** The conversation holds text that neither the user nor Skydocked wrote. */ readOutside: boolean };
 export type LastTurn = { turnId: string; status: TurnStatus; reason: string };
 
 export type SessionState = {
@@ -147,6 +147,9 @@ export function fold(events: AgentEvent[]): SessionState {
       case 'call_result':
         // The Bot wrote it, but from pages and files that it read during the call.
         if (event.text !== '') state.readOutside = true;
+        break;
+      case 'limit_reached':
+        if (state.turn) state.turn.standIn = event.model;
         break;
       case 'chat_pending':
       case 'chat_cancel':

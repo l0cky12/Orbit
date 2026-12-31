@@ -270,6 +270,11 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         status = THINKING;
         break;
       }
+      case "limit_reached": {
+        const who = event.limit.kind === "bot" ? "This Bot" : "This routine";
+        items.push({ id: `limit${event.seq}`, kind: "note", label: `${who} reached its weekly limit. ${event.model} on this computer goes on.` });
+        break;
+      }
       case "review_started": {
         const request = active.get(event.turnId);
         if (request) active.set(event.turnId, { ...request, label: "Checking…" });

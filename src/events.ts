@@ -4,6 +4,7 @@ import type { AppForm } from './cards/vault-form/app-forms.js';
 import type { Db } from './db.js';
 import type { AssistantBlock, StopReason, ToolSpec, Usage } from './provider.js';
 import type { Secrets } from './secrets.js';
+import type { UsageLimit } from './usage-limits.js';
 import type { Selection } from './selection.js';
 import type { VoiceCall } from './voice/call-mode.js';
 import { withoutWords, type CallWords } from './voice-calls/words.js';
@@ -35,6 +36,8 @@ export type EventBody =
   | ({ kind: 'chat_pending'; notice?: string; clarify?: import('./chat-routing.js').Clarification } & ChatInput)
   | { kind: 'review_started'; turnId: string }
   | { kind: 'model_deferred'; turnId: string; retryAt: number }
+  /** The rest of the turn runs on this model of the user's own computer. */
+  | { kind: 'limit_reached'; turnId: string; limit: Pick<UsageLimit, 'kind' | 'tokens'>; model: string }
   | { kind: 'chat_cancel'; turnId: string }
   | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }
   | { kind: 'segment_started'; packRevision?: string; skillRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; summaryCall?: ModelCall; memory?: string; offline?: true }

@@ -229,6 +229,7 @@ it('lists and settles the same stored cards as full replay across a lost respons
     { kind: 'request_rejected', turnId: redacted },
     { kind: 'review_started', turnId: redacted },
     { kind: 'model_deferred', turnId: redacted, retryAt: 1_700_000_000_000 },
+    { kind: 'limit_reached', turnId: redacted, limit: { kind: 'bot', tokens: 1 }, model: 'local' },
     { kind: 'chat_pending', turnId: 'follow-up', text: 'Check this next' },
     { kind: 'chat_cancel', turnId: 'follow-up' },
     { kind: 'assistant_message', turnId: redacted, content: [{ type: 'text', text: 'Checking' }], stopReason: 'end_turn', model: 'fake', usage: { contextTokens: 100, outputTokens: 2 } },

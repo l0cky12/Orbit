@@ -13,6 +13,7 @@ import type { ProviderConfig } from './config.js';
 import { FakeProvider } from './fake.js';
 import { GeminiProvider } from './gemini.js';
 import { grokCli } from './grok-cli.js';
+import { isCloudModel, listLocalModels, LocalModel, type LocalServer } from './local-model.js';
 import { errorMessage } from './logger.js';
 import { OpenAICompatibleProvider } from './openai-compat.js';
 import { openCodeCli } from './opencode-cli.js';
@@ -108,6 +109,26 @@ export class Providers {
     const { provider, account, model } = selection ?? selectionOf(this.#config);
     const sonnet = SONNET[provider];
     return sonnet && /haiku/i.test(model ?? '') ? { provider, account, model: sonnet } : selection;
+  }
+
+  /** A model that costs nothing, because it runs on the user's own Ollama. */
+  isFree(selection: Selection | null): boolean {
+    const { provider, model } = selection ?? selectionOf(this.#config);
+    return provider === 'ollama' && !isCloudModel(model ?? this.findApiProvider(provider)?.model ?? '');
+  }
+
+  standIn(model: string): Provider {
+    return new LocalModel(this.#localServer(), model);
+  }
+
+  localModels(): Promise<string[]> {
+    return listLocalModels(this.#localServer());
+  }
+
+  #localServer(): LocalServer {
+    const config = this.#selected({ provider: 'ollama' });
+    if (config.kind !== 'ollama') throw new Error('Ollama is not configured');
+    return { baseURL: config.baseURL ?? '', key: this.#key(config) };
   }
 
   #selected(selection: Selection): ProviderConfig {

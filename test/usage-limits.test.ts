@@ -1,0 +1,294 @@
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import Database from 'better-sqlite3';
+import { describe, it } from 'vitest';
+import type { ApiClient } from '../src/client.js';
+import { SCHEMA } from '../src/db.js';
+import type { AgentEvent } from '../src/events.js';
+import type { Routine, RoutineRun } from '../src/routines/routines.js';
+import { Secrets } from '../src/secrets.js';
+import { UsageLimits, usageWeekOf } from '../src/usage-limits.js';
+import { UsageHistory } from '../src/usage.js';
+import { enlist, quietRoom, turnWith, workersOf } from './cast.js';
+import { makeHome, onFileFinished, Session, startInProcess, until } from './helpers.js';
+
+type Asked = { messages: { role: string; content: string }[]; tools?: unknown[]; options?: { num_ctx: number }; model: string; truncate?: boolean };
+type Said = { text?: string; call?: { name: string; input: object } };
+type Rule = (asked: Asked) => Said;
+
+async function serve(handle: (url: string, body: Asked) => { status?: number; type?: string; text: string }) {
+  const server = createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += String(chunk);
+    const { status = 200, type = 'application/json', text } = handle(request.url ?? '', body ? (JSON.parse(body) as Asked) : { messages: [], model: '' });
+    response.writeHead(status, { 'content-type': type });
+    response.end(text);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  onFileFinished(async () => {
+    server.close();
+    server.closeAllConnections();
+  });
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+}
+
+const lastWords = ({ messages }: Asked) => String(messages.at(-1)?.content);
+
+/** A provider that costs money. Its request list is the proof of what was spent. Each reply counts 100 tokens. */
+async function paidServer(rule: Rule = () => ({ text: 'paid' })) {
+  const requests: Asked[] = [];
+  const url = await serve((_url, asked) => {
+    requests.push(asked);
+    const { text, call } = rule(asked);
+    const delta = call ? { tool_calls: [{ index: 0, id: `paid_${requests.length}`, function: { name: call.name, arguments: JSON.stringify(call.input) } }] } : { content: text };
+    const events = [{ model: 'paid-model', choices: [{ index: 0, delta, finish_reason: call ? 'tool_calls' : 'stop' }] }, { choices: [], usage: { prompt_tokens: 90, completion_tokens: 10 } }];
+    return { type: 'text/event-stream', text: [...events.map((event) => `data: ${JSON.stringify(event)}\n\n`), 'data: [DONE]\n\n'].join('') };
+  });
+  return { requests, url };
+}
+
+/** Behaves as Ollama 0.40 does: it refuses a prompt that is larger than the context, when the request forbids it to cut one. */
+async function ollama(rule: Rule = () => ({ text: 'local' }), { promptTokens = 50, contextLength = 40_960, remote = false } = {}) {
+  const requests: Asked[] = [];
+  const url = await serve((path, asked) => {
+    if (path === '/api/tags') return { text: JSON.stringify({ models: [{ name: 'small:4b', capabilities: ['completion', 'tools'] }, { name: 'mute:1b', capabilities: ['completion'] }, { name: 'big:120b-cloud', capabilities: ['completion', 'tools'] }] }) };
+    if (path === '/api/show') return { text: JSON.stringify({ capabilities: ['completion', 'tools'], ...(remote && { remote_host: 'https://ollama.com' }), model_info: { 'general.architecture': 'small', 'small.context_length': contextLength } }) };
+    requests.push(asked);
+    if (promptTokens > (asked.options?.num_ctx ?? 0)) return { status: 400, text: JSON.stringify({ error: `request (${promptTokens} tokens) exceeds the available context size (${asked.options?.num_ctx} tokens), try increasing it` }) };
+    const { text = '', call } = rule(asked);
+    const parts = [
+      { model: asked.model, message: { role: 'assistant', content: text, ...(call && { tool_calls: [{ function: { name: call.name, arguments: call.input } }] }) }, done: false },
+      { model: asked.model, message: { role: 'assistant', content: '' }, done: true, done_reason: 'stop', prompt_eval_count: promptTokens, eval_count: 7 },
+    ];
+    return { type: 'application/x-ndjson', text: parts.map((part) => `${JSON.stringify(part)}\n`).join('') };
+  });
+  return { requests, url };
+}
+
+const homeWith = (paid: { url: string }, local: { url: string }, more: Record<string, unknown> = {}) =>
+  makeHome({ provider: { kind: 'openai', model: 'paid-model', baseURL: paid.url }, providers: [{ kind: 'ollama', baseURL: local.url }], ...more }, { OPENAI_API_KEY: 'test-key' });
+const limit = (api: ApiClient, kind: 'bot' | 'routine', id: string, tokens: number | null) => api.call('PUT', '/v1/usage-limits', { kind, id, tokens });
+const useLocal = (api: ApiClient, model: string | null = 'small:4b') => api.call('PUT', '/v1/usage-limits', { model });
+const kindsOf = (events: AgentEvent[]) => events.map(({ kind }) => kind);
+const repliesOf = (events: AgentEvent[]) => events.flatMap((event) => (event.kind === 'assistant_message' ? [event.provider] : []));
+
+describe.concurrent('weekly limits', () => {
+  it('moves a Bot to the local model at its limit, also after a restart, and leaves other Bots alone', async ({ expect }) => {
+    const paid = await paidServer();
+    const local = await ollama();
+    const home = homeWith(paid, local);
+    const { api, daemon } = await startInProcess(home, null);
+    const { Pip, Quill } = await enlist(api, 'Pip', 'Quill');
+    await useLocal(api);
+    await limit(api, 'bot', 'bot-pip', 150);
+    await Pip!.send('one');
+    expect(local.requests).toHaveLength(0);
+    await Pip!.send('two');
+    expect(paid.requests).toHaveLength(2);
+
+    expect((await Pip!.send('three')).lastTurn).toMatchObject({ status: 'completed' });
+    expect(paid.requests).toHaveLength(2);
+    expect(local.requests.map(({ model, truncate, options }) => [model, truncate, options?.num_ctx])).toEqual([['small:4b:local', false, 16_384]]);
+    expect(local.requests[0]!.messages.map(({ content }) => content).join('\n')).toMatch(/You are Pip\.[\s\S]*one[\s\S]*two[\s\S]*three/);
+    expect(local.requests[0]!.tools?.length).toBeGreaterThan(10);
+    const events = await Pip!.events();
+    expect(repliesOf(events)).toEqual(['openai', 'openai', 'ollama']);
+    expect(events.filter(({ kind }) => kind === 'limit_reached')).toMatchObject([{ limit: { kind: 'bot', tokens: 150 }, model: 'small:4b' }]);
+    expect(await api.call('GET', '/v1/usage-limits')).toMatchObject({ model: 'small:4b', models: ['small:4b'], problem: null, limits: [{ kind: 'bot', id: 'bot-pip', tokens: 150, used: 200 }] });
+
+    await Quill!.send('hello');
+    expect(paid.requests).toHaveLength(3);
+    await daemon.stop();
+    const again = await startInProcess(home, null);
+    await new Session(again.api, Pip!.id).send('four');
+    expect(paid.requests).toHaveLength(3);
+    expect(local.requests).toHaveLength(2);
+
+    await limit(again.api, 'bot', 'bot-pip', null);
+    await new Session(again.api, Pip!.id).send('five');
+    expect(paid.requests).toHaveLength(4);
+  });
+
+  it('switches in the middle of a turn, so one long run cannot go past the limit', async ({ expect }) => {
+    const paid = await paidServer(() => ({ call: { name: 'skill_list', input: {} } }));
+    const local = await ollama();
+    const { api } = await startInProcess(homeWith(paid, local), null);
+    await enlist(api, 'Pip');
+    await useLocal(api);
+    const routine = await api.call<Routine>('POST', '/v1/routines', { title: 'Digest', prompt: 'digest the news', botId: 'bot-pip', schedule: { kind: 'interval', everySeconds: 86_400 } });
+    await limit(api, 'routine', routine.id, 300);
+    const run = await api.call<RoutineRun>('POST', `/v1/routines/${routine.id}/run`);
+    const session = new Session(api, run.sessionId);
+    expect((await session.settled()).lastTurn).toMatchObject({ status: 'completed' });
+    expect(paid.requests).toHaveLength(3);
+    expect(repliesOf(await session.events())).toEqual(['openai', 'openai', 'openai', 'ollama']);
+    // The local model gets the results that the hosted one asked for.
+    expect(local.requests[0]!.messages.map(({ role }) => role)).toEqual(['system', 'user', 'assistant', 'tool', 'assistant', 'tool', 'assistant', 'tool']);
+  });
+
+  it('counts the workers and the routines of a Bot, and stops their hosted calls too', async ({ expect }) => {
+    const paid = await paidServer((asked) => (lastWords(asked).includes('research this') ? { call: { name: 'spawn_subagent', input: { title: 'Dig', task: 'find sources' } } } : { text: 'paid' }));
+    const local = await ollama();
+    const { api } = await startInProcess(homeWith(paid, local), null);
+    const { Pip } = await enlist(api, 'Pip');
+    await useLocal(api);
+    await limit(api, 'bot', 'bot-pip', 100);
+    await Pip!.send('research this');
+    await turnWith(Pip!, 'The background worker "Dig"');
+    const [worker] = await workersOf(api, Pip!);
+    expect(repliesOf(await new Session(api, worker!.sessionId).events())).toEqual(['ollama']);
+    const routine = await api.call<Routine>('POST', '/v1/routines', { title: 'Digest', prompt: 'digest', botId: 'bot-pip', schedule: { kind: 'interval', everySeconds: 86_400 } });
+    const run = await api.call<RoutineRun>('POST', `/v1/routines/${routine.id}/run`);
+    await new Session(api, run.sessionId).settled();
+    expect(paid.requests).toHaveLength(1);
+  });
+
+  it('stops with the reason when no local model was chosen, without a hosted call', async ({ expect }) => {
+    const paid = await paidServer();
+    const local = await ollama();
+    const { api } = await startInProcess(homeWith(paid, local), null);
+    const { Pip } = await enlist(api, 'Pip');
+    await limit(api, 'bot', 'bot-pip', 100);
+    await Pip!.send('one');
+    expect((await Pip!.send('two')).lastTurn).toMatchObject({ status: 'failed', reason: 'This Bot reached its weekly limit of 100 tokens. Raise it, or choose a local model to go on with, in Settings > Usage.' });
+    expect([paid.requests.length, local.requests.length]).toEqual([1, 0]);
+  });
+
+  it('stops when Ollama is closed, or when the model turns out to run in the cloud', async ({ expect }) => {
+    const paid = await paidServer();
+    const local = await ollama(undefined, { remote: true });
+    const { api } = await startInProcess(homeWith(paid, local), null);
+    const { Pip } = await enlist(api, 'Pip');
+    await expect(useLocal(api, 'big:120b-cloud')).rejects.toThrow('no model big:120b-cloud');
+    await expect(useLocal(api, 'mute:1b')).rejects.toThrow('no model mute:1b');
+    await useLocal(api);
+    await limit(api, 'bot', 'bot-pip', 100);
+    await Pip!.send('one');
+    expect((await Pip!.send('two')).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringMatching(/weekly limit is used up.*runs in the cloud/) });
+    expect([paid.requests.length, local.requests.length]).toEqual([1, 0]);
+
+    const closed = await startInProcess(homeWith(paid, { url: 'http://127.0.0.1:9/v1' }), null);
+    expect(await closed.api.call('GET', '/v1/usage-limits')).toMatchObject({ models: [], problem: expect.stringContaining('cannot reach 127.0.0.1:9') });
+  });
+
+  it('asks the user about an action instead of letting any model approve it', async ({ expect }) => {
+    const paid = await paidServer();
+    const local = await ollama((asked) => (lastWords(asked).includes('write') ? { call: { name: 'write_file', input: { path: 'a.txt', content: 'x' } } } : { text: 'local' }));
+    const { api } = await startInProcess(homeWith(paid, local, { approvalReviewer: { provider: 'openai', model: 'paid-model' } }), null);
+    const { Pip } = await enlist(api, 'Pip');
+    await useLocal(api);
+    await limit(api, 'bot', 'bot-pip', 100);
+    await Pip!.send('one');
+    const view = await Pip!.send('write a file');
+    expect(view.status).toBe('waiting_approval');
+    expect([paid.requests.length, local.requests.length]).toEqual([1, 1]);
+  });
+
+  it('keeps parallel chats within one running call each', async ({ expect }) => {
+    const paid = await paidServer(() => ({ call: { name: 'skill_list', input: {} } }));
+    const local = await ollama();
+    const { api } = await startInProcess(homeWith(paid, local), null);
+    const { Pip } = await enlist(api, 'Pip');
+    await useLocal(api);
+    await limit(api, 'bot', 'bot-pip', 500);
+    const texts = ['first', 'second', 'third'];
+    await Promise.all(texts.map((text) => api.call('POST', `/v1/sessions/${Pip!.id}/messages?concurrent=1`, { text, turnId: text })));
+    await until('every chat to end', async () => (await Pip!.events()).filter(({ kind }) => kind === 'turn_ended').length === texts.length);
+    expect(paid.requests.length).toBeGreaterThanOrEqual(5);
+    expect(paid.requests.length).toBeLessThanOrEqual(5 + texts.length - 1);
+    const spent = paid.requests.length;
+    await Pip!.send('later');
+    expect(paid.requests).toHaveLength(spent);
+  });
+
+  it('picks no hosted model to route a room once its Bot is at the limit', async ({ expect }) => {
+    const paid = await paidServer();
+    const local = await ollama((asked) => ({ text: lastWords(asked).includes('"bots"') ? '{"responders":[1]}' : 'local' }));
+    const { api } = await startInProcess(homeWith(paid, local), null);
+    const { Pip, Quill } = await enlist(api, 'Pip', 'Quill');
+    await useLocal(api);
+    await limit(api, 'bot', 'bot-pip', 100);
+    await limit(api, 'bot', 'bot-quill', 100);
+    await Pip!.send('one');
+    await Quill!.send('one');
+    const { room } = await api.call<{ room: { id: string } }>('POST', '/v1/rooms', { title: 'Launch', members: ['bot-pip', 'bot-quill'] });
+    await api.call('POST', `/v1/rooms/${room.id}/messages`, { text: 'who can help?' });
+    await until('a local reply', () => local.requests.length >= 2);
+    await quietRoom(api, room.id);
+    expect(paid.requests).toHaveLength(2);
+  });
+
+  it('asks for more context when Ollama counts more tokens, and gives up at the size of the model', async ({ expect }) => {
+    for (const [promptTokens, sizes, status] of [[30_000, [16_384, 32_768], 'completed'], [50_000, [16_384, 32_768, 40_960], 'failed']] as const) {
+      const paid = await paidServer();
+      const local = await ollama(undefined, { promptTokens });
+      const { api } = await startInProcess(homeWith(paid, local), null);
+      const { Pip } = await enlist(api, 'Pip');
+      await useLocal(api);
+      await limit(api, 'bot', 'bot-pip', 100);
+      await Pip!.send('one');
+      expect((await Pip!.send('two')).lastTurn).toMatchObject({ status });
+      expect(local.requests.map(({ options }) => options?.num_ctx)).toEqual(sizes);
+      expect(paid.requests).toHaveLength(1);
+      expect(kindsOf(await Pip!.events()).includes('request_rejected')).toBe(status === 'failed');
+    }
+  });
+
+  it('never limits a Bot that already runs on this computer', async ({ expect }) => {
+    const paid = await paidServer();
+    const local = await ollama();
+    const { api } = await startInProcess(homeWith(paid, local), null);
+    const { Pip } = await enlist(api, 'Pip');
+    await limit(api, 'bot', 'bot-pip', 100);
+    await Pip!.send('one');
+    await api.call('POST', `/v1/sessions/${Pip!.id}/messages`, { text: 'two', selection: { provider: 'ollama', model: 'small:4b' } });
+    await Pip!.settled();
+    expect(kindsOf(await Pip!.events())).not.toContain('limit_reached');
+    expect(await api.call('GET', '/v1/usage-limits')).toMatchObject({ limits: [{ used: 100 }] });
+  });
+});
+
+describe('the count behind a limit', () => {
+  const setUp = (now: { at: Date }) => {
+    const db = new Database(':memory:');
+    db.exec(SCHEMA);
+    const usage = new UsageHistory(db, new Secrets({}));
+    const write = (session: string, body: { kind: string; [field: string]: unknown }, at = now.at) => db.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)').run(session, body.kind, JSON.stringify(body), at.toISOString());
+    return { db, usage, limits: new UsageLimits(db, usage, () => now.at), write };
+  };
+
+  it('starts again on Monday at midnight, local time', ({ expect }) => {
+    const now = { at: new Date(2027, 0, 3, 23, 59) };
+    const { limits, write } = setUp(now);
+    write('chat', { kind: 'session_created', origin: { kind: 'chat' } });
+    write('chat', { kind: 'turn_started', turnId: 't', persona: { id: 'pip' } });
+    write('chat', { kind: 'assistant_message', usage: { contextTokens: 90, outputTokens: 10 }, provider: 'openai' });
+    limits.set({ kind: 'bot', id: 'pip', tokens: 100 });
+    expect(limits.reached('chat')).toMatchObject({ tokens: 100, used: 100 });
+    now.at = new Date(2027, 0, 4);
+    expect(limits.reached('chat')).toBeNull();
+    expect(new Date(usageWeekOf(now.at).start)).toEqual(now.at);
+  });
+
+  it('adds up to the same as a fresh count after any order of writes and looks', ({ expect }) => {
+    let seed = 7;
+    const random = (below: number) => (seed = (seed * 48_271) % 2_147_483_647) % below;
+    const now = { at: new Date(2027, 0, 6, 12) };
+    const { db, usage, limits, write } = setUp(now);
+    for (const bot of ['a', 'b', 'c']) {
+      limits.set({ kind: 'bot', id: bot, tokens: 1_000_000 });
+      write(bot, { kind: 'session_created', origin: { kind: 'cron', jobId: `job-${bot}`, botId: bot } });
+      limits.set({ kind: 'routine', id: `job-${bot}`, tokens: 1_000_000 });
+    }
+    for (let step = 0; step < 400; step++) {
+      const session = ['a', 'b', 'c'][random(3)]!;
+      const at = new Date(now.at.getTime() + (random(20) - 10) * 86_400_000);
+      if (random(4) === 0) write(session, { kind: 'turn_started', turnId: String(step) }, at);
+      else write(session, { kind: 'assistant_message', usage: { contextTokens: random(100), outputTokens: random(9) }, provider: ['openai', 'ollama'][random(2)], model: ['m', 'm:cloud'][random(2)] }, at);
+      if (random(3) === 0) expect(limits.list()).toEqual(new UsageLimits(db, usage, () => now.at).list());
+    }
+    expect(limits.list().every(({ used }) => used > 0)).toBe(true);
+  });
+});

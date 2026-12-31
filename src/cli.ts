@@ -84,6 +84,8 @@ function describe(event: AgentEvent): string | null {
       return `[${event.status}] ${event.output}`;
     case 'turn_ended':
       return event.status === 'completed' ? '[turn completed]' : `[turn ${event.status}] ${event.reason}`;
+    case 'limit_reached':
+      return `[weekly limit reached] ${event.model} on this computer goes on`;
     case 'session_created':
     case 'segment_started':
     case 'tool_started':
