@@ -179,6 +179,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         load_skill,
         login_status,
         looking_at,
+        make_memory_private,
         meeting,
         multi_agent,
         mute_voice_call,
@@ -201,6 +202,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         remove_dictionary_word,
         remove_document,
         remove_google_account,
+        undo_share,
         uninstall_google_app,
         remove_kokoro,
         remove_slack_trigger,
@@ -265,6 +267,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         synthesize_speech,
         test_trigger,
         test_vault_key,
+        trace_memories,
         trigger_events,
         suggest_routine,
         update_connector,
@@ -461,7 +464,10 @@ client_commands! {
     test_trigger(schedule: Schedule, routine_id: Option<String>) -> Answer<Vec<TestResult>> =>
         test_trigger(&schedule, routine_id.as_deref());
     list_memories(query: String) -> Answer<Vec<Memory>> => memories(&query);
-    add_memory(memory: NewMemory) -> Answer<Memory> => add_memory(&memory);
+    add_memory(memory: NewMemory, is_import: bool) -> Answer<Memory> => add_memory(&memory, is_import);
+    trace_memories() -> Answer<Value> => trace_memories();
+    make_memory_private(memory_id: u64) -> Answer => make_memory_private(memory_id);
+    undo_share(bot_id: String, call_id: String) -> Answer => undo_share(&bot_id, &call_id);
     delete_memory(memory_id: u64) -> Answer => delete_memory(memory_id);
     list_dictionary() -> Answer<Vec<String>> => dictionary();
     add_dictionary_words(words: Vec<String>) -> Answer<Vec<String>> => add_words(&words);

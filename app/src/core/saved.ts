@@ -82,14 +82,14 @@ export const item = byKind<Item>({
       id, kind: oneOf(["tool"]), title: text, app: icon, state: oneOf(["running", "done"]),
       steps: list(object<Step>({ label: text }, { detail: text, active: flag, done: flag })),
     },
-    { took: text, blocked: flag, expanded: flag, at: number, teammateMessage, pageCall, draftCardId: text, policyReason: text },
+    { took: text, blocked: flag, expanded: flag, at: number, teammateMessage, pageCall, draftCardId: text, policyReason: text, savesFact: flag, shared: object({ callId: text, text }, { replaced: text }) },
   ),
   approval: object(
     {
       id, kind: oneOf(["approval"]), app: text, icon, title: text, rule: text,
       state: oneOf(["open", "processing", "allowed", "denied", "stopped"]),
     },
-    { calendar: object({ account: text, target: text, start: text, end: text, edit: flag }, {}), body: text, detail: text, vaultForm, always: flag, expanded: flag, at: number, teammateMessage, pageCall, callTurn: text },
+    { calendar: object({ account: text, target: text, start: text, end: text, edit: flag }, {}), body: text, detail: text, vaultForm, always: flag, expanded: flag, at: number, teammateMessage, pageCall, callTurn: text, savesFact: flag },
   ),
   draft: object(
     { id, kind: oneOf(["draft"]), app: text, icon, title: text, body: text, action: text, state: oneOf(["open", "editing", "sent", "discarded"]) },

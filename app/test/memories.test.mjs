@@ -6,6 +6,9 @@ const { createMemories, doneIn, troubleIn } = await load("/src/core/memories/sto
 const { createSampleMemories, sampleMemories } = await load("/src/core/memories/sample.ts");
 const { duplicateGroups } = await load("/src/core/memories/duplicates.ts");
 const { countEntries, exportMemories, previewImport, readMemoryFile } = await load("/src/core/memories/transfer.ts");
+const { endOf, limitsOf, NO_TRACE, ownerOf, sourceText } = await load("/src/core/memories/trace.ts");
+const { addEvents, emptyChat } = await load("/src/native/events.ts");
+const { announcement } = await load("/src/core/text.ts");
 
 const troubleOf = (error) => error.message;
 const sample = () => createMemories(createSampleMemories(sampleMemories), troubleOf);
@@ -41,7 +44,7 @@ test("a deleted fact leaves the results of the search that is open", async () =>
 
 test("a slow answer to an earlier search does not replace a later one", async () => {
   const answers = [];
-  const memories = createMemories({ listMemories: (query) => new Promise((resolve) => answers.push(() => resolve([{ text: query }]))) }, troubleOf);
+  const memories = createMemories({ listMemories: (query) => new Promise((resolve) => answers.push(() => resolve([{ text: query }]))), traceMemories: async () => null }, troubleOf);
   const first = memories.search("a");
   const second = memories.search("ab");
   answers[1]();
@@ -54,6 +57,8 @@ test("a slow answer to an earlier search does not replace a later one", async ()
 test("a failed search says why and keeps the facts, and a refused fact reaches the caller", async () => {
   let isDown = false;
   const service = {
+    // The facts matter more than where they come from.
+    traceMemories: () => Promise.reject(new Error("no sources")),
     listMemories: async () => {
       if (isDown) throw new Error("agentd is not running");
       return [{ text: "a fact" }];
@@ -300,4 +305,52 @@ test("exactly 1000 short facts fit a single download", async () => {
   const exact = exportMemories(facts(1000, "記憶"), exportedAt);
   assert.equal(exact.warning, undefined);
   assert.equal((await readMemoryFile(new Blob([exact.text]), [])).entries.length, 1000);
+});
+
+const names = (id) => ({ pip: "Pip" })[id] ?? null;
+const AT = "2026-06-01T12:00:00.000Z";
+
+test("facts show without sources when agentd is too old to have them", async () => {
+  const memories = createMemories({ listMemories: async () => [{ text: "a fact" }], traceMemories: async () => null }, troubleOf);
+  await memories.search("");
+  assert.deepEqual([memories.get().trace, memories.get().trouble], [NO_TRACE, null]);
+});
+
+test("a source names the Bot, the place and the day, and says when the chat is gone", () => {
+  const source = { memoryId: 1, savedBy: "pip", createdAt: AT, saidAt: "2026-05-01T12:00:00.000Z", kind: "said", open: { kind: "chat", botId: "pip", itemId: "t1" } };
+  assert.deepEqual(sourceText(source, names), { label: "Pip, from your chat", note: "May 1, 2026" });
+  assert.deepEqual(sourceText({ ...source, open: undefined }, () => null), { label: "A deleted Bot, from your chat", note: "May 1, 2026 · The chat is no longer available" });
+  assert.equal(sourceText({ ...source, kind: "web", place: "https://www.harbor.example/hours?x=1" }, names).label, "Pip, from harbor.example");
+  assert.equal(sourceText({ ...source, kind: "file", place: "plans/podcast.md" }, names).label, "Pip, from podcast.md");
+  assert.equal(sourceText({ ...source, open: { kind: "room", roomId: "r" } }, names).label, "Pip, from a room");
+  assert.deepEqual(sourceText({ ...source, open: undefined, from: "routine" }, names), { label: "Pip, from a routine", note: "May 1, 2026" });
+  assert.equal(sourceText({ memoryId: 1, savedBy: null, createdAt: AT, typed: true }, names).label, "Added by you");
+  assert.equal(ownerOf([{ savedBy: null }, { savedBy: "pip" }]), "pip");
+});
+
+test("a fact says when it holds, and an earlier one says what replaced it", () => {
+  assert.deepEqual(limitsOf({ applies: "research", endsOn: "2026-06-05", kind: "guess" }), ["Only for research", "Until Jun 5, 2026", "A Bot’s guess"]);
+  assert.deepEqual(limitsOf({ kind: "said" }), []);
+  assert.equal(endOf({ replacedAt: AT, replacedBy: 2 }, [{ id: 2, text: "Works until 3" }]), "Replaced by “Works until 3” on Jun 1, 2026");
+  assert.equal(endOf({ endsOn: "2026-06-05" }, []), "Ended on Jun 5, 2026");
+});
+
+test("an export leaves out sources and earlier facts", () => {
+  const [{ text }] = exportMemories([{ ...sampleMemories[0], kind: "said", saidAt: AT, disagreesWith: 2 }], new Date(AT)).files ?? [exportMemories([{ ...sampleMemories[0], kind: "said", saidAt: AT, disagreesWith: 2 }], new Date(AT))];
+  assert.deepEqual(Object.keys(JSON.parse(text).memories[0]).sort(), ["category", "createdAt", "subject", "text", "updatedAt"]);
+});
+
+test("the chat says which fact a Bot shared and what it replaced, only for a call that shared one", () => {
+  const event = (seq, kind, more) => ({ seq, kind, at: AT, turnId: "t", ...more });
+  const run = (tool, input, output, status = "ok") => addEvents(emptyChat, [
+    event(1, "turn_started", { text: "hi" }), event(2, "tool_call", { callId: "c", tool, input, access: "needs_approval", policyReason: "Your sharing rules allow this fact" }),
+    event(3, "tool_started", { callId: "c" }), event(4, "tool_result", { callId: "c", status, output }),
+  ]).items.find(({ kind }) => kind === "tool");
+  const said = "Shared with all your Bots: Works until 3\nIt replaces: Works until 5";
+  const item = run("memory_write", { fact: "Works until 3", share: true }, said);
+  assert.deepEqual(item.shared, { callId: "c", text: "Works until 3", replaced: "Works until 5" });
+  assert.equal(announcement(item), "Shared with all your Bots: Works until 3. It replaces: Works until 5");
+  // Another tool can answer with the same words.
+  assert.equal(run("read_file", { path: "x" }, said).shared, undefined);
+  assert.equal(run("memory_write", { fact: "x", share: true }, "Not shared, because it is a guess.", "error").shared, undefined);
 });

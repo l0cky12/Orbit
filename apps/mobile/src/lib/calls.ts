@@ -24,6 +24,10 @@ export function describeCall(tool: string, input: unknown): { title: string; ico
       return { title: `Run ${`${field(input, 'program')} ${field(input, 'args')}`.trim()}`, icon: 'command' };
     case 'draft_external_message':
       return { title: 'Draft a message', icon: 'write' };
+    case 'memory_look_up':
+      return { title: 'Look up where a saved fact came from', icon: 'memory' };
+    case 'memory_write':
+      return { title: typeof input === 'object' && input !== null && Reflect.get(input, 'share') === true ? 'Share a fact with all your Bots' : 'Remember this', icon: 'memory' };
     case 'remember':
       return { title: 'Remember this', icon: 'memory' };
     case 'list_teammates':

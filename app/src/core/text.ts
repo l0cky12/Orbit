@@ -1,4 +1,4 @@
-import type { ApprovalItem, Item, TimeItem, ToolItem } from "./types";
+import type { ApprovalItem, Item, TimeItem, ToolItem, SharedFact } from "./types";
 
 const UNPRINTABLE = /(?!\n)[\p{Cc}\p{Cf}\u2028\u2029]/gu;
 
@@ -72,6 +72,9 @@ export function messageReceipt(item: ToolItem, name = item.teammateMessage?.to):
   return item.teammateMessage.priority ? `Sent a message to ${name}` : `Queued a message for ${name}`;
 }
 
+/** The small line in the chat after a Bot shared a fact. */
+export const sharedLine = ({ text, replaced }: SharedFact) => `Shared with all your Bots: ${text}${replaced === undefined ? "" : `. It replaces: ${replaced}`}`;
+
 export function announcement(item: Item): string {
   if ("from" in item && item.from === "user") return "";
   switch (item.kind) {
@@ -82,7 +85,7 @@ export function announcement(item: Item): string {
     case "images":
       return item.items.some((picture) => picture.pending) ? "" : plainText(item);
     case "tool":
-      return messageReceipt(item);
+      return item.shared ? sharedLine(item.shared) : messageReceipt(item);
     default:
       return plainText(item);
   }

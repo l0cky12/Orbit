@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentEvent, EventsPage, Health, Library, LibraryPreview, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type RoutineDraft, type Selection, type Settlement, type SkillText } from './schema';
+import { AgentEvent, EventsPage, Health, Library, LibraryPreview, Memories, Memory, MemoryTrace, type MemorySource, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type RoutineDraft, type Selection, type Settlement, type SkillText } from './schema';
 import { PageFile, PageShare, PageView, type PageFormat } from '../pages/schema';
 import { parseHomeAddress } from './address';
 import { describeCloudFailure, type CloudCode } from './cloud';
@@ -164,6 +164,18 @@ export class DaemonClient {
   memories = async (): Promise<Memory[]> => (await this.#call('/v1/memories', Memories)).memories;
   addMemory = (text: string, about: { category?: string | undefined; subject?: string | undefined } = {}) =>
     this.#call('/v1/memories', Memory, { method: 'POST', body: { text, ...about } });
+  /** Changes the words of a fact in place, so it keeps its sources and the Bots that read it. */
+  editMemory = (id: number, text: string, about: { category?: string | undefined; subject?: string | undefined } = {}) =>
+    this.#call(`/v1/memories/${id}`, Memory, { method: 'PATCH', body: { text, ...about } });
+  /** Where the facts come from. Empty from a daemon that does not keep it. */
+  memorySources = async (): Promise<MemorySource[]> => {
+    try {
+      return (await this.#call('/v1/memories/sources', MemoryTrace)).sources;
+    } catch (error) {
+      if (isUnsupported(error)) return [];
+      throw error;
+    }
+  };
   removeMemory = (id: number) => this.#call(`/v1/memories/${id}`, z.unknown(), { method: 'DELETE' });
 
   skills = () => this.#call('/v1/skills', SkillList);

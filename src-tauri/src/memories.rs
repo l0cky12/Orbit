@@ -1,6 +1,6 @@
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use url::form_urlencoded;
 
 use crate::agentd::{ApiError, Client, path_of, understood};
@@ -24,6 +24,28 @@ pub struct Memory {
     pub scope: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// What a fact says about itself. An older agentd sends none of it.
+    #[serde(flatten)]
+    pub details: Details,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Details {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub applies: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub official: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub said_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ends_on: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recheck_on: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disagrees_with: Option<u64>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -40,8 +62,29 @@ impl Client {
         understood(self.call(Method::GET, &format!("/v1/memories?{filter}"), None).await?["memories"].take())
     }
 
-    pub async fn add_memory(&self, memory: &NewMemory) -> Result<Memory, ApiError> {
-        understood(self.call(Method::POST, "/v1/memories", Some(json!(memory))).await?)
+    /// An import can hold a thousand facts, so agentd compares none of them with the others.
+    pub async fn add_memory(&self, memory: &NewMemory, is_import: bool) -> Result<Memory, ApiError> {
+        let path = if is_import { "/v1/memories?import=1" } else { "/v1/memories" };
+        understood(self.call(Method::POST, path, Some(json!(memory))).await?)
+    }
+
+    /// Where the facts come from and what they replaced. Null from an agentd that does not keep it.
+    pub async fn trace_memories(&self) -> Result<Value, ApiError> {
+        match self.call(Method::GET, "/v1/memories/sources", None).await {
+            Err(ApiError::Missing(_)) => Ok(Value::Null),
+            answer => answer,
+        }
+    }
+
+    pub async fn make_memory_private(&self, id: u64) -> Result<(), ApiError> {
+        self.call(Method::POST, &path_of(&["memories", &id.to_string(), "private"]), None).await.map(drop)
+    }
+
+    /// Takes back what one call in the chat of a Bot shared.
+    pub async fn undo_share(&self, bot: &str, call_id: &str) -> Result<(), ApiError> {
+        let session = self.sessions.get(bot).ok_or_else(|| ApiError::Missing("This Bot has no conversation yet.".to_owned()))?;
+        let shared = json!({ "sessionId": session, "callId": call_id });
+        self.call(Method::POST, "/v1/memories/undo-share", Some(shared)).await.map(drop)
     }
 
     pub async fn delete_memory(&self, id: u64) -> Result<(), ApiError> {

@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { DaemonClient } from '../src/api/client';
 import type { Memory } from '../src/api/schema';
 import { canSave, categoriesIn, draftOf, editMemory, editNotice, saveProblem, shownMemories, type Draft } from '../src/memory/edit';
+import { readersOf, sourceOf } from '../src/memory/source';
 import { fakeFetch, json, randomBytes, type Sent } from './helpers';
 
 const at = '2026-01-01T00:00:00.000Z';
@@ -9,9 +10,10 @@ const tea: Memory = { id: 1, text: 'likes tea', createdAt: at, category: 'user_p
 const stored = (memory: Partial<Memory> & { id: number; text: string }) => ({ category: 'world', subject: null, createdAt: at, updatedAt: at, ...memory });
 
 function edit(reply: (sent: Sent) => Response, draft: Partial<Draft>) {
-  const { fetch, sent } = fakeFetch(reply);
+  // These tests talk to a daemon that cannot change a fact in place.
+  const { fetch, sent } = fakeFetch((request) => (request.method === 'PATCH' ? json({ error: 'there is no such endpoint' }, 404) : reply(request)));
   const client = new DaemonClient({ url: 'http://box:7718', token: 'secret', fetch, randomBytes });
-  const requests = () => sent.map(({ method, url, body }) => [method, new URL(url).pathname, body]);
+  const requests = () => sent.filter(({ method }) => method !== 'PATCH').map(({ method, url, body }) => [method, new URL(url).pathname, body]);
   return { requests, edited: editMemory(client, tea, { ...draftOf(tea), ...draft }) };
 }
 
@@ -111,4 +113,49 @@ test('the filter offers only the kinds that saved memories carry', () => {
   expect(categoriesIn(saved)).toEqual(['user_profile', 'world', 'behavior', 'workstream']);
   expect(categoriesIn([saved[2]!, saved[0]!])).toEqual(['user_profile', 'behavior']);
   expect(categoriesIn([{ ...tea, category: undefined }, { ...tea, category: 'someday' }])).toEqual([]);
+});
+
+const clientOf = (reply: (sent: Sent) => Response) => {
+  const { fetch, sent } = fakeFetch(reply);
+  return { client: new DaemonClient({ url: 'http://box:7718', token: 'secret', fetch, randomBytes }), sent };
+};
+const draft = { ...draftOf(tea), text: 'likes  green tea' };
+
+test('an edit changes the fact in place, so it keeps its source and its Bot', async () => {
+  const { client, sent } = clientOf(() => json(stored({ id: 1, text: 'likes green tea', scope: 'pip' })));
+  const result = await editMemory(client, { ...tea, scope: 'pip' }, draft);
+  expect(sent.map(({ method, url, body }) => [method, new URL(url).pathname, body])).toEqual([['PATCH', '/v1/memories/1', { text: 'likes green tea', category: 'user_profile' }]]);
+  expect(result).toMatchObject({ kind: 'same', isWordingKept: false, memory: { scope: 'pip' } });
+  expect(editNotice(result, [tea])).toBeNull();
+});
+
+test('an edit that the daemon joins with another fact says so', async () => {
+  const { client } = clientOf(() => json(stored({ id: 3, text: 'likes green tea' })));
+  const result = await editMemory(client, tea, draft);
+  expect(editNotice(result, [tea, { ...tea, id: 3 }])).not.toBeNull();
+});
+
+test('an older daemon never turns the private fact of a Bot into a shared one', async () => {
+  const { client, sent } = clientOf(() => json({ error: 'there is no such endpoint' }, 404));
+  const problem = await editMemory(client, { ...tea, scope: 'pip' }, draft).catch((error: unknown) => error);
+  expect(saveProblem(problem)).toContain('Update Skydocked');
+  expect(sent.map(({ method }) => method)).toEqual(['PATCH']);
+});
+
+test('sources are empty on an older daemon and link to the chat or room of a newer one', async () => {
+  const older = clientOf(() => json({ error: 'there is no such endpoint' }, 404)).client;
+  expect(await older.memorySources()).toEqual([]);
+  expect(readersOf(tea, [])).toBe('');
+
+  const bots = [{ id: 'pip', name: 'Pip', sessionId: 's-pip' }];
+  const source = { memoryId: 1, savedBy: 'pip', createdAt: at, kind: 'said', open: { kind: 'chat', botId: 'pip', itemId: 't4' } };
+  const { client } = clientOf(() => json({ sources: [source], history: [] }));
+  const sources = await client.memorySources();
+  expect(sourceOf(1, sources, bots)).toMatchObject({ text: expect.stringMatching(/^Pip, from your chat/), open: { pathname: '/chat/[id]', id: 's-pip' } });
+  expect(sourceOf(1, sources, [])).toEqual({ text: expect.stringContaining('no longer available') });
+  expect(sourceOf(1, [{ ...sources[0]!, open: { kind: 'room', roomId: 'r' } }], bots)).toMatchObject({ open: { pathname: '/room/[id]', id: 'r' } });
+  expect(sourceOf(1, [{ memoryId: 1, savedBy: null, createdAt: at, typed: true }], bots)?.text).toMatch(/^Added by you/);
+  expect(sourceOf(2, sources, bots)).toBeNull();
+  expect(readersOf({ ...tea, scope: null, applies: 'research', endsOn: '2026-06-05', kind: 'web' }, bots)).toBe('All your Bots · only for research · until Jun 5, 2026 · from a web page');
+  expect(readersOf({ ...tea, scope: 'pip' }, bots)).toBe('Only Pip');
 });

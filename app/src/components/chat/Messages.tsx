@@ -27,6 +27,7 @@ import { openMessageMenu, openReactMenu, replyTo } from "./menus";
 import { VaultFormCard } from "../cards/vault-form/VaultFormCard";
 import { useComments } from "../reminders/Reminders";
 import { CallLine } from "./CallLine";
+import { SharedLine } from "./SharedLine";
 import { canReply } from "./resend";
 import { ReplyActions } from "./ReplyActions";
 
@@ -92,7 +93,7 @@ export const Messages = memo(function Messages({ botId, items, after }: {
   const [known] = useState(() => new Set([SIMULATED.id, ...items.map(({ id }) => id)]));
   // Filter before computing gaps, but keep the full evidence for link previews.
   const shown = items.filter((item) => {
-    if (item.kind === "tool") return hasChatCard(item) || messageReceipt(item);
+    if (item.kind === "tool") return hasChatCard(item) || item.shared || messageReceipt(item);
     return item.kind !== "approval" || hasChatCard(item);
   });
   const list = build.simulated && !quiet ? [SIMULATED, ...shown] : shown;
@@ -142,6 +143,7 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
   }
 
   if (item.kind === "tool" && item.blocked) return <div className={cx("msg-note", entering)} {...frame}>{item.title}</div>;
+  if (item.kind === "tool" && item.shared) return <SharedLine shared={item.shared} botId={botId} className={cx("msg-note msg-shared", entering)} {...frame} />;
   if (item.kind === "tool" && item.teammateMessage) {
     return (
       <div className="msg-handoff" {...frame}>

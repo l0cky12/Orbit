@@ -156,6 +156,15 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 .memories input[type="checkbox"], .memories input[type="radio"] { flex: none; appearance: auto; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .memories label.setting-row { cursor: pointer; }
 .memories .setting-card + .setting-card { margin-top: 10px; }
+.memory-source { padding: 0; color: var(--text-soft); font-size: var(--label-size); line-height: 17px; text-align: start; overflow-wrap: anywhere; }
+button.memory-source { color: var(--accent); }
+button.memory-source:hover { text-decoration: underline; }
+.memory-rules { padding: 0 15px; color: var(--text-soft); font-size: var(--label-size); line-height: 17px; }
+.memory-rules summary, .memory-history summary { width: fit-content; cursor: pointer; color: var(--text); }
+.memory-rules h4 { margin: 10px 0 2px; color: var(--text); font-size: inherit; font-weight: var(--weight-medium, 500); }
+.memory-rules ul { margin: 0; padding-inline-start: 18px; }
+.memory-history { margin-top: 14px; }
+.memory-history summary { padding: 0 15px 8px; font-size: var(--label-size); line-height: 17px; }
 .memories .memory-note { padding: 10px 14px; border-bottom: 1px solid var(--hairline); }
 .memories [data-import-preview] .dialog-actions { justify-content: flex-end; margin: 0; padding: 10px 14px 14px; border-top: 1px solid var(--hairline); }
 .memories [data-import-preview] .dialog-actions .pill { flex: none; }
