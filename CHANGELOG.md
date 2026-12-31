@@ -17,6 +17,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Hands-free Computer Use keeps working while you move your mouse, waits while you click or type, and ends by itself when the task is done
 - Computer Use on Hyprland and Sway, with hands-free sessions and switching between apps. **Ctrl+Alt+Escape** stops it without a line in your configuration
 - On Windows, ask for a desktop task in a local chat and Computer Use starts in your default browser without a confirmation. **Esc** stops it from any app
+- Bots share useful facts with each other by clear rules, and ask first about your health, money and legal matters. **Settings > Memory** shows which Bot saved each fact and opens the message it came from. A newer fact replaces the older one, and **Undo** in the chat brings it back
 - **Color** in **Settings > Computer Use**, with eight colors and a picker for any other, for the border, the pointer and the pill that show a Computer Use session
 - First-run setup with one Bot, the Chief of Staff. Tell it your name, name it, choose its shape and color, and pick what you want help with. All of it is optional
 - Your Bot leads through setup. It thinks while Skydocked starts, works while you sign in, and celebrates when it is ready
