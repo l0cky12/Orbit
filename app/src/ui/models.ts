@@ -116,8 +116,8 @@ providers.subscribe(() => {
   const { prefs } = view.get();
   if (!overview) return;
   const plans = plansToKeep(overview, prefs.plans);
-  // The first provider that answers stays, so that another one can only take over when the user says so.
-  const first = prefs.picksModel && prefs.fitsPlan && !prefs.setUp ? startingModel(overview, prefs.disabledModels, automaticOf(prefs)) : undefined;
+  // The first provider that answers stays, so that another one can only take over when the user says so. A provider that config.json names needs no such help.
+  const first = overview.configured.isStock && prefs.picksModel && prefs.fitsPlan && !prefs.setUp ? startingModel(overview, prefs.disabledModels, automaticOf(prefs)) : undefined;
   if (plans || first) view.set({ prefs: { ...prefs, ...(plans && { plans }), ...(first && { setUp: { provider: first.provider } }) } });
 });
 
