@@ -248,6 +248,14 @@ test("a chosen account is not confirmed when agentd does not report accounts", (
   assert.equal(setup({ overview: { ...signedInOverview, accounts: undefined }, choice: { ...opus, account: "work" } }).state, "unconfirmed");
 });
 
+test("the missing key of a provider that nobody chose asks for an account, and one that somebody chose is not confirmed", () => {
+  const anthropic = apiOf("anthropic", { key: { name: "ANTHROPIC_API_KEY", configured: false, source: null, shadowedBy: null } });
+  const configured = { provider: "anthropic", model: "claude-opus-5-6", effort: null };
+  const overview = overviewOf({ cli: [{ ...claude, path: null, signedIn: null }], api: [anthropic] });
+  assert.deepEqual(setup({ overview: { ...overview, configured: { ...configured, isStock: true } } }), { state: "needed", signIn: null });
+  assert.equal(setup({ overview: { ...overview, configured: { ...configured, isStock: false } } }).state, "unconfirmed");
+});
+
 test("setup names the installed program that only needs a sign-in", () => {
   const signedOut = { ...claude, signedIn: false };
   const missing = { ...codex, path: null, signedIn: null };

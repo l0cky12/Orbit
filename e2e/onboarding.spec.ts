@@ -388,7 +388,7 @@ test.describe("First run", () => {
     await firstLaunch(page, { localAi: "slow" });
     await wizardOf(page).getByRole("button", { name: "Set up: Ollama" }).click();
     await expect(rowOf(page, "ollama")).toContainText("This computer has no graphics card that a model can use.");
-    await expect(rowOf(page, "ollama").getByRole("button", { name: "Use Ollama's cloud" })).toBeVisible();
+    await expect(rowOf(page, "ollama").getByRole("button", { name: "Use Ollama's cloud" })).toBeInViewport({ ratio: 1 });
     await wizardOf(page).getByRole("button", { name: "Try it anyway" }).click();
     await expect(rowOf(page, "ollama")).toContainText("The first answer of a chat would take about 12 minutes.", { timeout: 15_000 });
     await expect(doneOf(page)).toHaveText("Set up later");

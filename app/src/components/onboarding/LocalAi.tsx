@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { gigabytes, type LocalAi as View, type LocalAiRun } from "../../core/local-ai";
 import { troubleOf } from "../../native/bridge";
 import { localAi, setUpLocalAi, useLocalAi } from "../../ui/local-ai";
@@ -56,8 +56,11 @@ function Progress({ run }: { run: LocalAiRun }) {
 function Offer({ view, onStart, onClose }: { view: View; onStart: (cloud: boolean) => void; onClose: () => void }) {
   const { model, isSlow, download, hasRoom, gpu, memory } = view;
   const size = download === null ? "a few gigabytes" : gigabytes(download);
+  const panel = useRef<HTMLDivElement>(null);
+  // Ollama is the last row, so its buttons would open below the edge of the wizard.
+  useEffect(() => void panel.current?.scrollIntoView({ block: "nearest" }), []);
   return (
-    <div className="login-panel" data-local-ai="offer">
+    <div className="login-panel" data-local-ai="offer" ref={panel}>
       {model ? (
         <>
           <p>

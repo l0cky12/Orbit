@@ -52,7 +52,9 @@ export function setupOf({ agentd, overview, trouble, isStale, choice }: Known): 
   const provider = currentOf(choice, overview)?.provider ?? overview.configured.provider;
   const answer = answerOf(provider, overview);
   if (answer.state === "ready") return { state: "ready", provider };
-  if (answer.state === "unknown") return { state: "unconfirmed", reason: answer.reason };
+  // Nobody chose the provider that agentd starts with, so its missing key says nothing to a new user.
+  const isUnchosen = !choice && overview.configured.isStock === true && overview.api?.find((each) => each.provider === provider)?.key?.configured === false;
+  if (answer.state === "unknown" && !isUnchosen) return { state: "unconfirmed", reason: answer.reason };
   return { state: "needed", signIn: overview.cli.find((cli) => isUsable(cli) && needsSignIn(cli))?.name ?? null };
 }
 
