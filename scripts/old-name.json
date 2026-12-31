@@ -1,0 +1,385 @@
+[
+  {
+    "group": "left as history",
+    "why": "The changelog and recorded evidence say what was true then.",
+    "files": [
+      "CHANGELOG.md",
+      "audit/**",
+      "docs/security-audit.md",
+      "docs/library-performance/**",
+      "prototypes/orbit-voice/**",
+      "replica/**"
+    ],
+    "names": [
+      ".+"
+    ]
+  },
+  {
+    "group": "left as history",
+    "why": "Orbital is the old name of Skydrop, the Chrome extension. Its socket, repository and worker domain keep it.",
+    "names": [
+      "\\bOrbital-Chrome-Extension\\b",
+      "\\bdeorbital\\.workers\\.dev\\b",
+      "\\borbital-chrome\\.sock\\b"
+    ]
+  },
+  {
+    "group": "left as history",
+    "why": "An ordinary word in the word list for log redaction.",
+    "files": [
+      "src/log-words.json"
+    ],
+    "names": [
+      ".+"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "App IDs. The data folder, keychain entries, notifications, signing and store updates depend on them.",
+    "names": [
+      "\\bio\\.github\\.l0cky12\\.Orbit\\b",
+      "\\bdev\\.l0cky12\\.orbit\\b",
+      "\\bl0cky12\\.Orbit\\b"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "Links that people have already shared or saved, and the sign-in redirect.",
+    "names": [
+      "\\borbit://",
+      "\\borbit-bot://",
+      "x-scheme-handler/orbit(-bot)?\\b",
+      "\\borbit-bot-links\\b",
+      "Classes\\\\+orbit(-bot)?\\b",
+      "\\borbit:\\\\/\\\\/",
+      "'ORBIT://",
+      "'orbit-evil://"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "The command, its package and its install folder. Shortcuts, start at login and updates call them by path.",
+    "names": [
+      "/usr/(bin|lib|share/doc)/orbit\\b",
+      "\\busr/(bin|lib)/orbit\\b",
+      "\\borbit\\.exe\\b",
+      "\\borbit-desktop\\b",
+      "\\borbit --(quick-chat|point-and-chat|at-login)\\b",
+      "\\.\\./lib/orbit\\b",
+      "\\bExec=orbit\\b",
+      "\\bCARGO_BIN_EXE_orbit\\b",
+      "\\bapt-get remove --yes orbit\\b",
+      "\\bpgrep .*-x orbit\\b",
+      "\\btarget/release/orbit\\b",
+      "WEBKIT_\\w+=1 orbit\\b",
+      "\\bdebug/orbit\\b",
+      "^- `orbit` is the desktop app\\.$",
+      "\\b(run|start it with) `orbit`\\.",
+      "`orbit` or `orbit-desktop`"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "The Rust crate. Every open Rust branch imports it and no user sees it.",
+    "names": [
+      "\\borbit_desktop\\b"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "Variables that installed apps, boxes, build secrets and user services already set.",
+    "names": [
+      "(?:\\\\n|\\b)(EXPO_PUBLIC_ORBIT_CLOUD_URL|ORBIT_(AGENTD|AGENTD_PARENT|APNS|BOX_ID|BOX_PORT|BOX_TOKEN|CLOUD_ISSUER|CLOUD_TOKEN|DATA_DIR|GITHUB_APP_SLUG|GITHUB_BROKER|GITHUB_CLIENT_ID|GOOGLE_CLIENT_URL|GOOGLE_DESKTOP_CLIENT_ID|GOOGLE_DESKTOP_CLIENT_SECRET|HOME_ACCOUNT_ID|NIGHTLY|PAGE_FILES|PRIVATE_HOME_CLI|REPORT_ORIGIN|REQUIRE_GOOGLE_CLIENT|ROUTED_COMMAND_ENV|RUN|SCREEN_CAPTURE|SIGN_IN_URL|X11_PROTECTED))\\b",
+      "\\bORBIT_GOOGLE_DESKTOP_CLIENT_`"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "Built-in tools. Saved permissions, chat history and OpenCode sessions name them.",
+    "names": [
+      "\\bmcp__orbit-",
+      "\\borbit-(calendar|docs|gmail|meet|sheets|sites|slack|tasks)\\b",
+      "`orbit-\\$\\{(service|id)\\}`",
+      "AGENT = 'orbit'",
+      "'--agent', 'orbit'",
+      "agents: \\{ orbit:"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "Boxes: images, labels, volumes, users and folders on servers that already run.",
+    "names": [
+      "\\borbit[-_]box",
+      "/(home|opt|run)/orbit\\b",
+      "'--user', 'orbit'",
+      "\\borbit\\.(box|port|owner|probe|publish|tools)\\b",
+      "\\bssh://orbit@",
+      "'orbit@",
+      "-o orbit -g orbit\\b",
+      "--re[ug]id=orbit\\b",
+      "\\b(BOX_)?USER ?= ?'?orbit\\b",
+      "\\borbit-\\[a-f0-9\\]",
+      "`orbit-\\$\\{randomBytes",
+      "\\borbit-[0-9a-f]{8}\\b",
+      "ORBIT_BOX_(TOKEN|PORT|ID)",
+      "/\\^orbit\\\\\\.publish=",
+      "\\bstarts as orbit\\b",
+      "`orbit-home:mine:",
+      "['\"]orbit-(host|boxes)['\"]",
+      "--volume orbit-(home|workspace)\\b",
+      "volume orbit-workspace\\b",
+      "'orbit-(home|workspace):/",
+      "'orbit-\\.\\./[x1]'",
+      "'orbit-'",
+      "\\borbit-home orbit-workspace$",
+      "`orbit-home`",
+      "\\badds the user `orbit`"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "Helper programs that installed services and the bundled app start by name.",
+    "names": [
+      "\\borbit-(storage|tailnet|relay)\\b"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "Deployed workers with their headers, tokens and data.",
+    "names": [
+      "\\borbit-(oauth-broker|report-worker|telemetry-worker|update-worker|updates|oauth-state)\\b",
+      "\\borbit_telemetry\\b",
+      "\\bX-Orbit-(Install-Id|Decision|Bucket)\\b",
+      "__Host-orbit_oauth_",
+      "\\borbit_account\\b",
+      "\\borbit-customer-"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "Keys and formats in saved data, backups and exports. Old files must still open.",
+    "names": [
+      "\\borbit-(attachments|imports|quick-chat-reads|read-aloud|routine-alert|conversation|backup-v1|memories|vault|vault-v1|vault-backup-v1|inbox)\\b(?!-)",
+      "\\borbit-demo-",
+      "\\borbit\\.(draft-card|demo|connection|unsent|choice|drafts|notifications|collect-notifications|unreadable)\\b",
+      "\\borbitVersion\\b",
+      "\\borbit-bot\\b",
+      "\\borbit-routine-alert-",
+      "\\bdocuments/orbit\\.json\\b",
+      "\\borbit-bots\\b",
+      "[\"'`]orbit-workspace[\"'`]"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "The command and package names inside build files.",
+    "files": [
+      "src-tauri/Cargo.toml",
+      "src-tauri/Cargo.lock",
+      "src-tauri/tauri.conf.json",
+      "src-tauri/tests/launch.ps1",
+      "src-tauri/tests/side-by-side.ps1",
+      "scripts/smoke-deb/**"
+    ],
+    "names": [
+      "\\\"orbit\\\"",
+      "'orbit'",
+      "\\borbit or orbit-desktop",
+      "\\(skydocked orbit orbit-desktop\\)"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "The user and folders inside the box image.",
+    "files": [
+      "docker/orbit-box-debian13/**"
+    ],
+    "names": [
+      "\\borbit\\b"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "The device name in people's tailnets.",
+    "names": [
+      "`orbit-\\$\\{\\(hostname",
+      "\\^orbit-\\[a-z0-9-\\]",
+      "\\borbit-laptop\\b",
+      "\\\"orbit\\\", \\\"the name of the device"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "The saved app document is named orbit.",
+    "files": [
+      "app/src/ui/session.ts",
+      "app/test/**",
+      "src-tauri/src/commands.rs",
+      "src-tauri/src/store.rs",
+      "src-tauri/tests/home.rs",
+      "scripts/verify/memory-flow.mjs",
+      "docs/architecture.md",
+      "e2e/**",
+      "tools/visual/**",
+      "prototype/scripts/**"
+    ],
+    "names": [
+      "[\\\"']orbit[\\\"']",
+      "\\b(documents|disk)\\.orbit\\b",
+      "\\borbit: ",
+      "\\borbit\\.unreadable",
+      "\\bshell:orbit\\b",
+      "\\{ orbit(?=[,: ])",
+      "\\bdocuments\\??\\.orbit\\b",
+      "\\bsaved\\.orbit\\b",
+      "\\b(doc|test):orbit\\b",
+      "\\banswer\\.orbit\\b",
+      "\\)\\)\\.orbit\\b",
+      "\\b[Tt]he `orbit` document\\b"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "The Linux tray id. Desktop panels remember an icon's place by it.",
+    "files": [
+      "src-tauri/src/tray.rs"
+    ],
+    "names": [
+      "\\\"orbit\\\"\\.into\\(\\)"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "Names of the Windows sandbox accounts and folders on installed PCs.",
+    "files": [
+      "sidecar/tailnet/cmd/orbit-storage/**",
+      "test/windows-sandbox.test.ts"
+    ],
+    "names": [
+      "\\\"orbit\\.",
+      "\\\\orbit\\\\\\.\\["
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "Private notification topics that phones and daemons already share.",
+    "files": [
+      "apps/mobile/src/notifications/settings.ts",
+      "apps/mobile/test/notifications.test.ts",
+      "test/notif*.ts",
+      "test/offline-call.test.ts",
+      "tools/approval-notification-readiness.mjs"
+    ],
+    "names": [
+      "/orbit-\\$\\{",
+      "`orbit-\\$\\{'0'",
+      "\\borbit-0123456789abcdef\\b",
+      "base/orbit-"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "The expo project slug and the link scheme of the published phone app.",
+    "files": [
+      "apps/mobile/**"
+    ],
+    "names": [
+      "\\\"(slug|scheme)\\\": \\\"orbit\\\"",
+      "/\\^orbit:/",
+      "'ORBIT://",
+      "'orbit:chat"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "Siri and Shortcuts save these type names in people's shortcuts. Nothing in CI compiles Swift, so the helpers keep their names too.",
+    "files": [
+      "apps/mobile/native/ios/Intents/**",
+      "apps/mobile/src/intents/inbox.ts"
+    ],
+    "names": [
+      "\\b(Orbit(Bot|BotQuery|Inbox|Shortcuts)|AskOrbitIntent)\\b",
+      "\\bOrbitIntents\\.swift$"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "Computer use must refuse the windows of old and new versions of the app.",
+    "files": [
+      "sidecar/computer_use/x11.py",
+      "sidecar/computer_use/windows.py",
+      "sidecar/computer_use/wl_guard.py",
+      "sidecar/computer_use/tests/**"
+    ],
+    "names": [
+      "[\"']orbit[\"']",
+      "\\bORBIT_X11_PROTECTED\\b",
+      "\"Please Approve - ORBIT\"",
+      "\"OrbitDialog\""
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "The updater signing key keeps its file name.",
+    "names": [
+      "\\.tauri/orbit\\.key\\b"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "Workflow artifacts that the release runbook downloads by name.",
+    "names": [
+      "\\borbit-(linux|windows)\\b"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "The name in the login entries that old versions wrote. An update looks for it.",
+    "files": [
+      "src-tauri/src/autostart.rs"
+    ],
+    "names": [
+      "\\bOLD_NAME: &str = \"Orbit\"",
+      "\"Name=Orbit\""
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "Test packages that a lost key signed. A new name would break the signatures.",
+    "files": [
+      "src-tauri/tests/updater.rs"
+    ],
+    "names": [
+      "\\bstands in for Orbit 1\\.[02]\\.0"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "This check and its instructions.",
+    "files": [
+      "scripts/old-name*"
+    ],
+    "names": [
+      ".*"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "Instructions and evidence that name the old app on purpose.",
+    "files": [
+      "AGENTS.md",
+      "docs/regression-properties.md"
+    ],
+    "names": [
+      "The app was called Orbit\\.",
+      "\\bTS2304 for Orbit\\."
+    ]
+  },
+  {
+    "group": "left as history",
+    "why": "The path of the recorded voice prototype.",
+    "names": [
+      "\\bprototypes/orbit-voice\\b"
+    ]
+  }
+]
