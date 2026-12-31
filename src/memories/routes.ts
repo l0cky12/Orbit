@@ -19,7 +19,11 @@ const existing = <Value>(value: Value | null, problem = 'there is no such memory
 export function addMemoryRoutes(server: Server, { memory, links }: { memory: MemoryStore; links: SourceLinks }): void {
   addRoutes(server, [
     ['GET', '/v1/memories/sources', () => ok({ sources: memory.sources().map((source) => links.link(source)), history: memory.history() })],
-    ['PATCH', '/v1/memories/:id', async (request) => ok(existing(memory.edit(Id.parse(request.params.id), await request.body(Edit), randomUUID())))],
+    ['PATCH', '/v1/memories/:id', async (request) => {
+      const edit = await request.body(Edit);
+      await request.canStoreText();
+      return ok(existing(memory.edit(Id.parse(request.params.id), edit, randomUUID())));
+    }],
     ['POST', '/v1/memories/undo-share', async (request) => {
       const { sessionId, callId } = await request.body(Shared);
       return ok(existing(memory.undoShare(sessionId, callId), 'This fact is no longer shared by this message.'));

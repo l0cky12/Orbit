@@ -389,6 +389,14 @@ When the daemon stops, it waits up to three seconds for a renewal that is runnin
 
 Google's address ends in `v1self`. Google offers it for clients that cannot show Google's own confirmation prompts, so the approvals of the daemon are the only check before a write.
 
+### API keys of providers
+
+`src/saved-keys.ts` keeps the API keys of model and speech providers in `provider-keys.enc`, and only its key in the keychain. They are not in the Vault, because a Bot can use what is there by name.
+
+At the start, the daemon moves the keys that it finds in `secrets.json`. It writes the encrypted file, reads it back, and only then removes the text. A key in `secrets.json` replaces the saved one, because it is there only if a move did not finish or a person added it later. If the keychain does not open and there is no encrypted file yet, the keys stay in `secrets.json` and still work.
+
+The daemon waits up to two seconds for the keys before it answers requests. A locked keyring takes longer, so the daemon starts without them. It then refuses new messages with the reason, as for a locked Vault, and the next message tries again. Without a saved key, nothing asks for the keyring.
+
 ### Vault forms
 
 `src/cards/vault-form/` lets a Bot ask for a secret without seeing it. The form is a call that waits for approval, so it survives a restart and ends with **Stop** like any other. The event log holds the questions and never the answers.

@@ -1,5 +1,6 @@
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { ApiKeys, savedKeyName } from './api-keys.js';
 import { AppSettings } from './app-settings/app-settings.js';
 import { addAppSettingsRoutes } from './app-settings/routes.js';
@@ -94,6 +95,7 @@ import { Reminders, addReminderRoutes } from './reminders/reminders.js';
 import { Sources } from './reminders/sources.js';
 import { Routines } from './routines/routines.js';
 import { MessageSearch } from './search.js';
+import { SavedKeys } from './saved-keys.js';
 import { Secrets } from './secrets.js';
 import { fold } from './session.js';
 import { MarketCatalogs } from './skills/market-catalog.js';
@@ -128,6 +130,7 @@ import { endedCleanly, logFolder, openJournal } from './journal.js';
 import { ownVersion } from './version.js';
 
 const CRON_TICK_MS = 1_000;
+const KEYS_WAIT_MS = 2_000;
 
 export type Daemon = { url: string; homeUrl: string | null; token: string; config: Config; stop(): Promise<void> };
 
@@ -184,13 +187,16 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const googleClient = findClient(stored, override.google?.desktopClientFile);
   const injectable = Object.fromEntries(Object.entries(stored).filter(([name]) => !keyNames.includes(name)));
   const secrets = new Secrets(injectable, { DAEMON_TOKEN: token, ...(googleClient && { [CLIENT_SECRET_NAME]: googleClient.secret }) });
-  const keys = new ApiKeys(config.home, stored, secrets, keyOwners);
   const journal = openJournal(logFolder(config.home));
   releases.unshift(() => journal.close());
   const logger = createLogger(secrets.redactDeep, journal);
   if (!endedCleanly(logFolder(config.home))) logger.error('the last run of agentd did not stop in order');
   const orphans = killOwned(config.home);
   if (orphans > 0) logger.info('killed processes left by an earlier run', { count: orphans });
+  const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
+  const savedKeys = new SavedKeys({ home: config.home, names: keyOwners.flatMap((owner) => savedKeyName(owner) ?? []), openKeychain: openVault, secrets, logger });
+  const keys = new ApiKeys(savedKeys, secrets, keyOwners);
+  const opensKeys = savedKeys.ready().catch((error: unknown) => logger.error('no Bot can answer until the saved API keys open', describeError(error)));
 
   const db = openDatabase(join(config.home, 'agentd.sqlite'));
   releases.push(() => void db.close());
@@ -198,7 +204,6 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const accountId = override.managedAccountId ?? owner?.account.id;
   const words = new CallWords(db, join(config.home, 'call-words.sqlite'));
   const log = new EventLog(db, secrets, words);
-  const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
   const skills = new SkillStore(config.home, secrets);
   const skillAccess = new SkillAccess(db);
@@ -226,7 +231,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
       log.sessionsWithOpenTurn().some((id) => callsOf(id).some(({ finished, tool }) => !finished && tool.startsWith(`mcp__${name}__`) && tool !== `mcp__${name}__${except}`)),
   });
   const isTaken = (server: string) => Object.hasOwn(config.mcpServers, server) || connectorStore.get(server) !== undefined;
-  const providers = new Providers(config.provider, configs, keys, cliRunner, new ProviderAccounts(config.home, secrets), override.provider);
+  const providers = new Providers(config.provider, configs, keys, cliRunner, new ProviderAccounts(config.home, savedKeys), override.provider);
   const google = new GoogleApps({
     config,
     mcp,
@@ -240,7 +245,9 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const vaultStore = new VaultStore({ home: config.home, openKeychain: openVault, secrets, logger, fetch: override.vaultFetch, isUnfinished: (savedBy) => isUnfinished(log, savedBy) });
   secrets.attach(vaultStore);
   const vault = new Vault(vaultStore, secrets);
-  const ready = vaultStore.ready;
+  const ready = async () => {
+    await Promise.all([vaultStore.ready(), savedKeys.ready()]);
+  };
   const readsVault = vaultStore.migrate(Object.keys(injectable)).catch((error: unknown) => logger.error('secrets.json was not moved to the Vault', describeError(error))).then(vaultStore.ready);
   readsVault.catch((error: unknown) => logger.error('no Bot can answer until the Vault opens', describeError(error)));
   const workspace = new Workspace(config.workspace);
@@ -371,7 +378,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   tools.add([draftTool(draftCards.create.bind(draftCards), secrets, (wanted) => google.draftAddress(wanted))]);
 
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
-  const tasks = new ChatTasks(db, log, engine, team.roster, secrets);
+  const tasks = new ChatTasks(db, log, engine, team.roster, secrets, logger);
   const profile = new HomeProfile({ db, team, engine, tasks, secrets, selection: providers.selection });
   const storage = { db, profile, log, secrets };
   const moves = new Moves(db, followUps);
@@ -409,6 +416,8 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   if (meetings) addMeetRoutes(server, meetings, team.roster);
   addProfileRoutes(server, profile, keys);
   homeRoute?.attach(server, token);
+  // An open keyring answers at once, so the first requests find the keys. A locked one must not hold back the start.
+  await Promise.race([opensKeys, sleep(KEYS_WAIT_MS, undefined, { ref: false })]);
   const url = await listen(server, config.port);
   const gateway = await startHomeGateway(owner, { url, token }, logger);
   let started = false;
