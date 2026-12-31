@@ -385,7 +385,7 @@ The answer stays on the computer and includes whether the offline voice runtime 
 The speed and memory numbers are estimates.
 
 `src/speech.ts` holds the address, the model, and the answer format of each cloud provider. The routes are `/v1/speech-providers` and `/v1/transcriptions`.
-The keys are `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, `OPENAI_API_KEY`, and `XAI_API_KEY`, in `secrets.json` or in the environment of `agentd`. OpenAI and xAI use the same key as their chat models. `agentd` never gives a key back to the shell or the page.
+The keys are `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, `OPENAI_API_KEY`, and `XAI_API_KEY`, in `provider-keys.enc` or in the environment of `agentd`. OpenAI and xAI use the same key as their chat models. `agentd` never gives a key back to the shell or the page.
 
 `whisper-cli` gives no text when it reads from a pipe, and `sherpa-onnx-offline` takes only file names. The worker reads sound from a pipe. For the two command-line programs the shell passes the sound as a temporary file without a name, which is gone when the program ends.
 Models lose their way in long recordings, so sherpa-onnx gets a recording in pieces of up to 28 seconds, cut at the pauses.

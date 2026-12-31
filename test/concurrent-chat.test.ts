@@ -4,19 +4,9 @@ import { mcpFolder } from '../src/config.js';
 import { RateLimited } from '../src/provider.js';
 import { it, expect, vi } from 'vitest';
 import { ChatTasks } from '../src/chat-tasks.js';
-import { Cast, enlist, gate } from './cast.js';
+import { Cast, client, enlist, gate } from './cast.js';
 import { call, makeHome, Session, startInProcess, until } from './helpers.js';
-import type { ApiClient } from '../src/client.js';
 import type { AgentEvent } from '../src/events.js';
-
-function client(api: ApiClient, root: Session) {
-  const path = '/v1/sessions/' + root.id;
-  const send = (turnId: string, text: string, reply?: number) =>
-    api.call<{ result: string }>('POST', path + '/messages?concurrent=1' + (reply ? '&replyTo=t' + reply : ''), { turnId, text });
-  const done = async (turnId: string) =>
-    until(turnId, async () => (await root.events()).find((e) => e.kind === 'turn_ended' && e.turnId === turnId));
-  return { send, done };
-}
 
 it('merges by arrival, binds quoted and natural replies, and never mixes model histories', async () => {
   const held = gate();
@@ -46,13 +36,13 @@ it('merges by arrival, binds quoted and natural replies, and never mixes model h
     await send('friday', 'What about Friday?', seq);
     await done('friday');
     expect(JSON.stringify(cast.scenes.at(-1)?.request.messages)).toContain('Tomorrow weather');
-    await send('ambiguous', 'Do that again');
-    expect(await root!.events()).toContainEqual(
-      expect.objectContaining({ kind: 'chat_pending', notice: expect.stringContaining('Which request') }),
-    );
+    await send('repeat', 'Do that again');
+    await done('repeat');
+    const tasks = (await root!.events()).flatMap((e) => (e.kind === 'turn_started' && ['forecast', 'repeat'].includes(e.turnId) ? [e.task?.id] : []));
+    expect(new Set(tasks).size).toBe(1);
     const start = events.find((e) => e.kind === 'turn_started' && e.turnId === 'thread')!;
     await send('later', 'Add a note', start.seq);
-    expect(cast.scenes).toHaveLength(5);
+    expect(cast.scenes).toHaveLength(6);
     held.open();
     await done('later');
     const order = (await root!.events()).flatMap((e) => (e.kind === 'turn_ended' ? [e.turnId] : []));
@@ -76,6 +66,9 @@ it('reads topics only when needed and shares one lookup across clarification, ra
   await send('b', write('pears', 'green'));
   await until('two approvals', async () => (await root.view()).approvals.length === 2);
   const first = (await root.events()).find((e) => e.kind === 'turn_started' && e.turnId === 'a')!;
+  lookup.mockClear();
+  await send('standalone', 'Find three good headphones for travel and compare how long each battery lasts');
+  await done('standalone');
   await send('queued', '> apples\n\nContinue editing', first.seq);
   expect(lookup).not.toHaveBeenCalled();
 
@@ -276,7 +269,7 @@ it('remembers finished chat while other messages run, without lending that conte
   const held = gate();
   const cast = new Cast(async ({ heard }) => {
     if (heard.includes('flight search')) await held.opened;
-    return heard.includes('quiet keyboard') ? 'Which key squeaks?' : 'Thanks.';
+    return heard.includes('quiet keyboard') ? 'Good choice.' : 'Thanks.';
   });
   const { api } = await startInProcess(makeHome(), cast);
   const { June } = await enlist(api, 'June');
@@ -293,7 +286,7 @@ it('remembers finished chat while other messages run, without lending that conte
     const messages = cast.scenes.find((s) => s.heard.endsWith('space bar'))!.request.messages;
     expect(messages.slice(0, 2)).toEqual([
       { role: 'user', content: [{ type: 'text', text: 'I bought a quiet keyboard' }] },
-      { role: 'assistant', content: [{ type: 'text', text: 'Which key squeaks?' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'Good choice.' }] },
     ]);
     expect(JSON.stringify(messages)).not.toMatch(/flight search|thank-you/);
     const seq = events.find((e) => e.kind === 'assistant_message' && e.turnId === 'note')!.seq;

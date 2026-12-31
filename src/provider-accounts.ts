@@ -4,15 +4,13 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { ApiKeyValue, type FoundKey } from './api-keys.js';
 import type { CliTool } from './cli-provider.js';
-import { ACCOUNTS_KEY, providerAccountFolder, readSecretsFile, writeSecretsFile } from './config.js';
-import type { Secrets } from './secrets.js';
+import { ACCOUNTS_KEY, providerAccountFolder, readSecretsFile } from './config.js';
+import { accountKeyName, writeAccounts, type SavedKeys } from './saved-keys.js';
 import { AccountId } from './selection.js';
 
 const label = z.string().trim().min(1).max(60).regex(/^[^\p{Cc}]+$/u, 'use a single line');
 const method = z.enum(['browser', 'device']);
-const stored = z.object({
-  provider: z.string(), id: AccountId, label, isDefault: z.boolean(), value: ApiKeyValue.optional(),
-});
+const stored = z.object({ provider: z.string(), id: AccountId, label, isDefault: z.boolean() });
 type Account = z.infer<typeof stored>;
 
 export const AccountAction = z.discriminatedUnion('action', [
@@ -27,20 +25,19 @@ export const AccountAction = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('cancel'), id: z.uuid() }),
 ]);
 export type AccountAction = z.infer<typeof AccountAction>;
-
-const secretName = (id: string) => 'PROVIDER_' + id.replaceAll('-', '_');
+type AccountChange = Extract<AccountAction, { action: 'add' | 'rename' | 'replace' | 'default' | 'remove' }>;
 
 /** The original system login / environment key is always addressable, even after changing defaults. */
 export class ProviderAccounts {
   readonly #home: string;
-  readonly #secrets: Secrets;
+  readonly #keys: SavedKeys;
   #records: Account[];
+  #lastChange: Promise<unknown> = Promise.resolve();
 
-  constructor(home: string, secrets: Secrets) {
+  constructor(home: string, keys: SavedKeys) {
     this.#home = home;
-    this.#secrets = secrets;
+    this.#keys = keys;
     this.#records = z.array(stored).parse(readSecretsFile(home)[ACCOUNTS_KEY] ?? []);
-    secrets.hide(Object.fromEntries(this.#records.flatMap(({ id, value }) => value ? [[secretName(id), value]] : [])));
   }
 
   #group(provider: string): Account[] {
@@ -62,8 +59,10 @@ export class ProviderAccounts {
   key(provider: string, id?: string): FoundKey | undefined {
     const account = this.#find(provider, id);
     if (account.id === 'primary') return undefined;
-    if (!account.value) throw new Error('This account needs an API key.');
-    return { name: secretName(account.id), value: account.value, source: 'secrets.json' };
+    const name = accountKeyName(account.id);
+    const saved = this.#keys.get(name);
+    if (!saved) throw new Error('This account needs an API key.');
+    return { name, ...saved };
   }
 
   /** Keep per-call tool isolation. Only the credential location survives the temporary call folder. */
@@ -84,23 +83,30 @@ export class ProviderAccounts {
     };
   }
 
-  change(provider: string, input: Extract<AccountAction, { action: 'add' | 'rename' | 'replace' | 'default' | 'remove' }>): string {
+  change(provider: string, input: AccountChange): Promise<string> {
+    const done = this.#lastChange.then(() => this.#change(provider, input));
+    this.#lastChange = done.catch(() => {});
+    return done;
+  }
+
+  async #change(provider: string, input: AccountChange): Promise<string> {
     const group = this.#group(provider);
     const id = input.action === 'add' ? randomUUID() : this.#find(provider, input.id).id;
     if ('label' in input && group.some((each) => each.id !== id && each.label.toLowerCase() === input.label.toLowerCase())) {
       throw new Error('Choose a different name for this account.');
     }
-    if ('value' in input && input.value) this.#secrets.hide({ [secretName(id)]: input.value });
-    if (input.action === 'add') group.push({ provider, id, label: input.label, isDefault: false, value: input.value });
+    if (input.action === 'add') group.push({ provider, id, label: input.label, isDefault: false });
     if (input.action === 'remove' && this.#find(provider, id).isDefault) throw new Error('Choose another default before removing this account.');
+    if ('value' in input && input.value) await this.#keys.set(accountKeyName(id), input.value);
+    if (input.action === 'replace') return id;
+    if (input.action === 'remove') await this.#keys.delete(accountKeyName(id));
     const next = group.filter((each) => input.action !== 'remove' || each.id !== id).map((each) => {
       if (input.action === 'default') return { ...each, isDefault: each.id === id };
       if (each.id === id && input.action === 'rename') return { ...each, label: input.label };
-      if (each.id === id && input.action === 'replace') return { ...each, value: input.value };
       return each;
     });
     const records = [...this.#records.filter((each) => each.provider !== provider), ...next];
-    writeSecretsFile(this.#home, { ...readSecretsFile(this.#home), [ACCOUNTS_KEY]: records });
+    writeAccounts(this.#home, records);
     this.#records = records;
     if (input.action === 'remove') rmSync(join(providerAccountFolder(this.#home), id), { recursive: true, force: true });
     return id;

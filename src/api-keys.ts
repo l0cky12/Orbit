@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { loadSecrets, saveSecrets } from './config.js';
 import type { ApiKey } from './provider.js';
+import type { SavedKey, SavedKeys } from './saved-keys.js';
 import { MIN_SECRET_LENGTH, type Secrets } from './secrets.js';
 
 export const ANTHROPIC_KEY_NAME = 'ANTHROPIC_API_KEY';
@@ -31,24 +31,20 @@ function environmentKeys(config: KeyOwner): ApiKey[] {
   return Object.entries(variables).flatMap(([variable, text]) => (text?.trim() ? [{ name: variable, value: text.trim() }] : []));
 }
 
-export type FoundKey = ApiKey & { source: 'environment' | 'secrets.json' };
+export type FoundKey = ApiKey & { source: 'environment' | SavedKey['source'] };
 export type KeyStatus = { name: string; configured: boolean; source: FoundKey['source'] | null; shadowedBy: string | null };
 
 export class ApiKeys {
-  readonly #home: string;
-  readonly #secrets: Secrets;
-  readonly #saved: Map<string, string>;
+  readonly #saved: SavedKeys;
 
-  constructor(home: string, stored: Record<string, string>, secrets: Secrets, configs: KeyOwner[]) {
-    this.#home = home;
-    this.#secrets = secrets;
-    const names = configs.map(savedKeyName);
-    this.#saved = new Map(Object.entries(stored).flatMap(([name, value]) => (names.includes(name) ? [[name, value.trim()]] : [])));
-    secrets.hide(Object.fromEntries(this.#saved));
+  constructor(saved: SavedKeys, secrets: Secrets, configs: KeyOwner[]) {
+    this.#saved = saved;
     for (const { name, value } of configs.flatMap(environmentKeys)) {
       if (value.length >= MIN_SECRET_LENGTH) secrets.hide({ [name]: value });
     }
   }
+
+  ready = (): Promise<void> => this.#saved.ready();
 
   find(config: KeyOwner): FoundKey | undefined {
     const found = this.#locate(config);
@@ -61,27 +57,19 @@ export class ApiKeys {
     const name = savedKeyName(config);
     if (name === undefined) return null;
     const found = this.#locate(config);
-    const shadowedBy = found?.source === 'environment' && this.#saved.has(name) ? found.name : null;
+    const shadowedBy = found?.source === 'environment' && this.#saved.get(name) ? found.name : null;
     return { name, configured: found !== undefined, source: found?.source ?? null, shadowedBy };
   }
 
-  save(name: string, value: string): void {
-    this.#secrets.hide({ [name]: value });
-    saveSecrets(this.#home, { ...loadSecrets(this.#home), [name]: value });
-    this.#saved.set(name, value);
-  }
+  save = (name: string, value: string): Promise<void> => this.#saved.set(name, value);
 
-  remove(name: string): void {
-    const { [name]: removed, ...others } = loadSecrets(this.#home);
-    if (removed !== undefined) saveSecrets(this.#home, others);
-    this.#saved.delete(name);
-  }
+  remove = (name: string): Promise<void> => this.#saved.delete(name);
 
   #locate(config: KeyOwner): FoundKey | undefined {
     const [fromEnvironment] = environmentKeys(config);
     if (fromEnvironment) return { ...fromEnvironment, source: 'environment' };
     const name = savedKeyName(config);
-    const value = name && this.#saved.get(name);
-    return name && value ? { name, value, source: 'secrets.json' } : undefined;
+    const saved = name === undefined ? undefined : this.#saved.get(name);
+    return name && saved ? { name, ...saved } : undefined;
   }
 }

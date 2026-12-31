@@ -71,7 +71,7 @@ Open **Settings → Providers**, choose a service, and select **Add account**. G
 
 Choose **Set default** to change the account used by chats and Bots that follow this provider’s default. The model list comes from that account. For a specific account, choose a model and **Account** in the chat bar or **Manage Bot**. A chat bar choice takes priority over the Bot setting. A pinned account stays selected when the default changes. If you remove it, choose another account before continuing.
 
-Additional API keys are stored in the private, unencrypted `secrets.json` in the agentd home. Each additional CLI sign-in has its own folder under `provider-accounts`. Removing an account deletes its saved key or local profile. It does not cancel a subscription. Skydocked Cloud boxes support API keys only.
+Additional API keys are encrypted in `provider-keys.enc` in the agentd home. Each additional CLI sign-in has its own folder under `provider-accounts`. Removing an account deletes its saved key or local profile. It does not cancel a subscription. Skydocked Cloud boxes support API keys only.
 
 ## Control a local desktop
 
@@ -150,7 +150,7 @@ In Settings > Skydocked Home, choose “Move this installation to an empty Skydo
 
 **Where do my conversations go?** Local Skydocked keeps them in `~/.agentd` on your computer. Skydocked Home keeps them on your account's Cloud box. In both cases, `agentd` sends the conversation to your chosen model service so it can answer.
 
-**Where are my API keys?** The local Vault encrypts them and keeps its key in your computer's keyring. The local file `~/.agentd/secrets.json` is private to your user and unencrypted. A move leaves both behind. A provider key you add while signed in to Skydocked Home goes to your Cloud box.
+**Where are my API keys?** On your computer, encrypted. The keys you add under **Providers** are in `~/.agentd/provider-keys.enc`, and the keys for your Bots are in the Vault. Your computer's keyring keeps the key to both files. A move leaves both behind. A provider key you add while signed in to Skydocked Home goes to your Cloud box.
 
 **Can a Bot change my files without asking?** Yes. Both **Auto-review** and **Run everything** can allow changes without a card, including through connected tools. To request confirmation, open **Settings > Permissions** and add “Ask before writing or changing any file” to **Ask first**. This applies to every Bot. A model matches the rule and can misunderstand it. See the [decision table](SECURITY.md#approvals).
 

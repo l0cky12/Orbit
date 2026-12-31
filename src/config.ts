@@ -181,6 +181,7 @@ export function assertPrivate(path: string) {
   if ((statSync(path).mode & 0o077) !== 0) throw new Error(`${path} is readable by other users; run: chmod 600 ${path}`);
 }
 
+export const KEYS_FILE = 'provider-keys.enc';
 export const ACCOUNTS_KEY = 'provider-accounts';
 export const CONNECTORS_KEY = 'mcp-connectors';
 

@@ -20,6 +20,7 @@ import { OpenAICompatibleProvider } from './openai-compat.js';
 import { openCodeCli } from './opencode-cli.js';
 import type { AccountAction, ProviderAccounts } from './provider-accounts.js';
 import { RequestRejected, type Provider } from './provider.js';
+import { KeysLocked } from './saved-keys.js';
 import { nativeEffort, publicEffort, selectionSchema, type CliKind, type Selection } from './selection.js';
 import { OfflineRouteRefused, type VoiceCall } from './voice/call-mode.js';
 import { offlineOllama } from './voice/offline-model.js';
@@ -36,6 +37,9 @@ const OLLAMA_URL = 'http://127.0.0.1:11434/v1';
 /** How Ollama says it, in this and in older versions. */
 const CONTEXT_TOO_SMALL = /context (length|size|window)/i;
 const SONNET: Record<string, string | undefined> = { 'claude-cli': 'sonnet', anthropic: 'claude-sonnet-5-6' };
+
+/** Models that passed scripts/chat-routing. A provider without an entry gets no such call. */
+const SMALL: Record<string, string | undefined> = { 'claude-cli': 'haiku', anthropic: 'claude-haiku-5-5' };
 
 /** A look at a provider reads files and blocks agentd, so other requests get their turn between two looks. */
 function inTurns<T, R>(items: T[], look: (item: T) => Promise<R>): Promise<R[]> {
@@ -168,6 +172,14 @@ export class Providers {
     return { baseURL: config.baseURL ?? '', key: this.#key(config) };
   }
 
+  /** The smallest suitable model of the same provider and account, for a short question with a short answer. */
+  small(selection: Selection | null): Provider | null {
+    if (!selection && this.#override) return this.#override;
+    const { provider, account } = selection ?? selectionOf(this.#config);
+    const model = SMALL[provider];
+    return model ? this.resolve({ provider, account, model, effort: 'low' }) : null;
+  }
+
   #selected(selection: Selection): ProviderConfig {
     const config = this.#configs.find(({ kind }) => kind === selection.provider);
     if (!config) throw new Error(`the provider ${selection.provider} is no longer configured`);
@@ -191,13 +203,16 @@ export class Providers {
       this.resolve(null);
       const fingerprint = hash('sha256', JSON.stringify([config, key?.value, config.kind === 'anthropic' ? process.env.ANTHROPIC_BASE_URL : null]));
       return { provider: config.kind, model: config.model, fingerprint };
-    } catch {
+    } catch (error) {
+      // A routine pauses when its route has changed, and a locked key does not tell that.
+      if (error instanceof KeysLocked) throw error;
       return null;
     }
   }
 
   /** One slow CLI holds back the whole list, so a caller that only needs the configured provider can ask for it alone. */
   async overview({ configuredOnly = false } = {}): Promise<Overview> {
+    await this.#keys.ready();
     const isWanted = (kind: string) => !configuredOnly || kind === this.#config.kind;
     const [api, cli] = await Promise.all([
       inTurns(this.#configs.filter(isApiProvider).filter(({ kind }) => isWanted(kind)), (config) => this.#view(config)),
@@ -240,7 +255,7 @@ export class Providers {
       throw new Error('Cancel the sign-in before removing this account.');
     }
     if (input.action === 'add' || input.action === 'rename' || input.action === 'replace' || input.action === 'default' || input.action === 'remove') {
-      const id = this.#accounts.change(provider, input);
+      const id = await this.#accounts.change(provider, input);
       if (cli && input.action === 'remove') this.logins.forgetAccount(id);
       if (input.action === 'default' || input.action === 'replace') this.keysChanged();
       if (input.action !== 'add' || !cli || !input.method) return { id, login: null };
@@ -258,8 +273,7 @@ export class Providers {
   }
 
   async changeKey(config: ApiProviderConfig, keyName: string, value: string | null): Promise<ApiProviderView> {
-    if (value === null) this.#keys.remove(keyName);
-    else this.#keys.save(keyName, value);
+    await (value === null ? this.#keys.remove(keyName) : this.#keys.save(keyName, value));
     this.keysChanged();
     return this.#view(config);
   }

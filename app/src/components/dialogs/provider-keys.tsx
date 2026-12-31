@@ -60,7 +60,8 @@ export function SetupSteps({ brand: { id, name }, api }: { brand: KeyBrand; api:
 function sourceOf({ configured, source, shadowedBy }: KeyStatus) {
   if (shadowedBy) return `${shadowedBy} in the environment of agentd wins over the key you saved. Remove the variable to use the saved key.`;
   if (source === "environment") return "The key comes from the environment of agentd. It wins over a key you save here.";
-  return configured ? "The key is saved in secrets.json on the computer that runs agentd." : "No key is set.";
+  if (source === "secrets.json") return "The key is in secrets.json on the computer that runs agentd, without encryption.";
+  return configured ? "The key is saved and encrypted on the computer that runs agentd." : "No key is set.";
 }
 
 const keyTroubleOf = (error: unknown) => troubleOf(error).replace(/✖ (.+)\n\s*→ at value/g, "The key $1.");
@@ -78,7 +79,7 @@ interface KeyFormProps {
 export function KeyForm({ brand: { id, name }, status, problem, hint, onSave, onDelete }: KeyFormProps) {
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState<string | null>(null);
-  const saved = status.source === "secrets.json" || status.shadowedBy !== null;
+  const saved = (status.configured && status.source !== "environment") || status.shadowedBy !== null;
   const change = async (request: Promise<void>, done: string) => {
     setBusy(true);
     setTrouble(null);

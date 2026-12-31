@@ -1198,9 +1198,10 @@ describe.concurrent('secrets', () => {
     await add(api, { name: 'notes', server: stdio() });
 
     await api.call('PUT', '/v1/providers/openai/key', { value: providerKey });
-    expect(names()).toEqual(['GOOGLE_OAUTH_CLIENT_ID', 'OPENAI_API_KEY', 'mcp-connectors']);
+    expect(names()).toEqual(['GOOGLE_OAUTH_CLIENT_ID', 'mcp-connectors']);
     await patch(api, 'notes', { safe: { read_note: true } });
-    expect(saved(home)).toContain(providerKey);
+    const { api: providers } = await api.call<{ api: { provider: string; key: { configured: boolean } | null }[] }>('GET', '/v1/providers');
+    expect(providers.find(({ provider }) => provider === 'openai')?.key).toMatchObject({ configured: true });
     await api.call('DELETE', '/v1/providers/openai/key');
     expect(names()).toEqual(['GOOGLE_OAUTH_CLIENT_ID', 'mcp-connectors']);
     await daemon.stop();

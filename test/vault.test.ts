@@ -269,11 +269,11 @@ describe.concurrent('secrets that were in secrets.json', () => {
   const OLD = { GITHUB_TOKEN: 'ghp_dummy_old_token_1', CUSTOM_THING: 'dummy-custom-value-2' };
   const inFile = (home: Home) => JSON.parse(readFileSync(join(home.path, 'secrets.json'), 'utf8')) as Record<string, string>;
 
-  it('moves them to API keys without changing how Bots use them, and leaves the keys of providers alone', async ({ expect }) => {
+  it('moves them to API keys without changing how Bots use them, and keeps the keys of providers out of the Vault', async ({ expect }) => {
     const home = makeHome(everything, { ...OLD, OPENAI_API_KEY: 'dummy-provider-key-3' });
     const first = await startInProcess(home);
     await until('the move', () => !('GITHUB_TOKEN' in inFile(home)));
-    expect(inFile(home)).toEqual({ OPENAI_API_KEY: 'dummy-provider-key-3' });
+    expect(inFile(home)).toEqual({});
     expect(await list(first.api)).toMatchObject([
       { category: 'api_key', title: 'CUSTOM_THING', provider: null },
       { category: 'api_key', title: 'GITHUB_TOKEN', provider: 'github' },

@@ -9,7 +9,7 @@ const KEY = "fake-key-for-tests-only";
 const troubleOf = (error) => error.message;
 const none = { name: "OPENAI_API_KEY", configured: false, source: null, shadowedBy: null };
 const openai = (key, problem = null) => ({ provider: "openai", key: { ...none, ...key }, problem });
-const saved = openai({ configured: true, source: "secrets.json" });
+const saved = openai({ configured: true, source: "provider-keys.enc" });
 const overviewWith = (...api) => ({ ...sampleOverview, api });
 
 test("a saved key shows as a status, and a deleted one shows as missing", async () => {

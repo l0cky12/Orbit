@@ -10,7 +10,24 @@ Desktop and phone chat sends use the existing message endpoint with `?concurrent
 
 The visible session stays on the Bot roster. A standalone request creates a private session whose UUID doubles as the stable task ID. A single SQLite transaction records creation, parent, Bot, original request and first turn. Existing event sequence numbers order the merged transcript. The merged API returns the chat ID plus task metadata. The engine always folds one private history. Its existing memory, permission checks, provider selection, skills and tools still apply. The Bot can deliberately use a quoted answer or the existing transcript tool. Other tasks' histories are absent from the model request.
 
-The local router looks at the most recent 80 user turns and any older active requests. It scores shared terms in requests and short result excerpts, groups candidates by session, and requires a two-point lead for a match. Ambiguous references ask for clarification. A number or short matching name selects from the persisted choices. Explicit replies work beyond the window. Use Reply for a reference the router cannot resolve.
+## Which topic a message continues
+
+A message without a Reply starts a new request or continues an earlier one. The chat does not show which. `src/chat-routing.ts` decides with local rules, in this order:
+
+1. A Reply, or an answer to a question card, names its topic. Anything else typed under a card is a new message.
+2. **Stop** and **cancel** end a request only if its words match or it is the only one running. Otherwise the chat asks. With nothing running, "cancel my gym membership" is an ordinary request.
+3. A message that is complete by itself is new, also when it shares words with an old one. "Check your apps and see if they work" explains its own "they".
+4. A message that points back, such as "and what about VLANs?", continues the topic that uses its words. A tie goes to the newer topic.
+5. If it names nothing, such as "make it shorter", it continues the newest answered topic of the last 20 minutes.
+6. "The hotel" or "that invoice" in a short message continues the topic that asked about it. A short reply answers the last question of the Bot.
+
+If the guess is wrong, a new request does less harm than a wrong topic. So that is the default. The chat asks which request to continue only before something that is hard to undo, such as "pay the invoice" with two invoices.
+
+"Ok, back to the exam" points back in words that no topic uses. Only then the daemon asks a small model of the same provider and account, currently Haiku for Claude. It sends up to 24 topics, with 160 characters of each request and answer, and accepts only a number from that list. No transaction is open during the call. An error, or no answer within 6 seconds, makes the message a new request. The daemon answers the send after this decision. If it restarts first, the app keeps the text and sends it again with the same turn ID. Other providers skip the call.
+
+The router looks at the most recent 80 user turns and any older active requests. A complete request without words such as "the" or "that" skips this lookup. Use Reply for anything older.
+
+`npm run eval:chat-routing -- holdout --model=claude-haiku-5-5 --repeat=3` scores the router against invented, labeled messages in `scripts/chat-routing/cases.json`. After a change that follows from the held-back results, those messages are no longer a blind test. Write new ones first.
 
 ## Capacity and recovery
 
@@ -26,4 +43,4 @@ For rollback, stop clients and the daemon. Preserve the complete current data di
 
 ## Checks
 
-Run `npx vitest run test/concurrent-chat.test.ts test/db.test.ts` for the dispatcher and migration. Run `npm --prefix e2e test -- chat-follow-ups.spec.ts` for desktop and narrow layouts. After `npm run build`, run `npm --prefix apps/mobile run test:live` for the phone client against isolated daemon and relay processes. The providers and MCP servers in these tests are controlled fixtures.
+Run `npx vitest run test/chat-routing.test.ts test/concurrent-chat.test.ts test/db.test.ts` for the routing, dispatcher and migration. Run `npm --prefix e2e test -- chat-follow-ups.spec.ts` for desktop and narrow layouts. After `npm run build`, run `npm --prefix apps/mobile run test:live` for the phone client against isolated daemon and relay processes. The providers and MCP servers in these tests are controlled fixtures.
