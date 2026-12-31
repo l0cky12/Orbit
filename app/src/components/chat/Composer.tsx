@@ -14,6 +14,7 @@ import { useQuestion } from "../../ui/interview";
 import { pendingClarification, useItems, useView, view } from "../../ui/session";
 import { cancelSetup, submitRoutine } from "../routines/RoutineSetup";
 import { Icon } from "../Icon";
+import { useMeetingMenu } from "../meetings/Meetings";
 import { PickerTrigger } from "../models/PickerTrigger";
 import { keepEndAboveFiles, onPasteFiles, sendWithFiles, useFileDrop, usePending } from "./attachments";
 import { PendingFiles } from "./AttachmentViews";
@@ -126,6 +127,7 @@ function DesktopDecision({ botId }: { botId: string }) {
 function Writing({ armed, bot, draft, spelling, wordWrap, dictating, canSend }: {
   armed: boolean; dictating: boolean; bot: Bot; draft: string; spelling: boolean; wordWrap: boolean; canSend: boolean;
 }) {
+  const openMeetings = useMeetingMenu(bot);
   const items = useItems(bot.id);
   const asked = pendingClarification(items) || items.some((item) => item.kind === "question" && item.state === "open");
   const question = useQuestion(bot.id);
@@ -147,7 +149,7 @@ function Writing({ armed, bot, draft, spelling, wordWrap, dictating, canSend }: 
         data-action="composer-menu"
         aria-label="Attach"
         aria-haspopup="menu"
-        onClick={({ currentTarget }) => openComposerMenu(currentTarget, bot.id)}
+        onClick={({ currentTarget }) => openComposerMenu(currentTarget, bot.id, openMeetings)}
       >
         <Icon name="plus" size={20} />
       </button>

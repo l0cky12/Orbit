@@ -290,6 +290,22 @@ test("jumping to latest keeps the last reply above a growing draft", async ({ pa
   expect(bottom).toBeLessThanOrEqual(await draft.evaluate((el) => el.getBoundingClientRect().top));
 });
 
+test("the messages never get a focus ring, and the buttons around them keep theirs", async ({ page }, info) => {
+  await openLongChat(page);
+  const chat = page.locator("#chat-scroll");
+  const latest = page.getByRole("button", { name: "Jump to latest" });
+  await chat.evaluate((el) => { el.scrollTop = 0; });
+  await expect(latest).toBeVisible();
+  await page.keyboard.press("Tab");
+  await latest.focus();
+  await expect(latest).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  expect(await chat.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+  await page.screenshot({ path: info.outputPath("focused-chat.png") });
+  await expect(chat).toHaveCSS("outline-style", "none");
+});
+
 test("the message field shows its focus with a stronger border and no focus ring", async ({ page }) => {
   await openApp(page);
   const composer = page.locator("#composer");
