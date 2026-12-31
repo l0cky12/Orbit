@@ -6,7 +6,7 @@ arch=('x86_64')
 url='https://github.com/l0cky12/grok-bot-clone'
 license=('LicenseRef-none')
 # Chrome for Bots needs alsa-lib and nss, and arrives packed with xz.
-depends=('alsa-lib' 'bubblewrap' 'ca-certificates' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'nss' 'python-gobject' 'python-pillow' 'python-xlib' 'webkit2gtk-4.1' 'xdg-utils' 'xz')
+depends=('alsa-lib' 'bubblewrap' 'ca-certificates' 'gcc-libs' 'glibc' 'gst-plugin-pipewire' 'gst-plugins-base' 'gtk-layer-shell' 'gtk3' 'hicolor-icon-theme' 'nss' 'python-cairo' 'python-gobject' 'python-pillow' 'python-xlib' 'webkit2gtk-4.1' 'xdg-utils' 'xz')
 optdepends=('ffmpeg: Library video thumbnails and durations')
 makedepends=('cargo' 'git' 'go' 'python')
 # Rust's linker cannot read the GCC LTO objects that aws-lc-sys would build.
@@ -34,7 +34,7 @@ build() {
   export PATH="$srcdir/$_node/bin:$PATH"
   export CARGO_TARGET_DIR="$srcdir/target"
   cd orbit
-  npm run build
+  ORBIT_REQUIRE_GOOGLE_CLIENT=1 npm run build
   GOPATH="$srcdir/go" npm run build:tailnet
   npm --prefix app run tauri -- build --no-bundle -- --locked
   npm prune --omit=dev --ignore-scripts

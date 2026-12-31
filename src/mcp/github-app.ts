@@ -95,8 +95,8 @@ export async function beginGitHub(app: App, redirect: string, signal: AbortSigna
       try {
         const { plaintext } = await compactDecrypt(sealed, keys.privateKey, { keyManagementAlgorithms: ['ECDH-ES'], contentEncryptionAlgorithms: ['A256GCM'] });
         payload = z.object({ provider: z.literal('github'), token: z.unknown() }).parse(JSON.parse(new TextDecoder().decode(plaintext))).token;
-      } catch {
-        throw new Error('GitHub sign-in could not be verified. Start again.');
+      } catch (error) {
+        throw new Error('GitHub sign-in could not be verified. Start again.', { cause: error });
       }
       const session = grant(payload);
       const token = session.tokens.access_token;

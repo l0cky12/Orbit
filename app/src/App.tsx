@@ -17,6 +17,7 @@ import type { Bot } from "./core/types";
 import { useStore } from "./lib/store";
 import { cx } from "./lib/cx";
 import { closePanes } from "./ui/actions";
+import { openSky } from "./ui/splash";
 import { home, mode, useCurrentBot, useLayout, useTheme, useView, useWorld } from "./ui/session";
 
 export function App({ Content = Panes }: { Content?: ComponentType<{ bot: Bot }> }) {
@@ -28,7 +29,7 @@ export function App({ Content = Panes }: { Content?: ComponentType<{ bot: Bot }>
     Object.assign(document.documentElement.dataset, { theme, density });
   }, [theme, density]);
 
-  const panes = phase === "ready" && bot ? <Content bot={bot} /> : <Empty />;
+  const panes = phase === "ready" && bot ? <><Content bot={bot} /><Opened /></> : <Empty />;
   return (
     <>
       <AvatarSheen />
@@ -43,12 +44,19 @@ export function App({ Content = Panes }: { Content?: ComponentType<{ bot: Bot }>
   );
 }
 
+/** Goes with everything that the window can show first, apart from a loading state. */
+function Opened() {
+  useLayoutEffect(openSky, []);
+  return null;
+}
+
 function Empty() {
   if (mode.kind === "error") return (
     <div className="loading home-empty" role="alert">
       <span className="skydocked-mark" aria-hidden="true" />
       <p>Skydocked could not check your account. {mode.message}</p>
       <button className="pill" onClick={() => location.reload()}>Try again</button>
+      <Opened />
     </div>
   );
   if (home) return <EmptyHome sync={home} />;
@@ -76,6 +84,7 @@ function EmptyHome({ sync }: { sync: NonNullable<typeof home> }) {
           {state === "saved" && <button className="pill is-solid" onClick={() => openCreateBot()}>Create a bot</button>}
           {state === "offline" && <button className="pill is-solid" onClick={() => void sync.retry()}>Try again</button>}
           <button className="pill" onClick={() => openSettings("home")}>Skydocked Home settings</button>
+          <Opened />
         </>
       )}
     </div>

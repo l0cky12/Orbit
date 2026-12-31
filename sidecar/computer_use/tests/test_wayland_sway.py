@@ -5,11 +5,17 @@ A 'human' is simulated by a second virtual pointer on its own connection.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
 import threading
 import time
 import unittest
+from unittest import mock
 
-from test_wayland_harness import OUT0, OUT1, SwayCase  # noqa: F401  (also sets sys.path)
+from test_wayland_harness import OUT0, OUT1, Sway, SwayCase, find_sway  # noqa: F401  (also sets sys.path)
 
 from computer_use.wayland import (
     InvalidAction,
@@ -19,7 +25,9 @@ from computer_use.wayland import (
     WaylandOptions,
     WaylandUnsupported,
 )
-from computer_use.wl_guard import StopChannel
+from computer_use.wl_guard import StopChannel, SwayIPC, TouchStop
+from computer_use.wl_input import Keyboard
+from computer_use.wl_keys import resolve_key
 
 TOTAL_W, TOTAL_H = 2080, 720
 LEFT_BTN, RIGHT_BTN = 0x110, 0x111
@@ -80,6 +88,172 @@ class CaptureTests(WaylandCase):
         with self.assertRaises(WaylandUnsupported) as cm:
             Wayland(None, options=self.options())
         self.assertIn("emergency stop", str(cm.exception))
+
+    def test_refuses_to_start_when_the_stop_keys_do_not_arrive(self):
+        class OtherKeys(SwayIPC):
+            KEYS = "Ctrl+Mod1+F12"
+
+        ipc = OtherKeys(str(next(Path(self.sway.dir).glob("sway-ipc.*.sock"))))
+        with self.assertRaisesRegex(WaylandUnsupported, "did not deliver"):
+            Wayland(None, options=WaylandOptions(ipc=ipc, socket_path=self.sway.socket))
+
+
+class SessionTests(unittest.TestCase):
+    """The whole supervisor, driven as the desktop app drives it."""
+
+    @unittest.skipUnless(find_sway() and shutil.which("mousepad") and shutil.which("dbus-run-session"),
+                         "needs sway, Mousepad and D-Bus")
+    def test_writes_two_notes_and_obeys_the_person(self):
+        sway = Sway(*find_sway())
+        self.addCleanup(sway.stop)
+        env = dict(sway.env, WAYLAND_DISPLAY="wayland-1", GDK_BACKEND="wayland", GSETTINGS_BACKEND="memory",
+                   SWAYSOCK=str(next(Path(sway.dir).glob("sway-ipc.*.sock"))),
+                   PYTHONPATH=str(Path(__file__).resolve().parents[2]))
+        script = Path(__file__).with_name("wayland_desktop.py")
+        result = subprocess.run(["dbus-run-session", sys.executable, str(script)], env=env, timeout=90,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+class TouchStopTests(WaylandCase):
+    """Without a stop shortcut, any input of the person ends a hands-free session."""
+
+    def setUp(self):
+        self.human = Human(self.sway)
+        self.addCleanup(self.human.close)
+        time.sleep(0.4)
+        self.drain()
+
+    def start(self) -> Wayland:
+        w = Wayland(None, options=self.options(TouchStop()))
+        self.addCleanup(w.close)
+        w.touch_stops = True
+        return w
+
+    def touch_during(self, action, after):
+        w = self.start()
+        w.perform(action)
+        self.assertIsNone(w.interrupted(), "It stopped by itself")
+
+        def tap():  # Like a key: something at the start and at the end, 80 ms apart.
+            self.human.nudge()
+            time.sleep(0.08)
+            self.human.nudge()
+
+        touch = threading.Timer(after, tap)
+        touch.start()
+        with self.assertRaises(WaylandInterrupted) as stopped:
+            w.perform(action)
+        touch.join()
+        self.assertEqual(stopped.exception.reason, "stop")
+        self.assertIn("mouse or keyboard", w.stop_reason)
+
+    def test_a_tap_at_any_moment(self):
+        for action, moments in (
+            ({"kind": "drag", "x": 0.05, "y": 0.1, "toX": 0.55, "toY": 0.7}, (0.02, 0.06, 0.1, 0.3)),
+            ({"kind": "scroll", "x": 0.3, "y": 0.4, "dy": 10}, (0.02, 0.06, 0.1, 0.3)),
+            ({"kind": "doubleClick", "x": 0.3, "y": 0.4}, (0.02, 0.05)),
+            ({"kind": "type", "text": "z" * 40}, (0.1, 0.13, 0.16, 0.19, 0.22, 0.25)),
+        ):
+            for after in moments:
+                with self.subTest(kind=action["kind"], after=after):
+                    self.drain()
+                    self.touch_during(action, after)
+                    buttons = [e[2] for e in self.events(0, "button")]
+                    self.assertEqual(sum(1 if down else -1 for down in buttons), 0, "a button is still held")
+
+    def test_its_own_last_key_is_not_a_touch(self):
+        """GNOME reports when the last input was. In a pause while typing, that is the bot's own key."""
+        w = self.start()
+        time.sleep(0.5)
+        w._acting = True
+        own_key = time.monotonic()
+
+        def listen():
+            w._on_resumed(own_key)
+            return True
+
+        with mock.patch.object(w, "_wait_idle_alone", listen):
+            w._quiet()
+        w._acting = False
+        self.assertIsNone(w.interrupted())
+
+    def test_a_tap_while_starting_does_not_dull_the_session(self):
+        calm = self.start()._alone_s
+        for after in (0.5, 0.65, 0.8):
+            touch = threading.Timer(after, self.human.nudge)
+            touch.start()
+            self.assertLess(self.start()._alone_s, calm + 0.05)
+            touch.join()
+
+    def test_refuses_to_start_while_the_mouse_keeps_moving(self):
+        done = threading.Event()
+
+        def fidget():
+            while not done.wait(0.03):
+                self.human.nudge(1.0)
+
+        person = threading.Thread(target=fidget, daemon=True)
+        person.start()
+        self.addCleanup(person.join)
+        self.addCleanup(done.set)
+        with mock.patch("computer_use.wayland.HANDS_OFF_S", 2.0):
+            with self.assertRaisesRegex(WaylandUnsupported, "Let go"):
+                self.start()
+
+
+class SwayShortcutTests(SwayCase):
+    """The stop has to win over what the person bound to the same keys, and give the keys back."""
+
+    KEYS = "Ctrl+Mod1+Escape"
+
+    def setUp(self):
+        self.ran = Path(self.sway.dir, "ran")
+        self.ran.unlink(missing_ok=True)
+        self.addCleanup(self.sway.msg, "reload")
+        self.addCleanup(self.sway.msg, 'mode "default"')
+        conn = self.sway.connect()
+        self.addCleanup(conn.close)
+        self.keyboard = Keyboard(conn, conn.bind("wl_seat", 5), lambda s: (conn.roundtrip(), time.sleep(s)), lambda: None)
+        conn.roundtrip()
+
+    def start(self) -> Wayland:
+        ipc = SwayIPC(str(next(Path(self.sway.dir).glob("sway-ipc.*.sock"))))
+        w = Wayland(None, options=WaylandOptions(ipc=ipc, socket_path=self.sway.socket))
+        self.addCleanup(w.close)
+        return w
+
+    def press(self):
+        self.keyboard.chord([resolve_key(k) for k in ("Control", "Alt", "Escape")])
+        time.sleep(0.3)
+
+    def assertStopsAndGivesBack(self, w):
+        self.press()
+        self.assertEqual(w.interrupted(), "stop")
+        self.assertFalse(self.ran.exists(), "The proof or the stop ran the person's command")
+        w.close()
+        self.press()
+        self.assertTrue(self.ran.exists(), "The person's shortcut is gone after the session")
+
+    def test_wins_over_a_binding_of_the_person(self):
+        self.sway.msg(f"bindsym {self.KEYS} exec touch {self.ran}")
+        self.assertStopsAndGivesBack(self.start())
+
+    def test_works_in_another_mode(self):
+        self.sway.msg(f'mode "resize" bindsym {self.KEYS} exec touch {self.ran}')
+        w = self.start()
+        self.sway.msg('mode "resize"')
+        time.sleep(1.1)
+        self.assertNotEqual(w.interrupted(), "stop")
+        self.assertStopsAndGivesBack(w)
+
+    def test_wins_over_a_binding_for_one_keyboard(self):
+        name = next(i["identifier"] for i in json.loads(self.sway.msg("-t", "get_inputs")) if i["type"] == "keyboard")
+        self.sway.msg(f'bindsym --input-device="{name}" {self.KEYS} exec touch {self.ran}')
+        w = self.start()
+        self.press()
+        self.assertEqual(w.interrupted(), "stop")
+        self.assertFalse(self.ran.exists())
 
 
 class PointerTests(WaylandCase):

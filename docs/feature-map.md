@@ -53,6 +53,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 | Feature | Reached through | Check |
 |---|---|---|
+| Check that the chosen model can control a screen before a session starts | `POST /v1/computer-use/check` | `npx vitest run test/computer-use.test.ts` |
 | Propose one action for a locally approved screen | `POST /v1/computer-use/plan` | `npx vitest run test/computer-use.test.ts` |
 | Ask a question about a screenshot | `POST /v1/point-and-chat` | `npx vitest run test/point-and-chat.test.ts` |
 | Neither the screenshot nor the question is stored | `POST /v1/point-and-chat` | `npx vitest run test/point-and-chat.test.ts -t "shows the model the screen, and stores neither the screen nor the question"` |
@@ -268,6 +269,16 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Search memories | `agentctl memory search`, `GET /v1/memories` | `npm run verify:live -- memory` |
 | Remove a memory | `agentctl memory remove`, `DELETE /v1/memories/:id` | `npm run verify:live -- memory` |
 | A fact a Bot saves stays with that Bot | `memory_write`, `memory_recall`, `memory_forget` | `npx vitest run test/personas.test.ts -t "keep a fact a Bot saves to that Bot"` |
+| Share a fact with every Bot, without a card | `memory_write` with `share` | `npm run verify:live -- memory`, `npx vitest run test/memory-sharing.test.ts -t "shares an ordinary fact without a card"` |
+| Ask before sharing a health, money or legal fact | `memory_write` with `share` | `npx vitest run test/memory-sharing.test.ts -t "sharing a fact"`, `npx vitest run test/memory-sharing.test.ts -t "asking the user"` |
+| Keep a refused, private or doubtful fact with its Bot | `memory_write` with `share` | `npx vitest run test/memory-sharing.test.ts -t "keeps a refused fact"`, `npx vitest run test/memory-sharing.test.ts -t "a request to keep something private"` |
+| Score the sharing checks with a real model | `npm run eval:memory` | `npm run eval:memory -- claude-haiku-5-5 development` |
+| Settle facts that disagree, and keep a history | `memory_write`, `POST /v1/memories` | `npx vitest run test/memory-history.test.ts -t "facts that disagree"` |
+| Take back a shared fact | `POST /v1/memories/undo-share`, `POST /v1/memories/:id/private` | `npx vitest run test/memory-history.test.ts -t "taking a share back"` |
+| List where facts came from, and earlier facts | `GET /v1/memories/sources` | `npx vitest run test/memory-sharing.test.ts -t "other places a fact can come from"` |
+| Check each source against the database | `npm run check:memory` | `npx vitest run test/memory-sharing.test.ts -t "finds a broken link"` |
+| Ask one question about the chat behind a fact | `memory_look_up` | `npx vitest run test/memory-sharing.test.ts -t "reading the original chat"` |
+| Edit a fact and keep its sources | `PATCH /v1/memories/:id` | `npx vitest run test/memory-history.test.ts -t "edits the words in place"` |
 
 ### Voice
 
@@ -415,6 +426,8 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 | OpenCode and the services it is signed in to | `provider.kind`: `opencode-cli` | `npx vitest run test/cli-providers.test.ts -t "runs the tools of agentd through"` |
 | Read the CLI status, models and efforts | `GET /v1/providers` | `npx vitest run test/cli-providers.test.ts -t "lists each CLI with its version, sign-in state, models and efforts"` |
 | Manage provider accounts, choose a default and pin an account to a chat or Bot | Settings → Providers, `POST /v1/providers/:provider/accounts` | `npx vitest run test/api-keys.test.ts -t "accounts, defaults and explicit selections across restarts"`, `npx vitest run test/cli-providers.test.ts -t "logins and turns in separate profiles"`, `node tools/visual/saving.mjs "provider accounts"` |
+| See an account only after signing in or saving a key, and remove every account | Settings → Providers, `GET /v1/providers` | `npx vitest run test/provider-accounts.test.ts`, `npm run verify:live -- provider-accounts` |
+| Sign in again or paste a new key in the chat after a message failed, then send it again | The card below the message, `access` of `turn_ended` | `npm run verify:live -- provider-accounts` |
 | Sign in to a CLI | `POST /v1/providers/:provider/login`, `GET /v1/providers/:provider/login` | `npx vitest run test/cli-providers.test.ts -t "reports a Codex sign-in that completes and one that fails"` |
 | Paste the code of a sign-in | `POST /v1/providers/:provider/login/code` | `npx vitest run test/cli-providers.test.ts -t "signs in to Claude Code with a pasted code, one sign-in at a time"` |
 | Cancel a sign-in | `POST /v1/providers/:provider/login/cancel` | `npx vitest run test/cli-providers.test.ts -t "shows the link and code of a Codex device sign-in, and cancels it"` |
@@ -424,15 +437,16 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 | Choose the provider, model and effort | `POST /v1/sessions`, `POST /v1/sessions/:id/messages` | `npx vitest run test/cli-providers.test.ts -t "switches for one turn, returns to the choice of the session, and keeps it after a restart"`, `npx vitest run test/api-keys.test.ts -t "sends each turn to the server of its provider, with the key and model of that provider"` |
 | See which providers can run a turn | `GET /v1/providers` | `npx vitest run test/api-keys.test.ts -t "lists every API-key provider, and names the setting that a turn is missing"` |
 | Scripted provider for tests | `provider.kind`: `fake` | `npm run verify:live -- sessions` |
-| Keys come from the environment or a file | `secrets.json`, `GET /v1/providers` | `npx vitest run test/api-keys.test.ts -t "uses the environment first and says that it shadows a saved key"` |
+| Keys come from the environment or an encrypted file | `provider-keys.enc`, `GET /v1/providers` | `npx vitest run test/api-keys.test.ts -t "uses the environment first and says that it shadows a saved key"` |
+| API keys that were saved as text are encrypted | `provider-keys.enc` | `npx vitest run test/saved-keys.test.ts -t "encrypts them at the start"` |
 | Save, replace or delete an API key without a restart | `PUT /v1/providers/:provider/key`, `DELETE /v1/providers/:provider/key` | `npx vitest run test/api-keys.test.ts -t "saves, updates and deletes the key of"` |
 
 ### Speech providers
 
 | Feature | Reached through | Check |
 |---|---|---|
-| See the speech providers and the status of their keys | `GET /v1/speech-providers` | `npx vitest run test/speech.test.ts -t "keeps each key in secrets.json"` |
-| Save or delete the key of a speech provider | `PUT /v1/speech-providers/:provider/key`, `DELETE /v1/speech-providers/:provider/key` | `npx vitest run test/speech.test.ts -t "keeps each key in secrets.json"` |
+| See the speech providers and the status of their keys | `GET /v1/speech-providers` | `npx vitest run test/speech.test.ts -t "keeps each key encrypted"` |
+| Save or delete the key of a speech provider | `PUT /v1/speech-providers/:provider/key`, `DELETE /v1/speech-providers/:provider/key` | `npx vitest run test/speech.test.ts -t "keeps each key encrypted"` |
 | Turn a recording into text | `POST /v1/transcriptions` | `npx vitest run test/speech.test.ts -t "sends the recording and the saved key to each provider"` |
 
 ### Draft & Send cards
@@ -503,6 +517,8 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 | Check the setup, with a fix for each problem | `agentctl doctor` | `npx vitest run test/cli-health.test.ts -t "passes against a running daemon and exits 0"`, `npx vitest run test/cli-health.test.ts -t "fails with a fix and exits 1 when the daemon is stopped"` |
 | Daemon state, address and counts | `agentctl status` | `npx vitest run test/cli-health.test.ts -t "reports the address and the counts of a running daemon"` |
 | Read and follow the daemon log without secrets | `agentctl logs` | `npx vitest run test/cli-logs.test.ts` |
+| Learn from the log why something failed, without private text in it | `agentctl logs`, `agentd report` | `npx vitest run test/log-diagnosis.test.ts` |
+| Keep the log within its size and 30 days | `~/.agentd/logs` | `npx vitest run test/journal.test.ts` |
 | Shell completion for bash, zsh and fish | `agentctl completion` | `npx vitest run test/cli-completions.test.ts` |
 | Back up the database and the skills, without secrets | `agentctl backup` | `npx vitest run test/cli-backup.test.ts -t "saves a snapshot of the running database"` |
 | Check a backup, and restore it while the daemon is stopped | `agentctl restore` | `npx vitest run test/cli-backup.test.ts -t "prints what a restore would put back, and changes nothing"`, `npx vitest run test/cli-backup.test.ts -t "puts back the same memories, routines and skills"`, `npx vitest run test/cli-backup.test.ts -t "refuses while agentd runs, and explains the rule"` |
@@ -519,9 +535,18 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 
 | Feature | Reached through | Check |
 |---|---|---|
-| A new Skydocked has one Bot, which asks for your name and then for its own | First start | `node tools/visual/saving.mjs "a new Skydocked has one Bot"` |
+| A new Skydocked has one Bot, which asks for your name and then for its own when setup did not | First start, when setup is closed on its first page | `node tools/visual/saving.mjs "a new Skydocked has one Bot"` |
 | Skip the interview | Skip interview, above the composer | `node tools/visual/saving.mjs "a skipped interview gives the composer back" "skipping the interview works while"` |
-| See that no provider is set up, and open its settings | Notice above the composer | `node tools/visual/saving.mjs "a notice leads to Provider settings" "a signed-in CLI is used at once, without a notice"` |
+| Tell setup your name, name your Bot, choose its look and pick topics, or skip all of it | First start of the desktop app | `npm --prefix e2e test -- onboarding.spec.ts`, `node --test app/test/introduction.test.mjs` |
+| See whether Skydocked can answer, and connect an AI account on one screen | First start of the desktop app, after Continue | `npm --prefix e2e test -- onboarding.spec.ts` |
+| Set up an AI service with one button, and get a model that fits the plan | Setup, **Set up** next to a service | `npm --prefix e2e test -- onboarding.spec.ts`, `node --test app/test/model-defaults.test.mjs`, `npx vitest run test/cli-providers.test.ts -t "reads the plan of each subscription"` |
+| Set up Ollama with the best model for the computer | Setup, **Set up** next to Ollama, `GET /v1/local-ai`, `POST /v1/local-ai/setup`, `POST /v1/local-ai/cancel` | `npm --prefix e2e test -- onboarding.spec.ts`, `npx vitest run test/local-ai.test.ts` |
+| Open setup again | Settings, General, Set up Skydocked | `npm --prefix e2e test -- onboarding.spec.ts` |
+| See why Bots can't run commands, and chat without them | Setup, below the AI accounts | `npm --prefix e2e test -- onboarding.spec.ts`, `node --test app/test/onboarding.test.mjs` |
+| Look around in the offline demo, then go back to setup | Setup, Try the offline demo | `node tools/visual/saving.mjs "one click opens the offline demo"` |
+| Start with an idea for the first message, which you send yourself | Above the composer of a new Chief of Staff | `npm --prefix e2e test -- onboarding.spec.ts` |
+| See that no provider is set up, and open setup | Notice above the composer | `node tools/visual/saving.mjs "a notice leads to setup" "a signed-in CLI is used at once, without a notice"` |
+| Go from Quick Chat to Provider settings when no provider is set up | Notice in Quick Chat | `node tools/visual/saving.mjs "the notice in Quick Chat leads to the Provider settings"` |
 | Keep a message until a provider is set up | Composer, Enter | `node tools/visual/saving.mjs "a message without a provider stays in the composer" "Point & Chat asks nothing until a provider is set up"` |
 | Keep the Bots of an older Skydocked | Update | `node tools/visual/saving.mjs "a Skydocked from before the Chief of Staff keeps every Bot"` |
 
@@ -531,6 +556,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 |---|---|---|
 | The app opens | `app/dist/index.html` | `npm run verify:live -- app` |
 | [Send a local Bot to Google Meet](google-meet.md) and read its notes | Bot chat, Add meeting or View meeting | `npm --prefix e2e test -- meetings.spec.ts` |
+| See focus in the message field and tab to the visible voice or Send button | Composer, Ctrl I, Tab and Shift Tab | `npm --prefix e2e test -- a11y.spec.ts`, `npm --prefix e2e test -- keyboard.spec.ts` |
 | Send a message and get an answer | Composer, Enter | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Enter sends, Shift Enter does not, and the Bot thinks then answers"` |
 | Unsent messages are kept for each Bot | Composer | `node tools/visual/saving.mjs "every Bot keeps its own unsent message"` |
 | Choose a model for the next messages | Model selector in the composer, before Dictate | `node tools/visual/saving.mjs "the model picker opens above the composer" "a chosen model survives reload until Use Bot defaults clears the override"` |
@@ -542,7 +568,6 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Compare the three looks of the model selector | `?selector=a`, `?selector=b` or `?selector=c` in the address, which Skydocked then remembers. `a` is the logo and name, `b` the logo, `c` the name and level | `node tools/visual/saving.mjs "the model selector sits below the draft and before Dictate in all three looks"` |
 | Add files and tools from the plus menu | Composer, plus button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "composer menu opens from the plus button and Escape closes it"` |
 | Attach up to ten files of any type, up to 100 MB each | Drop on the chat, paste, or choose Attach files in the plus menu | `node tools/visual/saving.mjs "files dropped on the chat" "a pasted screenshot" "binary files and whole CSVs" "a waiting file can be removed" "Send does nothing while" "Attach files in the plus menu" "Enter picks a skill after a slash and keeps"` |
-| Send only selected text from a DOCX, XLSX or PPTX | Choose Select Office text in the plus menu, then open the document above the composer | `node --test app/test/office.test.mjs` |
 | Choose a skill for a message | Composer, plus button, Use a skill | `node tools/visual/saving.mjs "the skill picker filters, moves with the arrows" "the skill picker says when nothing matches" "the skill picker says when skills load" "the skill picker fits a narrow window"` |
 | Choose a skill by typing a slash | Composer, / at the start or after a space | `node tools/visual/saving.mjs "a slash opens the skills" "Tab and the mouse pick a skill after a slash" "Escape closes the skills after a slash" "the skills after a slash"` |
 | See when a task is working and copy its code | Composer | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a task runs its steps and ends in a code block that copies"` |
@@ -656,8 +681,11 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See which API keys are set and how to set up one | Settings, Providers | `node tools/visual/saving.mjs "the API key rows show what agentd uses"` |
 | Switch a model off, so the model picker hides it | Settings, Providers, the models of a provider | `node tools/visual/saving.mjs "a model that is switched off leaves the picker"` |
 | See what used this week's tokens by source, Bot, routine, provider or model, inspect one day, and filter to one provider | Settings, Usage | `npm run verify:live -- usage` |
+| Limit the tokens of a Bot or a routine for each week, and choose the local model that goes on after it | Settings, Usage, `GET /v1/usage-limits`, `PUT /v1/usage-limits` | `npx vitest run test/usage-limits.test.ts`, `npm --prefix e2e test -- usage.spec.ts` |
 | Read what each recorded model call used, and whether you, a routine or a Bot caused it | `GET /v1/usage` | `npx vitest run test/usage.test.ts` |
 | Copy a redacted report for a bug report | Settings, `agentd diagnostics` | `node tools/visual/saving.mjs "Copy Redacted Diagnostics copies the report" "a report that cannot be collected or copied"`, `npx vitest run test/diagnostics.test.ts` |
+| Save a problem report with a description and the log in one file | About Skydocked, Settings, Report a bug | `node tools/visual/saving.mjs "bug report saves the description and the log"` |
+| Keep a more detailed log | Settings, General, Debug mode | `node tools/visual/saving.mjs "Debug mode turns on without a restart"` |
 | Save every conversation in one file, and import a file as read-only copies | Settings, Backup and import | `node tools/visual/saving.mjs "a backup of this Skydocked is all duplicates" "an imported copy cannot run" "a file that is not a good export" "an import that cannot be saved" "only when it is on the disk" "wait for conversations" "imported copies cannot fill" "copy that another tab saves" "the disk may hold a copy" "the import preview follows"` |
 | See your Skydocked Cloud plan and how many boxes it has left, upgrade, and create, open or delete a box | Settings, Skydocked Cloud | `npm run verify:live -- cloud` for the page, and app/test/cloud.test.mjs for its states |
 | Save a conversation as a web page | Settings, Backup and import | `node tools/visual/saving.mjs "a conversation is saved as a web page"` |
@@ -669,6 +697,9 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Add, search and delete saved facts | Settings, Memory | `node tools/visual/saving.mjs "the Memory page adds, finds and deletes a fact"` |
 | Show one category of facts | Settings, Memory | `node tools/visual/saving.mjs "the Memory page shows one category at a time"` |
 | See which Bot reads a fact | Settings, Memory | `npx vitest run test/personas.test.ts -t "keep a fact a Bot saves to that Bot"` |
+| Open the message, call or room that a fact came from | Settings, Memory | `npm --prefix e2e test -- memory.spec.ts`, `npm run verify:live -- memory` |
+| See the sharing rules and earlier facts | Settings, Memory | `npm --prefix e2e test -- memory.spec.ts` |
+| Undo a shared fact from the chat | The line under the message | `npm run verify:live -- memory` |
 | Select several facts and delete them with one confirmation | Settings, Memory, Select | `node tools/visual/saving.mjs "Select mode deletes the chosen facts"` |
 | Find near-duplicate facts and keep one of each group | Settings, Memory, Find duplicates | `node tools/visual/saving.mjs "the duplicate finder keeps the chosen fact"` |
 | Export memory as JSON, and import the new facts of such a file after a preview | Settings, Memory, Export all and Import | `node tools/visual/saving.mjs "memory exports as JSON"` |

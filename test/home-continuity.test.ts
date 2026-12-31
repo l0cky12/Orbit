@@ -5,8 +5,10 @@ import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { openDatabase } from '../src/db.js';
 import { createPrivate, initHome, sessionPath } from '../src/home/account.js';
+import { MemoryStore } from '../src/memory.js';
 import type { RoomView } from '../src/multi-agent/rooms.js';
 import type { Routine } from '../src/routines/routines.js';
+import { Secrets } from '../src/secrets.js';
 import { enlist, quietRoom, readRoom } from './cast.js';
 import { call, makeHome, runCli, Session, startInProcess, until, type Home } from './helpers.js';
 
@@ -503,4 +505,67 @@ it('moves the current room, scoped memory, and run history, leaving forgotten ch
   expect(JSON.stringify(await remote.call('GET', path))).not.toContain('private-long-test-value');
   expect(shared.home.read('private.txt')).toBeNull();
   expect(local.read('private.txt')).toBe('private-file');
+});
+
+it('moves facts with their sources and history, and drops only the link to a chat that stays behind', async ({ expect }) => {
+  const local = makeHome();
+  const { api, daemon } = await startInProcess(local);
+  const { Pip: pip } = await enlist(api, 'Pip');
+  const gone = await Session.create(api);
+  await api.call('POST', `/v1/sessions/${gone.id}/messages`, { persona: { id: 'removed', instructions: '' }, text: 'An old chat' });
+  await gone.settled();
+  await daemon.stop();
+  const db = openDatabase(join(local.path, 'agentd.sqlite'));
+  const kept = db.prepare<[string], number>("SELECT seq FROM events WHERE session_id = ? AND kind = 'turn_started'").pluck();
+  const store = new MemoryStore(db, new Secrets({}), 8_000);
+  const from = (sessionId: string, callId: string, more: object) => ({ sessionId, callId, scope: null, savedBy: 'removed', evidence: { kind: 'said' as const, ...more } });
+  const five = store.save({ text: 'Works until 5', category: 'user_profile' }, from('api', '1', { saidAt: '2026-01-01' })).memory;
+  store.save({ text: 'Works until 3', category: 'user_profile', endsOn: '2999-01-01' }, from(gone.id, '2', { seq: kept.get(gone.id), passage: 'until 3', saidAt: '2026-02-01' }), { conflicts: [five.id], version: store.version('removed') });
+  db.close();
+
+  const again = await startInProcess(local);
+  const shared = await host();
+  const { credentials, api: remote } = await device(shared.server);
+  const team = (await again.api.call<{ agents: { id: string; name: string; sessionId: string }[] }>('GET', '/v1/agents')).agents;
+  const request = { ...credentials, ...empty, bots: team.map(({ id, name, sessionId }) => ({ ...bot, id, name, sessionId })), byBot: { [team[0]!.id]: pip!.id } };
+  const original = globalThis.fetch;
+  const older = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => (String(url).endsWith('/import-capabilities') ? Response.json({ changeAlerts: true }) : original(url, init)));
+  try {
+    // An older Home would keep the temporary fact for good.
+    await expect(again.api.call('POST', move, request)).rejects.toThrow(/Update Skydocked Home before moving your memory/);
+  } finally {
+    older.mockRestore();
+  }
+  expect(await again.api.call('POST', move, request)).toEqual({ ok: true });
+  expect(await remote.call('GET', '/v1/memories')).toMatchObject({ memories: [{ text: 'Works until 3', endsOn: '2999-01-01', kind: 'said' }] });
+  const trace = await remote.call<{ sources: object[]; history: object[] }>('GET', '/v1/memories/sources');
+  expect(trace.history).toMatchObject([{ text: 'Works until 5' }]);
+  expect(trace.sources).toMatchObject([{ typed: true }, { savedBy: 'removed', passage: 'until 3' }]);
+  expect(trace.sources[1]).not.toHaveProperty('open');
+});
+
+it('takes facts from a Skydocked that knows no sources, and sends it only what it understands', async ({ expect }) => {
+  const shared = await host();
+  const local = makeHome();
+  const { api } = await startInProcess(local);
+  const { credentials, api: remote } = await device(shared.server);
+  await enlist(api, 'Pip');
+  await api.call('POST', '/v1/memories', { text: 'Likes tea' });
+  const original = globalThis.fetch;
+  let rows: { memories: unknown[][]; memory_sources?: unknown } | undefined;
+  const older = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/import-capabilities')) return Response.json({ changeAlerts: true, roomReplies: true, roomModes: true });
+    if (String(url).endsWith('/import')) rows = JSON.parse(String(init?.body)).rows;
+    return original(url, init);
+  });
+  const team = (await api.call<{ agents: { id: string; name: string; sessionId: string }[] }>('GET', '/v1/agents')).agents;
+  try {
+    expect(await api.call('POST', move, { ...credentials, ...empty, bots: team.map(({ id, name, sessionId }) => ({ ...bot, id, name, sessionId })) })).toEqual({ ok: true });
+  } finally {
+    older.mockRestore();
+  }
+  expect(rows?.memories.map((row) => row.length)).toEqual([10]);
+  expect(rows).not.toHaveProperty('memory_sources');
+  expect(await remote.call('GET', '/v1/memories')).toMatchObject({ memories: [{ text: 'Likes tea' }] });
+  expect(await remote.call('GET', '/v1/memories/sources')).toMatchObject({ sources: [{ typed: true }], history: [] });
 });

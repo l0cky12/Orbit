@@ -659,7 +659,7 @@ describe.concurrent('dispatch', () => {
     try {
       say(create('Chat'));
       await until('the post-send save error', () => error.mock.calls.length > 0);
-      expect(error).toHaveBeenCalledExactlyOnceWith('a notification could not be saved', { error: expect.stringContaining(draft) });
+      expect(error).toHaveBeenCalledExactlyOnceWith('a notification could not be saved', expect.objectContaining({ error: expect.stringContaining(draft) }));
       expect(pushed).toHaveLength(1);
       expect(ntfy.published).toEqual([]);
     } finally {

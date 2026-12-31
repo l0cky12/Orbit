@@ -36,15 +36,19 @@ import { homeRouteFor } from './home-route.js';
 import type { LinkPreviews } from './link-preview.js';
 import { calledSession } from './live-call/path.js';
 import { errorMessage, type Logger } from './logger.js';
+import { describeError } from './log-fields.js';
 import { CliProgram } from './mcp/cli-accounts.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
 import { ALL_SCOPES, MemoryRefused, type MemoryStore } from './memory.js';
+import { saveSettled } from './memories/sharing.js';
 import { Observation, propose } from './computer-use.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
 import { AppChange, Permissions } from './permissions.js';
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
 import { AccountAction } from './provider-accounts.js';
+import { SetUpLocalAi, type LocalAiRefusal } from './local-ai/setup.js';
 import { findCliTool, type Providers } from './providers.js';
+import { KeysLocked } from './saved-keys.js';
 import type { RoutineRun, Routines } from './routines/routines.js';
 import type { MessageSearch } from './search.js';
 import type { Secrets } from './secrets.js';
@@ -59,10 +63,12 @@ import type { ToolRegistry } from './tools.js';
 import { OFFLINE_ASSISTANT, offlineCallSystem, OfflineRouteRefused, VoiceCall } from './voice/call-mode.js';
 import { CleanupPreparation, CleanupRequest, cleanTranscript, prepareCleanup } from './voice/cleanup.js';
 import { WordRefused, Words, type Dictionary } from './voice/dictionary.js';
+import { ModelName } from './selection.js';
 import { SpeechRequest } from './voice/speech.js';
 import { VoiceSample } from './voice/voices.js';
 import { EventSchedule } from './triggers/event.js';
 import { UsageWindow, type UsageHistory } from './usage.js';
+import { usageWeekOf, type UsageLimits } from './usage-limits.js';
 import { MAX_HOOK_BYTES, type HookAnswer, type Hooks } from './triggers/hooks.js';
 import type { Pollers } from './triggers/pollers.js';
 import { TestFilter, type Triggers } from './triggers/triggers.js';
@@ -104,6 +110,10 @@ export const RoutineFields = z.strictObject({
     EventSchedule,
   ]),
 });
+const ChangeLimit = z.union([
+  z.strictObject({ kind: z.enum(['bot', 'routine']), id: z.string().min(1).max(200), tokens: z.int().positive().nullable() }),
+  z.strictObject({ model: ModelName.nullable() }),
+]);
 const HistoryIds = z.array(z.string().min(1)).min(1).max(16);
 const CreateRoutine = RoutineFields.extend({ paused: z.boolean().optional(), botId: z.string().min(1).max(200).optional() });
 const RoutineOwners = z.array(z.strictObject({ routineId: z.uuid(), botId: z.string().min(1).max(200) })).min(1).max(200);
@@ -121,8 +131,8 @@ export const Persona = z.strictObject({ id: z.string().min(1).max(200), instruct
 
 export class HttpError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
-    super(message);
+  constructor(status: number, message: string, cause?: unknown) {
+    super(message, cause === undefined ? undefined : { cause });
     this.status = status;
   }
 }
@@ -132,6 +142,7 @@ export type ApiDeps = {
   /** The cloud computer that a chat runs on. */
   placeOf: (sessionId: string) => { box: string } | null;
   home: boolean;
+  privateHomeCli?: boolean;
   cloud: OrbitCloud;
   engine: Engine;
   providers: Providers;
@@ -144,6 +155,7 @@ export type ApiDeps = {
   dictionary: Dictionary;
   search: MessageSearch;
   usage: UsageHistory;
+  usageLimits: UsageLimits;
   skills: SkillStore;
   availableSkills: SkillSource;
   pulledSkills: PulledSkillStore;
@@ -202,6 +214,7 @@ const BrowserAction = z.strictObject({ page: z.string().max(200).nullable(), act
 /** The user can do something about these failures, such as unlock the keyring, so they get the message. */
 const orRefuse = <Result>(work: Promise<Result>): Promise<Result> =>
   work.catch((error: unknown) => {
+    if (error instanceof KeysLocked) throw error;
     throw new HttpError(409, errorMessage(error));
   });
 
@@ -210,7 +223,8 @@ async function orBadGateway<Result>(work: () => Result | Promise<Result>): Promi
   try {
     return await work();
   } catch (error) {
-    throw new HttpError(502, errorMessage(error));
+    if (error instanceof KeysLocked) throw error;
+    throw new HttpError(502, errorMessage(error), error);
   }
 }
 
@@ -288,6 +302,10 @@ const LOGIN_REFUSALS: Record<LoginRefusal, [number, string]> = {
   stopping: [503, 'agentd is stopping'],
 };
 
+const LOCAL_AI_REFUSALS: Record<LocalAiRefusal, [number, string]> = {
+  running: [409, 'Local AI is already being set up.'],
+  elsewhere: [409, 'The Ollama in your settings is on another computer. Set it up there.'],
+};
 const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
   running: [409, 'an installation of this provider is already running'],
   stopping: [503, 'agentd is stopping'],
@@ -295,7 +313,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, skills, availableSkills, pulledSkills, skillAccess, library, attachments, browser, chrome, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
+function routes({ tasks, placeOf, home, privateHomeCli, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, usageLimits, skills, availableSkills, pulledSkills, skillAccess, library, attachments, browser, chrome, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -308,6 +326,12 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
   const VoicePreflight = z.strictObject({ selection, voiceCall: VoiceCall });
   const CleanUp = CleanupRequest.extend({ selection, voiceCall: VoiceCall.optional() });
   const PrepareCleanUp = CleanupPreparation.extend({ selection });
+  // Device codes work across machines. Claude accepts a code pasted back from the browser.
+  const remoteMethod = (provider: string) => {
+    if (!privateHomeCli) return null;
+    if (provider === 'claude-cli') return 'browser';
+    return provider === 'codex-cli' || provider === 'grok-cli' ? 'device' : null;
+  };
   const cliTool = (request: Request) => {
     const tool = findCliTool(param(request, 'provider'));
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
@@ -320,7 +344,8 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
     try {
       return await change();
     } catch (error) {
-      throw new HttpError(500, `cannot change secrets.json: ${error instanceof z.ZodError ? 'it must hold only names with text values' : errorMessage(error)}`);
+      if (error instanceof KeysLocked) throw error;
+      throw new HttpError(500, `cannot change the saved API keys: ${error instanceof z.ZodError ? 'secrets.json must hold only names with text values' : errorMessage(error)}`);
     }
   };
   const changeKey = async (request: Request, value: string | null) => {
@@ -365,6 +390,10 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
     const name = ToolName.parse(param(request, 'name'));
     if (!(await tools.specs()).some((spec) => spec.name === name)) throw new HttpError(404, `there is no tool named ${name}`);
     return name;
+  };
+  const limitsView = async () => {
+    const local = await providers.localModels().then((models) => ({ models, problem: null }), (error: unknown) => ({ models: [], problem: errorMessage(error) }));
+    return { since: usageWeekOf(new Date()).start, limits: usageLimits.list(), model: usageLimits.model, ...local };
   };
   const settings = policy.permissions;
   const permissionsView = () => ({
@@ -415,7 +444,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
         if (place && ATTACHED_FILE.test(message.text)) throw new HttpError(409, `This Bot is on ${place.box}, and files do not reach a cloud computer yet. Send the text without the file.`);
         if (place && skill.success) throw new HttpError(409, `This Bot is on ${place.box}, and the skills of this computer are not there. Send the text without the skill.`);
         const result = !place && request.url.searchParams.get('concurrent') === '1' && message.turnId && !message.voiceCall
-          ? tasks.submit(id, { ...message, turnId: message.turnId, skill: skill.data }, request.url.searchParams.get('replyTo'))
+          ? await tasks.submit(id, { ...message, turnId: message.turnId, skill: skill.data }, request.url.searchParams.get('replyTo'))
           : engine.post(id, message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined, 'user');
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
@@ -470,6 +499,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       '/v1/sessions/:id/approvals/:callId',
       async (request) => {
         const { decision, note } = await request.body(DecideApproval);
+        await request.canStoreText();
         const refusal = decision === 'approve' ? approvalRefusal?.(param(request, 'id'), param(request, 'callId')) : null;
         if (refusal) throw new HttpError(409, refusal);
         const result = engine.decide(param(request, 'id'), param(request, 'callId'), decision, note);
@@ -521,6 +551,16 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       return ok(permissionsView());
     }],
     ['GET', '/v1/usage', (request) => ok({ calls: usage.calls(UsageWindow.parse(Object.fromEntries(request.url.searchParams))) })],
+    ['GET', '/v1/usage-limits', async () => ok(await limitsView())],
+    ['PUT', '/v1/usage-limits', async (request) => {
+      const change = await request.body(ChangeLimit);
+      if ('kind' in change) usageLimits.set(change);
+      else {
+        if (change.model !== null && !(await orBadGateway(() => providers.localModels())).includes(change.model)) throw new HttpError(400, `Ollama on this computer has no model ${change.model} that can use tools.`);
+        usageLimits.model = change.model;
+      }
+      return ok(await limitsView());
+    }],
     ['GET', '/v1/tools', async () => ok({ tools: await toolRules(tools, policy) })],
     [
       'PUT',
@@ -537,13 +577,29 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       },
     ],
     ['DELETE', '/v1/tools/:name/rule', (request) => ok({ removed: policy.set(ToolName.parse(param(request, 'name')), null) })],
-    ['GET', '/v1/providers', async ({ url }) => ok(await providers.overview({ configuredOnly: url.searchParams.get('configured') === '1' }))],
+    ['GET', '/v1/providers', async ({ url }) => {
+      const overview = await providers.overview({ configuredOnly: url.searchParams.get('configured') === '1' });
+      if (!privateHomeCli) return ok(overview);
+      const cli = overview.cli.flatMap((item) => {
+        const method = remoteMethod(item.provider);
+        if (!method) return [];
+        const available = item.path && !item.problem && item.methods.includes(method);
+        if (!available && !overview.accounts.some((account) => account.provider === item.provider)) return [];
+        return [{ ...item, methods: available ? [method] : [], install: null, login: null }];
+      });
+      return ok({ ...overview, cli, privateHomeCli: true });
+    }],
     [
       'POST', '/v1/providers/:provider/accounts',
       async (request) => {
         const provider = param(request, 'provider');
-        if (home && findCliTool(provider)) throw new HttpError(404, 'CLI sign-in is unavailable in Home.');
-        return ok(await orRefuse(providers.changeAccount(provider, await request.body(AccountAction))));
+        const remote = home && findCliTool(provider);
+        if (remote && !remoteMethod(provider)) throw new HttpError(404, 'CLI sign-in is unavailable in Home.');
+        const action = await request.body(AccountAction);
+        if (remote && 'method' in action && action.method !== remoteMethod(provider)) {
+          throw new HttpError(403, 'Choose a sign-in method supported by this server.');
+        }
+        return ok(await orRefuse(providers.changeAccount(provider, action)));
       },
     ],
     ['PUT', '/v1/providers/:provider/key', async (request) => changeKey(request, (await request.body(SaveKey)).value)],
@@ -557,6 +613,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
         const { method } = await request.body(StartLogin);
         const login = logins.start(tool, method);
         if (typeof login === 'string') throw new HttpError(...LOGIN_REFUSALS[login]);
+        providers.usePrimary(tool.kind);
         return ok({ login }, 202);
       },
     ],
@@ -576,6 +633,25 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
         const login = await logins.cancel(cliTool(request));
         if (!login) throw new HttpError(409, 'no sign-in for this provider is waiting');
         return ok({ login });
+      },
+    ],
+    ['GET', '/v1/local-ai', async () => ok(await providers.localAi.view())],
+    [
+      'POST',
+      '/v1/local-ai/setup',
+      async (request) => {
+        const run = providers.localAi.start(await request.body(SetUpLocalAi));
+        if (typeof run === 'string') throw new HttpError(...LOCAL_AI_REFUSALS[run]);
+        return ok(run, 202);
+      },
+    ],
+    [
+      'POST',
+      '/v1/local-ai/cancel',
+      async () => {
+        const run = await providers.localAi.cancel();
+        if (!run) throw new HttpError(409, 'Local AI is not being set up.');
+        return ok(run);
       },
     ],
     ['GET', '/v1/providers/:provider/install', (request) => ok(installs.view(cliTool(request)))],
@@ -691,6 +767,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       '/v1/cron',
       async (request) => {
         const job = await request.body(CreateCronJob);
+        await request.canStoreText();
         try {
           return ok(cron.add(job), 201);
         } catch (error) {
@@ -719,6 +796,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       '/v1/routines',
       async (request) => {
         const routine = await request.body(CreateRoutine);
+        await request.canStoreText();
         if (routine.schedule.kind === 'event') requireLocalEvents();
         if (routine.botId && !hasBot(routine.botId)) throw new HttpError(404, 'there is no such Bot');
         return ok(routines.create(routine), 201);
@@ -730,6 +808,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       '/v1/routines/:id',
       async (request) => {
         const { baseUpdatedAt, ...change } = await request.body(UpdateRoutine);
+        await request.canStoreText();
         const before = routineBeforeChange(request, baseUpdatedAt);
         if (change.schedule?.kind === 'event' || (!change.schedule && before.schedule.kind === 'event' && change.paused === false)) requireLocalEvents();
         const after = known(routines.update(before.id, change));
@@ -802,6 +881,20 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       },
     ],
     ['GET', '/v1/routines/:id/runs', (request) => ok({ runs: routines.runs(known(routines.get(param(request, 'id'))).id) })],
+    ['POST', '/v1/computer-use/check', async (request) => {
+      const { selection, sessionId } = await request.body(z.strictObject({ selection: providers.selection, sessionId: z.string().min(1).max(200) }));
+      const chat = engine.view(sessionId);
+      if (home || !chat || chat.origin.kind !== 'chat' || placeOf(sessionId) || chat.status !== 'idle') {
+        throw new HttpError(409, 'Computer Use needs an idle local Bot chat.');
+      }
+      // Resolve locally before any capture. This does not call the model or confer input rights.
+      try {
+        providers.resolve(selection);
+      } catch (error) {
+        throw new HttpError(400, errorMessage(error));
+      }
+      return ok({ ready: true });
+    }],
     [
       'POST',
       '/v1/computer-use/plan',
@@ -818,7 +911,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
         return ok(await orBadGateway(() => askAboutScreen(providers.resolve(chosen ?? null), asked, request.signal)));
       },
     ],
-    ['GET', '/v1/speech-providers', () => ok({ providers: speech.overview() })],
+    ['GET', '/v1/speech-providers', async () => ok({ providers: await speech.overview() })],
     ['PUT', '/v1/speech-providers/:provider/key', async (request) => changeSpeechKey(request, (await request.body(SaveKey)).value)],
     ['DELETE', '/v1/speech-providers/:provider/key', (request) => changeSpeechKey(request, null)],
     [
@@ -847,7 +940,11 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       },
     ],
     ['GET', '/v1/dictionary', () => ok({ words: dictionary.list() })],
-    ['POST', '/v1/dictionary', async (request) => ok({ words: dictionary.add((await request.body(AddWords)).words) }, 201)],
+    ['POST', '/v1/dictionary', async (request) => {
+      const { words } = await request.body(AddWords);
+      await request.canStoreText();
+      return ok({ words: dictionary.add(words) }, 201);
+    }],
     ['DELETE', '/v1/dictionary/:word', (request) => removed(dictionary.remove(param(request, 'word')), 'word')],
     [
       'POST',
@@ -884,6 +981,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       '/v1/voice/cleanup',
       async (request) => {
         const { selection: chosen, voiceCall, ...spoken } = await request.body(CleanUp);
+        await request.canStoreText();
         try {
           return ok({ text: await cleanTranscript(providers.resolve(chosen ?? null, voiceCall), secrets, spoken, request.signal) });
         } catch (error) {
@@ -897,6 +995,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       '/v1/voice/cleanup/prepare',
       async (request) => {
         const { selection: chosen, ...asked } = await request.body(PrepareCleanUp);
+        await request.canStoreText();
         try {
           await prepareCleanup(providers.resolve(chosen ?? null), secrets, asked);
           return ok({ ok: true });
@@ -910,6 +1009,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       '/v1/voice/speech',
       async (request) => {
         const { text, ...asked } = await request.body(SpeechRequest);
+        await request.canStoreText();
         const wanted = { ...asked, text: secrets.redact(text) };
         if (request.url.searchParams.get('stream') === '1') {
           const parts = await orBadGateway(() => speech.speakInParts(providers, wanted, request.signal));
@@ -934,7 +1034,11 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       'POST',
       '/v1/memories',
       async (request) => {
-        const saved = memory.save(await request.body(AddMemory), { sessionId: 'api', callId: randomUUID(), scope: null });
+        const given = await request.body(AddMemory);
+        await request.canStoreText();
+        // An import can hold a thousand facts, so it saves them as they are.
+        const ask = request.url.searchParams.has('import') ? undefined : engine.asker(request.signal);
+        const saved = await saveSettled(memory, given, { sessionId: 'api', callId: randomUUID(), scope: null, evidence: { kind: 'said' } }, ask);
         return ok(saved.memory, saved.isNew ? 201 : 200);
       },
     ],
@@ -951,11 +1055,16 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
       '/v1/skills',
       async (request) => {
         const { slug, ...text } = await request.body(SkillDraft);
+        await request.canStoreText();
         return ok(await skills.save(slug, text, { mustBeNew: true }), 201);
       },
     ],
     ['GET', '/v1/skills/:slug', async (request) => ok((await availableSkills.load(param(request, 'slug'), request.url.searchParams.get('botId'))).skill)],
-    ['PUT', '/v1/skills/:slug', async (request) => ok(await skills.save(param(request, 'slug'), await request.body(SkillText)))],
+    ['PUT', '/v1/skills/:slug', async (request) => {
+      const text = await request.body(SkillText);
+      await request.canStoreText();
+      return ok(await skills.save(param(request, 'slug'), text));
+    }],
     ['DELETE', '/v1/skills/:slug', async (request) => removed(await skills.remove(param(request, 'slug')), 'skill')],
     ['GET', '/v1/pulled-skills', async () => ok(await pulledSkills.overview())],
     [
@@ -1161,6 +1270,7 @@ const BOX_STATUS: Record<BoxProblem, number> = {
 function toHttpError(error: unknown): HttpError | null {
   if (error instanceof HttpError) return error;
   if (error instanceof OfflineRouteRefused) return new HttpError(400, error.message);
+  if (error instanceof KeysLocked) return new HttpError(503, error.message);
   if (error instanceof CloudProblem) return new HttpError(error.kind === 'refused' ? 400 : 502, error.message);
   if (error instanceof ConnectorProblem) return new HttpError(PROBLEM_STATUS[error.kind], error.message);
   if (error instanceof BoxError) return new HttpError(BOX_STATUS[error.kind], error.message);
@@ -1175,10 +1285,13 @@ function toHttpError(error: unknown): HttpError | null {
 
 type SignInAnswer = { status: number; text: string; location?: string };
 
-async function finishSignIn(finished: Promise<string | null>, response: ServerResponse): Promise<void> {
+async function finishSignIn(finished: Promise<string | null>, response: ServerResponse, logger: Logger, service: 'google' | 'connector'): Promise<void> {
   const { status, text, location } = await finished.then(
     (next): SignInAnswer => (next === null ? { status: 200, text: 'You are signed in. You can close this page and go back to Skydocked.' } : { status: 302, text: 'Continue in your browser.', location: next }),
-    (): SignInAnswer => ({ status: 400, text: 'The sign-in did not work. Go back to Skydocked to see why, then try again.' }),
+    (error: unknown): SignInAnswer => {
+      logger.error('a browser sign-in failed', { service, ...describeError(error) });
+      return { status: 400, text: 'The sign-in did not work. Go back to Skydocked to see why, then try again.' };
+    },
   );
   response.writeHead(status, {
     ...(location !== undefined && { location }),
@@ -1222,13 +1335,14 @@ export function createApi(deps: ApiDeps): Server {
     const url = new URL(incoming.url ?? '/', 'http://127.0.0.1');
     const hook = incoming.method === 'POST' ? matchPath('/hooks/:id', url.pathname) : null;
     if (hook) {
+      routeOf.set(incoming, '/hooks');
       // A refused sender must not hold its connection open with a body that nobody reads.
       response.setHeader('connection', 'close');
       const reply = await receiveHook(hook.id ?? '', incoming);
       return send(response, reply);
     }
-    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors.finishBrowserLogin(url.searchParams), response);
-    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === CALLBACK_PATH) return finishSignIn(deps.google.finishLogin(url.searchParams), response);
+    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors.finishBrowserLogin(url.searchParams), response, deps.logger, 'connector');
+    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === CALLBACK_PATH) return finishSignIn(deps.google.finishLogin(url.searchParams), response, deps.logger, 'google');
     const hooked = await slackHook(deps, incoming, response, url.pathname);
     if (hooked) return send(response, hooked);
     for (const answer of isLocal(incoming) ? (openHandlers.get(server) ?? []) : []) if (await answer(incoming, response)) return;
@@ -1242,13 +1356,16 @@ export function createApi(deps: ApiDeps): Server {
     }
     for (const [path, follow] of incoming.method === 'GET' ? (streams.get(server) ?? []) : []) {
       const params = matchPath(path, url.pathname);
-      if (params) return sendStream(response, (closed) => follow({ params, url }, closed));
+      if (!params) continue;
+      routeOf.set(incoming, path);
+      return sendStream(response, (closed) => follow({ params, url }, closed));
     }
     const watched = incoming.method === 'GET' ? matchPath('/v1/browser/bots/:bot/stream', url.pathname) : null;
     if (watched) return sendStream(response, (closed) => newViews(deps.browser, profileOf(watched.bot ?? ''), closed));
     for (const [method, path, run] of table) {
       const params = method === incoming.method ? matchPath(path, url.pathname) : null;
       if (!params) continue;
+      routeOf.set(incoming, path);
       if (params.id && params.callId && path.startsWith('/v1/sessions/:id/')) {
         params.id = deps.tasks.call(params.id, params.callId);
         if (!params.id) throw new HttpError(409, 'More than one request in this chat has the same call ID.');
@@ -1264,9 +1381,14 @@ export function createApi(deps: ApiDeps): Server {
   }
 
   const server = createServer({ shouldUpgradeCallback: (incoming) => calledSession(incoming) !== null }, (incoming, response) => {
+    const startedAt = performance.now();
+    response.once('close', () => deps.logger.debug?.('request ended', { method: incoming.method, route: routeOf.get(incoming) ?? 'unknown', status: response.statusCode, ms: Math.round(performance.now() - startedAt) }));
     deps.writing(incoming.method ?? '', incoming.url ?? '', () => handle(incoming, response)).catch((error: unknown) => {
       const known = toHttpError(error);
-      if (!known) deps.logger.error('request failed', { method: incoming.method, path: incoming.url, error: errorMessage(error) });
+      const about = { method: incoming.method, route: routeOf.get(incoming) ?? 'unknown', ...describeError(error) };
+      // An error is what nobody expected. A missing key or a server that is off is an answer, with its reason.
+      if (!known) deps.logger.error('request failed', about);
+      else if (known.status !== 404) deps.logger.info('request refused', { ...about, status: about.status ?? known.status });
       if (response.headersSent) response.destroy();
       else send(response, { status: known?.status ?? 500, body: { error: deps.secrets.redact(known?.message ?? 'internal error') } });
     });
@@ -1276,6 +1398,8 @@ export function createApi(deps: ApiDeps): Server {
   return server;
 }
 
+/** The pattern that a request matched. Its address can have names in it, so the log never gets that. */
+const routeOf = new WeakMap<IncomingMessage, string>();
 const tables = new WeakMap<Server, Route[]>();
 
 /** For a feature that keeps its routes in its own folder. */

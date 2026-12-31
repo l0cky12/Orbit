@@ -54,6 +54,10 @@
 }
 .msg-time, .msg-event, .msg-note { align-self: center; color: var(--text-soft); font-size: var(--small-size); line-height: var(--small-line); letter-spacing: var(--small-track); }
 .msg-note { color: var(--text-faint); }
+.msg-shared { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 2px 8px; max-width: 100%; color: var(--text-soft); text-align: center; }
+.msg-shared span { min-width: 0; overflow-wrap: anywhere; }
+.msg-shared button { padding: 2px 4px; border-radius: 6px; color: var(--accent); }
+.msg-shared button:disabled { opacity: 0.5; }
 .msg-event { display: flex; align-items: center; gap: 5px; }
 .msg-event span { color: var(--text); }
 .msg-event .pill { height: 24px; margin-left: 4px; padding: 0 10px; font-size: var(--small-size); line-height: var(--small-line); }
@@ -256,6 +260,16 @@
 .card-subtitle { color: var(--text-soft); line-height: 23px; }
 .card-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 18px; }
 .card-actions .pill { min-width: 67px; }
+
+.access { width: 470px; }
+.access-heading { display: flex; align-items: flex-start; gap: 12px; --logo: 22px; }
+.access p { color: var(--text-soft); }
+.access-key { display: flex; gap: 8px; margin-top: 14px; }
+.access-key input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border: 1px solid var(--field-border); border-radius: 11px; background: var(--field); color: var(--text); font: inherit; }
+.access .card-actions { flex-wrap: wrap; }
+.access .card-actions:empty { display: none; }
+.access-login { order: 1; flex: 1 0 100%; min-width: 0; }
+.access-login p { margin-bottom: 8px; }
 .pill.is-quiet { background: var(--composer-button-fill); border-color: transparent; }
 .pill.is-quiet:hover { background: var(--control-hover); }
 .pill.is-bare { background: none; border-color: transparent; box-shadow: none; color: var(--text-soft); font-weight: var(--weight-regular); }
@@ -425,7 +439,7 @@ body:has(.pending-files) .toast { bottom: 154px; }
 .composer textarea { flex: 1; min-width: 0; height: 20px; margin: 0 8px; padding: 0; overflow-x: hidden; overflow-y: auto; resize: none; scrollbar-width: thin; line-height: 20px; }
 .composer textarea::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer.is-tall textarea { margin-block: 4px; }
-.composer textarea:focus-visible, .composer input:focus-visible { outline: none; }
+.composer input:focus-visible { outline: none; }
 .composer-button { display: grid; place-items: center; flex: none; width: var(--composer-button); height: var(--composer-button); border-radius: 50%; background: var(--composer-button-fill); color: var(--text-soft); transition: background var(--time-hover), transform var(--time-press); }
 .composer-button:hover { color: var(--text); background: color-mix(in srgb, var(--composer-button-fill) 88%, var(--text)); }
 .composer-button:active { transform: scale(0.92); }

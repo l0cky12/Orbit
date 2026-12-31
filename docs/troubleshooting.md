@@ -13,19 +13,27 @@ Find your problem in this list:
 - [Quick Chat on Wayland](#quick-chat-on-wayland)
 - [The window is blank or flickers](#the-window-is-blank-or-flickers)
 
-## Read the log of agentd
+## Read the log
 
-Most problems leave a line in the log of `agentd`. Where the log is depends on what started `agentd`:
+Skydocked keeps a log on your computer, and sends it nowhere. It says which step of a request, a call, a meeting or a routine failed, and why.
 
-| Started by | Log |
-|---|---|
-| Skydocked | `~/.local/share/io.github.l0cky12.Orbit/agentd.log`. Each start of `agentd` empties it. |
-| The systemd user service | `journalctl --user -u agentd` |
-| You, in a terminal | The output in that terminal |
+- `agentctl logs` prints the newest entries, and `agentctl logs --follow` keeps printing new ones. `agentctl doctor` checks the setup and prints a fix for each problem.
+- **Save report** in **Report a bug** saves the log in one file. See [Report a problem](#report-a-problem).
+- The files are in `~/.agentd/logs`. If `agentd` runs as a systemd user service, `journalctl --user -u agentd` has its lines too.
 
-`agentctl logs` prints the log of `agentd` with secrets hidden, and `agentctl logs --follow` keeps printing new entries. `agentctl doctor` checks the setup and prints a fix for each problem.
+The lines of one attempt have the same `attempt` id. `step` says how far it got, and `error`, `type`, `code` and `at` say why it failed.
 
-`agentd` removes the secrets that it knows from the log. Read the lines before you share them, because they can still contain private text, such as folder names.
+The log has no messages, captions, names, email addresses, meeting links, file contents or passwords. Skydocked keeps only the technical words of an error and writes `…` for all others.
+
+It takes up to 25 MB, and Skydocked removes entries after 30 days.
+
+### Log more details
+
+1. Open **Settings**, **General**.
+2. Under **Diagnostics**, turn on **Debug mode**. You don’t need to restart Skydocked.
+3. Do what failed again, then save a report.
+
+Debug mode adds each request, retry and wait. It takes up to 25 MB more and stays on until you turn it off. It leaves out the same private text.
 
 ## Bots cannot run commands on Ubuntu
 
@@ -161,6 +169,8 @@ If the **Browser** tab says that no page is open, the page was not used for ten 
 
 If the Vault cannot show or save a website login, the keyring of your desktop is locked or not running. Unlock it, then open the Vault again.
 
+If Skydocked says that the saved API keys are locked, unlock the keyring in the same way, then try again. If it says that the keychain no longer has their key, move the file that it names away, and add the API keys again.
+
 If only addresses on your own computer or network fail, this is intended. Bots can open only sites on the public internet.
 
 ## Skydocked does not connect to agentd
@@ -174,12 +184,12 @@ Open the settings with **Ctrl+,** and look at **General**, **About this build**,
 | A line that says that `secrets.json` or `token` "is readable by other users" | Run the `chmod 600` command from the message. |
 | "another daemon is already running with home" | Another `agentd` uses the same folder. Quit the other Skydocked, or stop the service with `systemctl --user stop agentd`. |
 | "address already in use" | Another program, or the `agentd` of another user, has the port. Set another `port` in `~/.agentd/config.json`, for example `{"port": 7718}`. |
-| "no agentd of this user listens on port" | Skydocked did not send its token, because no `agentd` of your user has that port. If `agentd` does not start again within a minute, [read its log](#read-the-log-of-agentd). |
+| "no agentd of this user listens on port" | Skydocked did not send its token, because no `agentd` of your user has that port. If `agentd` does not start again within a minute, [read its log](#read-the-log). |
 | "database is locked" | Another program has kept `~/.agentd/agentd.sqlite` locked for more than five seconds. Close programs that have the file open, such as a database browser or a backup tool. |
 | "could not upgrade the database" | The database is as it was before. The end of the message is the cause, for example a full disk. Correct it, and `agentd` tries again at its next start. |
 | "could not confirm the upgrade" | Saving the upgrade failed, so the database can be at the old or the new version. The end of the message is the cause. For a disk error, check the disk and its free space. Then start `agentd` again. If data is missing, [restore the backup](#restore-the-database-from-a-backup) that the message names. |
 | "but this agentd knows only version" | A newer `agentd` has used the database. Install that version or a later one. |
-| Another reason | [Read the log of agentd](#read-the-log-of-agentd). |
+| Another reason | [Read the log](#read-the-log). |
 
 Skydocked tries again by itself. It waits longer after each failure, up to one minute.
 
@@ -261,7 +271,17 @@ WEBKIT_DISABLE_DMABUF_RENDERER=1 orbit
 
 ## Report a problem
 
-For security problems, follow the [security policy](../SECURITY.md). Anyone can read a public issue, including earlier versions after an edit.
+### Save a report on this computer
+
+1. Open **Settings**, **General**, **Report a bug**. It is in **About Skydocked** too.
+2. Describe what you did and what happened.
+3. Open **Read it first** to check the file, then choose **Save report**.
+
+The file has your description, facts about this computer and the newest part of the [log](#read-the-log). Skydocked sends it nowhere. Give it to the person or the agent who helps you.
+
+### Post a public issue
+
+For security problems, follow the [security policy](../SECURITY.md). Anyone can read a public issue, including earlier versions after an edit. It never includes the log.
 
 1. Open the account menu and choose **More**, **About Skydocked**, then **Report a bug**.
 2. Describe what you did and what happened. Remove personal details, passwords and keys.

@@ -142,6 +142,11 @@ test('queued requests wait for their turn to show a phrase and replies keep thei
   expect(statusOf(completed)).toBe('Grabbing PDFs…');
 });
 
+test('says in the chat that a local model goes on after a weekly limit', () => {
+  const chat = addEvents(emptyTranscript, events({ kind: 'turn_started', text: 'Hi' }, { kind: 'limit_reached', limit: { kind: 'routine', tokens: 100 }, model: 'qwen3:8b' }));
+  expect(chatEntries(chat).at(-1)).toMatchObject({ kind: 'note', text: 'This routine reached its weekly limit. qwen3:8b on your computer goes on.' });
+});
+
 test('shows review progress and a short reason for a blocked action in chat', () => {
   const replay = events(
     { kind: 'turn_started', text: 'Write a note' },

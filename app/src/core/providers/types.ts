@@ -42,6 +42,10 @@ export interface CliStatus {
   /** Some of its models need no account. */
   readonly worksSignedOut: boolean;
   readonly models: readonly ListedModel[];
+  /** The provider's own word for the plan, such as `plus`. Null when it does not say, and missing from an older agentd. */
+  readonly plan?: string | null;
+  /** The program pays with an API key, although it may be signed in to a subscription too. */
+  readonly usesApiKey?: boolean;
   readonly login: Login | null;
   /** The preferred method comes first. */
   readonly methods: readonly LoginMethod[];
@@ -52,7 +56,7 @@ export interface CliStatus {
 export interface KeyStatus {
   readonly name: string;
   readonly configured: boolean;
-  readonly source: "environment" | "secrets.json" | null;
+  readonly source: "environment" | "provider-keys.enc" | "secrets.json" | null;
   readonly shadowedBy: string | null;
 }
 
@@ -70,6 +74,8 @@ export interface ProviderAccount {
   readonly id: string;
   readonly label: string;
   readonly isDefault: boolean;
+  /** Its first sign-in is not over, so it does not count yet. */
+  readonly isNew?: boolean;
   readonly login: Login | null;
   readonly key: KeyStatus | null;
 }
@@ -78,6 +84,8 @@ export type AccountAction =
   | { action: "add"; label: string; method?: LoginMethod; value?: string }
   | { action: "rename"; id: string; label: string }
   | { action: "default" | "remove" | "status" | "cancel"; id: string }
+  /** Uses the computer's own sign-in or key again, after it was removed. */
+  | { action: "restore" }
   | { action: "login"; id: string; method: LoginMethod }
   | { action: "submit"; id: string; code: string }
   | { action: "replace"; id: string; value: string };
@@ -87,9 +95,22 @@ export interface AccountAnswer {
   readonly login: Login | null;
 }
 
+/** Why a turn could not reach its provider. `account` is missing when there is none. */
+export interface AccessNeeded {
+  readonly trouble: "no_account" | "sign_in" | "api_key";
+  readonly provider: string;
+  readonly account?: { readonly id: string; readonly label: string };
+}
+
 export interface Overview {
+  privateHomeCli?: boolean;
   readonly accounts?: readonly ProviderAccount[];
-  readonly configured: { readonly provider: string; readonly model: string | null; readonly effort: Effort | null };
+  /** The providers that can take a message. Missing when an older agentd answers. */
+  readonly connected?: readonly string[];
+  /** The providers whose sign-in or key on this computer was removed from Skydocked. */
+  readonly setAside?: readonly string[];
+  /** `isStock` means that config.json names no provider, so nobody chose this one. */
+  readonly configured: { readonly provider: string; readonly model: string | null; readonly effort: Effort | null; readonly isStock?: boolean };
   readonly api?: readonly ApiProvider[];
   readonly cli: readonly CliStatus[];
 }

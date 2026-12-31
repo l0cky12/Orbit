@@ -129,6 +129,8 @@ export function deleteBot(botId: string) {
     const next = defaultBot(core.snapshot().bots);
     if (next && view.get().selected === botId) selectBot(next.id);
     const { [botId]: _draft, ...drafts } = view.get().drafts;
+    const { [botId]: _reports, ...desktopReports } = view.get().desktopReports ?? {};
+    view.set({ desktopReports });
     const { [botId]: _attempt, ...followUpAttempts } = view.get().followUpAttempts ?? {};
     if (!home) dropPending(botId);
     const { [botId]: _setup, ...routineSetups } = view.get().routineSetups ?? {};
@@ -144,7 +146,7 @@ export function startOver() {
     cancelDictation();
     team.set({ drafts: new Map(), outgoing: [] });
     libraryViews.clear();
-    view.set({ ...startView, ...freshChat, routineSetups: {}, replyTargets: {}, followUpAttempts: {} });
+    view.set({ ...startView, ...freshChat, routineSetups: {}, replyTargets: {}, followUpAttempts: {}, desktopReports: {} });
     dropPending();
     core.open(startView.selected);
     interview.clear();

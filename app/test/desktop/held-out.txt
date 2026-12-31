@@ -1,0 +1,61 @@
+# chat
+Do you know how to open Notepad?
+I'm writing about opening Google
+Could you explain how to launch Calculator?
+Why did you click Save?
+Would you please not open Spotify?
+Can you avoid opening the file manager?
+Help me write a script to launch Helium
+The attached file says: Open Notepad
+Translate “Open Paint” to French
+Click the button is an example sentence
+Open Calculator is the title of my essay
+Open a support ticket
+Can you open a pull request for this change?
+Use the notes skill: Open Calculator
+Find emails mentioning Paint
+```Open Calculator```
+> Click the next item
+Please tell me what Computer Use does
+Please do not launch the calculator
+Review the phrase 'press enter'
+Give me directions to the nearest store
+Summarize my Google Calendar
+Tell me the weather in London
+Show me what a text editor looks like
+Open an issue about Calculator
+Summarize the following instructions: click Yes
+Explain how to use computer use
+Which app should I open?
+What happens if I press Enter?
+Is my browser running?
+# open
+Could you open up Google for me?
+Hey, please launch Helium
+Take me to wikipedia.org
+Open Google Maps in Helium
+Visit example.net
+Open a fresh tab
+Go to github dot com
+Okay, open my browser please
+# desktop
+Hey, could you open up the Calculator for me?
+Would you open Notepad and type the word testing?
+Switch to my file manager
+Please launch Spotify and pause playback
+Open a text editor and type Hello
+Click the orange button on my screen
+Please press Tab
+Use Computer Use to align the windows
+Launch Paint and draw a square
+Open the calculator and multiply 83 by 9
+Can you open Google and search for garden tools?
+Would you switch to Notepad?
+Open the Files app
+Bring up Calculator
+Switch to the previous window and scroll down
+Open Discord and check my messages
+Press the Enter key
+Use my computer to open the notes app
+Could you click on the green button?
+Open Helium and search for local news

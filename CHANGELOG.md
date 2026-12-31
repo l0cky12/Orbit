@@ -12,24 +12,41 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 #### Desktop app
 
 - **Set up browser** downloads Google Chrome for the Bots on Linux and keeps it up to date, so web pages and Google Meet work without a browser of your own
+- A log that says which step of a request, call, meeting, reminder or routine failed and why. It stays on this computer, survives a restart, takes up to 25 MB for 30 days, and leaves out messages, names, links and files. **Debug mode** in **Settings > General** keeps more details
+- **Save report** in **Report a bug**, which puts your description, facts about the computer and the log in one file that you can read first
 - Skydocked as a native Linux app, with several Bots, a details pane, search, and dark and light themes ([#11], [#13])
 - Nine accent colors as swatches in the settings, and a **Compact** chat density next to the usual **Cozy** one
-- First-run setup with one Bot, the Chief of Staff, which asks for your name and then what you want to call it
+- Hands-free Computer Use keeps working while you move your mouse, waits while you click or type, and ends by itself when the task is done
+- Computer Use on Hyprland and Sway, with hands-free sessions and switching between apps. **Ctrl+Alt+Escape** stops it without a line in your configuration
+- Computer Use on GNOME, KDE Plasma, Cinnamon, COSMIC, Pantheon, niri, labwc, Wayfire and other Wayland desktops. There, touching the mouse or keyboard ends a hands-free session
+- On Windows, ask for a desktop task in a local chat and Computer Use starts in your default browser without a confirmation. **Esc** stops it from any app
+- Bots share useful facts with each other by clear rules, and ask first about your health, money and legal matters. **Settings > Memory** shows which Bot saved each fact and opens the message it came from. A newer fact replaces the older one, and **Undo** in the chat brings it back
+- **Color** in **Settings > Computer Use**, with eight colors and a picker for any other, for the border, the pointer and the pill that show a Computer Use session
+- First-run setup with one Bot, the Chief of Staff. Tell it your name, name it, choose its shape and color, and pick what you want help with. All of it is optional
+- Your Bot leads through setup. It thinks while Skydocked starts, works while you sign in, and celebrates when it is ready
+- An **AI accounts** page in setup that says whether Skydocked can answer, which subscription each program works with, and what to do when something fails. Open it again from **Settings > General**
+- Ideas for a first message to the Chief of Staff, which follow the topics you picked in setup. Skydocked writes the one you choose in the message field, and you send it
 - **Default bot** in **Settings > Bot**. Skydocked opens on this Bot each time, also after you close the window to the tray. It starts as the Chief of Staff
 - Quick Chat window in four layouts, opened with a global shortcut, the tray, or `orbit --quick-chat` ([#13])
 - Tray icon and desktop notifications ([#13])
+- Startup animation, an eclipse that turns into the Skydocked moon and opens onto your chats. It opens as soon as Skydocked is ready, and you can click and type while it opens
 - **Open at login** in the settings, which starts Skydocked in the tray
 - Hyprland section in the settings, with an example configuration that Skydocked never applies by itself ([#13])
 - Model picker in the message field, and a **Providers** page in the settings ([#16])
 - Compact model selector on the right side of the message field, with the version of each model
 - Switches in the **Providers** page that hide a model from the model picker
-- **Install** button for the Claude Code, Codex, Grok, and OpenCode programs, which shows its command and output and then starts the sign-in
+- Accounts in the **Providers** page that exist only after you sign in or save a key. You can remove each of them, and the model picker shows only providers that can answer
+- A card in the chat when a sign-in or an API key stopped working. Sign in or paste a new key there, then choose **Send again**
+- **Install** button for the Claude Code, Codex, Grok, and OpenCode programs, which shows its command and output and then starts the sign-in. It no longer needs Node.js on the computer
+- **Set up** in the first-run setup, one button for each AI service. It installs what is missing, opens the sign-in page, and picks a model that makes the usage of your plan last. It says why it picked the model, and your own choice in the model picker always wins
+- **Set up** for Ollama, which installs it without an administrator, downloads the best model that your computer runs well, and tries it before a Bot uses it. It says so when a computer is too slow, and can use Ollama's cloud with a paid plan
 - API keys that you save, replace, and delete in the settings, without a restart ([#18], [#24])
 - Library with the files in the workspace of `agentd`, which you can search, preview, save to your Downloads folder, and delete
 - Routines window with run history, approvals, and stop, connected to `agentd` ([#17], [#24])
 - Schedule builder in the routine dialog, which shows the next five runs before you save
 - **Settings > Vault** for API keys, website logins with 2FA codes, contacts, and payment cards for your Bots. A card always asks before a command or a file gets a value from it, and Bots do not see the user name of a login. It tests keys, imports `.env` files and exports of 1Password, Bitwarden, and Chrome, and makes an encrypted backup. The iPhone app has it too
 - Gmail, Google Calendar, Sheets, Docs, and Sites in **Connect apps**, with several accounts for each and one sign-in for each account
+- Google sign-in works in a Skydocked that you build yourself, also with `makepkg`. The build downloads the Google client and says so when it cannot.
 - [Google Meet](docs/google-meet.md) in a local Bot’s chat. Paste a link and ask the Bot to join. It takes notes from the captions, answers in the Meet chat when someone says or types its name, and posts its notes in your chat after the call. It works in the background without a browser window, and leaves when everyone else has left
 - Slack in **Connect apps**, with several workspaces over Socket Mode or the Events API. A message, a mention, or a reaction can start a routine, and a routine can post its reply to a channel that you allow. Everything else that a Bot posts waits for your approval
 - Group rooms start in **Auto**. The Bots decide who should answer each message. Use `@` to ask one or more Bots directly in any mode, and send the next message without waiting
@@ -55,6 +72,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Copy as Markdown**, **Send again**, and **Ask again** in the message menu. The last two send a new message and keep the old ones
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - **Settings > Usage** shows the tokens of this week by source, Bot, routine, provider or model, with a bar, a legend and a chart by day. Pick a provider to see its models
+- **Weekly limits** in **Settings > Usage** for each Bot and each routine. At the limit, a free Ollama model on your computer goes on, or the Bot stops and says why. After a limit, actions that need a check wait for you
 - Links in a reply show as pills with their domain. A reply gets up to three cards with the title and description of pages you sent or a tool returned. `agentd` reads the pages, never the window, and refuses private addresses
 - Pages: a Bot writes a report, plan or dashboard with tables, charts, KPI tiles and diagrams, and changes it in place. A card in the chat opens it beside the chat or in the whole window, with its earlier versions, copy and download as Markdown or HTML, and a read-only share link
 - Draft & Send cards: a Bot writes an email or a Slack message as a card in the chat, on the desktop and the iPhone. You edit it and select **Send** or **Discard**, and it is sent at most once for each click. Slack cards cannot be sent yet, also when Slack is connected
@@ -142,12 +160,17 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 ### Fixed
 
+- A new request in a Bot chat no longer continues an old topic because of a word such as "them", and the Bot no longer asks which request to continue when the message is clear. "And what about VLANs?" finds its topic hours later, and so does "back to the exam" with a Claude model
+- **Stop** with a comma or with other words after it stops only the request that it names. "Cancel my gym membership" is a request to the Bot when nothing is running
 - A routine with an interval of zero is refused in the app ([#30])
 - `agentd` writes a backup of its database before an upgrade changes it, and a failed upgrade leaves the database as it was ([#76])
 - `agentd` leaves the database of a newer version as it is when it refuses it ([#76])
+- An update no longer cuts off a Bot that starts to work, a call or a meeting after you choose **Restart to update**
+- A lost connection during the download of an update no longer stops all later updates until you restart Skydocked
 
 ### Security
 
+- The API keys of the **Providers** page and of voice are encrypted on your computer, with the key in its keyring. Skydocked moves the ones it saved as text before when it starts. An older version cannot read them, so add them again if you go back
 - The approval card opens with the whole call in view, and shows invisible characters as codes ([#29])
 - The Anthropic client no longer follows redirects, which could send a conversation to another server ([#29])
 - A [security audit](docs/security-audit.md) lists the findings that are still open ([#29])
@@ -158,7 +181,7 @@ These changes are not on `main`. Some of them may move to a later version.
 
 - Connect one Google app or all nine with a single browser sign-in. You can choose a different default account for each app. Skydocked now supports Drive file details, Tasks, Slides and Contacts.
 - Before downgrading, back up the Google account files in your Skydocked data directory. Older builds cannot read the new account defaults. Restore a backup made by the older build or move the newer files aside and sign in again.
-- **Packages.** An AUR package, a signed `SHA256SUMS` file, and a button in the app that installs updates.
+- **Packages.** An AUR package and a signed `SHA256SUMS` file.
 - **Sandbox.** No network for commands by default, limits on memory and processes, and no secrets in the process list ([#33])
 - **Restart of agentd.** Tests and limits for how Skydocked restarts a daemon that crashed ([#34])
 - **Activity log.** A list of what a Bot did, and one Stop for chats and routines ([#26], [#31])
@@ -168,7 +191,8 @@ These changes are not on `main`. Some of them may move to a later version.
 ### Known limitations
 
 - The app switches in **Manage** are examples only.
-- The desktop app does not take attachments or update itself.
+- The desktop app does not take attachments.
+- The Arch package and the `.deb` do not update themselves. The AppImage and the Windows installers do.
 - Skydocked is not tested on a real Hyprland session yet.
 
 ## [0.2.0] - 2026-12-28

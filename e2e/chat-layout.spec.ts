@@ -289,3 +289,10 @@ test("jumping to latest keeps the last reply above a growing draft", async ({ pa
   const bottom = await reply.evaluate((el) => el.getBoundingClientRect().bottom);
   expect(bottom).toBeLessThanOrEqual(await draft.evaluate((el) => el.getBoundingClientRect().top));
 });
+
+test("the message field draws the only focus ring in the composer", async ({ page }) => {
+  await openApp(page);
+  await page.locator("#composer-input").focus();
+  await expect(page.locator("#composer-input")).toHaveCSS("outline-style", "solid");
+  await expect(page.locator("#composer")).toHaveCSS("outline-style", "none");
+});

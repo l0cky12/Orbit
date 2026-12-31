@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { BoxImage, BoxSource } from './boxes/byo-image.js';
 import { ModelName } from './selection.js';
@@ -158,6 +159,9 @@ export function readConfigFile(home: string): Config {
   return config;
 }
 
+/** Whether config.json leaves the provider to Skydocked. */
+export const isStockProvider = (config: ProviderConfig) => isDeepStrictEqual(config, ConfigFile.parse({}).provider);
+
 export function loadConfig(home: string): Config {
   mkdirSync(home, { recursive: true, mode: 0o700 });
   if (process.platform === 'win32') windowsPrivateStorage([home], { action: 'secure' });
@@ -177,6 +181,7 @@ export function assertPrivate(path: string) {
   if ((statSync(path).mode & 0o077) !== 0) throw new Error(`${path} is readable by other users; run: chmod 600 ${path}`);
 }
 
+export const KEYS_FILE = 'provider-keys.enc';
 export const ACCOUNTS_KEY = 'provider-accounts';
 export const CONNECTORS_KEY = 'mcp-connectors';
 

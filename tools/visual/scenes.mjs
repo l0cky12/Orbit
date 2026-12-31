@@ -247,7 +247,6 @@ export const scenes = [
     ],
     regions: {
       "Attach files": [480, 940, 676, 970],
-      "Point and Chat": [508, 984, 704, 1012],
       "Teach a task": [480, 1026, 690, 1054],
     },
     open: (tab) => tab.click('[data-action="composer-menu"]'),

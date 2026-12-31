@@ -20,7 +20,8 @@ export type ProviderGroup = { provider: string; name: string; models: readonly M
 
 export const providerName = (provider: string): string => NAMES[provider] ?? provider;
 
-export function providerGroups({ api, cli }: Overview): ProviderGroup[] {
+/** Leaves out the providers without an account. An older agentd does not name them, so all of them stay with their problem. */
+export function providerGroups({ api, cli, connected }: Overview): ProviderGroup[] {
   const clis = cli.map(({ provider, name, path, signedIn, models }): ProviderGroup => ({
     provider,
     name,
@@ -35,7 +36,7 @@ export function providerGroups({ api, cli }: Overview): ProviderGroup[] {
     acceptsOther: true,
     problem: problem ?? (key && !key.configured ? 'No API key on the computer' : null),
   }));
-  return [...clis, ...apis].sort((one, other) => Number(one.problem !== null) - Number(other.problem !== null));
+  return [...clis, ...apis].filter(({ provider }) => connected?.includes(provider) ?? true).sort((one, other) => Number(one.problem !== null) - Number(other.problem !== null));
 }
 
 export function selectionText(selection: Selection | null, groups: readonly ProviderGroup[] = []): string {

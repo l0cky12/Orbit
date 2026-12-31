@@ -4,6 +4,7 @@ import { stripVTControlCharacters } from 'node:util';
 import type { CliTool } from './cli-provider.js';
 import type { CliRunner } from './cli-runner.js';
 import { errorMessage } from './logger.js';
+import { ownNpm } from './npm.js';
 import type { CommandResult } from './process.js';
 import type { CliKind } from './selection.js';
 
@@ -28,12 +29,14 @@ function ending({ outcome }: CommandResult, cancelled: boolean): Pick<InstallVie
 
 export class CliInstalls {
   readonly #runner: CliRunner;
+  readonly #home: string;
   readonly #timeoutMs: number;
   readonly #installs = new Map<CliKind, Install>();
   #closed = false;
 
-  constructor(runner: CliRunner, timeoutMs = INSTALL_TIMEOUT_MS) {
+  constructor(runner: CliRunner, home: string, timeoutMs = INSTALL_TIMEOUT_MS) {
     this.#runner = runner;
+    this.#home = home;
     this.#timeoutMs = timeoutMs;
   }
 
@@ -51,11 +54,7 @@ export class CliInstalls {
       done: Promise.resolve(),
     };
     this.#installs.set(tool.kind, install);
-    if (this.#runner.find(INSTALLER) === null) {
-      install.view = { ...install.view, state: 'failed', error: `cannot find npm, which installs ${tool.name}: install Node.js from https://nodejs.org, then try again` };
-    } else {
-      install.done = this.#follow(tool, install);
-    }
+    install.done = this.#follow(tool, install);
     return install.view;
   }
 
@@ -85,9 +84,13 @@ export class CliInstalls {
       install.output = (install.output + chunk.toString()).slice(-2 * OUTPUT_LIMIT);
       install.view.output = stripVTControlCharacters(install.output).slice(-OUTPUT_LIMIT);
     };
-    const end = await this.#runner.run(INSTALLER, installArgs(tool, join(homedir(), FOLDER)), { onOutput, timeoutMs: this.#timeoutMs, signal }).then(
+    const run = async () => {
+      const script = this.#runner.find(INSTALLER) === null ? await ownNpm(this.#home, signal) : undefined;
+      return this.#runner.run(INSTALLER, installArgs(tool, join(homedir(), FOLDER)), { script, onOutput, timeoutMs: this.#timeoutMs, signal });
+    };
+    const end = await run().then(
       (result) => ending(result, signal.aborted),
-      (error: unknown) => ({ state: 'failed' as const, error: errorMessage(error) }),
+      (error: unknown) => (signal.aborted ? { state: 'cancelled' as const, error: null } : { state: 'failed' as const, error: errorMessage(error) }),
     );
     install.view = { ...install.view, ...end };
   }

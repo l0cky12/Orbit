@@ -125,6 +125,12 @@ pub struct Placement {
     private_boxes: Vec<Assignment>,
 }
 
+impl Placement {
+    pub(crate) fn runs_locally(&self, bot: &str) -> bool {
+        self.default_box.is_none() && !self.assignments.iter().any(|entry| entry.bot == bot)
+    }
+}
+
 #[derive(Deserialize)]
 struct Discovered {
     detected: Vec<Detection>,

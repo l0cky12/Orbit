@@ -29,6 +29,40 @@ test.describe("Skydocked keyboard navigation", () => {
     expect(backward.map((stop) => stop.position)).toEqual(forward.map((stop) => stop.position).reverse());
   });
 
+  for (const { draft, action } of [
+    { draft: "", action: "Start voice chat" },
+    { draft: "Hello", action: "Send" },
+  ]) {
+    test(`only ${action} is reachable after Dictate when the composer swaps buttons`, async ({ page }) => {
+      await openApp(page);
+      const composer = page.locator("#composer");
+      const dictate = composer.getByRole("button", { name: "Dictate" });
+      const button = composer.getByRole("button", { name: action, exact: true });
+      await composer.getByRole("textbox").fill(draft);
+      await dictate.focus();
+      await page.keyboard.press("Tab");
+      await expect(button).toBeFocused();
+      await expect(button).toHaveCSS("opacity", "1");
+      await expect(button).toHaveCSS("outline-style", "solid");
+      await page.keyboard.press("Tab");
+      await expect(composer.locator(":focus")).toHaveCount(0);
+      await page.keyboard.press("Shift+Tab");
+      await expect(button).toBeFocused();
+      await page.keyboard.press("Shift+Tab");
+      await expect(dictate).toBeFocused();
+    });
+  }
+
+  test("keyboard activation of Send returns focus to the message field", async ({ page }) => {
+    await openApp(page);
+    const input = page.locator("#composer-input");
+    await input.fill("Hello");
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    await send.press("Enter");
+    await expect(input).toHaveValue("");
+    await expect(input).toBeFocused();
+  });
+
   test("Ctrl+I focuses the composer", async ({ page }) => {
     await openApp(page);
     await page.locator("#identity").focus();

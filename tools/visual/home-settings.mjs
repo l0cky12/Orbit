@@ -391,8 +391,20 @@ for (const connected of [false, true]) {
 check("onboarding leads to the Skydocked Home sign-in", async (t) => {
   await launch(t, false, { cloudUrl: "https://cloud.orbit.test" });
   await t.see(".onboarding", "Already have a Skydocked Cloud plan?");
-  await t.click(".onboarding .link-button");
+  await t.click('.onboarding [data-action="open-home"]');
   await t.see(".home-settings", "cloud.orbit.test");
+}, { query: "theme=dark&onboarding" });
+
+check("setup in Skydocked Home says where a key is stored, and offers no install", async (t) => {
+  const key = { name: "OPENAI_API_KEY", configured: false, source: null, shadowedBy: null };
+  await launch(t, true, { overview: {
+    configured: { provider: "openai", model: "gpt-sample", effort: null }, cli: [],
+    api: [{ provider: "openai", key, problem: "openai has no API key", models: [], modelsProblem: null }],
+  } });
+  await t.see(".onboarding-status", "Your Bots answer through it. Add an API key.");
+  await t.see(".onboarding-more", "API keys you enter here are stored on your Skydocked Cloud box.");
+  assert.equal(await t.evaluate(`Boolean(document.querySelector('.onboarding input[name="key"]'))`), true);
+  assert.doesNotMatch(await t.evaluate(`document.querySelector(".onboarding").innerText`), /Install|files on this computer/);
 }, { query: "theme=dark&onboarding" });
 
 check("discarding a bot edit after starting offline leaves message drafts on the device", async (t) => {

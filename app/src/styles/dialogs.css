@@ -156,6 +156,15 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 .memories input[type="checkbox"], .memories input[type="radio"] { flex: none; appearance: auto; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .memories label.setting-row { cursor: pointer; }
 .memories .setting-card + .setting-card { margin-top: 10px; }
+.memory-source { padding: 0; color: var(--text-soft); font-size: var(--label-size); line-height: 17px; text-align: start; overflow-wrap: anywhere; }
+button.memory-source { color: var(--accent); }
+button.memory-source:hover { text-decoration: underline; }
+.memory-rules { padding: 0 15px; color: var(--text-soft); font-size: var(--label-size); line-height: 17px; }
+.memory-rules summary, .memory-history summary { width: fit-content; cursor: pointer; color: var(--text); }
+.memory-rules h4 { margin: 10px 0 2px; color: var(--text); font-size: inherit; font-weight: var(--weight-medium, 500); }
+.memory-rules ul { margin: 0; padding-inline-start: 18px; }
+.memory-history { margin-top: 14px; }
+.memory-history summary { padding: 0 15px 8px; font-size: var(--label-size); line-height: 17px; }
 .memories .memory-note { padding: 10px 14px; border-bottom: 1px solid var(--hairline); }
 .memories [data-import-preview] .dialog-actions { justify-content: flex-end; margin: 0; padding: 10px 14px 14px; border-top: 1px solid var(--hairline); }
 .memories [data-import-preview] .dialog-actions .pill { flex: none; }
@@ -248,6 +257,10 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 .report-content [role="alert"] { color: var(--danger); }
 .report-content li { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--hairline); flex-wrap: wrap; }
 .report-content li .pill { height: 30px; }
+.report-content h3 { margin-top: 18px; font-size: inherit; font-weight: 600; }
+.report-file summary { margin-top: 10px; cursor: pointer; }
+.report-text { max-height: 220px; margin-top: 8px; overflow: auto; }
+.report-text pre { margin: 0; font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
 .dialog-palette { top: 136px; bottom: auto; width: var(--palette-width); border-color: var(--menu-border); background: var(--menu); }
 .palette-field { display: flex; align-items: center; gap: 13.4px; height: 51px; padding: 0 15.6px; }

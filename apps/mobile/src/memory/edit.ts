@@ -39,8 +39,23 @@ export function canSave(before: Memory, draft: Draft): boolean {
 
 export type Edited = { kind: 'replaced'; memory: Memory } | { kind: 'same'; memory: Memory; isWordingKept: boolean } | { kind: 'old-kept'; memory: Memory; problem: unknown };
 
+/** Changes a fact in place. A daemon that cannot do that gets the new version first and forgets the old one after it. */
+export async function editMemory(client: Pick<DaemonClient, 'addMemory' | 'editMemory' | 'removeMemory'>, before: Memory, draft: Draft): Promise<Edited> {
+  const text = oneLine(draft.text);
+  const subject = oneLine(draft.subject);
+  try {
+    const memory = await client.editMemory(before.id, text, { subject: subject || undefined, category: draft.category });
+    return memory.id === before.id ? { kind: 'same', memory, isWordingKept: false } : { kind: 'replaced', memory };
+  } catch (error) {
+    if (!isUnsupported(error)) throw error;
+  }
+  // The old way makes a private fact one that every Bot reads.
+  if (before.scope != null) throw new DaemonError('unsupported', 'Update Skydocked on your computer to edit a fact that belongs to one Bot.');
+  return replaceMemory(client, before, draft);
+}
+
 /** Saves the new version before it forgets the old one, so a failure at either step leaves at least one copy. Throws only when nothing changed. */
-export async function editMemory(client: Pick<DaemonClient, 'addMemory' | 'removeMemory'>, before: Memory, draft: Draft): Promise<Edited> {
+async function replaceMemory(client: Pick<DaemonClient, 'addMemory' | 'removeMemory'>, before: Memory, draft: Draft): Promise<Edited> {
   const text = oneLine(draft.text);
   const subject = oneLine(draft.subject);
   const memory = await client.addMemory(text, { subject: subject || undefined, category: draft.category });

@@ -17,6 +17,7 @@ export const ModelName = z
   .max(200)
   .regex(/^[A-Za-z0-9][\w.:/@[\]-]*$/, 'must be a model name that starts with a letter or a digit');
 
+export const PlanName = z.string().trim().regex(/^[\w .+-]{1,60}$/);
 export const AccountId = z.union([z.literal('primary'), z.uuid()]);
 export type Selection = { provider: string; account?: string | undefined; model?: string | undefined; effort?: Effort | undefined };
 export const selectionSchema = (kinds: string[]): z.ZodType<Selection> =>

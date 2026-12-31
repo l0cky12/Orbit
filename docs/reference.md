@@ -8,13 +8,14 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 |---|---|
 | `config.json` | Your configuration. Optional. |
 | `vault.enc` | The entries of the Vault, encrypted. The key is in the Secret Service, or in `keychain/`. |
-| `secrets.json` | The API keys of providers, the Google client, and your connectors. Optional. Must have mode `0600`. |
+| `provider-keys.enc` | The API keys of model and speech providers, encrypted. The key is in the Secret Service, or in `keychain/`. |
+| `secrets.json` | The Google client and your connectors. You can add API keys here, and the daemon encrypts them when it starts. Optional. Must have mode `0600`. |
 | `google-accounts.json`, `google-accounts-<client hash>.json` | Google accounts, their services, and each service’s default account. The packaged Google client has a separate file and keychain entries. Tokens stay in the keychain. |
 | `google-meet/` | Chrome profiles for [Google Meet](google-meet.md). Each Bot has its own saved profile. Guest profiles last for one call. |
 | `vault-in-use` | A marker for older forms. Skydocked removes it after moving those forms into `vault.enc`. |
 | `slack-workspaces.json` | The Slack workspaces and their delivery channels, without any token. The daemon writes it. |
 | `slack.sqlite` | The Slack triggers, the events that matched them in the last seven days, the keys of the events from the last two days, and the replies that still have to be posted. |
-| `keychain/` | The [logins for websites](#logins-for-websites), the refresh tokens of Google accounts, Slack tokens, webhook secrets, and the Vault encryption key in an encrypted file, if the system has no Secret Service. |
+| `keychain/` | The [logins for websites](#logins-for-websites), the refresh tokens of Google accounts, Slack tokens, webhook secrets, and the encryption keys of the Vault and `provider-keys.enc` in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
 | `agentd.sqlite` | Events, memories, meeting notes and captions, the shared dictionary, cron jobs, routines, the runs of both, trigger events, your choices about [provider skills](#skills-from-your-providers), with their categories and summaries, and [downloaded skill packs](#skill-packs-and-bot-templates). |
@@ -94,7 +95,7 @@ This example adds a file server and gives another server a secret:
 
 ## Secrets
 
-Save secrets in **Settings > Vault**. You can also put them in `secrets.json`: a name has only letters, digits, and underscores, and a value has at least 8 characters. When `agentd` starts, it moves them to the Vault as API keys, and the names stay the same. The keys of providers, the Google client, and a value over 60,000 characters stay in the file. So does a name that the Vault already has with another value: the Vault's value is the one in use.
+Save secrets in **Settings > Vault**. You can also put them in `secrets.json`: a name has only letters, digits, and underscores, and a value has at least 8 characters. When `agentd` starts, it moves them to the Vault as API keys, and the names stay the same. The API keys of providers move to `provider-keys.enc`, where they replace a saved key of the same name, and no Bot can use them. The Google client and a value over 60,000 characters stay in the file. So does a name that the Vault already has with another value: the Vault's value is the one in use.
 
 The model sees only the names. It writes `{{secret:NAME}}` in a tool argument, and the daemon puts the value in when the tool runs.
 Auto-review checks saved secrets against the recent request and the intended service. See [Approvals](../SECURITY.md#approvals).
@@ -219,6 +220,7 @@ The table describes a user-started chat in Auto-review. Safe tools and allowed a
 
 | Tool | Access | Input |
 |---|---|---|
+| `open_in_browser` | safe, for a message from the user | Opens an http or https `url` in a new tab of the default browser. Windows only. It shows a card once the conversation holds text from outside. |
 | `weather_forecast` | safe | Public `city`, optional two-letter `country` code and `region` name. Open-Meteo supplies the location, current conditions and local daily forecast. |
 | `web_search` | safe | `query`, up to 500 characters. Skydocked sends the search terms to Bing. |
 | `read_file` | safe | `path`, and `containing` for only the lines that have this exact text |
@@ -233,9 +235,10 @@ The table describes a user-started chat in Auto-review. Safe tools and allowed a
 | `browser_type` | auto-review | `site`, `element`, `label`, `text`, and `submit` to press Enter afterwards |
 | `browser_sign_in` | auto-review | `site`, and `username`, `password`, or both. Each is a field, as `element` and `label`. |
 | `browser_screenshot` | safe | |
-| `memory_write` | auto-review | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters |
+| `memory_write` | auto-review; with `share`, the [sharing rules](design.md#facts-that-bots-share) | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters, `share`, `source` with a `kind` and an exact `quote`, `applies`, `ends` as YYYY-MM-DD, `changes_often` |
 | `memory_forget` | auto-review | `fact`, the exact text, and its `subject` if it has one |
 | `memory_recall` | safe | `query`, `category`, `subject`, `limit`, all optional |
+| `memory_look_up` | safe | `fact`, the exact text, its `subject` if it has one, and one `question` about the chat it came from |
 | `list_computers` | safe | |
 | `connect_cloud` | always asks, with a form | `cloud`, `fly` or `hetzner` |
 | `create_cloud_computer` | always asks, with the price | `cloud`, `name`, `region`, `size` |
@@ -455,11 +458,12 @@ If a Hetzner box starts with `run_command` unavailable, see [Recover command exe
 | `agentctl skill off <slug>` | Keeps a provider skill from every Bot. |
 | `agentctl doctor [--json]` | Checks Node, the daemon home, `config.json`, the daemon, the token file, bubblewrap, and the provider. Prints `PASS`, `WARN`, or `FAIL` for each check, with a fix. Exits with 1 when a check fails. Prints no secret. |
 | `agentctl status [--json]` | Prints whether the daemon runs, its address, and the installed Skydocked version. While the daemon runs, also prints the number of sessions (up to 50), calls that wait for you, and routines. Exits with 1 when the daemon does not run or does not answer. |
-| `agentctl logs [--follow] [--lines <n>] [--file <path>]` | Prints the newest 100 entries of the daemon log, with the same fields and the same hidden secrets as `agentd diagnostics`. Reads `--file`, else `agentd.log` in the daemon home, else the log of the Skydocked app. With `--follow`, prints new entries until you press Ctrl+C. |
+| `agentctl logs [--follow] [--lines <n>] [--file <path>]` | Prints the newest 100 entries of the [log](troubleshooting.md#read-the-log) of the daemon and the desktop app. Reads `--file`, else the `logs` folder in the daemon home, else an `agentd.log` of an older version. With `--follow`, prints new entries until you press Ctrl+C. |
 | `agentctl completion <bash\|zsh\|fish>` | Prints a completion script for the commands and flags. For example, add `source <(agentctl completion bash)` to `~/.bashrc`, or run `agentctl completion fish > ~/.config/fish/completions/agentctl.fish`. |
 | `agentctl backup [file] [--json]` | Saves `agentd.sqlite` and the `skills` folder in one file that only you can read. The copy of the database is consistent while the daemon runs. The file starts with one line of JSON: the format version, the time, the `agentd` version, a SHA-256 checksum, and the skill files. The database follows that line. The file leaves out `token`, `secrets.json`, `keychain/`, `config.json`, and the Slack workspaces and triggers. The default file is `agentd-backup-<date>-<time>.backup` in the current folder, with the time in UTC. Never writes over a file. |
 | `agentctl restore <file> [--dry-run] [--json]` | Checks the backup: the format, the version, the checksum, the integrity of the database, its tables, and that every skill file stays in the `skills` folder. With `--dry-run`, prints how many memories, routines, and skills it would restore, and changes nothing. Without it, refuses while the daemon runs, moves the old database and skills to `before-restore/<time>/` in the daemon home, and puts the backup in their place. Exits with 1 when the check fails. |
-| `agentd diagnostics [log]` | Prints a redacted report for a bug report and starts no daemon. The default log is `agentd.log` in the daemon home. |
+| `agentd diagnostics [log]` | Prints a redacted report for a bug report and starts no daemon. It has the newest entries of the `logs` folder in the daemon home, or of the given file if there is no such folder. |
+| `agentd report [folder]` | Prints the text that **Save report** saves, without your description: facts about this computer and the newest 2 MB of the log. The default folder is `logs` in the daemon home. |
 
 A schedule is a cron expression with five fields, or six fields when the first one is seconds.
 
@@ -488,6 +492,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/permissions` | | Returns permissions and cloud route status. `botBlocks` maps Bot IDs to blocked connector names. The read-only `inheritedReviewer` shows the configured model when `reviewer` is omitted. |
 | `PUT /v1/permissions` | Send only `{"botId":"bot-pip","blocked":{"notes":true}}` to change app blocks. Use `false` to remove a block. | Changes only the named connections for that Bot. All accounts on a connection share the block. |
 | `PUT /v1/permissions` | For general settings, send the full GET result. This leaves `botBlocks` unchanged. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. Without either, the chat model reviews, and Sonnet of the same account reviews for a Bot on Claude Haiku. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
+| `GET /v1/usage-limits` | | `{since, limits, model, models, problem}`. Each limit has its `kind` (`bot` or `routine`), `id`, weekly `tokens` and the tokens `used` since Monday. `models` lists the Ollama models on this computer that can take over. See [Weekly limits](#weekly-limits). |
+| `PUT /v1/usage-limits` | `{kind, id, tokens}`, or `{model}`. Use `null` to remove a limit, or to stop at a limit instead of going on. | The same view after the change |
 | `PUT /v1/tools/:name/rule` | Only `{"rule":"deny"}` is accepted. | Older allow and ask requests return HTTP 400. |
 | `DELETE /v1/tools/:name/rule` | | Clears the saved tool block. |
 | `GET /v1/approvals/history?format=json` | Use `format=csv` for a spreadsheet. | Returns decisions by people and rules. |
@@ -536,7 +542,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/routines/:id/hook-secret` | | 201 and `{secret}`. Makes a new secret for a webhook, and the old one stops working at once. |
 | `POST /v1/triggers/test` | `{schedule, routineId?}` | `{results}`: which samples and recent events the filter matches. Starts and records nothing. |
 | `POST /hooks/:id` | An event, signed | 202 and `{accepted}`. Needs no token and accepts any `Host` header. It takes up to 256 KB, which must arrive within 5 seconds. |
-| `GET /v1/providers` | | `{configured, cli, api, accounts}`. Each entry in `cli` and `api` lists its `models`. `worksSignedOut` says that some models of a program need no account. |
+| `GET /v1/providers` | | `{configured, cli, api, accounts, connected, setAside}`. Each entry in `cli` and `api` lists its `models`. `worksSignedOut` says that some models of a program need no account. `plan` is the provider's word for the plan, or null. `usesApiKey` says that a program pays with an API key. `configured.isStock` says that config.json names no provider. |
 | `POST /v1/providers/:provider/accounts` | A [provider account action](#provider-accounts) | `{id, login}`. The reply never contains an API key. |
 | `PUT /v1/providers/:provider/key` | `{value}` | The entry of the provider in `api`. The reply never contains the key. |
 | `DELETE /v1/providers/:provider/key` | | The entry of the provider in `api` |
@@ -547,6 +553,9 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/providers/:provider/install` | | The installation, or `null` if none has started |
 | `POST /v1/providers/:provider/install` | | 202 and the installation |
 | `POST /v1/providers/:provider/install/cancel` | | The installation |
+| `GET /v1/local-ai` | | What Ollama can do on this computer: `memory`, `gpu`, `server`, `plan`, the `model` to try first, the one that is `ready`, `isSlow`, the size of the `download`, `hasRoom`, and the last `run` |
+| `POST /v1/local-ai/setup` | `{cloud?}` | 202 and the run. It installs and starts Ollama when needed, then downloads and tries a model. With `cloud`, it signs in to Ollama and uses a model of the plan. 409 while a run is on, or when Ollama is on another computer |
+| `POST /v1/local-ai/cancel` | | The run |
 | `GET /v1/speech-providers` | | `{providers}`. Each entry has `id`, `name`, `model`, and `key`, which says where the key comes from and never contains it. |
 | `PUT /v1/speech-providers/:provider/key` | `{value}` | The entry of the provider. OpenAI and xAI share the key with their chat models. |
 | `DELETE /v1/speech-providers/:provider/key` | | The entry of the provider |
@@ -559,7 +568,11 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/draft-cards/:id/follow-up` | `{action, revision}` for a sent Gmail card. Use `schedule` with `dueAt`, `cancel`, `check`, or `review` and `send` with `draft`. | `{card}` with the updated follow-up state. Use the follow-up’s own revision. |
 | `POST /v1/draft-cards/:id/discard` | `{revision}` | `{card}`. A stale open draft returns 409. Repeating a discard returns the closed card. |
 | `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
-| `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. |
+| `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. The fact replaces an earlier one of yours that it contradicts. With `?import=1` it is not compared with the others. |
+| `PATCH /v1/memories/:id` | `{text, category?, subject?}` | The memory with its new words. It keeps its sources and the Bots that read it. |
+| `GET /v1/memories/sources` | | `sources`, with the place each fact came from, and `history`, the facts that no longer count |
+| `POST /v1/memories/undo-share` | `{sessionId, callId}` | The fact that this call shared, which is private again. Its `scope` is `null` when you or another Bot shared it too, because then it stays shared. The status is 404 if this call shares nothing any more. |
+| `POST /v1/memories/:id/private` | | The shared fact, which now belongs to the Bot that saved it. The status is 404 if no Bot saved it. |
 | `DELETE /v1/memories/:id` | | `{removed}` |
 | `GET /v1/dictionary` | | `{words}` |
 | `POST /v1/dictionary` | `{words}`, up to 500 of 60 characters each | 201 and `{words}`, the whole list. A word that differs only in case, spaces, or punctuation replaces the saved spelling. |
@@ -656,14 +669,23 @@ The daemon answers 409 if the action does not work, for example because another 
 
 ### Provider accounts
 
-`GET /v1/providers` lists each account's `provider`, `id`, `label`, `isDefault`, `key` status and `login` state. The original sign-in or API key has the ID `primary`. Additional accounts have UUIDs. Set `selection.account` to an ID to pin that account. Omit it to follow the provider's default, which also supplies the model list.
+An account exists only while there is a sign-in or an API key for it. A provider without one has no entry in `accounts`.
+
+`GET /v1/providers` lists each account's `provider`, `id`, `label`, `isDefault`, `isNew`, `key` status and `login` state. The sign-in or API key that the computer itself has uses the ID `primary`. Its label says where it comes from until you rename it: `This computer`, `Saved key` or the name of the environment variable. Additional accounts have UUIDs. An account with `isNew` is still signing in for the first time, so it does not count yet. agentd drops it when you cancel the sign-in or agentd stops.
+
+Set `selection.account` to an ID to pin that account. Omit it to follow the provider's default, which also supplies the model list. The first account becomes the default. When the default goes away, the next account takes its place.
+
+`connected` names the providers that can take a message: they have an account, or they need none and list a model. `setAside` names the providers whose own sign-in or key on this computer you removed from Skydocked.
+
+`claude auth status` and `codex login status` report a sign-in for as long as one is saved, also when the provider no longer accepts it. Such an account stays in the list, and the next turn fails with [`access`](#events).
 
 Send one of these actions to `POST /v1/providers/:provider/accounts`.
 
 - Add an API key with `{action: "add", label, value}` or start a CLI sign-in with `{action: "add", label, method}`. Use a method listed by the CLI, either `browser` or `device`.
 - Rename an account with `{action: "rename", id, label}` or set the default with `{action: "default", id}`.
 - For an additional account, replace its key with `{action: "replace", id, value}` or reconnect its CLI with `{action: "login", id, method}`. Use `{action: "status", id}`, `{action: "submit", id, code}` or `{action: "cancel", id}` to manage that sign-in.
-- Remove an additional account with `{action: "remove", id}`. First choose another default if needed and cancel any pending sign-in. Requests pinned to a removed account fail until you choose another account.
+- Remove an account with `{action: "remove", id}`. First cancel any pending sign-in. Requests pinned to a removed account fail until you choose another account.
+- Removing `primary` deletes a key that Skydocked saved. A CLI stays signed in and an environment variable stays set, and Skydocked stops using them. Use them again with `{action: "restore"}`.
 
 ### Installations and sessions
 
@@ -881,6 +903,21 @@ The daemon sends a ping every 10 seconds, and ends a call that leaves two of the
 | 1003 | A message was not binary, or held half a sample |
 | 4000 | The session has a newer call |
 
+### Weekly limits
+
+A limit is a number of tokens that a Bot or a routine can use on hosted models from Monday at midnight, local time. It counts what **Settings > Usage** shows, estimates included. A Bot's limit includes its routines, background workers and seats in rooms. Calls to a model that Ollama runs on this computer are free and never count. An Ollama at another address counts. After you change that address, the calls of the week are counted by the new one.
+
+The daemon checks the limit before each model call and each approval review. A call that is already running finishes, so parallel chats can each go over by one call. When the limit is used up, the daemon records `limit_reached`, and the Ollama model that you chose runs the rest of the turn. Without a model, or when Ollama cannot take over, the turn fails with the reason. It never goes back to the hosted model.
+
+- The model must run on this computer. The daemon refuses Ollama cloud models and a server at another address.
+- The local model gets the full prompt. The daemon asks Ollama for a context of 16,384, 32,768 or 65,536 tokens, up to what the model supports, and forbids it to cut the prompt. A chat that adds more than 16,000 tokens to the instructions and tools is summarized first at the start of a turn, and so is one that Ollama refuses as too long.
+- In a chat that used several provider accounts, the local model sees only what the account that it replaces could see.
+- After a limit, no hosted model and no stand-in approves an action. It waits for you, unless the reviewer that you chose in **Permissions** also runs on this computer. Your rules and **Run everything** still apply.
+- After a limit, no hosted model and no stand-in checks a fact either. The Bot can no longer share it, two facts that disagree both stay, and a lookup in an earlier chat finds no answer. The same reviewer exception applies.
+- A new prompt can take minutes on a computer without a graphics card.
+
+Limits do not cover screen questions, computer use, dictation cleanup, meeting notes, Bots on a cloud computer, or Skydocked Home.
+
 ### Events
 
 Each SSE message has the event's `seq` as its `id`, its kind as its `event`, and the whole event as its `data`.
@@ -900,5 +937,6 @@ The daemon sends a comment every 15 seconds to keep the connection open.
 | `approval_decided` | You approve or deny the call, or the daemon records an automatic approval. |
 | `tool_started` | The tool is about to run. |
 | `tool_result` | The tool ends. The status is `ok`, `error`, `denied`, or `interrupted`. |
+| `limit_reached` | A Bot or a routine used up its weekly limit. It names the limit, the local model that runs the rest of the turn, and the provider and account that it replaces. |
 | `request_rejected` | The model API rejects a request, for example because the conversation is too long. The next turn starts with a summary. |
-| `turn_ended` | The turn ends. The status is `completed` or `failed`. |
+| `turn_ended` | The turn ends. The status is `completed` or `failed`. `access` is there when only a sign-in or another key can help. Its `trouble` is `no_account`, `sign_in` or `api_key`, and it names the `provider` and the `account`. |

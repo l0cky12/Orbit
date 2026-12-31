@@ -80,7 +80,7 @@ export const ReviewAnswer = z.strictObject({
   reason: z.enum(['restart', 'delete', 'share', 'pay', 'access', 'secret', 'rule', 'unknown']),
 });
 export type Verdict = z.infer<typeof ReviewAnswer> | 'unclear';
-type Action = Gated & { name: string; input: unknown; secret: boolean; outside?: boolean; scheduled?: boolean; readOutside?: boolean };
+type Action = Gated & { name: string; input: unknown; secret: boolean; outside?: boolean; scheduled?: boolean; readOutside?: boolean; /** What the check of a fact for every Bot decided. */ sharing?: 'share' | 'ask' };
 export type Review = { key: string; verdict: Verdict };
 export function reviewKey(settings: Permissions, action: Action) {
   const { tool, ...facts } = action;
@@ -124,6 +124,7 @@ export function decide(settings: Permissions, action: Action, answer?: Verdict):
   if (answer && !checks && !settings.neverAsk.length && answer.match !== 'none') return decide(settings, action, { ...answer, match: 'none' });
   if (answer?.match === 'block') return 'deny';
   if (name === VAULT_FORM_TOOL || (calendarWrite(name, action.input) && !isOwnEvent(name, action.input)) || answer?.match === 'ask') return 'ask';
+  if (action.sharing) return action.sharing === 'ask' ? 'ask' : 'allow';
   if (tool.card === 'always' || (tool.card && action.readOutside)) return 'ask';
   if (secret && givesToPrograms.has(name)) return 'ask';
   // Nobody watches a routine, and a Bot stays until the user removes it.

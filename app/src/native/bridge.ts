@@ -1,5 +1,5 @@
 import type { LocalSpeech, VoicePack } from "../core/voice/local-speech";
-import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { Channel, invoke as send, isTauri, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { BoxConnection, BoxHost, Detection, NewHost, Placement, Target } from "../core/boxes/types";
@@ -15,8 +15,9 @@ import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
 import type { ReminderAction, Reminder, ReadSource, Choices } from "../core/reminders";
 import type { MeetingAction } from "../core/meetings";
-import type { Memory, NewMemory } from "../core/memories/types";
+import type { Memory, NewMemory, Trace } from "../core/memories/types";
 import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
+import type { LocalAi, LocalAiRun } from "../core/local-ai";
 import type { AccountAction, AccountAnswer, ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Settlement } from "../core/question-card";
 import type { Market, MarketService, PackChange } from "../core/skills/packs";
@@ -24,6 +25,7 @@ import type { AccessChange, PulledSkills, Skill, SkillList, SkillReview, SkillTe
 import type { EventLog, EventSchedule, TestResult } from "../core/triggers/types";
 import type { RoutineHealth, RoutineRun } from "../core/types";
 import type { UsageCall } from "../core/usage";
+import type { LimitChange, UsageLimits } from "../core/usage-limits";
 import type { ImportPreview, KeyTest, LoginCode, Saved, VaultCategory, VaultFields, VaultOverview } from "../core/vault";
 import type { CleanupSetup, SpokenText } from "../core/voice/cleanup";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
@@ -33,10 +35,13 @@ import type { HostedSpeech } from "../core/voice/read-aloud";
 import type { Hardware } from "../core/voice/recommend";
 import type { Listed } from "../core/voice/voices";
 import { params } from "../ui/params";
+import { logged } from "./log";
 import type { AgentEvent } from "./events";
 import type { HomeStatus, LoginDetails, Profile, ProfileBot } from "./home";
 import type { TeamAction } from "./roster";
 import type { OfferRef, RoutineReadAccess, Suggested, SuggestionDraft, SuggestionSettings, SuggestionTurn } from "./routine-offer";
+
+const invoke = <T>(command: string, input?: InvokeArgs, options?: InvokeOptions): Promise<T> => logged(command, send<T>(command, input, options));
 
 /** The offline demo is the browser preview inside the desktop window, so it never reaches agentd or the saved conversations. */
 export const isDemo = isTauri() && params.demo;
@@ -212,7 +217,7 @@ export interface UpdateProgress {
   readonly total: number | null;
 }
 
-export type UpdateTrouble = "unconfigured" | "unpublished" | "offline" | "signature" | "changed" | "failed";
+export type UpdateTrouble = "unconfigured" | "unpublished" | "offline" | "signature" | "busy" | "changed" | "failed";
 
 export interface UpdateProblem {
   readonly kind: UpdateTrouble;
@@ -426,12 +431,17 @@ export const shell = {
   testTrigger: (schedule: EventSchedule, routineId?: string) => invoke<TestResult[]>("test_trigger", { schedule, routineId }),
 
   weeklyUsage: (start: string, end: string) => invoke<{ calls: UsageCall[] }>("weekly_usage", { start, end }),
+  usageLimits: () => invoke<UsageLimits>("usage_limits"),
+  changeUsageLimits: (change: LimitChange) => invoke<UsageLimits>("change_usage_limits", { change }),
   providerAccount: (provider: string, action: AccountAction) => invoke<AccountAnswer>("provider_account", { provider, action }),
   providerOverview: (configuredOnly = false) => invoke<Overview>("provider_overview", { configuredOnly }),
   loginStatus: (provider: Cli) => invoke<Login | null>("login_status", { provider }),
   startLogin: (provider: Cli, method: LoginMethod) => invoke<Login | null>("start_login", { provider, method }),
   submitLoginCode: (provider: Cli, code: string) => invoke<Login | null>("submit_login_code", { provider, code }),
   cancelLogin: (provider: Cli) => invoke<Login | null>("cancel_login", { provider }),
+  localAi: () => invoke<LocalAi>("local_ai"),
+  setUpLocalAi: (cloud: boolean) => invoke<LocalAiRun>("set_up_local_ai", { cloud }),
+  cancelLocalAi: () => invoke<LocalAiRun>("cancel_local_ai"),
   startInstall: (provider: Cli) => invoke<Install | null>("start_install", { provider }),
   installStatus: (provider: Cli) => invoke<Install | null>("install_status", { provider }),
   cancelInstall: (provider: Cli) => invoke<Install | null>("cancel_install", { provider }),
@@ -448,6 +458,9 @@ export const shell = {
   submitBugReport: (report: BugReport) => invoke<Submission>("submit_bug_report", { report }),
   bugReportStatus: (number: number) => invoke<IssueState>("bug_report_status", { number }),
   collectDiagnostics: () => invoke<string>("collect_diagnostics"),
+  problemReport: () => invoke<string>("problem_report"),
+  debugLogging: () => invoke<boolean>("debug_logging"),
+  setDebugLogging: (on: boolean) => invoke<void>("set_debug_logging", { on }),
 
   installedVersion: () => invoke<string>("installed_version"),
   checkForUpdate: (channel: ReleaseChannel) => invoke<UpdateOffer | null>("check_for_update", { channel }),
@@ -458,7 +471,10 @@ export const shell = {
     invoke<void>("install_update", { channel, version, progress: channelTo(onProgress) }),
 
   listMemories: (query: string) => invoke<Memory[]>("list_memories", { query }),
-  addMemory: (memory: NewMemory) => invoke<Memory>("add_memory", { memory }),
+  addMemory: (memory: NewMemory, isImport = false) => invoke<Memory>("add_memory", { memory, isImport }),
+  traceMemories: () => invoke<Trace | null>("trace_memories"),
+  makeMemoryPrivate: (memoryId: number) => invoke<void>("make_memory_private", { memoryId }),
+  undoShare: (botId: string, callId: string) => invoke<Memory>("undo_share", { botId, callId }),
   deleteMemory: (memoryId: number) => invoke<void>("delete_memory", { memoryId }),
 
   listDictionary: () => invoke<string[]>("list_dictionary"),
@@ -632,7 +648,11 @@ export const shell = {
 
   capturedRegion: () => invoke<Region | null>("captured_region"),
   capturedPicture: () => invoke<ArrayBuffer>("captured_picture"),
-  startComputerUse: (draft: string, selection: Selection) => invoke<string>("start_computer_use", { draft, selection }),
+  startComputerUse: (draft: string, selection: Selection, directDesktop: boolean, color: string,
+    chat?: { botId: string; sessionId: string; requestId: string; resume?: string; target?: string; browser?: { name?: string; url?: string } }) =>
+    invoke<string>("start_computer_use", { draft, selection, directDesktop, color, ...(chat && { chat }) }),
+  /** Answers with the name of the browser that got the new tab. */
+  openUserBrowser: (page: { name?: string; url: string }) => invoke<string>("open_user_browser", { page }),
   showPointAndChat: () => invoke<void>("show_point_and_chat"),
   askAboutScreen: (question: { question: string; image: { mediaType: string; data: string }; selection?: Selection }) =>
     invoke<unknown>("ask_about_screen", { question }),
