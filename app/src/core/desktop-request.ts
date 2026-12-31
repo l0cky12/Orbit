@@ -20,7 +20,7 @@ interface Checks {
   error(reason: unknown): string;
 }
 
-/** Sending the message is the consent, so the task starts once the checks pass. It starts at most once,
+/** After consent, the task starts once the checks pass. It starts at most once,
  * and not after the chat, draft or model changed. */
 export function desktopRequest(initial: DesktopRequest, checks: Checks) {
   let request: DesktopRequest | null = initial;

@@ -214,3 +214,125 @@ test("replay goes only to chat and manual desktop and reviewed setup remain dist
   assert.deepEqual(calls.slice(before).map(c => c.directDesktop), [true, false]);
   assert.equal(view.get().drafts[botId], task);
 });
+
+test("Linux menu arms an empty composer without sharing, cancels, and starts a free-form task once", async () => {
+  Object.defineProperty(navigator, "userAgent", { value: "X11; Linux x86_64", configurable: true });
+  const before = calls.length;
+  writeMessage(botId, "");
+  chat.selectDesktop(botId);
+  assert.equal(chat.desktopChat.get().armed, botId);
+  assert.equal(submit("   "), true);
+  writeMessage(botId, "Keep my draft");
+  chat.cancelDesktopMode(botId);
+  assert.equal(view.get().drafts[botId], "Keep my draft");
+  assert.equal(submit("Explain what a desktop is"), false);
+  assert.equal(calls.length, before);
+  writeMessage(botId, "");
+  chat.selectDesktop(botId);
+  assert.equal(submit("Type a greeting in the editor"), true);
+  assert.equal(chat.desktopChat.get().armed, null);
+  await settled();
+  assert.equal(calls.length, before + 1);
+  assert.equal(calls.at(-1).draft, "Type a greeting in the editor");
+  assert.equal(calls.at(-1).chat.sessionId, "original");
+  assert.equal(request(), null);
+});
+
+test("Linux starts directly, binds the task once and distinguishes launch from focus", async () => {
+  const before = calls.length;
+  assert.equal(submit("Open Calculator"), true);
+  submit("Open Calculator");
+  await settled();
+  assert.equal(calls.length, before + 1);
+  assert.equal(calls.at(-1).directDesktop, true);
+  assert.equal(calls.at(-1).chat.target, "Calculator");
+  assert.equal(view.get().drafts[botId], "");
+  submit("Switch to Calculator");
+  await settled();
+  assert.equal(calls.at(-1).chat.target, undefined);
+  submit("Open Helium");
+  await settled();
+  assert.deepEqual(opened.at(-1), { name: "Helium", url: "about:blank" });
+  assert.equal(calls.length, before + 2);
+  submit("Open Google in Helium and search for plants");
+  await settled();
+  assert.equal(calls.at(-1).chat.browser.name, "Helium");
+});
+
+test("follow-ups bind to the original session and never replay assistant output", async () => {
+  submit("Switch to my text editor and type hello");
+  await settled();
+  const before = calls.length;
+  submit("Now scroll down");
+  await settled();
+  assert.equal(calls.length, before + 1);
+  assert.match(calls.at(-1).draft, /Current request: Now scroll down/);
+  assert.doesNotMatch(calls.at(-1).draft, /Model report/);
+  const read = answers.chat_follow_ups;
+  try {
+    answers.chat_follow_ups = () => ({ sessionId: "different", messages: [], paused: false });
+    submit("Use Computer Use to do that.");
+    await settled();
+    assert.equal(calls.length, before + 1);
+    assert.equal(view.get().drafts[botId], "Use Computer Use to do that.");
+  } finally { answers.chat_follow_ups = read; }
+  assert.equal(submit("Use Computer Use to do that."), true);
+  await settled();
+  assert.equal(calls.length, before + 1);
+});
+
+test("Linux menu starts an existing draft directly and preserves it on failure", async () => {
+  const before = calls.length;
+  const original = answers.start_computer_use;
+  answers.start_computer_use = args => { calls.push(args); throw new Error("No display"); };
+  try {
+    writeMessage(botId, "Type a greeting");
+    chat.selectDesktop(botId);
+    await settled();
+    assert.equal(request(), null);
+    assert.equal(calls.length, before + 1);
+    assert.equal(view.get().drafts[botId], "Type a greeting");
+    assert.equal(chat.desktopChat.get().armed, null);
+  } finally { answers.start_computer_use = original; }
+});
+
+test("a Windows follow-up preserves browser scope, never relaunches, and repeats the last action", async () => {
+  Object.defineProperty(navigator, "userAgent", { value: "Windows NT 10.0", configurable: true });
+  submit("Open Google in Helium and search for trees");
+  await settled();
+  assert.equal(chat.previewsDesktop(botId, "Scroll down"), true);
+  const initial = calls.at(-1).chat;
+  assert.ok(initial.browser.url);
+  submit("Scroll down");
+  await settled();
+  const next = calls.at(-1);
+  assert.equal(next.chat.resume, initial.requestId);
+  assert.deepEqual(next.chat.browser, { name: "Helium" });
+  submit("Do that again");
+  await settled();
+  assert.equal(calls.at(-1).draft, next.draft);
+  assert.equal(calls.at(-1).chat.resume, next.chat.requestId);
+  assert.deepEqual(calls.at(-1).chat.browser, { name: "Helium" });
+  chat.leaveDesktopChat(botId);
+  assert.equal(submit("Scroll down"), false);
+});
+
+test("a link or an expired task cannot give a follow-up desktop access", async () => {
+  submit("Open Google in Helium");
+  await settled();
+  const before = calls.length;
+  assert.equal(submit("Scroll down"), false);
+  assert.equal(submit("Click the second one"), false);
+  assert.equal(calls.length, before);
+  submit("Open Google in Helium and search for trees");
+  await settled();
+  assert.equal(calls.length, before + 1);
+  const now = Date.now;
+  try {
+    Date.now = () => now() + 121_000;
+    assert.equal(chat.previewsDesktop(botId, "Click the second one"), false);
+    assert.equal(submit("Click the second one"), false);
+    await settled();
+    assert.equal(calls.length, before + 1);
+  } finally { Date.now = now; }
+});

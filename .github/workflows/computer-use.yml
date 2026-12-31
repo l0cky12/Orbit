@@ -4,11 +4,19 @@ on:
   pull_request:
     paths:
       - sidecar/computer_use/**
+      - app/src/core/desktop-*.ts
+      - app/src/ui/desktop-chat.ts
+      - src-tauri/src/computer_use.rs
+      - src-tauri/src/user_browser.rs
       - .github/workflows/computer-use.yml
   push:
     branches: [main]
     paths:
       - sidecar/computer_use/**
+      - app/src/core/desktop-*.ts
+      - app/src/ui/desktop-chat.ts
+      - src-tauri/src/computer_use.rs
+      - src-tauri/src/user_browser.rs
       - .github/workflows/computer-use.yml
 
 concurrency:
@@ -65,4 +73,7 @@ jobs:
           persist-credentials: false
       - run: |
           py -3.12 -m pip install Pillow
+          $env:PYTHONPATH = "sidecar"
+          py -3.12 -m unittest discover -s sidecar/computer_use/tests -p test_windows_chat.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           py -3.12 sidecar/computer_use/tests/windows_desktop.py
