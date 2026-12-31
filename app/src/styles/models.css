@@ -21,6 +21,8 @@
 .picker-menu { width: min(520px, calc(100vw - 16px)); padding: 0; overflow: hidden; }
 .picker { display: grid; grid-template-columns: 44px minmax(0, 1fr) 164px; height: min(372px, calc(100vh - 90px)); font-size: 13px; --row: 34px; --logo: 16px; }
 .picker:focus-visible { outline: none; }
+.picker.is-empty { display: block; height: auto; padding: 8px; }
+.picker.is-empty b { display: block; color: var(--text); font-weight: var(--weight-medium); }
 .picker-rail, .picker-scroll { min-height: 0; overflow-y: auto; scrollbar-width: none; }
 
 .picker-rail { display: flex; flex-direction: column; gap: 2px; padding: 6px; border-right: 1px solid var(--menu-separator); }

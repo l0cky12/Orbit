@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { prepareEditor, startEditor, takeEditor } from './claude-editor.js';
 import type { CliRunner } from './cli-runner.js';
 import type { CommandResult } from './process.js';
-import { estimateTokens, newCallId, parseJson, RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider } from './provider.js';
+import { AccessRefused, estimateTokens, newCallId, parseJson, RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider } from './provider.js';
 import { ModelName, nativeEffort, PlanName, type CliKind, type Effort, type ListedModel, type NativeEffort } from './selection.js';
 import type { ProviderSkills } from './skills/installed-skills.js';
 
@@ -28,7 +28,9 @@ export type Query = (args: string[], input?: string, until?: (output: string) =>
 export type Plan = { plan: string | null; usesApiKey: boolean };
 
 const Answer = z.object({ text: z.string(), tool_calls: z.array(z.object({ name: z.string(), input: z.string() })) });
-type CliReply = { answer: unknown; failure?: string | undefined; refused?: boolean; outputTokens: number; model?: string | undefined; rejectedModel?: string | undefined };
+/** `refused` means that a saved sign-in no longer works. A program with `missing` finds none, and may also say so about one that expired. */
+type SignInTrouble = 'missing' | 'refused';
+type CliReply = { answer: unknown; failure?: string | undefined; refused?: boolean; signIn?: SignInTrouble | undefined; outputTokens: number; model?: string | undefined; rejectedModel?: string | undefined };
 
 export type CliTool = {
   account?: string;
@@ -166,6 +168,12 @@ function rememberClaude(runner: CliRunner, tool: CliTool, models: ListedModel[])
   if (tool.kind === 'claude-cli') recentClaude.set(runner, { account: tool.account, models, until: Date.now() + 60_000 });
 }
 
+/** Null when the program does not say. */
+export async function readSignIn(tool: CliTool, runner: CliRunner): Promise<boolean | null> {
+  if (runner.find(tool.program) === null) return false;
+  return runner.withFolder((folder) => queryIn(tool, runner, folder, new AbortController().signal)(tool.statusArgs).then(tool.isSignedIn, () => null));
+}
+
 // Some programs ask their service for the plan, and the desktop looks at the providers each time its window gets the focus.
 const PLAN_KEPT_MS = 10 * 60_000;
 const NO_PLAN_KEPT_MS = 60_000;
@@ -262,7 +270,7 @@ export class CliProvider implements Provider {
     };
     if (turn.refused) return { ...reply, content: [], stopReason: 'refusal', stopDetail: 'refusal' };
     const answer = Answer.safeParse(turn.answer).data;
-    if (!answer || turn.failure !== undefined || result.outcome.kind !== 'exited' || result.outcome.code !== 0) throw await this.#explain(result, turn.failure, query);
+    if (!answer || turn.failure !== undefined || result.outcome.kind !== 'exited' || result.outcome.code !== 0) throw await this.#explain(result, turn, query);
     const calls = request.allowTools ? answer.tool_calls : [];
     const stopReason = calls.length > 0 ? 'tool_use' : 'end_turn';
     return {
@@ -333,11 +341,15 @@ export class CliProvider implements Provider {
     return candidates.length > 0 && candidates.every(({ efforts }) => efforts.includes(effort)) ? nativeEffort(effort) : undefined;
   }
 
-  async #explain(result: CommandResult, failure: string | undefined, query: Query): Promise<Error> {
+  async #explain(result: CommandResult, { failure, signIn }: CliReply, query: Query): Promise<Error> {
     const { name, statusArgs, worksSignedOut } = this.#tool;
     const message = `${name} ${describeEnd(result)}${failure ? `: ${scrub(failure)}` : ''}`;
     if (failure && TOO_LONG.test(failure)) return new RequestRejected(message);
-    if (worksSignedOut || this.#tool.isSignedIn(await query(statusArgs)) !== false) return new Error(message);
-    return new Error(`${name} is not signed in: sign in from Settings, or run ${loginCommand(this.#tool)}`);
+    if (worksSignedOut) return new Error(message);
+    if (signIn === 'refused') return new AccessRefused('sign_in', `${message.replace(/\.?$/, '.')} Sign in again from Settings.`);
+    if (this.#tool.isSignedIn(await query(statusArgs)) === false) {
+      return new AccessRefused(this.#tool.account ? 'sign_in' : 'no_account', `${name} is not signed in: sign in from Settings, or run ${loginCommand(this.#tool)}`);
+    }
+    return signIn ? new AccessRefused('sign_in', `${message.replace(/\.?$/, '.')} Sign in again from Settings.`) : new Error(message);
   }
 }

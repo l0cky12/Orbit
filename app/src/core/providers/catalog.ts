@@ -63,12 +63,20 @@ const listedBy = ({ provider, models }: CliStatus | ApiProvider) =>
     isConfigured: false,
   }));
 
-export function modelsOf({ configured, cli, api = [] }: Overview): readonly Model[] {
-  const listed = [...cli, ...api].flatMap(listedBy);
+/** An older agentd does not say, and then every provider stays in sight. */
+export const isConnected = ({ connected }: Overview, provider: string) => connected?.includes(provider) ?? true;
+
+/** The accounts of a provider that somebody has signed in to. */
+export const accountsOf = ({ accounts = [] }: Overview, provider: string | undefined) => accounts.filter((each) => each.provider === provider && !each.isNew);
+
+export function modelsOf(overview: Overview): readonly Model[] {
+  const { configured, cli, api = [] } = overview;
+  const listed = [...cli, ...api].filter(({ provider }) => isConnected(overview, provider)).flatMap(listedBy);
   const configuredKey = listedKeyOf(keyOf(configured.provider, configured.model ?? ""), listed);
   if (listed.some(({ key }) => key === configuredKey)) {
     return listed.map((model) => model.key === configuredKey ? { ...model, isConfigured: true, configuredEffort: configured.effort } : model);
   }
+  if (!isConnected(overview, configured.provider)) return listed;
   const ready: Model = {
     key: configuredKey,
     provider: configured.provider,

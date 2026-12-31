@@ -1,4 +1,4 @@
-import { brandOf, enabledOf, modelsOf, needsSignIn, type Model } from "./catalog";
+import { brandOf, enabledOf, isConnected, modelsOf, needsSignIn, type Model } from "./catalog";
 import { defaultFor, planOf, type Plans } from "./defaults";
 import type { CliStatus, Overview, Selection } from "./types";
 
@@ -28,13 +28,15 @@ function cliReadiness(cli: CliStatus): Readiness {
 }
 
 /** Whether a message that goes to this provider can be answered, as far as agentd can tell without sending one. */
-export function readinessOf(provider: string, { api, cli, configured }: Overview): Readiness {
+export function readinessOf(provider: string, overview: Overview): Readiness {
+  const { api, cli, configured } = overview;
   if (provider === "fake" && configured.provider === provider) return READY;
   const tool = cli.find((each) => each.provider === provider);
   if (tool) return cliReadiness(tool);
   const entry = api?.find((each) => each.provider === provider);
   if (!entry) return { state: "unknown", reason: "agentd did not report on this provider." };
   if (entry.problem) return { state: "missing", reason: entry.problem };
+  if (!isConnected(overview, provider)) return { state: "missing", reason: entry.key ? `${entry.key.name} is not set.` : `${brandOf(provider)?.name ?? provider} lists no models.` };
   if (entry.key && !entry.key.configured) return { state: "unknown", reason: `${entry.key.name} is not set.` };
   return READY;
 }

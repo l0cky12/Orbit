@@ -745,19 +745,26 @@ describe.concurrent('named CLI accounts', () => {
     const path = '/v1/providers/' + kind + '/accounts';
     const method = program === 'claude' ? 'browser' : 'device';
     const change = (action: object) => daemon.api.call<{ id: string; login: LoginView }>('POST', path, action);
-    const { id } = await change({ action: 'add', label: 'Work', method });
-    const other = await change({ action: 'add', label: 'Personal', method });
-    expect(other.id).not.toBe(id);
-    for (const account of [id, other.id]) {
+    const waiting = await change({ action: 'add', label: 'Work', method });
+    const cancelled = await change({ action: 'add', label: 'Personal', method });
+    expect(cancelled.id).not.toBe(waiting.id);
+    for (const account of [waiting.id, cancelled.id]) {
       await until('the named login link', async () => (await change({ action: 'status', id: account })).login.url !== null);
     }
-    expect((await change({ action: 'cancel', id: other.id })).login.state).toBe('cancelled');
-    expect((await change({ action: 'status', id })).login.state).toBe('pending');
-    await expect(change({ action: 'remove', id })).rejects.toThrow('Cancel');
-    if (program === 'claude') {
-      await change({ action: 'submit', id, code: 'good-code#stub' });
+    expect((await change({ action: 'cancel', id: cancelled.id })).login.state).toBe('cancelled');
+    expect((await change({ action: 'status', id: waiting.id })).login.state).toBe('pending');
+    await expect(change({ action: 'remove', id: waiting.id })).rejects.toThrow('Cancel');
+    await change({ action: 'cancel', id: waiting.id });
+
+    stubs.set(program, { replies: [says('one'), says('two')], login: 'completes' });
+    const signIn = async (label: string) => {
+      const { id } = await change({ action: 'add', label, method });
+      if (program === 'claude') await change({ action: 'submit', id, code: 'good-code#stub' });
       await until('the named login to finish', async () => (await change({ action: 'status', id })).login.state === 'completed');
-    } else await change({ action: 'cancel', id });
+      return id;
+    };
+    const id = await signIn('Work');
+    const other = { id: await signIn('Personal') };
     await change({ action: 'default', id });
     await (await createSession(daemon.api)).send('one');
     await (await createSession(daemon.api, { provider: kind, account: other.id })).send('two');
@@ -765,7 +772,7 @@ describe.concurrent('named CLI accounts', () => {
     const paths = stubs.recorded(program).map(({ env }) => env[variable]);
     expect(paths).toEqual([id, other.id].map((account) => join(home.path, 'provider-accounts', account, program === 'grok' ? 'auth.json' : '')));
     const logins = readFileSync(join(stubs.directory, 'login-paths.jsonl'), 'utf8').trim().split('\n');
-    expect(logins.sort()).toEqual(paths.map((path) => JSON.stringify(path)).sort());
+    expect(logins.slice(-2).sort()).toEqual(paths.map((path) => JSON.stringify(path)).sort());
     await change({ action: 'remove', id: other.id });
     expect(readdirSync(join(home.path, 'provider-accounts'))).not.toContain(other.id);
   });

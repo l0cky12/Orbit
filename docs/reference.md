@@ -541,7 +541,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/routines/:id/hook-secret` | | 201 and `{secret}`. Makes a new secret for a webhook, and the old one stops working at once. |
 | `POST /v1/triggers/test` | `{schedule, routineId?}` | `{results}`: which samples and recent events the filter matches. Starts and records nothing. |
 | `POST /hooks/:id` | An event, signed | 202 and `{accepted}`. Needs no token and accepts any `Host` header. It takes up to 256 KB, which must arrive within 5 seconds. |
-| `GET /v1/providers` | | `{configured, cli, api, accounts}`. Each entry in `cli` and `api` lists its `models`. `worksSignedOut` says that some models of a program need no account. `plan` is the provider's word for the plan, or null. `usesApiKey` says that a program pays with an API key. `configured.isStock` says that config.json names no provider. |
+| `GET /v1/providers` | | `{configured, cli, api, accounts, connected, setAside}`. Each entry in `cli` and `api` lists its `models`. `worksSignedOut` says that some models of a program need no account. `plan` is the provider's word for the plan, or null. `usesApiKey` says that a program pays with an API key. `configured.isStock` says that config.json names no provider. |
 | `POST /v1/providers/:provider/accounts` | A [provider account action](#provider-accounts) | `{id, login}`. The reply never contains an API key. |
 | `PUT /v1/providers/:provider/key` | `{value}` | The entry of the provider in `api`. The reply never contains the key. |
 | `DELETE /v1/providers/:provider/key` | | The entry of the provider in `api` |
@@ -664,14 +664,23 @@ The daemon answers 409 if the action does not work, for example because another 
 
 ### Provider accounts
 
-`GET /v1/providers` lists each account's `provider`, `id`, `label`, `isDefault`, `key` status and `login` state. The original sign-in or API key has the ID `primary`. Additional accounts have UUIDs. Set `selection.account` to an ID to pin that account. Omit it to follow the provider's default, which also supplies the model list.
+An account exists only while there is a sign-in or an API key for it. A provider without one has no entry in `accounts`.
+
+`GET /v1/providers` lists each account's `provider`, `id`, `label`, `isDefault`, `isNew`, `key` status and `login` state. The sign-in or API key that the computer itself has uses the ID `primary`. Its label says where it comes from until you rename it: `This computer`, `Saved key` or the name of the environment variable. Additional accounts have UUIDs. An account with `isNew` is still signing in for the first time, so it does not count yet. agentd drops it when you cancel the sign-in or agentd stops.
+
+Set `selection.account` to an ID to pin that account. Omit it to follow the provider's default, which also supplies the model list. The first account becomes the default. When the default goes away, the next account takes its place.
+
+`connected` names the providers that can take a message: they have an account, or they need none and list a model. `setAside` names the providers whose own sign-in or key on this computer you removed from Skydocked.
+
+`claude auth status` and `codex login status` report a sign-in for as long as one is saved, also when the provider no longer accepts it. Such an account stays in the list, and the next turn fails with [`access`](#events).
 
 Send one of these actions to `POST /v1/providers/:provider/accounts`.
 
 - Add an API key with `{action: "add", label, value}` or start a CLI sign-in with `{action: "add", label, method}`. Use a method listed by the CLI, either `browser` or `device`.
 - Rename an account with `{action: "rename", id, label}` or set the default with `{action: "default", id}`.
 - For an additional account, replace its key with `{action: "replace", id, value}` or reconnect its CLI with `{action: "login", id, method}`. Use `{action: "status", id}`, `{action: "submit", id, code}` or `{action: "cancel", id}` to manage that sign-in.
-- Remove an additional account with `{action: "remove", id}`. First choose another default if needed and cancel any pending sign-in. Requests pinned to a removed account fail until you choose another account.
+- Remove an account with `{action: "remove", id}`. First cancel any pending sign-in. Requests pinned to a removed account fail until you choose another account.
+- Removing `primary` deletes a key that Skydocked saved. A CLI stays signed in and an environment variable stays set, and Skydocked stops using them. Use them again with `{action: "restore"}`.
 
 ### Installations and sessions
 
@@ -924,4 +933,4 @@ The daemon sends a comment every 15 seconds to keep the connection open.
 | `tool_result` | The tool ends. The status is `ok`, `error`, `denied`, or `interrupted`. |
 | `limit_reached` | A Bot or a routine used up its weekly limit. It names the limit, the local model that runs the rest of the turn, and the provider and account that it replaces. |
 | `request_rejected` | The model API rejects a request, for example because the conversation is too long. The next turn starts with a summary. |
-| `turn_ended` | The turn ends. The status is `completed` or `failed`. |
+| `turn_ended` | The turn ends. The status is `completed` or `failed`. `access` is there when only a sign-in or another key can help. Its `trouble` is `no_account`, `sign_in` or `api_key`, and it names the `provider` and the `account`. |

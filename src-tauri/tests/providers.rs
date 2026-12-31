@@ -88,7 +88,7 @@ async fn the_overview_keeps_what_is_unknown() {
     let sent = json!({ "configured": { "provider": "fake", "isStock": true }, "cli": cli });
     let daemon = Daemon::answering(move |_| (200, sent.clone())).await;
     let overview = serde_json::to_value(daemon.client.providers(false).await.unwrap()).unwrap();
-    assert_eq!(overview, json!({ "configured": { "provider": "fake", "model": null, "effort": null, "isStock": true }, "api": [], "cli": cli }));
+    assert_eq!(overview, json!({ "configured": { "provider": "fake", "model": null, "effort": null, "isStock": true }, "api": [], "cli": cli, "setAside": [] }));
     assert_eq!(daemon.asked(), [("GET /v1/providers".to_owned(), Value::Null)]);
 }
 

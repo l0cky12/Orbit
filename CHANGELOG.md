@@ -34,6 +34,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Model picker in the message field, and a **Providers** page in the settings ([#16])
 - Compact model selector on the right side of the message field, with the version of each model
 - Switches in the **Providers** page that hide a model from the model picker
+- Accounts in the **Providers** page that exist only after you sign in or save a key. You can remove each of them, and the model picker shows only providers that can answer
+- A card in the chat when a sign-in or an API key stopped working. Sign in or paste a new key there, then choose **Send again**
 - **Install** button for the Claude Code, Codex, Grok, and OpenCode programs, which shows its command and output and then starts the sign-in. It no longer needs Node.js on the computer
 - **Set up** in the first-run setup, one button for each AI service. It installs what is missing, opens the sign-in page, and picks a model that makes the usage of your plan last. It says why it picked the model, and your own choice in the model picker always wins
 - **Set up** for Ollama, which installs it without an administrator, downloads the best model that your computer runs well, and tries it before a Bot uses it. It says so when a computer is too slow, and can use Ollama's cloud with a paid plan

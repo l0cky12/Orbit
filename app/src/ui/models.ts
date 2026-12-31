@@ -95,9 +95,10 @@ const opening = new Set<string>();
 /** The sign-in page opens by itself, once, for somebody who just asked for it in this window. */
 export const opensSignIn = (provider: Cli) => void opening.add(provider);
 
-function openSignIns({ cli }: Overview) {
-  for (const { provider, login, install } of cli) {
+function openSignIns({ cli, accounts = [] }: Overview) {
+  for (const { provider, login: ownLogin, install } of cli) {
     if (!opening.has(provider)) continue;
+    const login = accounts.find((each) => each.provider === provider && each.isNew)?.login ?? ownLogin;
     if (login?.state === "pending" && login.url) {
       opening.delete(provider);
       if (isNative) window.open(login.url, "_blank", "noopener,noreferrer");

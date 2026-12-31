@@ -57,7 +57,7 @@ export function SetupSteps({ brand: { id, name }, api }: { brand: KeyBrand; api:
   );
 }
 
-function sourceOf({ configured, source, shadowedBy }: KeyStatus) {
+export function sourceOf({ configured, source, shadowedBy }: KeyStatus) {
   if (shadowedBy) return `${shadowedBy} in the environment of agentd wins over the key you saved. Remove the variable to use the saved key.`;
   if (source === "environment") return "The key comes from the environment of agentd. It wins over a key you save here.";
   if (source === "secrets.json") return "The key is in secrets.json on the computer that runs agentd, without encryption.";
@@ -73,7 +73,8 @@ interface KeyFormProps {
   /** What to expect while there is no key. */
   hint: string;
   onSave: (value: string) => Promise<void>;
-  onDelete: () => Promise<void>;
+  /** Missing when the key is removed as an account. */
+  onDelete?: () => Promise<void>;
 }
 
 export function KeyForm({ brand: { id, name }, status, problem, hint, onSave, onDelete }: KeyFormProps) {
@@ -102,7 +103,7 @@ export function KeyForm({ brand: { id, name }, status, problem, hint, onSave, on
       <form className="login-code" onSubmit={onSubmit}>
         <input type="password" name="key" aria-label={`${name} API key`} placeholder={saved ? "Paste a new key" : "Paste the key"} autoComplete="off" spellCheck={false} required />
         <button className="pill is-solid" disabled={busy}>{saved ? "Replace key" : "Save key"}</button>
-        {saved && (
+        {saved && onDelete && (
           <button type="button" className="pill is-quiet" disabled={busy} onClick={() => void change(onDelete(), `Deleted the ${name} key`)}>
             Delete key
           </button>

@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { ASK_QUESTION, type SettledCard } from './cards/question/card.js';
 import type { AppForm } from './cards/vault-form/app-forms.js';
 import type { Db } from './db.js';
-import type { AssistantBlock, StopReason, ToolSpec, Usage } from './provider.js';
+import type { AccessTrouble, AssistantBlock, StopReason, ToolSpec, Usage } from './provider.js';
 import type { Secrets } from './secrets.js';
 import type { UsageLimit } from './usage-limits.js';
 import type { Selection } from './selection.js';
@@ -31,6 +31,9 @@ export type Persona = { id: string; instructions: string };
 /** What one model reply used. Older events do not name the provider. */
 export type ModelCall = { usage: Usage; model: string; provider?: string };
 
+/** What the user has to sign in to before this turn can work. `account` is missing when there is none. */
+export type AccessNeeded = { trouble: AccessTrouble; provider: string; account?: { id: string; label: string } };
+
 export type ChatInput = { instruction?: string; text: string; turnId: string; selection?: Selection | undefined; persona?: Persona | undefined; skill?: string | undefined };
 export type EventBody =
   | ({ kind: 'chat_pending'; notice?: string; clarify?: import('./chat-routing.js').Clarification } & ChatInput)
@@ -58,7 +61,7 @@ export type EventBody =
   | { kind: 'call_report'; callId: string; text: string }
   /** In the call: what the report used. After it, the words of the call are gone. */
   | ({ kind: 'call_closed' } & ModelCall)
-  | { kind: 'turn_ended'; turnId: string; status: TurnStatus; reason: string; failedCall?: ModelCall };
+  | { kind: 'turn_ended'; turnId: string; status: TurnStatus; reason: string; failedCall?: ModelCall; access?: AccessNeeded };
 
 type ChatTask = { id: string; parent: string; original: string; bot: string | null; call?: true };
 export type AgentEvent = EventBody & { seq: number; sessionId: string; at: string; task?: ChatTask };

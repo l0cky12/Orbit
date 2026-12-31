@@ -229,6 +229,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   });
   const isTaken = (server: string) => Object.hasOwn(config.mcpServers, server) || connectorStore.get(server) !== undefined;
   const providers = new Providers(config.provider, configs, keys, cliRunner, new ProviderAccounts(config.home, savedKeys), config.home, override.provider);
+  void providers.settleAll().catch((error: unknown) => logger.error('could not check the provider accounts', describeError(error)));
   const google = new GoogleApps({
     config,
     mcp,

@@ -78,7 +78,7 @@ export function useLiveProviders() {
 export const HOME_KEYS = "In Skydocked Home, API keys you enter here are stored on your Skydocked Cloud box. Keys on a local Skydocked stay on that computer and never transfer when you move.";
 const HOME_CLI = "A Skydocked Cloud box does not support CLI sign-in or install. Use an API key.";
 
-export function Providers() {
+export function Providers({ find }: { find?: string | undefined }) {
   const { overview, checking, trouble } = useLiveProviders();
   const inHome = mode.kind === "home";
   if (!overview) {
@@ -92,11 +92,11 @@ export function Providers() {
       </div>
     );
   }
-  if (overview.accounts?.length) {
+  if (overview.accounts) {
     return (
       <div className="providers" aria-busy={checking}>
         {trouble && <p className="providers-trouble" role="alert">{trouble}</p>}
-        <AccountDirectory overview={overview} home={inHome} checking={checking} />
+        <AccountDirectory first={find} overview={overview} home={inHome} checking={checking} />
         {inHome && <p className="providers-home" role="note">{HOME_KEYS} {HOME_CLI}</p>}
       </div>
     );

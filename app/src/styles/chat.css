@@ -256,6 +256,16 @@
 .card-subtitle { color: var(--text-soft); line-height: 23px; }
 .card-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 18px; }
 .card-actions .pill { min-width: 67px; }
+
+.access { width: 470px; }
+.access-heading { display: flex; align-items: flex-start; gap: 12px; --logo: 22px; }
+.access p { color: var(--text-soft); }
+.access-key { display: flex; gap: 8px; margin-top: 14px; }
+.access-key input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border: 1px solid var(--field-border); border-radius: 11px; background: var(--field); color: var(--text); font: inherit; }
+.access .card-actions { flex-wrap: wrap; }
+.access .card-actions:empty { display: none; }
+.access-login { order: 1; flex: 1 0 100%; min-width: 0; }
+.access-login p { margin-bottom: 8px; }
 .pill.is-quiet { background: var(--composer-button-fill); border-color: transparent; }
 .pill.is-quiet:hover { background: var(--control-hover); }
 .pill.is-bare { background: none; border-color: transparent; box-shadow: none; color: var(--text-soft); font-weight: var(--weight-regular); }

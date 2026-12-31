@@ -589,6 +589,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
         const { method } = await request.body(StartLogin);
         const login = logins.start(tool, method);
         if (typeof login === 'string') throw new HttpError(...LOGIN_REFUSALS[login]);
+        providers.usePrimary(tool.kind);
         return ok({ login }, 202);
       },
     ],
