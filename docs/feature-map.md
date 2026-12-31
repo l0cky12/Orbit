@@ -417,7 +417,10 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 | Feature | Reached through | Check |
 |---|---|---|
 | Claude | `provider.kind`: `anthropic` | `npx vitest run test/secret-redaction.test.ts -t "keeps secrets out of the database, the wire, the API and the logs while tools receive them"` |
-| Hosted OpenAI-style providers | `provider.kind`: `openai`, `xai`, `openrouter` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"` |
+| Hosted OpenAI-style providers | `provider.kind`: `openai`, `xai`, `openrouter`, `opencode`, `groq`, `mistral`, `deepseek`, `moonshot`, `zai`, `minimax`, `qwen`, `meta`, `cohere`, `perplexity`, `together`, `fireworks`, `cerebras`, `huggingface`, `nvidia`, `vercel`, `deepinfra`, `sambanova`, `nebius`, `novita`, `siliconflow`, `chutes`, `requesty`, `venice`, `poe`, `upstage`, `stepfun`, `ollama-cloud` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"`, `npx vitest run test/api-models.test.ts -t "runs a chat on every hosted provider with its own key"`, `node scripts/hosted-providers/check.mjs` |
+| Coding agents that speak ACP | Settings → Providers, `POST /v1/providers/:provider/install` | `npx vitest run test/acp-agents.test.ts`, `node scripts/acp-agents/check.mjs` |
+| Add or remove an agent of your own | **Add your own agent** in Settings → Providers, `POST /v1/providers/agents`, `DELETE /v1/providers/agents/:provider` | `npx vitest run test/acp-agents.test.ts` |
+| Find a provider, and sign in or save a key without a name | Settings → Providers | `npm --prefix e2e test -- smoke.spec.ts` |
 | Local or custom servers | `provider.kind`: `ollama`, `openai-compatible` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"`, `npx vitest run test/providers.test.ts -t "needs no key for a local server, and says what to set when the server wants one"` |
 | Gemini | `provider.kind`: `gemini` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"` |
 | Claude Code subscription | `provider.kind`: `claude-cli` | `npx vitest run test/cli-providers.test.ts -t "runs the tools of agentd through"` |

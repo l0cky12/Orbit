@@ -473,9 +473,15 @@ The CLI starts in the folder `cli/` in the home folder of `agentd`, with an allo
 
 A session or a message can carry a `selection` with a `provider`, a `model` and an `effort`.
 The selection of the message counts for one turn. Without it, the selection of the session counts, and then the configuration.
-A client can select the configured provider and the two CLI providers.
+A client can select each provider that `agentd` lists.
 The efforts are `low`, `medium`, `high`, `extra_high` and `max`. A CLI model that does not support the effort runs with its own default.
 Without a known model, `agentd` sends the effort only if every listed model supports it.
+
+### Coding agents
+
+`src/acp` runs a coding agent through the Agent Client Protocol, and only as a model. It answers with text and with calls of the tools of `agentd`, as the CLI providers do.
+Each run gets its own `bwrap` sandbox with the program, its account folder and an empty work folder. `agentd` offers the agent no file or terminal access. A permission request or a tool of its own ends the run.
+`src/acp/agents.json` pins each version. `scripts/acp-agents/update.mjs` writes it from the ACP registry.
 
 ### Sign-in
 

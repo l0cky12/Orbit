@@ -35,6 +35,9 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Hyprland section in the settings, with an example configuration that Skydocked never applies by itself ([#13])
 - Model picker in the message field, and a **Providers** page in the settings ([#16])
 - Compact model selector on the right side of the message field, with the version of each model
+- One **Providers** list with a search instead of separate subscriptions and API keys. Click a provider, then sign in or paste a key. You no longer name the account
+- 29 more providers with an API key, such as Groq, Mistral, DeepSeek, Kimi, Together AI, Hugging Face and OpenCode Zen
+- On Linux, 11 coding agents as providers, such as Gemini CLI, GitHub Copilot, Pi, Goose, Kilo and Kiro, and **Add your own agent** for any other that speaks the Agent Client Protocol. Each one runs in a sandbox that cannot see your files
 - Switches in the **Providers** page that hide a model from the model picker
 - Accounts in the **Providers** page that exist only after you sign in or save a key. You can remove each of them, and the model picker shows only providers that can answer
 - A card in the chat when a sign-in or an API key stopped working. Sign in or paste a new key there, then choose **Send again**
@@ -162,6 +165,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 ### Fixed
 
 - When you go back and forth between topics in one chat, the Bot knows which one you mean, also while it still works on the last answer. Before, "will it work there?" could get an answer about the wrong topic
+- Gemini, OpenRouter and every other API key work on a private Skydocked Home whose owner allows it. Before, only Claude, Codex and Grok did, and the others ended with "No such Home endpoint"
 - A new OpenRouter key, or that of another online provider, no longer shows "did not answer in time" when the provider takes more than five seconds to list its models. Skydocked now waits 15 seconds
 - A new request in a Bot chat no longer continues an old topic because of a word such as "them", and the Bot no longer asks which request to continue when the message is clear. "And what about VLANs?" finds its topic hours later, and so does "back to the exam" with a Claude model
 - **Stop** with a comma or with other words after it stops only the request that it names. "Cancel my gym membership" is a request to the Bot when nothing is running
