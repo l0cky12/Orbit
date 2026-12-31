@@ -6,11 +6,11 @@ Local Skydocked still works without an account. To use Home, your operator must 
 
 ## Move an existing installation
 
-1. On the computer with your work, open Settings > Skydocked Cloud. Create an account or sign in and choose a plan. If an operator has configured `cloudUrl`, Skydocked uses that service. Otherwise enter the trusted HTTPS service address in Skydocked Home.
+1. On the computer with your work, open Settings > Account. Create an account or sign in and choose a plan. If an operator has configured `cloudUrl`, Skydocked uses that service. Otherwise enter the trusted HTTPS service address in Skydocked Home.
 2. Finish active work and answer pending approvals. Wait for any Bot and routine deletions to finish. Review [what moves](#what-moves), including the contents of your messages.
-3. In Settings > Skydocked Home, enter the same email and password. Check “Move this installation to an empty Skydocked Home”. Choose “Sign in, move and restart”. The first sign-in can take a few minutes to provision the box. Retry if Skydocked says it is starting.
+3. In Settings > Account, choose “Sign in to Skydocked Home” and enter the same email and password. Check “Move this installation to an empty Skydocked Home”. Choose “Sign in, move and restart”. The first sign-in can take a few minutes to provision the box. Retry if Skydocked says it is starting.
 4. After restart, check your Bots, a known conversation and the routine history. In Settings > Providers, add a key for the model you want to run on the box. Your computer's model logins and keys stay local. Review any scheduled work that needs a provider, local file or connected service before relying on it.
-5. Wait for “Bots saved to Skydocked Home” in Settings > Skydocked Home. Check for unsent messages too. Quit the desktop and turn it off.
+5. Wait for “Bots saved to Skydocked Home” in Settings > Account. Check for unsent messages too. Quit the desktop and turn it off.
 6. On the laptop, open Skydocked Home, sign in and leave the move box unchecked. Open the same chat and send a reply. Wait for the reply, change a Bot, wait for the save confirmation and quit Skydocked. Reopen the first computer and check both changes.
 
 You can sign in on a new device before the move. Reading an empty account leaves it empty. Once you create work in it, Skydocked refuses to replace it. There is no automatic merge of two existing installations.
@@ -52,7 +52,7 @@ The move selects records by table and column. It excludes retired Bot chats and 
 
 ## When a connection drops
 
-- A message draft stays on that device until you send it. On desktop, Settings > Skydocked Home shows the number of drafts and the status of Bot changes. “Try again” reconnects. “Save now” retries a local edit. A disconnected device cannot run work on behalf of the account.
+- A message draft stays on that device until you send it. On desktop, Settings > Account shows the number of drafts and the status of Bot changes. “Try again” reconnects. “Save now” retries a local edit. A disconnected device cannot run work on behalf of the account.
 - If another device changed the Bot list first, the desktop keeps your unsaved version. Copy the change you want to keep before choosing “Reload saved bots”. Confirming that action discards the local Bot edits. You can then apply the change to the latest version. Message drafts stay put.
 - A conflicting routine edit stays in its form. Copy your text before closing the form and reopening the latest routine. The form is not a durable offline queue.
 - On iPhone, “Draft kept on this iPhone” confirms local storage. “Not sent” leaves a message available to edit or retry. An expired session keeps those drafts for the same account. Explicit sign-out warns before deleting them on the phone.

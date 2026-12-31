@@ -1,11 +1,9 @@
 .skills-page { max-width: 560px; margin-inline: auto; }
 .settings-page .skills-page h2 { padding: 26px 15px 6px; outline: none; overflow-wrap: anywhere; }
-.settings-page .skills-page .skills-back + h2 { padding-top: 8px; }
+.settings-page .skills-page .settings-back + h2 { padding-top: 8px; }
 .skills-page > p { padding: 0 15px; color: var(--text-soft); text-wrap: pretty; }
 .skills-page > .skill-trouble { margin-top: 12px; color: var(--danger); white-space: pre-line; overflow-wrap: anywhere; }
 .skills-page > .library-search { margin: 20px 0 14px; }
-.skills-back { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin-top: 18px; padding: 0 12px 0 8px; border-radius: 16px; color: var(--text-soft); }
-.skills-back .icon { rotate: 180deg; }
 
 .skill-tiles, .skill-rows { margin: 0; padding: 0; list-style: none; }
 .skill-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 12px; margin-top: 20px; }
@@ -48,7 +46,7 @@
 .skill-problems code { display: block; color: var(--text-faint); font: 12px/17px var(--font-mono); }
 
 @media (hover: hover) {
-  .skills-back:hover, .access-pill:hover:enabled { background: var(--menu-hover); color: var(--text); }
+  .access-pill:hover:enabled { background: var(--menu-hover); color: var(--text); }
   .skill-row > div:has(.skill-open:hover) { background: var(--menu-hover); }
   .skill-row .skill-open:hover small { color: var(--text-soft); }
   .skill-tiles > li:has(.skill-open:hover) { border-color: var(--text-faint); }

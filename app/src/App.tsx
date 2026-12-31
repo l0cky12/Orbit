@@ -5,7 +5,7 @@ import { Chat } from "./components/chat/Chat";
 import { Details } from "./components/details/Details";
 import { openCreateBot } from "./components/dialogs/bot-dialogs";
 import { HomeNotice } from "./components/dialogs/home-settings";
-import { openSettings } from "./components/dialogs/settings";
+import { HOME, openSettings } from "./components/dialogs/settings";
 import { Loading } from "./components/Loading";
 import { MeetingProvider } from "./components/meetings/Meetings";
 import { Onboarding } from "./components/onboarding/Onboarding";
@@ -35,7 +35,7 @@ export function App({ Content = Panes }: { Content?: ComponentType<{ bot: Bot }>
       <AvatarSheen />
       {home ? (
         <div className="home-window">
-          <HomeNotice sync={home} open={() => openSettings("home")} />
+          <HomeNotice sync={home} open={() => openSettings("account", HOME)} />
           {panes}
         </div>
       ) : panes}
@@ -83,7 +83,7 @@ function EmptyHome({ sync }: { sync: NonNullable<typeof home> }) {
           )}
           {state === "saved" && <button className="pill is-solid" onClick={() => openCreateBot()}>Create a bot</button>}
           {state === "offline" && <button className="pill is-solid" onClick={() => void sync.retry()}>Try again</button>}
-          <button className="pill" onClick={() => openSettings("home")}>Skydocked Home settings</button>
+          <button className="pill" onClick={() => openSettings("account", HOME)}>Skydocked Home settings</button>
           <Opened />
         </>
       )}

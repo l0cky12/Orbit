@@ -4,6 +4,7 @@ import { isSimulated, troubleOf } from "../../native/bridge";
 import { closeDialog, openMenu, toast } from "../../ui/overlay-state";
 import { useWorld } from "../../ui/session";
 import { Avatar } from "../Avatar";
+import { ByoCloudPage } from "../byo-boxes/ByoCloudPage";
 import { ask } from "../dialogs/form";
 import { Icon } from "../Icon";
 import { AssignBot, BotSettings, ChangeDefault, Roster, Tag } from "./Assignments";
@@ -24,6 +25,9 @@ type Page =
   | { readonly kind: "bot"; readonly id: string; readonly fromRoster: boolean }
   | { readonly kind: "assign"; readonly target: Target }
   | { readonly kind: "default"; readonly target: Target | null };
+
+/** The place of BYO Cloud in the list of hosts, and what `find` calls it. A host name has no capitals, so no host has this one. */
+export const BYO_CLOUD = "BYO Cloud";
 
 interface Shown {
   readonly data: Directory;
@@ -265,13 +269,14 @@ function HostDetail({ data, open, host, children }: Shown & { host: BoxHost | un
   );
 }
 
-function Hosts({ data, open, discovery, selected, select, toCloud, message, done }: Shown & {
-  discovery: Discovery; selected: string; select: (host: string) => void; toCloud: () => void; message: string; done: Done;
+function Hosts({ data, open, discovery, selected, select, message, done }: Shown & {
+  discovery: Discovery; selected: string; select: (host: string) => void; message: string; done: Done;
 }) {
+  const inCloud = selected === BYO_CLOUD;
   const remote = data.hosts.filter((host) => !isLocal(host));
   const host = remote.find(({ name }) => name === selected);
   const tab = (name: string, label: string, note: string, icon: ReactNode) => (
-    <button className="box-host" data-host={name || "this-pc"} aria-pressed={(host?.name ?? "") === name} onClick={() => select(name)}>
+    <button className="box-host" data-host={name || "this-pc"} aria-pressed={!inCloud && (host?.name ?? "") === name} onClick={() => select(name)}>
       {icon}<span className="box-grow"><b>{label}</b><small>{note}</small></span>
     </button>
   );
@@ -292,23 +297,23 @@ function Hosts({ data, open, discovery, selected, select, toCloud, message, done
             <div key={each.name}>{tab(each.name, each.name, each.status.state === "error" ? "Not available" : platforms[platformOf(each)], <BoxIcon name={platformOf(each) === "docker" ? "disk" : "server"} />)}</div>
           ))}
           <hr />
-          <button className="box-host is-cloud" data-action="byo-cloud" onClick={toCloud}>
+          <button className="box-host is-cloud" data-action="byo-cloud" aria-pressed={inCloud} onClick={() => select(BYO_CLOUD)}>
             <BoxIcon name="cloud" /><span className="box-grow"><b>BYO Cloud</b><small>Fly.io, Hetzner</small></span>
           </button>
         </nav>
-        <HostDetail key={host?.name ?? ""} data={data} open={open} host={host}>
+        {inCloud ? <section className="box-details" aria-label="BYO Cloud"><ByoCloudPage /></section> : <HostDetail key={host?.name ?? ""} data={data} open={open} host={host}>
           {host ? (
             <section className="box-platforms"><span>Platform</span><ul><Attached data={data} open={open} host={host} /></ul></section>
           ) : <LocalPlatforms data={data} open={open} discovery={discovery} done={done} />}
-        </HostDetail>
+        </HostDetail>}
       </div>
     </>
   );
 }
 
-function Content({ data, toCloud }: { data: Directory; toCloud: () => void }) {
+function Content({ data, first }: { data: Directory; first: string }) {
   const [page, open] = useState<Page>({ kind: "hosts" });
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(first);
   const [message, setMessage] = useState("");
   const discovery = useDiscovery();
   const home = (text = "", host = selected) => {
@@ -328,13 +333,13 @@ function Content({ data, toCloud }: { data: Directory; toCloud: () => void }) {
     case "assign": return <AssignBot flow={flow} target={page.target} />;
     case "default": return <ChangeDefault flow={flow} target={page.target} />;
     default: return (
-      <Hosts data={data} open={open} discovery={discovery} selected={selected} select={(host) => home("", host)} toCloud={toCloud} message={message}
+      <Hosts data={data} open={open} discovery={discovery} selected={selected} select={(host) => home("", host)} message={message}
         done={(name, platform) => home(`${platforms[platform]} attached. You can now create a computer.`, name)} />
     );
   }
 }
 
-export function BoxesPage({ go }: { go: (page: "byo-cloud") => void }) {
+export function BoxesPage({ find }: { find?: string | undefined }) {
   usePolling();
   const overview = useOverview();
   const trouble = useTrouble();
@@ -342,8 +347,8 @@ export function BoxesPage({ go }: { go: (page: "byo-cloud") => void }) {
   return (
     <div className="boxes-page">
       {trouble && <p className="boxes-trouble" role="alert">{trouble}</p>}
-      {overview ? <Content data={directory(overview.hosts, overview.placement, bots)} toCloud={() => go("byo-cloud")} />
-        : <><Heading title="Your hosts" />{!trouble && <p role="status">Looking at your hosts</p>}</>}
+      {overview ? <Content data={directory(overview.hosts, overview.placement, bots)} first={find === BYO_CLOUD ? find : ""} />
+        : <><Heading title="Your hosts" />{trouble ? <ByoCloudPage /> : <p role="status">Looking at your hosts</p>}</>}
     </div>
   );
 }

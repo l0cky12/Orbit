@@ -946,6 +946,12 @@ async function writeDraft(t, text) {
   await t.type(text);
 }
 async function askForReset(t, row = "Sample data", title = "Go back to the sample data?") {
+  // Account asks which apps are connected, to show the network of Skydocked Cloud.
+  await t.evaluate(`{
+    const shell = globalThis.__TAURI_INTERNALS__;
+    const invoke = shell?.invoke;
+    if (shell) shell.invoke = async (command, args, options) => (await invoke(command, args, options)) ?? (command === "connector_overview" ? { connectors: [] } : null);
+  }`);
   await t.key(",", { ctrl: true });
   await t.click('.settings-nav [data-page="account"]');
   await t.mark(`[...document.querySelectorAll("dialog[open] .setting-row")].find((el) => el.innerText.includes(${js(row)}))?.querySelector("button")`);
@@ -1828,7 +1834,7 @@ check("provider skills are on in Settings, and a switch or the Bot menu changes 
   await press(t, '[aria-label="Category: Work"]');
   await t.pick("Personal");
   await t.gone('[data-skill="release-notes"]');
-  await press(t, ".skills-back");
+  await press(t, ".settings-back");
   await t.until(`document.activeElement.dataset.category === "work"`);
   await press(t, '[data-category="personal"]');
   await t.see(".skill-rows", "Quill only");

@@ -76,7 +76,7 @@ async function useCloud(tab, { agent, step, folder, cloud }) {
 
   await tab.evaluate('globalThis.opened = []; globalThis.open = (url) => void globalThis.opened.push(url)');
   await step('Settings asks for an account', async () => {
-    await tab.evaluate('Orbit.openSettings("cloud")');
+    await tab.evaluate('Orbit.openSettings("account")');
     await shows('.cloud-sign-in');
     await shoot('1-signed-out');
   });

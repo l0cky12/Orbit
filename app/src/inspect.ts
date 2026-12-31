@@ -77,7 +77,7 @@ const handle = {
     return providers.load();
   },
   closeMenus,
-  openSettings: (page?: SettingsPage) => openSettings(page),
+  openSettings: (page?: SettingsPage, find?: string) => openSettings(page, find),
   openShortcuts: () => openShortcuts(),
   botMenu: (anchor: Anchor, bot: Bot) => openBotMenu(anchor, bot),
   messageMenu(anchor: Anchor, item: Item) {

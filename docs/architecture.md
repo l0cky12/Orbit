@@ -146,7 +146,7 @@ The checks use these options in the page address.
 | `bot=quill` | Opens a Bot |
 | `layout=wide` | Uses the wider right pane and messages of some captures |
 | `freeze` | Stops all motion, and neither reads nor writes saved data |
-| `agentd` | Connects the Connect apps dialog, the BYO Cloud page, and the rooms to an `agentd` behind the same address |
+| `agentd` | Connects the Connect apps dialog, BYO Cloud in Boxes, and the rooms to an `agentd` behind the same address |
 | `slow=1500` | Delays the first load and each conversation by 1500 ms, which shows the loading states |
 
 The page also has a global object, `Skydocked`, that the checks use to set up a scene.

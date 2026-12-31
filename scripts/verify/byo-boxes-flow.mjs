@@ -36,7 +36,7 @@ async function useTab(tab, { agent, step, folder }) {
   const boxIs = (cloud, state) => shows(inCloud(cloud, `[data-box="skydocked"] [data-state="${state}"]`));
 
   await step('Settings shows both clouds with their price, and no token yet', async () => {
-    await tab.evaluate('Orbit.openSettings("byo-cloud")');
+    await tab.evaluate('Orbit.openSettings("boxes", "BYO Cloud")');
     for (const cloud of ['fly', 'hetzner']) await says(`[data-cloud="${cloud}"]`, 'Not connected');
     await shoot('1-not-connected');
   });
@@ -99,7 +99,8 @@ async function useTab(tab, { agent, step, folder }) {
     await tab.click('.vault-tools summary');
     await says('.settings-page', 'Hetzner Cloud API token');
     await shoot('10-vault');
-    await click('[data-page="byo-cloud"]');
+    await click('[data-page="boxes"]');
+    await click('[data-action="byo-cloud"]');
     await click(inCloud('hetzner', '[data-action="remove-token"]'));
     await says('.dialog-small', 'keep costing money');
     await confirm();

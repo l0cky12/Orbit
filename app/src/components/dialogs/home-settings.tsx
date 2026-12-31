@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useStore } from "../../lib/store";
 import { shell, troubleOf, type MoveFollowUp } from "../../native/bridge";
 import { domainOf, draftsOnDevice, managedCloud, profileOf, syncWords } from "../../native/home";
@@ -6,7 +7,6 @@ import { core, home, mode, saveNow, useView, useWorld } from "../../ui/session";
 import { Icon } from "../Icon";
 import { ask, Field, textIn } from "./form";
 import { Row, Section } from "./setting-rows";
-import type { SettingsPage } from "./settings";
 
 type Sync = NonNullable<typeof home>;
 
@@ -106,32 +106,18 @@ function Connected({ sync, signOut }: { sync: Sync; signOut: () => void }) {
         <Drafts />
       </Section>
       <p>{PLAN} Conversations and routines run there. Sign in with the same email on your other devices to see the same bots and chats.</p>
+      <p>Plan and billing cannot be changed while you are signed in to Skydocked Home. Sign out of Skydocked Home to manage them in local mode.</p>
     </>
   );
 }
 
-/** The Skydocked Cloud page while signed in to Skydocked Home. It shows no plan or billing controls, because they cannot be changed from here. */
-export function HomeCloud({ go }: { go: (page: SettingsPage) => void }) {
-  if (mode.kind !== "home") return null;
-  return (
-    <div className="home-settings">
-      <Section title="Skydocked Cloud">
-        <Row label="Skydocked Home is on" note={`${mode.account.email} on ${domainOf(mode.server)}`}>
-          <button className="pill" data-action="open-home" onClick={() => go("home")}>Skydocked Home settings</button>
-        </Row>
-      </Section>
-      <p>{PLAN} Plan and billing cannot be changed while you are signed in to Skydocked Home. Sign out of Skydocked Home to manage them in local mode.</p>
-    </div>
-  );
-}
-
-/** Shown under the Skydocked Cloud plan and boxes of a local Skydocked, so the plan page leads to the shared workspace. */
-export function SharedWorkspaceLink({ go }: { go: (page: SettingsPage) => void }) {
+/** Shown under the Skydocked Cloud plan and boxes of a local Skydocked, so the plan leads to the shared workspace. */
+export function SharedWorkspaceLink({ open }: { open: () => void }) {
   return (
     <div className="home-settings home-link">
       <Section title="Skydocked Home">
         <Row label="Shared workspace" note="Use the same bots and chats on every device. It runs on one box from your Skydocked Cloud plan.">
-          <button className="pill" data-action="open-home" onClick={() => go("home")}>Sign in to Skydocked Home</button>
+          <button className="pill" data-action="open-home" onClick={open}>Sign in to Skydocked Home</button>
         </Row>
       </Section>
     </div>
@@ -299,5 +285,23 @@ export function HomeSettings() {
         </dialog>
       )}
     </div>
+  );
+}
+
+/** The Skydocked Home sign-in of a local Skydocked, opened from Account. */
+export function HomePage({ back }: { back: () => void }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+  const leave = () => {
+    const page = heading.current?.closest(".settings-page");
+    flushSync(back);
+    page?.querySelector<HTMLElement>('[data-action="open-home"]')?.focus();
+  };
+  return (
+    <>
+      <button className="settings-back" onClick={leave}><Icon name="chevronRight" size={15} />Account</button>
+      <h2 tabIndex={-1} ref={heading}>Skydocked Home, shared workspace</h2>
+      <HomeSettings />
+    </>
   );
 }

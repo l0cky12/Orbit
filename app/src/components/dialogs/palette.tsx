@@ -18,7 +18,7 @@ import { openCreateBot } from "./bot-dialogs";
 import { openFile } from "./file";
 import { findMessages, foundInAgentd, searchTarget } from "./palette-jump";
 import { openMessage } from "./open-message";
-import { openSettings, settingsPages } from "./settings";
+import { openSettings, settingsPages, settingsPlaces } from "./settings";
 import { openShortcuts } from "./shortcuts";
 
 interface Result {
@@ -52,6 +52,9 @@ const COMMANDS: readonly Result[] = [
   { ...command("Settings", "gear", () => openSettings(), "Ctrl ,"), group: "Settings" },
   ...settingsPages.map(({ id, label, icon }): Result => ({
     key: `page ${id}`, group: "Settings", label, trail: "Settings", face: icon, run: () => openSettings(id),
+  })),
+  ...settingsPlaces.map(({ page, find, label, icon }): Result => ({
+    key: `place ${label}`, group: "Settings", label, trail: "Settings", face: icon, run: () => openSettings(page, find),
   })),
 ];
 

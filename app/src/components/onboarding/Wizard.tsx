@@ -10,7 +10,7 @@ import { useLocalAi } from "../../ui/local-ai";
 import { answerWith, chooseModel, providers, useChoice } from "../../ui/models";
 import { introduction } from "../../ui/introduction";
 import { mode, useWorld } from "../../ui/session";
-import { openSettings } from "../dialogs/settings";
+import { HOME, openSettings } from "../dialogs/settings";
 import { chipOf, CliAction, InstallState, LoginState, OtherMethod } from "../dialogs/provider-cli";
 import { keyBrands, ModelKeyForm } from "../dialogs/provider-keys";
 import { ProviderRow, type Tone } from "../dialogs/provider-row";
@@ -312,7 +312,7 @@ export function Wizard({ isNew, onDemo, onDone }: { isNew: boolean; onDemo: () =
               {!build.simulated && !isHome && agentd.state === "connected" && <CommandCheck />}
               {build.desktopSettings && mode.kind === "local" && (
                 <p className="onboarding-home">
-                  Already have a Skydocked Cloud plan? <button className="link-button" data-action="open-home" onClick={() => openSettings("home")}>Sign in to Skydocked Home</button>
+                  Already have a Skydocked Cloud plan? <button className="link-button" data-action="open-home" onClick={() => openSettings("account", HOME)}>Sign in to Skydocked Home</button>
                 </p>
               )}
             </section>

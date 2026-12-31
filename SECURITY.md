@@ -129,7 +129,7 @@ The file tools do not use the sandbox. They run in `agentd`, and refuse every pa
 
 ### Cloud networking
 
-Manage network routing and trusted certificates in Settings > Skydocked Cloud.
+Manage network routing and trusted certificates in Settings > Account.
 
 Managed cloud commands use a private network namespace. Programs that honor the HTTP and HTTPS proxy settings can reach public sites. The browser uses a public proxy too. When you enable routing through your computer, the desktop relays connections to public destinations. The desktop filters out its own networks. If it disconnects, new connections use cloud internet directly. A request in flight can fail. Skydocked does not replay it.
 
