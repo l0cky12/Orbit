@@ -431,7 +431,7 @@ function routes({ tasks, placeOf, home, cloud, engine, providers, log, cron, rou
         if (place && ATTACHED_FILE.test(message.text)) throw new HttpError(409, `This Bot is on ${place.box}, and files do not reach a cloud computer yet. Send the text without the file.`);
         if (place && skill.success) throw new HttpError(409, `This Bot is on ${place.box}, and the skills of this computer are not there. Send the text without the skill.`);
         const result = !place && request.url.searchParams.get('concurrent') === '1' && message.turnId && !message.voiceCall
-          ? tasks.submit(id, { ...message, turnId: message.turnId, skill: skill.data }, request.url.searchParams.get('replyTo'))
+          ? await tasks.submit(id, { ...message, turnId: message.turnId, skill: skill.data }, request.url.searchParams.get('replyTo'))
           : engine.post(id, message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined, 'user');
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');

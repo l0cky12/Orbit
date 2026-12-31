@@ -34,6 +34,9 @@ const CLI_TOOLS: Record<CliKind, CliTool> = { 'claude-cli': claudeCli, 'codex-cl
 
 const SONNET: Record<string, string | undefined> = { 'claude-cli': 'sonnet', anthropic: 'claude-sonnet-5-6' };
 
+/** Models that passed scripts/chat-routing. A provider without an entry gets no such call. */
+const SMALL: Record<string, string | undefined> = { 'claude-cli': 'haiku', anthropic: 'claude-haiku-5-5' };
+
 /** A look at a provider reads files and blocks agentd, so other requests get their turn between two looks. */
 function inTurns<T, R>(items: T[], look: (item: T) => Promise<R>): Promise<R[]> {
   let turn: Promise<unknown> = Promise.resolve();
@@ -132,6 +135,14 @@ export class Providers {
     const config = this.#selected({ provider: 'ollama' });
     if (config.kind !== 'ollama') throw new Error('Ollama is not configured');
     return { baseURL: config.baseURL ?? '', key: this.#key(config) };
+  }
+
+  /** The smallest suitable model of the same provider and account, for a short question with a short answer. */
+  small(selection: Selection | null): Provider | null {
+    if (!selection && this.#override) return this.#override;
+    const { provider, account } = selection ?? selectionOf(this.#config);
+    const model = SMALL[provider];
+    return model ? this.resolve({ provider, account, model, effort: 'low' }) : null;
   }
 
   #selected(selection: Selection): ProviderConfig {

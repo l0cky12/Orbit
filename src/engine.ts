@@ -47,6 +47,8 @@ export type SessionView = {
   lastSeq: number;
   approvals: PendingApproval[];
 };
+/** `bot` counts for the weekly limit when the session has no turn yet, as in a chat whose requests all have their own session. */
+export type Asker = { sessionId: string; selection: Selection | null; bot: string | undefined };
 export type PostResult = 'started' | 'duplicate' | 'busy' | 'unknown_session' | 'other_bot' | 'offline_requires_chat' | 'restricted_run';
 export type DecideResult = 'decided' | 'already_decided' | 'conflict' | 'turn_stopped' | 'unknown_call' | 'calendar_review';
 export type StopResult = 'stopped' | 'not_running';
@@ -78,7 +80,7 @@ export type CallHooks = {
   hungUp(callId: string, turnId: string): string | null;
 };
 
-type ProviderChoice = { readonly configured: string; defaultAccount?(provider: string): string | undefined; resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider; isFree(selection: Selection | null): boolean; standIn(model: string): Provider; reviewerFor(selection: Selection | null): Selection | null };
+type ProviderChoice = { readonly configured: string; defaultAccount?(provider: string): string | undefined; resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider; isFree(selection: Selection | null): boolean; standIn(model: string): Provider; reviewerFor(selection: Selection | null): Selection | null; small?(selection: Selection | null): Provider | null };
 /** Where a model call goes: the selection of the turn, or the daemon default for null. */
 type Route = { sessionId: string; selection: Selection | null; voiceCall: VoiceCall | undefined; standIn?: string | undefined };
 type CalendarReview = {
@@ -644,11 +646,23 @@ export class Engine {
       const bot = this.#hooks?.personaOf(sessionId);
       if (!bot) throw new Error('The routing Bot left the room.');
       const provider = this.#modelFor(this.#withinLimit({ sessionId, selection, voiceCall: undefined }, bot.id));
-      return untilAborted(signal, provider.complete({
-        system, tools: [], allowTools: false,
-        messages: [{ role: 'user', content: [{ type: 'text', text: input }] }],
-      }, signal));
+      return this.#ask(provider, system, input, signal);
     });
+  }
+
+  #ask(provider: Provider, system: string, input: string, signal: AbortSignal): Promise<ModelReply> {
+    return untilAborted(signal, provider.complete({ system, tools: [], allowTools: false, messages: [{ role: 'user', content: [{ type: 'text', text: input }] }] }, signal));
+  }
+
+  /**
+   * Asks the smallest suitable model of this provider, outside any turn. A person waits for the answer, so it takes no slot from running work.
+   * Null without such a model, or when a weekly limit is used up.
+   */
+  async askSmallModel({ sessionId, selection, bot }: Asker, system: string, input: string, signal: AbortSignal): Promise<string | null> {
+    const provider = this.#usedUp({ sessionId, selection, voiceCall: undefined }, { ...(bot !== undefined && { bot }) }) ? null : this.#providers.small?.(selection);
+    if (!provider) return null;
+    const reply = await this.#ask(provider, system, input, signal);
+    return reply.stopReason === 'end_turn' ? reply.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('') : null;
   }
 
   /** Hands the turn to the local model when a weekly limit is used up, or ends it when the user chose none. */
