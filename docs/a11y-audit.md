@@ -4,7 +4,7 @@ This audit covers the Skydocked browser preview (`app/`) as served by Vite. It l
 
 The audit ran on 24 December 2026 against the sample conversation, with Chromium at 1280×800. Dark theme is the default. Light theme was checked by switching `data-theme`.
 
-The original audit recorded a missing focus indicator on the chat message field. The P1 follow-up below covers the fix in both themes.
+The original audit recorded a missing focus indicator on the chat message field. The outline was added, and later removed on purpose. Finding 1 records that exception.
 
 ## How to re-run
 
@@ -43,8 +43,9 @@ The browser preview uses the mock conversation and sample providers. Native desk
 
 ### Findings
 
-1. **Resolved in P1. The message field now shows keyboard focus.**
-   The composer textarea suppressed the shared `:focus-visible` outline. Tab and Ctrl+I now show the same 2px accent outline as other controls, with a 2px offset. The ring sits inside the composer against its fill. The main chrome test in `e2e/a11y.spec.ts` checks the outline and its contrast in both themes.
+1. **Accepted exception. The message field shows no focus ring.**
+   Browsers match `:focus-visible` on a text field after a click too, so the 2px accent outline was on screen whenever someone typed. The product owner asked to remove it. The text cursor is the only focus cue there, which is weaker than WCAG 2.2 success criterion 2.4.7 intends for keyboard users. Every other control keeps its ring. The picture shows the field before and after. The main chrome test in `e2e/a11y.spec.ts` checks both.
+   ![The message field with the blue outline, and below it without one](images/message-field.png)
 
 2. **Several other fields also hide the native outline.**  
    Find, palette search, library search, picker search, and some option inputs set `outline: none`. Some of those wrappers change border color on `:focus-within`, which is a weaker but visible cue. Picker search uses that pattern.  
@@ -93,8 +94,6 @@ WCAG AA asks for 4.5:1 for normal text and 3:1 for large text and UI components.
 | Body text `#1c1c1c` on `#fcfcfc` | Light | 16.61:1 |
 | Sidebar preview `#646464` on `#f5f5f5` | Light | 5.43:1 |
 | Faint text `#6f6f6f` on `#fcfcfc` | Light | 4.90:1 |
-| Composer focus ring `#458dfa` on `#1f1f1f` | Dark | 5.06:1 |
-| Composer focus ring `#1a7bf0` on `#ffffff` | Light | 4.09:1 |
 | Accent focus ring `#458dfa` on `#121212` | Dark | 5.75:1 |
 | User bubble white on blue fill `#0f60cc` | Both | 5.89:1 |
 
