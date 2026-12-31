@@ -34,7 +34,10 @@ export type ModelCall = { usage: Usage; model: string; provider?: string };
 /** What the user has to sign in to before this turn can work. `account` is missing when there is none. */
 export type AccessNeeded = { trouble: AccessTrouble; provider: string; account?: { id: string; label: string } };
 
-export type ChatInput = { instruction?: string; text: string; turnId: string; selection?: Selection | undefined; persona?: Persona | undefined; skill?: string | undefined };
+/** `seesUntil` is the place in the log up to which the message can refer to the rest of the chat. A Reply names its topic and has none. */
+export type ChatInput = { instruction?: string; seesUntil?: number; text: string; turnId: string; selection?: Selection | undefined; persona?: Persona | undefined; skill?: string | undefined };
+/** `outside` marks text that neither the user nor Skydocked wrote. */
+export type ChatView = { provider: string; account?: string; seesUntil?: number; outside?: true };
 export type EventBody =
   | ({ kind: 'chat_pending'; notice?: string; clarify?: import('./chat-routing.js').Clarification } & ChatInput)
   | { kind: 'review_started'; turnId: string }
@@ -44,7 +47,7 @@ export type EventBody =
   | { kind: 'chat_cancel'; turnId: string }
   | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }
   | { kind: 'segment_started'; packRevision?: string; skillRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; summaryCall?: ModelCall; memory?: string; offline?: true }
-  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall; userStarted?: true; assisted?: true; /** A cloud computer runs it, never this daemon. */ isRemote?: true }
+  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall; userStarted?: true; /** What a request of a chat can see of the other ones, and who gets to see it. */ chat?: ChatView; assisted?: true; /** A cloud computer runs it, never this daemon. */ isRemote?: true }
   | { kind: 'turn_steered'; turnId: string; text: string }
   | { kind: 'assistant_message'; turnId: string; providerAccount?: string; content: AssistantBlock[]; stopReason: StopReason } & ModelCall
   | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; computer?: import('./boxes/types.js').Target; revision?: string; policyReason?: string; review?: import('./permissions.js').Review; sharing?: import('./memories/sharing.js').SharingDecision; access: 'safe' | 'needs_approval' | 'rejected' }
@@ -133,6 +136,9 @@ export function wordsOfUser(event: AgentEvent): string[] {
   return event.userStarted && !event.from ? [event.text] : [];
 }
 
+/** How many of the newest exchanges elsewhere in its chat a request sees. */
+export const EXCHANGES_SEEN = 8;
+
 export class EventLog {
   readonly #db: Db;
   readonly #secrets: Secrets;
@@ -220,6 +226,11 @@ export class EventLog {
     queueMicrotask(() => {
       for (const listener of this.#listeners) listener(sessionId);
     });
+  }
+
+  /** The place that the next event gets, if no other one comes first. */
+  next(): number {
+    return (this.#db.prepare<[], number | null>('SELECT max(seq) FROM events').pluck().get() ?? 0) + 1;
   }
 
   transaction<T>(work: () => T): T {
@@ -335,14 +346,18 @@ export class EventLog {
     return rows.map((row) => ({ ...row, body: words.get(row.seq) ?? row.body }));
   }
 
-  /** A bounded look back from submission time, even if this task waited for a model slot. */
-  recentChat(origin: Extract<SessionOrigin, { kind: 'task' }>, before: number): AgentEvent[] {
-    const rows = this.#db.prepare<[number, number, string, string | null], Row>(`
-      SELECT e.seq, e.session_id, e.body, e.created_at
-      FROM events e CROSS JOIN chat_tasks t ON t.session_id=e.session_id
-      WHERE e.seq>=? AND e.seq<? AND t.parent=? AND t.bot IS ? AND t.call=0
-        AND e.kind IN ('session_created','turn_started','turn_steered','limit_reached','assistant_message','tool_call','turn_ended')
-      ORDER BY e.seq`).all(before - 256, before, origin.parentSessionId, origin.botId ?? null);
+  /** The other requests of a chat that had a turn last before `until`, with some to spare for those that nobody else can see. Each comes from its start, because an old file or account still decides who can see it. */
+  recentChat(sessionId: string, origin: Extract<SessionOrigin, { kind: 'task' }>, until: number): AgentEvent[] {
+    const rows = this.#db.prepare<{ sessionId: string; parent: string; bot: string | null; until: number }, Row>(`
+      WITH newest AS (
+        SELECT e.session_id FROM chat_tasks t CROSS JOIN events e INDEXED BY chat_by_turn ON e.session_id=t.session_id
+        WHERE t.parent=@parent AND t.bot IS @bot AND t.call=0 AND t.session_id!=@sessionId AND e.kind IN ('turn_started','chat_pending') AND e.seq<@until
+        GROUP BY e.session_id ORDER BY max(e.seq) DESC LIMIT ${2 * EXCHANGES_SEEN}
+      )
+      SELECT seq, session_id, CASE kind WHEN 'tool_call' THEN json_set(body,'$.input',NULL) WHEN 'tool_result' THEN json_set(body,'$.output','') ELSE body END AS body, created_at FROM events
+      WHERE session_id IN (SELECT session_id FROM newest) AND seq<@until
+        AND kind IN ('session_created','turn_started','turn_steered','limit_reached','assistant_message','tool_call','tool_result','turn_ended')
+      ORDER BY seq`).all({ sessionId, parent: origin.parentSessionId, bot: origin.botId ?? null, until });
     return this.#load(rows);
   }
 

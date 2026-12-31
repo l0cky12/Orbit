@@ -8,7 +8,19 @@ On desktop, you can start a voice call with the same Bot while it works on a typ
 
 Desktop and phone chat sends use the existing message endpoint with `?concurrent=1`, a client-generated `turnId`, and optionally `&replyTo=t123` or `&replyTo=e123` for a visible event. The server validates the event against the chat family. A retry must reuse the same turn ID. A 202 response means the daemon committed the request or already has that ID. Older callers and voice calls keep their original session protocol.
 
-The visible session stays on the Bot roster. A standalone request creates a private session whose UUID doubles as the stable task ID. A single SQLite transaction records creation, parent, Bot, original request and first turn. Existing event sequence numbers order the merged transcript. The merged API returns the chat ID plus task metadata. The engine always folds one private history. Its existing memory, permission checks, provider selection, skills and tools still apply. The Bot can deliberately use a quoted answer or the existing transcript tool. Other tasks' histories are absent from the model request.
+The visible session stays on the Bot roster. A standalone request creates a private session whose UUID doubles as the stable task ID. A single SQLite transaction records creation, parent, Bot, original request and first turn. Existing event sequence numbers order the merged transcript. The merged API returns the chat ID plus task metadata. The engine always folds one private history. Its existing memory, permission checks, provider selection, skills and tools still apply. The Bot can deliberately use a quoted answer or the existing transcript tool. The model request also holds a short view of the other requests. See [What a request sees](#what-a-request-sees).
+
+## What a request sees
+
+The user sees one chat, so the Bot does too. A request without a Reply gets the eight newest exchanges of the other requests in that chat, in the order of the chat. The three newest keep up to 4,000 bytes for each side, the others 600. A local model has less room, so all of them keep 600. A request that still runs shows its text and a note that the work goes on. So the Bot can tell what “it” means even if the message went to the wrong session.
+
+- The view ends where the message arrived. An answer that comes later does not enter it, even if the message waits for a model slot.
+- The view holds only what the chat shows: the words of the user and the final answers. Tool calls, their results and thinking stay in their own request.
+- Only requests to the same Bot, provider and account count. A request with a file, a voice call, a card, the words of another Bot or a cloud computer stays out, and so does everything after it in the same session.
+- An answer that used a tool or a picked skill can repeat the words of a stranger. A request that sees one counts as one that read them itself, so the same approval cards appear.
+- A Reply names its topic, so it sees only that topic.
+
+`npm run eval:chat-topics -- --set=holdout --out=<folder>` scores whole answers. It seeds a chat in a daemon, sends the message, gives the resulting request to a real model and has another model check which topic the answer is about. `scripts/chat-topics/cases.json` holds invented chats with two to five topics. The fix of December 31, 2026 was chosen without a look at the held-back ones. They are no longer blind, so write new ones before you tune anything on them.
 
 ## Which topic a message continues
 
@@ -21,7 +33,7 @@ A message without a Reply starts a new request or continues an earlier one. The 
 5. If it names nothing, such as "make it shorter", it continues the newest answered topic of the last 20 minutes.
 6. "The hotel" or "that invoice" in a short message continues the topic that asked about it. A short reply answers the last question of the Bot.
 
-If the guess is wrong, a new request does less harm than a wrong topic. So that is the default. The chat asks which request to continue only before something that is hard to undo, such as "pay the invoice" with two invoices.
+If the guess is wrong, the request still sees the recent chat. A new request does less harm than a wrong topic. So that is the default. The chat asks which request to continue only before something that is hard to undo, such as "pay the invoice" with two invoices.
 
 "Ok, back to the exam" points back in words that no topic uses. Only then the daemon asks a small model of the same provider and account, currently Haiku for Claude. It sends up to 24 topics, with 160 characters of each request and answer, and accepts only a number from that list. No transaction is open during the call. An error, or no answer within 6 seconds, makes the message a new request. The daemon answers the send after this decision. If it restarts first, the app keeps the text and sends it again with the same turn ID. Other providers skip the call.
 

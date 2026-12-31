@@ -234,6 +234,7 @@ export class ChatTasks {
             );
       const request = {
         ...input,
+        ...(!reply && { seesUntil: this.log.next() }),
         ...(route.kind === 'continue' && route.instruction && { instruction: route.instruction }),
         persona: input.persona ?? persona,
         selection: input.selection ?? agent?.selection ?? undefined,
@@ -258,6 +259,8 @@ export class ChatTasks {
       request.skill,
       'user',
       request.instruction,
+      undefined,
+      request.seesUntil,
     );
   }
 

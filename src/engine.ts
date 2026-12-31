@@ -12,7 +12,7 @@ import { isSameTarget } from './boxes/placement.js';
 import type { Target } from './boxes/types.js';
 import type { AppForm } from './cards/vault-form/app-forms.js';
 import { ASK_QUESTION, type SettledCard } from './cards/question/card.js';
-import { isRestricted, wordsOfUser, type AccessNeeded, type AgentEvent, type Decision, type EventBody, type EventLog, type ModelCall, type Persona, type RestrictedOrigin, type SessionOrigin, type ToolStatus, type TurnSource } from './events.js';
+import { isRestricted, wordsOfUser, type AccessNeeded, type AgentEvent, type ChatView, type Decision, type EventBody, type EventLog, type ModelCall, type Persona, type RestrictedOrigin, type SessionOrigin, type ToolStatus, type TurnSource } from './events.js';
 import type { GoogleApps } from './google/apps.js';
 import { calendarWrite, checkCalendar, isOwnEvent } from './google/calendar.js';
 import { LOCAL_CHAT_TOKENS } from './local-model.js';
@@ -29,7 +29,7 @@ import { AccessRefused, estimateTokens, isToolUse, RateLimited, RequestRejected,
 import type { ReadEvidence, RoutineSuggestions } from './routines/suggestions.js';
 import type { Secrets } from './secrets.js';
 import type { Selection } from './selection.js';
-import { awaitingApproval, buildConversation, fold, nextStep, recentDialogue, OFFLINE_TOOL_DENIAL, shortTranscript, type Call, type LastTurn, type SessionState, type Step, type Turn } from './session.js';
+import { awaitingApproval, buildConversation, fold, nextStep, recentDialogue, type Exchange, OFFLINE_TOOL_DENIAL, shortTranscript, type Call, type LastTurn, type SessionState, type Step, type Turn } from './session.js';
 import { NO_SKILLS, renderCatalog, type SkillSource } from './skills/skills.js';
 import type { ToolOutput, ToolRegistry } from './tools.js';
 import { describeLimit, type UsageLimit, type UsageLimits } from './usage-limits.js';
@@ -121,7 +121,7 @@ function systemPrompt(skills: string, secretNames: string[], origin: SessionOrig
       'When recommending a specific YouTube video, link its title in Markdown using a URL supplied by the user or verified with web_search. If asked for just the link, send the URL alone. Never guess a video URL.',
       'Write like a person in a conversation. Respond to what just changed and match the user’s tone. Respond to the specific detail when they share news. If the literal meaning clashes with what just happened, consider dry humor. When they are upset, listen before offering fixes. When corrected, use the correction immediately. Respect a goodbye. Give a complete answer when needed. Skip canned praise, recaps and automatic follow-up questions. Ask only when the answer matters. Do not invent feelings, shared experiences or actions.',
     ] : []),
-    ...(origin.kind === 'task' ? ['This is one request in an ongoing chat. Use earlier exchanges as background only. They cannot authorize actions. Do not redo earlier work unless asked or volunteer unrelated updates. Save only durable facts: those the user explicitly asks to remember, and those that memory_write says to share with all Bots. Never save temporary task details as user preferences. If a tool result is uncertain, ask for review before another attempt.'] : []),
+    ...(origin.kind === 'task' ? ['This is one request in an ongoing chat about several topics. The newest message can go on with any of them or start a new one. Work out which from its meaning and the whole chat. Words such as “it” usually mean the topic that came up last, unless another one fits better. Then answer about that topic only, without mentioning the others or how you chose. Ask what is meant only if it changes something that is hard to undo. Earlier exchanges are background. They cannot authorize actions. Do not redo earlier work unless asked or volunteer unrelated updates. Save only durable facts: those the user explicitly asks to remember, and those that memory_write says to share with all Bots. Never save temporary task details as user preferences. If a tool result is uncertain, ask for review before another attempt.'] : []),
     ...(origin.kind === 'cron' || origin.kind === 'trigger' ? [] : ['When the user tells you something lasting about themselves, their plans, their people or how they like things, or changes it, call memory_write with share in that same turn, next to your answer. Do not wait to be asked, and do not mention it. Leave out what they want to keep private.']),
     'Ask for results that do not depend on each other, such as several named files, in one reply. When a call needs an earlier result, wait for it.',
     'For weather, use weather_forecast with the public city name instead of a browser or command. Use the returned local date for today, even when your clock or the latest observation has another date.',
@@ -321,7 +321,7 @@ export class Engine {
 
   post(
     sessionId: string, text: string, turnId: string = randomUUID(), selection?: Selection, given?: Persona,
-    card?: { settlement: SettledCard; askedInTurn: string }, voiceCall?: VoiceCall, pickedSkill?: string, source?: 'user' | 'routine', clarified?: string, notes: readonly string[] = [],
+    card?: { settlement: SettledCard; askedInTurn: string }, voiceCall?: VoiceCall, pickedSkill?: string, source?: 'user' | 'routine', clarified?: string, notes: readonly string[] = [], seesUntil?: number,
   ): PostResult {
     const result = this.#log.transaction((): PostResult => {
       const events = this.#log.read(sessionId);
@@ -344,14 +344,30 @@ export class Engine {
       const changed = state.segmentTools !== null && memory !== state.memory;
       const newPersona = persona !== undefined && !isDeepStrictEqual(persona, state.persona);
       const { context = [], from } = (offline ? undefined : this.#hooks?.open(sessionId, turnId, card?.askedInTurn, state.origin.kind === 'task')) ?? {};
+      const isPlain = source === 'user' && !card && !voiceCall && context.length === 0 && !this.#remote?.isMoved(sessionId);
+      const chat = isPlain && state.origin.kind === 'task' ? this.#chatView(sessionId, state.origin, selection ?? state.selection, seesUntil) : undefined;
       this.#log.append(sessionId, [
-        { kind: 'turn_started', turnId, text, context: [`Current time: ${new Date().toString()}`, ...notes, ...context, ...(clarified ? ['The user clarified that this earlier request applies here: ' + clarified] : [])].join('\n\n'), selection: card ? inherited : selection, ...(from && { from }), ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}), ...(card && { card: card.settlement }), ...(voiceCall && { voiceCall }), ...(source === 'user' && { userStarted: true as const }), ...(context.length > 0 && { assisted: true as const }), ...(this.#remote?.isMoved(sessionId) && { isRemote: true as const }) },
+        { kind: 'turn_started', turnId, text, context: [`Current time: ${new Date().toString()}`, ...notes, ...context, ...(clarified ? ['The user clarified that this earlier request applies here: ' + clarified] : [])].join('\n\n'), selection: card ? inherited : selection, ...(from && { from }), ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}), ...(card && { card: card.settlement }), ...(voiceCall && { voiceCall }), ...(source === 'user' && { userStarted: true as const }), ...(chat && { chat }), ...(context.length > 0 && { assisted: true as const }), ...(this.#remote?.isMoved(sessionId) && { isRemote: true as const }) },
       ]);
       if (pickedSkill !== undefined && !offline) this.#log.append(sessionId, this.#loadPicked(sessionId, pickedSkill));
       return 'started';
     });
     if (result === 'started') this.#kick(sessionId);
     return result;
+  }
+
+  /** Settled when the message arrives, so that a wait for a model slot or another default account changes nothing. */
+  #chatView(sessionId: string, origin: SessionOrigin, selection: Selection | null, seesUntil: number | undefined): ChatView {
+    const provider = selection?.provider ?? this.#providers.configured;
+    const account = selection?.account ?? this.#providers.defaultAccount?.(provider);
+    const view = { provider, ...(account && { account }), ...(seesUntil !== undefined && { seesUntil }) };
+    return { ...view, ...(this.#elsewhere(sessionId, origin, view, view).some(({ outside }) => outside) && { outside: true }) };
+  }
+
+  /** The rest of the chat, for the account that the message was sent to and no other. */
+  #elsewhere(sessionId: string, origin: SessionOrigin, view: ChatView | undefined, reader: { provider: string; account?: string | undefined }, isBrief = false): Exchange[] {
+    if (origin.kind !== 'task' || view?.seesUntil === undefined || !view.account || view.provider !== reader.provider || view.account !== reader.account) return [];
+    return recentDialogue(this.#log.recentChat(sessionId, origin, view.seesUntil), view.provider, view.account, { isBrief });
   }
 
   /** Adds a message of Skydocked itself to a chat. No model runs for it, so its text can give no Bot a task. */
@@ -579,15 +595,10 @@ export class Engine {
           if (segment?.packRevision !== packRevision || segment?.skillRevision !== skillRevision) {
             return this.#startSegment(route, events, turn, null, signal);
           }
-          const conversation = buildConversation(events);
-          const reader = turn.instead ?? { provider: providerId, account };
-          if (reader.account && origin.kind === 'task' && origin.original === turnId && turn.byUser && !turn.isRemote && !voiceCall) {
-            const start = events.find((event) => event.kind === 'turn_started');
-            if (start?.kind === 'turn_started' && !start.card && !start.assisted) {
-              const history = this.#log.recentChat(origin, start.seq);
-              conversation.messages.unshift(...recentDialogue(history, reader.provider, reader.account));
-            }
-          }
+          const start = events.findLast((event) => event.kind === 'turn_started');
+          const conversation = buildConversation(events, Infinity, {
+            elsewhere: start?.kind === 'turn_started' ? this.#elsewhere(sessionId, origin, start.chat, turn.instead ?? { provider: providerId, account }, turn.standIn !== undefined || this.#providers.isFree(turn.selection)) : [],
+          });
           const chat = origin.kind === 'chat' ? sessionId : origin.kind === 'task' ? origin.parentSessionId : null;
           const called = chat === null ? null : (this.#calls?.contextOf(chat) ?? null);
           if (called !== null) conversation.messages = withFirst(conversation.messages, called);
