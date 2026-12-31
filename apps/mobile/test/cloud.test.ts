@@ -42,7 +42,7 @@ test('the build can supply the Skydocked Cloud address through EXPO_PUBLIC_ORBIT
 });
 
 test.each([
-  [402, 'no_plan', /no plan yet.*Settings.*Skydocked Cloud/s],
+  [402, 'no_plan', /no plan yet.*Settings, then Account/s],
   [409, 'quota_reached', /no room for another box/],
   [503, 'home_starting', /starting.*few minutes.*try again/s],
 ])('a Cloud sign-in refused with %s %s says what to do, in the words of the app', async (status, error, said) => {
