@@ -1,6 +1,6 @@
 #!/bin/bash
 # Start one Wayland desktop without a screen and run the whole supervisor in it: desktop.sh labwc|gnome|kde
-# Run it as a regular user. GNOME here is Mutter, its window manager. KDE needs a DRM device, such as vkms.
+# Run it as a regular user. GNOME here is Mutter, its window manager. KDE needs a DRM device, such as vgem.
 set -u
 cd "$(dirname "$(readlink -f "$0")")" || exit
 if [ -z "${INSIDE:-}" ]; then

@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     env:
-      PACKAGES: ${{ matrix.desktop == 'labwc' && 'labwc' || matrix.desktop == 'gnome' && 'mutter xdg-desktop-portal-gnome' || 'kwin-wayland xdg-desktop-portal-kde qt6-wayland breeze' }}
+      PACKAGES: ${{ matrix.desktop == 'labwc' && 'labwc' || matrix.desktop == 'gnome' && 'mutter xdg-desktop-portal-gnome' || 'kwin-wayland kwin-common xdg-desktop-portal-kde qt6-wayland breeze' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
