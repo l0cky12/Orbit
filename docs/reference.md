@@ -108,7 +108,7 @@ Every one of these takes an API key in **Settings > Providers**. Name it in `con
 
 agentd can also use a coding agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com). Its kind starts with `acp-`, and `config.json` does not name it. You install it in **Settings > Providers**. This needs Linux and `bwrap`.
 
-The agent only writes the answer. It runs in a sandbox without your files, the workspace or the home of agentd, and it holds only its own account. agentd stops it when it starts a tool of its own or asks for a permission. The tools of the Bot run in agentd, with your permissions. The sandbox shares the network, so an agent can reach the internet, this computer and the local network.
+The agent only writes the answer. It runs in a sandbox without your files, the workspace or the home of agentd, and it holds only its own account. agentd stops it when it starts a tool of its own or asks for a permission. The tools of the Bot run in agentd, with your permissions. The sandbox shares the network, so an agent can reach the internet, this computer and the local network. A program of your own must be in a folder of its own, outside the workspace and the home of agentd, because the agent can read that folder.
 
 agentd installs a version that it knows: an npm package without install scripts, or a download with a known SHA-256. An agent of your own is an npm package with an exact version, or the full path of a program.
 

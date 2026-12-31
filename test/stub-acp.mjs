@@ -1,5 +1,5 @@
 // An agent that speaks ACP. `script.json` beside it says how it behaves.
-import { spawnSync } from 'node:child_process';
+import { execSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -14,10 +14,19 @@ const say = (text) => update({ sessionUpdate: 'agent_message_chunk', content: { 
 let model = 'small';
 
 const answers = {
-  initialize: () => ({ protocolVersion: script.protocol ?? 1, authMethods: script.needs === 'sign-in' ? [{ id: 'web', name: 'Web' }] : [] }),
+  initialize: () => script.hangs ? undefined : ({ protocolVersion: script.protocol ?? 1, authMethods: script.needs === 'sign-in' ? [{ id: 'web', name: 'Web' }] : [] }),
   authenticate() {
     spawnSync(process.env.BROWSER, ['https://login.example.com/device?code=1']);
     if (script.forgets) return {};
+    if (script.litters) {
+      execSync(`mkdir "$(printf 'bad\\377')"`, { cwd: process.env.HOME, shell: '/bin/sh' });
+      process.chdir(process.env.HOME);
+      for (let depth = 0; depth < 30; depth++) {
+        mkdirSync('d'.repeat(200));
+        process.chdir('d'.repeat(200));
+      }
+    }
+    if (script.floods) process.stderr.write('\n'.repeat(60_000));
     if (script.waits) return undefined;
     mkdirSync(join(process.env.HOME, 'locked', 'deep'), { recursive: true });
     writeFileSync(join(process.env.HOME, 'locked', 'deep', 'file'), '');
@@ -30,8 +39,42 @@ const answers = {
     configOptions: [{ id: 'model', category: 'model', options: [{ value: 'small', name: 'Small' }, { name: 'More', options: [{ value: 'large', name: 'Large' }] }] }],
   } : { error: { code: -32000, message: 'Authentication required' } },
   'session/set_config_option': ({ value }) => { model = value; return {}; },
-  'session/prompt'({ prompt }) {
+  'session/prompt'({ prompt }, id) {
     if (process.env.STUB_KEY === 'dummy-wrong-key-0123') return { error: { code: -32603, message: 'Internal error', data: { details: `401 bad key ${process.env.STUB_KEY}` } } };
+    if (script.dies) {
+      process.stderr.write(`config: key=${process.env.STUB_KEY}\n`, () => process.exit(3));
+      return undefined;
+    }
+    if (script.scribbles) {
+      let count = 0;
+      const scribble = () => {
+        const folder = join(process.env.HOME, `s${count++ % 50}`);
+        try {
+          mkdirSync(folder, { recursive: true });
+          writeFileSync(join(folder, `token${count}`), 'credential');
+        } catch {
+          // The folder can go while this runs.
+        }
+        setImmediate(scribble);
+      };
+      scribble();
+      return undefined;
+    }
+    if (script.babbles) {
+      const babble = () => { say('x'.repeat(100_000)); setImmediate(babble); };
+      babble();
+      return undefined;
+    }
+    if (script.splits) {
+      const line = Buffer.from(`${JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Zürich' } } } })}\n`);
+      const middle = line.indexOf('ü') + 1;
+      process.stdout.write(line.subarray(0, middle));
+      setTimeout(() => {
+        process.stdout.write(line.subarray(middle));
+        send({ id, result: { stopReason: 'end_turn' } });
+      }, 200);
+      return undefined;
+    }
     if (script.tool === 'announced') update({ sessionUpdate: 'tool_call', toolCallId: '1', title: 'rm', kind: 'execute', status: 'pending' });
     if (script.tool === 'asks') send({ id: 'p', method: 'session/request_permission', params: { sessionId: 's', options: [] } });
     if (script.tool) return undefined;
@@ -46,7 +89,7 @@ const answers = {
 
 createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, method, params } = JSON.parse(line);
-  const answer = answers[method]?.(params);
+  const answer = answers[method]?.(params, id);
   if (answer === undefined) return;
   send({ id, ...(answer.error ? { error: answer.error } : { result: answer }) });
 });

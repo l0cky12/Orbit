@@ -29,12 +29,12 @@ function isScript(file: string): boolean {
 }
 
 /** Null while the agent is not installed. */
-export function programOf(home: string, agent: Agent): Program | null {
+export function programOf(home: string, own: string[], agent: Agent): Program | null {
   const { npm, program, env } = agent;
   if (program) {
     if (!existsSync(program.path)) return null;
     const file = realpathSync(program.path);
-    return { folder: folderOf(file), file, isScript: isScript(file), args: program.args, env };
+    return { folder: folderOf(file, own), file, isScript: isScript(file), args: program.args, env };
   }
   const root = folderFor(home, agent);
   if (npm) {

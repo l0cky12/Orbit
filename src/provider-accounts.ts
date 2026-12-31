@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { chmod, readdir, rename, rmdir, unlink } from 'node:fs/promises';
+import { join, sep } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { ApiKeyValue, type FoundKey } from './api-keys.js';
 import type { CliTool } from './cli-provider.js';
@@ -37,14 +39,30 @@ export const AccountAction = z.discriminatedUnion('action', [
 export type AccountAction = z.infer<typeof AccountAction>;
 type AccountChange = Extract<AccountAction, { action: 'add' | 'rename' | 'replace' | 'default' }>;
 
-/** Some programs leave folders that nobody may write, and nothing in such a folder can be deleted. */
-function removeFolder(folder: string): void {
-  const open = (path: string) => {
-    chmodSync(path, 0o700);
-    for (const entry of readdirSync(path, { withFileTypes: true })) if (entry.isDirectory()) open(join(path, entry.name));
-  };
-  if (existsSync(folder)) open(folder);
-  rmSync(folder, { recursive: true, force: true });
+const REMOVED = '.removed';
+const REMOVE_TRIES = 5;
+
+/**
+ * Deletes what a program left behind, whatever it is. A folder can refuse writes, have a name that is not UTF-8, or be nested deeper than a path can be long.
+ * So each inner folder moves to the top before it is emptied.
+ */
+async function removeFolder(folder: string): Promise<void> {
+  const folders = [folder];
+  for (const each of folders) {
+    await chmod(each, 0o700);
+    for (const entry of await readdir(each, { withFileTypes: true, encoding: 'buffer' })) {
+      const path = Buffer.concat([Buffer.from(each + sep), entry.name]);
+      if (!entry.isDirectory()) {
+        await unlink(path);
+        continue;
+      }
+      const top = join(folder, randomUUID());
+      await chmod(path, 0o700);
+      await rename(path, top);
+      folders.push(top);
+    }
+  }
+  for (const each of folders.reverse()) await rmdir(each);
 }
 
 export const PRIMARY = 'primary';
@@ -66,8 +84,10 @@ export class ProviderAccounts {
     this.#keys = keys;
     const records = z.array(stored).parse(readSecretsFile(home)[ACCOUNTS_KEY] ?? []);
     this.#records = records.filter(({ isNew }) => !isNew);
-    // A sign-in ends with the daemon that started it.
-    for (const { id, isNew } of records) if (isNew) this.#deleteProfile(id);
+    const folder = providerAccountFolder(home);
+    const removed = existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith(REMOVED)).map((name) => name.slice(0, -REMOVED.length)) : [];
+    // A sign-in ends with the daemon that started it. A folder that cannot be deleted must not keep agentd from starting.
+    for (const id of [...records.flatMap(({ id, isNew }) => (isNew ? [id] : [])), ...removed]) void this.#inOrder(() => this.#deleteProfile(id)).catch(() => {});
   }
 
   /** The providers with a saved choice, which are the only ones whose default can need to move. */
@@ -217,7 +237,7 @@ export class ProviderAccounts {
       this.#find(provider, id);
       if (!this.isNew(id)) await this.#keys.delete(accountKeyName(id));
       this.#save(provider, this.#group(provider).filter((each) => each.id !== id));
-      this.#deleteProfile(id);
+      await this.#deleteProfile(id);
     });
   }
 
@@ -259,7 +279,18 @@ export class ProviderAccounts {
     return [...this.#records.filter((each) => each.provider !== provider), ...group.map((each) => ({ ...each, isDefault: each === next }))];
   }
 
-  #deleteProfile(id: string): void {
-    removeFolder(join(providerAccountFolder(this.#home), id));
+  /** The new name lets the next start finish a deletion that this one could not. */
+  async #deleteProfile(id: string): Promise<void> {
+    const folder = join(providerAccountFolder(this.#home), id);
+    const removed = folder + REMOVED;
+    if (existsSync(folder)) await rename(folder, removed);
+    for (let tries = 1; existsSync(removed); tries++) {
+      try {
+        await removeFolder(removed);
+      } catch (error) {
+        if (tries === REMOVE_TRIES) throw error;
+        await sleep(100);
+      }
+    }
   }
 }

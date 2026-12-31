@@ -21,7 +21,7 @@ import type { BoxHosts } from './boxes/hosts.js';
 import { BotKey, BoxError, BoxName, BoxSpec, NewHost, Provision, Target, type BoxProblem } from './boxes/types.js';
 import { cardsIn, InvalidAnswer, Settlement } from './cards/question/card.js';
 import { settleCard } from './cards/question/settle.js';
-import type { InstallRefusal } from './cli-install.js';
+import type { AgentInstallRefusal } from './acp/agents.js';
 import type { LoginRefusal } from './cli-login.js';
 import { CloudAction, CloudProblem, type OrbitCloud } from './cloud/cloud.js';
 import { InvalidSchedule, type CronScheduler } from './cron.js';
@@ -309,8 +309,10 @@ const LOCAL_AI_REFUSALS: Record<LocalAiRefusal, [number, string]> = {
   running: [409, 'Local AI is already being set up.'],
   elsewhere: [409, 'The Ollama in your settings is on another computer. Set it up there.'],
 };
-const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
+const INSTALL_REFUSALS: Record<AgentInstallRefusal, [number, string]> = {
   running: [409, 'an installation of this provider is already running'],
+  in_use: [409, 'This agent is running. Try again when it is done.'],
+  removing: [409, 'This agent is being removed.'],
   stopping: [503, 'agentd is stopping'],
 };
 
@@ -585,7 +587,9 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
     ],
     ['DELETE', '/v1/tools/:name/rule', (request) => ok({ removed: policy.set(ToolName.parse(param(request, 'name')), null) })],
     ['GET', '/v1/providers', async ({ url }) => {
-      const overview = await providers.overview({ configuredOnly: url.searchParams.get('configured') === '1' });
+      const found = await providers.overview({ configuredOnly: url.searchParams.get('configured') === '1' });
+      // An agent writes a part of its own entry.
+      const overview = { ...found, agents: secrets.redactDeep(found.agents) };
       if (!privateHomeCli) return ok(isPrivateHome ? { ...overview, privateHomeCli } : overview);
       const cli = overview.cli.flatMap((item) => {
         const method = remoteMethod(item.provider);

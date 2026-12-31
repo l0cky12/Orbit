@@ -22,7 +22,7 @@
     "signIn": {
       "method": "oauth-personal",
       "domains": [
-        "google.com"
+        "accounts.google.com"
       ]
     }
   },
@@ -189,8 +189,7 @@
         "--use-device-flow"
       ],
       "domains": [
-        "awsapps.com",
-        "kiro.dev"
+        "view.awsapps.com"
       ],
       "isRemote": true
     }
@@ -223,7 +222,7 @@
     "signIn": {
       "method": "device-pairing",
       "domains": [
-        "factory.ai"
+        "auth.factory.ai"
       ],
       "isRemote": true
     }
@@ -249,8 +248,8 @@
         "login"
       ],
       "domains": [
-        "kimi.ai",
-        "kimi.com"
+        "www.kimi.ai",
+        "www.kimi.com"
       ],
       "isRemote": true
     }
@@ -279,7 +278,7 @@
         "login"
       ],
       "domains": [
-        "augmentcode.com"
+        "auth.augmentcode.com"
       ]
     }
   },

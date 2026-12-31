@@ -1,4 +1,5 @@
 import type { Writable } from 'node:stream';
+import { StringDecoder } from 'node:string_decoder';
 import { z } from 'zod';
 import { untilAborted } from '../abort.js';
 import type { CommandResult } from '../process.js';
@@ -7,9 +8,10 @@ import { parseJson } from '../provider.js';
 const NO_SUCH_METHOD = -32601;
 export const SIGN_IN_NEEDED = -32000;
 const LONGEST_LINE = 16 * 1_048_576;
+const MOST_UNREAD_REPLIES = 1_000;
 
 const Incoming = z.object({
-  id: z.union([z.number(), z.string()]).nullish(),
+  id: z.union([z.number(), z.string().max(200)]).nullish(),
   method: z.string().optional(),
   params: z.unknown().optional(),
   result: z.unknown().optional(),
@@ -31,13 +33,16 @@ export class Connection {
   readonly #waiting = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
   readonly #ended = new AbortController();
   #input: Writable | undefined;
+  readonly #output = new StringDecoder();
+  readonly #errorOutput = new StringDecoder();
   #unfinished = '';
   #errors = '';
+  #unreadReplies = 0;
   #next = 1;
   onUpdate: ((update: AgentUpdate) => void) | undefined;
 
-  /** Runs `use` with the agent and stops the agent when `use` is done. */
-  static async with<T>(start: Start, signal: AbortSignal, use: (agent: Connection) => Promise<T>): Promise<T> {
+  /** Runs `use` with the agent and stops the agent when `use` is done. The last words of the agent leave out `key`, before a cut can hide a part of it. */
+  static async with<T>(start: Start, signal: AbortSignal, use: (agent: Connection) => Promise<T>, key?: string): Promise<T> {
     signal.throwIfAborted();
     const agent = new Connection();
     const running = start({
@@ -45,13 +50,16 @@ export class Connection {
       onOutput: (chunk, from) => agent.#read(chunk, from),
       signal: AbortSignal.any([signal, agent.#ended.signal]),
     }).then(
-      ({ outcome }) => agent.#fail(new Error(`it stopped${outcome.kind === 'exited' ? ` with exit code ${outcome.code}` : ''}${agent.#errors.trim() && `: ${agent.#errors.trim().slice(-300)}`}`)),
-      (error: unknown) => agent.#fail(error as Error),
+      ({ outcome }) => {
+        const said = (key ? agent.#errors.replaceAll(key, '[redacted]') : agent.#errors).trim().slice(-300);
+        agent.stop(new Error(`it stopped${outcome.kind === 'exited' ? ` with exit code ${outcome.code}` : ''}${said && `: ${said}`}`));
+      },
+      (error: unknown) => agent.stop(error as Error),
     );
     try {
       return await untilAborted(AbortSignal.any([signal, agent.#ended.signal]), use(agent));
     } finally {
-      agent.#fail(new Error('the agent was stopped'));
+      agent.stop(new Error('the agent was stopped'));
       await running;
     }
   }
@@ -66,11 +74,11 @@ export class Connection {
     return parsed.data;
   }
 
-  #send(message: object): void {
-    this.#input?.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+  #send(message: object, onSent = () => {}): void {
+    this.#input?.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`, onSent);
   }
 
-  #fail(error: Error): void {
+  stop(error: Error): void {
     for (const { reject } of this.#waiting.values()) reject(error);
     this.#waiting.clear();
     this.#ended.abort(error);
@@ -78,13 +86,16 @@ export class Connection {
 
   #read(chunk: Buffer, from: 'stdout' | 'stderr'): void {
     if (from === 'stderr') {
-      this.#errors = (this.#errors + chunk.toString()).slice(-4_000);
+      this.#errors = (this.#errors + this.#errorOutput.write(chunk)).slice(-4_000);
       return;
     }
-    const lines = (this.#unfinished + chunk.toString()).split('\n');
-    this.#unfinished = lines.pop() ?? '';
-    if (this.#unfinished.length > LONGEST_LINE) return this.#fail(new Error('it sent a line that is too long'));
-    for (const line of lines) this.#take(line);
+    const [first = '', ...more] = this.#output.write(chunk).split('\n');
+    this.#unfinished += first;
+    if (this.#unfinished.length > LONGEST_LINE) return this.stop(new Error('it sent a line that is too long'));
+    for (const next of more) {
+      this.#take(this.#unfinished);
+      this.#unfinished = next;
+    }
   }
 
   #take(line: string): void {
@@ -99,14 +110,16 @@ export class Connection {
       else waiting.resolve(result);
       return;
     }
-    if (method === 'session/request_permission') return this.#fail(new OwnToolUsed());
+    if (method === 'session/request_permission') return this.stop(new OwnToolUsed());
     if (method === 'session/update') {
       const update = Update.safeParse(params).data?.update;
-      if (update?.sessionUpdate === 'tool_call' || update?.sessionUpdate === 'tool_call_update') return this.#fail(new OwnToolUsed());
+      if (update?.sessionUpdate === 'tool_call' || update?.sessionUpdate === 'tool_call_update') return this.stop(new OwnToolUsed());
       if (update) this.onUpdate?.(update);
       return;
     }
-    if (id != null) this.#send({ id, error: { code: NO_SUCH_METHOD, message: 'Skydocked does not offer this' } });
+    if (id == null) return;
+    if (++this.#unreadReplies > MOST_UNREAD_REPLIES) return this.stop(new Error('it did not read the answers to its requests'));
+    this.#send({ id, error: { code: NO_SUCH_METHOD, message: 'Skydocked does not offer this' } }, () => { this.#unreadReplies--; });
   }
 }
 

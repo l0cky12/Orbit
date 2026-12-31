@@ -107,10 +107,10 @@ export class Providers {
   readonly #outgrown = new Set<string>();
   #default: Provider | undefined;
 
-  constructor(config: ProviderConfig, configs: ProviderConfig[], keys: ApiKeys, runner: CliRunner, accounts: ProviderAccounts, home: string, override?: Provider) {
+  constructor(config: ProviderConfig, configs: ProviderConfig[], keys: ApiKeys, runner: CliRunner, accounts: ProviderAccounts, home: string, workspace: string, override?: Provider) {
     this.logins = new CliLogins(runner);
     this.installs = new CliInstalls(runner, home);
-    this.agents = new AcpAgents(home, runner, accounts);
+    this.agents = new AcpAgents(home, runner, accounts, workspace);
     const ollama = configs.find((each) => each.kind === 'ollama');
     this.localAi = new LocalAi(home, ollama?.baseURL ?? OLLAMA_URL, (name) => runner.find(name), () => this.keysChanged());
     this.selection = selectionSchema((kind) => configs.some((each) => each.kind === kind) || this.agents.has(kind));

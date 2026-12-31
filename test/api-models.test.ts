@@ -126,8 +126,8 @@ describe.concurrent('the model lists of the API providers', () => {
     const server = await startServer(failing(status, { error: { message: 'no' } }));
     server.served.models = failing(200, { data: [{ id: 'open-model' }] });
     const { api } = await start([{ kind: 'huggingface', baseURL: server.url }]);
-    await expect(api.call('POST', '/v1/providers/huggingface/accounts', { action: 'add', value: KEY })).rejects.toThrow('rejected the API key');
-    expect(await modelsOf(api, 'huggingface')).toEqual({ models: [], modelsProblem: null });
+    await api.call('POST', '/v1/providers/huggingface/accounts', { action: 'add', value: KEY });
+    expect(await modelsOf(api, 'huggingface')).toEqual({ models: [], modelsProblem: expect.stringContaining('rejected the API key') });
   });
 
   it('keeps a key when the service only misses the model of the check', async ({ expect }) => {

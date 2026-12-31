@@ -8,6 +8,8 @@ import { AgentError, OwnToolUsed, SIGN_IN_NEEDED, type Connection } from './conn
 import { WORK_FOLDER } from './sandbox.js';
 
 const PROTOCOL_VERSION = 1;
+const LONGEST_ANSWER = 4 * 1_048_576;
+const MOST_MODELS = 1_000;
 const Initialized = z.object({
   protocolVersion: z.number(),
   agentCapabilities: z.object({ promptCapabilities: z.object({ image: z.boolean().nullish() }).nullish() }).nullish(),
@@ -44,7 +46,7 @@ export async function openSession(agent: Connection, about: z.infer<typeof Initi
   const option = configOptions?.find(({ category }) => category === 'model');
   const listed = option ? option.options.flat().map(({ value, name }) => ({ id: value, name })) : (models?.availableModels ?? []).map(({ modelId, name }) => ({ id: modelId, name }));
   return {
-    models: listed.map((model) => ({ ...model, efforts: [], defaultEffort: null })),
+    models: listed.slice(0, MOST_MODELS).map((model) => ({ ...model, efforts: [], defaultEffort: null })),
     takesImages: about.agentCapabilities?.promptCapabilities?.image === true,
     choose: (model) => option
       ? agent.request('session/set_config_option', { sessionId, configId: option.id, value: model }, z.unknown())
@@ -55,17 +57,17 @@ export async function openSession(agent: Connection, about: z.infer<typeof Initi
 
 const BAD_KEY = /\b401\b|invalid (?:api|bearer) ?(?:key|token)|api key not valid|authentication (?:failed|token is invalid)|bearer token .* invalid|sign in to use/i;
 
-export type Access = { agent: Agent; hasKey: boolean; hasAccount: boolean };
+export type Access = { agent: Agent; key: string | undefined; hasAccount: boolean };
 
 /** Says what the user can do about a failure of the agent. */
-export function explain(error: unknown, { agent: { name }, hasKey, hasAccount }: Access): Error {
+export function explain(error: unknown, { agent: { name }, key, hasAccount }: Access): Error {
   if (error instanceof OwnToolUsed) return new Error(`${name} reached for its own tool, which agentd does not allow, so it was stopped`);
   if (!(error instanceof Error) || error.name === 'AbortError') return error as Error;
   if (error instanceof AccessRefused || error instanceof RequestRejected) return error;
-  const said = scrub(error.message);
+  const said = scrub(key ? error.message.replaceAll(key, '[redacted]') : error.message);
   if ((error instanceof AgentError && error.code === SIGN_IN_NEEDED) || BAD_KEY.test(error.message)) {
     if (!hasAccount) return new AccessRefused('no_account', `${name} needs an account: add one in Settings, Providers`);
-    return new AccessRefused(hasKey ? 'api_key' : 'sign_in', hasKey ? `${name} did not accept the API key` : `${name} is signed out. Sign in again from Settings.`);
+    return new AccessRefused(key ? 'api_key' : 'sign_in', key ? `${name} did not accept the API key` : `${name} is signed out. Sign in again from Settings.`);
   }
   return TOO_LONG.test(error.message) ? new RequestRejected(`${name}: ${said}`) : new Error(`${name} failed: ${said}`);
 }
@@ -106,6 +108,7 @@ export class AcpProvider implements Provider {
         if (image && !session.takesImages) throw new RequestRejected(`${agent.name} cannot take an image. Choose a model of another provider for this conversation`);
         connection.onUpdate = (update) => {
           if (update.sessionUpdate === 'agent_message_chunk') text += Text.safeParse(update).data?.content.text ?? '';
+          if (text.length > LONGEST_ANSWER) connection.stop(new Error('its answer is too long'));
         };
         return session.ask([
           { type: 'text', text: `${instructions}\n\nThe conversation:\n${transcript}` },

@@ -13,7 +13,7 @@ const NO_DISPLAY = 'none';
 const MOST_LINKS = 65_536;
 
 /** They lead to programs and sign-ins of the user, which the sandbox keeps away. */
-const DROPPED = ['DBUS_SESSION_BUS_ADDRESS', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GROK_HOME', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_DIRS', 'XDG_DATA_DIRS', 'TMPDIR'];
+const DROPPED = ['AGENTD_OWNER', 'DBUS_SESSION_BUS_ADDRESS', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GROK_HOME', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_DIRS', 'XDG_DATA_DIRS', 'TMPDIR'];
 
 export type Program = { folder: string; file: string; isScript: boolean; args: string[]; env: Record<string, string> };
 

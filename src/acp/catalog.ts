@@ -1,15 +1,16 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, parse, resolve } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { z } from 'zod';
-import { writePrivateJson } from '../config.js';
+import { isInside, realPath, writePrivateJson } from '../config.js';
 import known from './agents.json' with { type: 'json' };
 
 const FILE = 'acp-agents.json';
 const Args = z.array(z.string().max(1_000)).max(50);
 const Env = z.record(z.string(), z.string());
-/** A version is required, so that the program does not change without the user. */
-const NpmPackage = z.string().regex(/^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*@\d+\.\d+\.\d+[\w.+-]*$/, 'must be an npm package with its version, such as my-agent@1.2.3');
+/** A version is required, so that the program does not change without the user. npm takes anything that is not quite a version for a tag, which can move, or for a file. */
+const NpmPackage = z.string().regex(/^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*@(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/, 'must be an npm package with its version, such as my-agent@1.2.3')
+  .refine((spec) => !/\.(?:tgz|tar|tar\.gz)$/i.test(spec), 'must not be a file');
 const Build = z.object({ url: z.url({ protocol: /^https$/ }), sha256: z.string().regex(/^[0-9a-f]{64}$/), cmd: z.string(), args: Args });
 
 const Agent = z.object({
@@ -64,11 +65,13 @@ const Offered = z.array(Agent).parse(known);
 
 const PRIVATE_FOLDERS = ['/', '/etc', '/home', '/root', '/tmp', '/var', '/run', '/proc', '/sys', '/dev'];
 
-/** What the sandbox must show of a program: the modules around a script, or the folder of a binary. */
-export function folderOf(file: string): string {
+/** What the sandbox must show of a program: the modules around a script, or the folder of a binary. `own` are the folders of agentd. */
+export function folderOf(program: string, own: string[]): string {
+  const file = realPath(program);
   const modules = file.lastIndexOf('/node_modules/');
   const folder = modules > 0 ? file.slice(0, modules + '/node_modules'.length) : dirname(file);
-  if (PRIVATE_FOLDERS.includes(folder) || resolve(folder) === homedir() || folder === parse(folder).root) {
+  const ownFolders = own.map(realPath);
+  if (PRIVATE_FOLDERS.includes(folder) || [realPath(homedir()), ...ownFolders].some((path) => isInside(folder, path)) || ownFolders.some((path) => isInside(path, folder))) {
     throw new Error(`The agent could read everything in ${folder}. Move its program to a folder of its own.`);
   }
   return folder;
@@ -76,10 +79,12 @@ export function folderOf(file: string): string {
 
 export class AgentCatalog {
   readonly #path: string;
+  readonly #own: string[];
   #added: Agent[];
 
-  constructor(home: string) {
+  constructor(home: string, own: string[]) {
     this.#path = join(home, FILE);
+    this.#own = own;
     this.#added = existsSync(this.#path) ? z.array(Agent).parse(JSON.parse(readFileSync(this.#path, 'utf8'))) : [];
   }
 
@@ -98,7 +103,7 @@ export class AgentCatalog {
     const taken = (id: string) => this.list().some((agent) => agent.id === id);
     let id = `my-${base}`;
     for (let i = 2; taken(id); i++) id = `my-${base}-${i}`;
-    if ('program' in from) folderOf(from.program);
+    if ('program' in from) folderOf(from.program, this.#own);
     const agent = Agent.parse({
       id, name, version: null, description: 'You added this agent', brand: `${KIND}${id}`, isCustom: true,
       ...('npm' in from ? { npm: { packages: [from.npm], args, env: {} } } : { program: { path: from.program, args } }),

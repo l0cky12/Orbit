@@ -1,3 +1,4 @@
+import { StringDecoder } from 'node:string_decoder';
 import { stripVTControlCharacters } from 'node:util';
 import { z } from 'zod';
 import type { InstallRefusal, InstallView } from '../cli-install.js';
@@ -16,6 +17,9 @@ import { openedLinks, sandboxed, type Program } from './sandbox.js';
 
 const TURN_MS = 30 * 60_000;
 const LOOK_MS = 45_000;
+/** The list of providers waits this long for an agent that has not answered before, and then for one that has. */
+const FIRST_LOOK_MS = 10_000;
+const NEXT_LOOK_MS = 2_000;
 const LOGIN_MS = 15 * 60_000;
 const LINK_EVERY_MS = 250;
 const KEPT_MS = 10 * 60_000;
@@ -24,8 +28,14 @@ const OUTPUT_LIMIT = 8_192;
 
 type Look = { signedIn: boolean | null; models: ListedModel[]; problem: string | null };
 const NOT_LOOKED: Look = { signedIn: null, models: [], problem: null };
+const SLOW: Look = { ...NOT_LOOKED, problem: 'It has not answered yet. Look again in a minute.' };
+type Kept = { until: number; known: Look | undefined; shown: Promise<Look> };
+type Run = { kind: string; id: string; controller: AbortController; done: Promise<unknown> };
+export type AgentInstallRefusal = InstallRefusal | 'in_use' | 'removing';
 type Login = { view: LoginView; controller: AbortController; done: Promise<void> };
 type Install = { view: InstallView; controller: AbortController; done: Promise<void> };
+
+type Sandbox = { args: (command?: string[]) => string[]; env: Record<string, string>; key: string | undefined; call: string; signal: AbortSignal };
 
 export type AgentView = Look & {
   provider: string; name: string; brand: string; description: string; website: string | null; isCustom: boolean;
@@ -43,11 +53,16 @@ export class AcpAgents {
   readonly #accounts: ProviderAccounts;
   readonly #logins = new Map<string, Login>();
   readonly #installs = new Map<string, Install>();
-  readonly #looks = new Map<string, { until: number; look: Promise<Look> }>();
+  readonly #looks = new Map<string, Kept>();
+  readonly #runs = new Set<Run>();
+  /** The agents and accounts that are being removed. Nothing may start with them. */
+  readonly #leaving = new Set<string>();
+  readonly #own: string[];
   #closed = false;
 
-  constructor(home: string, runner: CliRunner, accounts: ProviderAccounts) {
-    this.#catalog = new AgentCatalog(home);
+  constructor(home: string, runner: CliRunner, accounts: ProviderAccounts, workspace = home) {
+    this.#own = [home, workspace];
+    this.#catalog = new AgentCatalog(home, this.#own);
     this.#home = home;
     this.#runner = runner;
     this.#accounts = accounts;
@@ -72,11 +87,11 @@ export class AcpAgents {
     let problem: string | null = null;
     let program: Program | null = null;
     try {
-      program = programOf(this.#home, listed);
+      program = programOf(this.#home, this.#own, listed);
     } catch (error) {
       problem = errorMessage(error);
     }
-    const look = program && (hasAccount || listed.worksSignedOut || listed.isCustom) ? await this.#look(listed) : NOT_LOOKED;
+    const look = program && !this.#isInstalling(provider) && (hasAccount || listed.worksSignedOut || listed.isCustom) ? await this.#look(listed) : NOT_LOOKED;
     const agent = this.#catalog.find(provider) ?? listed;
     return {
       ...look, problem: problem ?? look.problem, provider, name: agent.name, brand: agent.brand, description: agent.description, website: agent.website, isCustom: agent.isCustom,
@@ -87,16 +102,23 @@ export class AcpAgents {
     };
   }
 
-  /** An agent takes seconds to start, so its answer is kept. */
+  /** An agent takes seconds to start, so its answer is kept. A slow one goes on in the background, and must not hold up the others. */
   #look(agent: Agent): Promise<Look> {
     const kind = kindOf(agent);
     const key = `${kind} ${this.#accounts.defaultOf(kind)}`;
     const kept = this.#looks.get(key);
-    if (kept && Date.now() < kept.until) return kept.look;
-    const entry = { until: Number.POSITIVE_INFINITY, look: this.#ask(agent) };
+    if (kept && Date.now() < kept.until) return kept.shown;
+    const known = kept?.known;
+    const answer = this.#ask(agent);
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<Look>((resolve) => { timer = setTimeout(resolve, known ? NEXT_LOOK_MS : FIRST_LOOK_MS, known ?? SLOW); });
+    const entry: Kept = { until: Number.POSITIVE_INFINITY, known, shown: Promise.race([answer, late]) };
     this.#looks.set(key, entry);
-    void entry.look.then(({ problem }) => { entry.until = Date.now() + (problem === null ? KEPT_MS : FAILURE_KEPT_MS); });
-    return entry.look;
+    void answer.then((look) => {
+      clearTimeout(timer);
+      Object.assign(entry, { known: look, shown: answer, until: Date.now() + (look.problem === null ? KEPT_MS : FAILURE_KEPT_MS) });
+    });
+    return entry.shown;
   }
 
   async #ask(agent: Agent, account?: string): Promise<Look> {
@@ -115,7 +137,7 @@ export class AcpAgents {
       }
       return { signedIn: true, models: models.filter(({ id }) => ModelName.safeParse(id).success), problem: null };
     } catch (error) {
-      const refused = explain(error, this.#access(agent, account));
+      const refused = this.#explain(error, agent, account);
       if (refused instanceof AccessRefused) return { signedIn: false, models: [], problem: refused.trouble === 'api_key' ? refused.message : null };
       return { signedIn: null, models: [], problem: refused.message };
     }
@@ -123,23 +145,63 @@ export class AcpAgents {
 
   #access(agent: Agent, account?: string): Access {
     const kind = kindOf(agent);
-    return { agent, hasKey: this.#accounts.savedKey(kind, account) !== undefined, hasAccount: (account ?? this.#accounts.defaultOf(kind)) !== PRIMARY };
+    return { agent, key: this.#accounts.savedKey(kind, account)?.value, hasAccount: (account ?? this.#accounts.defaultOf(kind)) !== PRIMARY };
+  }
+
+  /** The keys can be locked, or the account gone, by the time that something fails. */
+  #explain(error: unknown, agent: Agent, account?: string): Error {
+    let access: Access = { agent, key: undefined, hasAccount: true };
+    try {
+      access = this.#access(agent, account);
+    } catch {
+      // `error` says why.
+    }
+    return explain(error, access);
   }
 
   #with<T>(agent: Agent, account: string | undefined, timeoutMs: number, signal: AbortSignal, use: (connection: Connection) => Promise<T>): Promise<T> {
-    return this.#inSandbox(agent, account, (args, env) =>
-      Connection.with((options) => this.#runner.run('bwrap', args(), { env, timeoutMs, ...options }), signal, use));
+    return this.#inSandbox(agent, account, signal, ({ args, env, key, signal: either }) =>
+      Connection.with((options) => this.#runner.run('bwrap', args(), { env, timeoutMs, ...options }), either, use, key));
   }
 
-  #inSandbox<T>(agent: Agent, account: string | undefined, use: (args: (command?: string[]) => string[], env: Record<string, string>, call: string) => Promise<T>): Promise<T> {
+  async #inSandbox<T>(agent: Agent, account: string | undefined, signal: AbortSignal, use: (sandbox: Sandbox) => Promise<T>): Promise<T> {
     const kind = kindOf(agent);
-    const program = programOf(this.#home, agent);
+    const id = account ?? this.#accounts.defaultOf(kind) ?? PRIMARY;
+    if (this.#leaving.has(kind) || this.#leaving.has(id)) throw new Error('it is being removed');
+    if (this.#isInstalling(kind)) throw new Error('it is being installed');
+    const program = programOf(this.#home, this.#own, agent);
     if (!program) throw new Error(`${agent.name} is not installed: install it in Settings, Providers`);
     const profile = this.#accounts.profile(kind, account);
-    const key = this.#accounts.savedKey(kind, account);
-    const env: Record<string, string> = agent.key && key ? { [agent.key.variable]: key.value } : {};
-    return this.#runner.withFolder((call) => use((command) => sandboxed(command ? { ...program, args: command } : program, call, profile), env, call));
+    const key = this.#accounts.savedKey(kind, account)?.value;
+    const env: Record<string, string> = agent.key && key ? { [agent.key.variable]: key } : {};
+    const controller = new AbortController();
+    const done = this.#runner.withFolder((call) => use({
+      args: (command) => sandboxed(command ? { ...program, args: command } : program, call, profile), env, key, call, signal: AbortSignal.any([signal, controller.signal]),
+    }));
+    const run: Run = { kind, id, controller, done };
+    this.#runs.add(run);
+    try {
+      return await done;
+    } finally {
+      this.#runs.delete(run);
+    }
   }
+
+  /** Stops what runs with an agent or an account, and keeps it stopped until `remove` is done. A program that still runs could write into the folder that `remove` deletes. */
+  async #takeAway<T>(name: string, remove: () => Promise<T>): Promise<T> {
+    if (this.#leaving.has(name)) throw new Error('This is already being removed.');
+    this.#leaving.add(name);
+    try {
+      const runs = [...this.#runs].filter(({ kind, id }) => kind === name || id === name);
+      for (const { controller } of runs) controller.abort(new Error('its account was removed'));
+      await Promise.allSettled(runs.map(({ done }) => done));
+      return await remove();
+    } finally {
+      this.#leaving.delete(name);
+    }
+  }
+
+  #isInstalling = (kind: string) => this.#installs.get(kind)?.view.state === 'pending';
 
   provider(kind: string, account: string | undefined, model: string | undefined): Provider {
     const agent = this.#find(kind);
@@ -155,10 +217,12 @@ export class AcpAgents {
   async removeCustom(kind: string): Promise<void> {
     const agent = this.#find(kind);
     if (!agent.isCustom) throw new Error('Only an agent that you added can be removed.');
-    await this.cancelInstall(kind);
-    for (const { id } of this.#accounts.list(kind, null)) await this.change(kind, { action: 'remove', id });
-    this.#catalog.remove(agent);
-    removeAgent(this.#home, agent);
+    await this.#takeAway(kind, async () => {
+      await this.cancelInstall(kind);
+      for (const { id } of this.#accounts.list(kind, null)) await this.change(kind, { action: 'remove', id });
+      this.#catalog.remove(agent);
+      removeAgent(this.#home, agent);
+    });
   }
 
   loginOf(account: string): LoginView | null {
@@ -171,7 +235,7 @@ export class AcpAgents {
     if (input.action === 'add' || input.action === 'rename' || input.action === 'replace' || input.action === 'default') {
       if ('value' in input && input.value && !agent.key) throw new Error(`${agent.name} takes no API key. Sign in instead.`);
       if (input.action === 'add') {
-        if (!programOf(this.#home, agent)) throw new Error(`Install ${agent.name} first.`);
+        if (!programOf(this.#home, this.#own, agent)) throw new Error(`Install ${agent.name} first.`);
         if (!input.value && (!input.method || !methodsOf(agent).includes(input.method))) throw new Error('Choose a supported sign-in method or enter an API key.');
         if (input.value && input.method) throw new Error('Choose either a sign-in or an API key.');
       }
@@ -187,7 +251,7 @@ export class AcpAgents {
     const login = this.#logins.get(id);
     if (input.action === 'remove') {
       if (login?.view.state === 'pending') throw new Error('Cancel the sign-in before removing this account.');
-      await this.#accounts.remove(kind, id);
+      await this.#takeAway(id, () => this.#accounts.remove(kind, id));
       this.#logins.delete(id);
       this.#accounts.settle(kind, false);
       this.forget(kind);
@@ -204,7 +268,7 @@ export class AcpAgents {
       login.controller.abort();
       await login.done;
       if (this.#accounts.isNew(id)) {
-        await this.#accounts.remove(kind, id);
+        await this.#takeAway(id, () => this.#accounts.remove(kind, id));
         this.#logins.delete(id);
       }
     }
@@ -228,17 +292,21 @@ export class AcpAgents {
     const kind = kindOf(agent);
     let ended: Pick<LoginView, 'state' | 'error'>;
     try {
-      await this.#inSandbox(agent, id, async (args, env, call) => {
+      await this.#inSandbox(agent, id, signal, async (sandbox) => {
+        const decoder = new StringDecoder();
         let output = '';
+        let shown = '';
         const show = () => {
-          const text = `${openedLinks(call)}${stripVTControlCharacters(output)}\n`;
+          const text = `${openedLinks(sandbox.call)}${stripVTControlCharacters(output)}\n`;
+          if (text === shown) return;
+          shown = text;
           login.view.url = signInUrl(text, agent.signIn?.domains);
           login.view.code = deviceCode(text);
         };
         const timer = setInterval(show, LINK_EVERY_MS);
-        const onOutput = (chunk: Buffer) => { if (output.length < 8 * OUTPUT_LIMIT) output += chunk.toString(); };
+        const onOutput = (chunk: Buffer) => { if (output.length < 8 * OUTPUT_LIMIT) output += decoder.write(chunk); };
         try {
-          await this.#authenticate(agent, args, env, signal, onOutput);
+          await this.#authenticate(agent, sandbox, onOutput);
         } finally {
           clearInterval(timer);
         }
@@ -249,7 +317,7 @@ export class AcpAgents {
     } catch (error) {
       ended = login.controller.signal.aborted ? { state: 'cancelled', error: null }
         : signal.aborted ? { state: 'timed_out', error: 'nobody finished the sign-in in time' }
-          : { state: 'failed', error: explain(error, this.#access(agent, id)).message };
+          : { state: 'failed', error: this.#explain(error, agent, id).message };
     }
     if (ended.state === 'completed') {
       this.#accounts.confirm(kind, id);
@@ -259,7 +327,7 @@ export class AcpAgents {
     login.view = { ...login.view, ...ended, url: null, code: null };
   }
 
-  async #authenticate(agent: Agent, args: (command?: string[]) => string[], env: Record<string, string>, signal: AbortSignal, onOutput: (chunk: Buffer) => void): Promise<void> {
+  async #authenticate(agent: Agent, { args, env, key, signal }: Sandbox, onOutput: (chunk: Buffer) => void): Promise<void> {
     const { method, command } = agent.signIn ?? {};
     if (command) {
       // Its input stays open, because an agent can take the end of it for a cancel.
@@ -274,15 +342,17 @@ export class AcpAgents {
     } }), signal, async (connection) => {
       await initialize(connection);
       await connection.request('authenticate', { methodId: method }, z.unknown());
-    });
+    }, key);
   }
 
   installOf = (kind: string): InstallView | null => this.#installs.get(kind)?.view ?? null;
 
-  install(kind: string): InstallView | InstallRefusal {
+  install(kind: string): InstallView | AgentInstallRefusal {
     const agent = this.#find(kind);
     if (this.#closed) return 'stopping';
-    if (this.#installs.get(kind)?.view.state === 'pending') return 'running';
+    if (this.#leaving.has(kind)) return 'removing';
+    if (this.#isInstalling(kind)) return 'running';
+    if ([...this.#runs].some((run) => run.kind === kind)) return 'in_use';
     const install: Install = { view: { state: 'pending', output: '', error: null, startedAt: new Date().toISOString() }, controller: new AbortController(), done: Promise.resolve() };
     this.#installs.set(kind, install);
     const { signal } = install.controller;

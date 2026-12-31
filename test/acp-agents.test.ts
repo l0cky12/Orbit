@@ -1,20 +1,22 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import agents from '../src/acp/agents.json' with { type: 'json' };
 import type { AgentView } from '../src/acp/agents.js';
 import type { ApiClient } from '../src/client.js';
-import type { LoginView } from '../src/cli-login.js';
-import { makeHome, root, Session, spawnDaemon, until, type Home } from './helpers.js';
+import { NewAgent } from '../src/acp/catalog.js';
+import { deviceCode, signInUrl, type LoginView } from '../src/cli-login.js';
+import { makeHome, onFileFinished, root, Session, spawnDaemon, until } from './helpers.js';
 import { installStubs } from './stubs.js';
 
-type Script = { needs?: 'key' | 'sign-in'; tool?: 'announced' | 'asks'; says?: string; tells?: string[]; forgets?: true; waits?: true; protocol?: number };
+type Script = { needs?: 'key' | 'sign-in'; tool?: 'announced' | 'asks'; says?: string; tells?: string[]; forgets?: true; waits?: true; protocol?: number; hangs?: true; litters?: true; floods?: true; dies?: true; scribbles?: true; babbles?: true; splits?: true };
 type Overview = { agents: AgentView[]; accounts: { provider: string; id: string; label: string; isDefault: boolean; isNew: boolean }[]; connected: string[] };
 const KEY = 'dummy-agent-key-0123456789';
 
-function program(home: Home, script: Script): string {
-  const folder = join(home.path, 'stub-agent');
+function program(script: Script, folder = mkdtempSync(join(tmpdir(), 'agentd-agent-'))): string {
+  onFileFinished(() => rm(folder, { recursive: true, force: true }));
   mkdirSync(folder, { recursive: true });
   const file = join(folder, 'agent.mjs');
   copyFileSync(join(root, 'test/stub-acp.mjs'), file);
@@ -25,12 +27,15 @@ function program(home: Home, script: Script): string {
 async function start(script: Script, more: object = {}) {
   const home = makeHome();
   const daemon = await spawnDaemon(home, { env: { PATH: `${installStubs(home).path}:/usr/bin:/bin` } });
-  const { api } = daemon;
-  const { provider } = await api.call<{ provider: string }>('POST', '/v1/providers/agents', { name: 'My Agent', command: program(home, script), ...more });
+  return { ...daemon, home, ...await meet(daemon.api, program(script), more) };
+}
+
+async function meet(api: ApiClient, command: string, more: object = {}) {
+  const { provider } = await api.call<{ provider: string }>('POST', '/v1/providers/agents', { name: 'My Agent', command, ...more });
   const overview = () => api.call<Overview>('GET', '/v1/providers');
   const agent = async () => (await overview()).agents.find((each) => each.provider === provider)!;
   const change = (action: object) => api.call<{ id: string; login: LoginView | null }>('POST', `/v1/providers/${provider}/accounts`, action);
-  return { ...daemon, home, provider, overview, agent, change };
+  return { provider, overview, agent, change };
 }
 
 async function turn(api: ApiClient, provider: string, model = 'small') {
@@ -139,4 +144,129 @@ describe.runIf(process.platform === 'linux').concurrent('an agent of the user', 
     await expect(api.call('POST', '/v1/providers/agents', { name: 'X', command: join(homedir(), 'agent') })).rejects.toThrow(/folder of its own/);
     await expect(api.call('POST', '/v1/providers/agents', { name: 'X', command: 'a@1.0.0', keyVariable: 'LD_PRELOAD' })).rejects.toThrow();
   });
+
+  it('may not live where it would see agentd, the workspace or the home folder', async ({ expect }) => {
+    const { api, home } = await start({});
+    const outside = mkdtempSync(join(tmpdir(), 'agentd-links-'));
+    onFileFinished(() => rm(outside, { recursive: true, force: true }));
+    const link = join(outside, 'agent.mjs');
+    symlinkSync(program({}, home.path), link);
+    for (const command of [join(home.path, 'agent.mjs'), link, program({}, home.workspace), program({}, join(home.workspace, 'inner'))]) {
+      await expect(api.call('POST', '/v1/providers/agents', { name: 'X', command }), command).rejects.toThrow(/folder of its own/);
+    }
+  });
+
+  it('cannot keep agentd from starting with what it leaves in a sign-in', async ({ expect }) => {
+    const { agent, change, home, kill } = await start({ needs: 'sign-in', litters: true, waits: true });
+    await agent();
+    const { id } = await change({ action: 'add', method: 'browser' });
+    const accounts = join(home.path, 'provider-accounts');
+    await until('the deep folder', () => existsSync(join(accounts, id, ...Array<string>(15).fill('d'.repeat(200)))));
+    await kill();
+    await spawnDaemon(home);
+    await until('the folder to go', () => readdirSync(accounts).length === 0);
+    expect(existsSync(join(accounts, id))).toBe(false);
+  });
+
+  it('cannot hold up agentd with what it prints during a sign-in', async ({ expect }) => {
+    const { api, agent, change } = await start({ needs: 'sign-in', floods: true, waits: true });
+    await agent();
+    const { id } = await change({ action: 'add', method: 'browser' });
+    await until('the link', async () => (await change({ action: 'status', id })).login?.url);
+    const before = Date.now();
+    for (let i = 0; i < 5; i++) await api.call('GET', '/v1/tools');
+    expect(Date.now() - before).toBeLessThan(5_000);
+    await change({ action: 'cancel', id });
+  });
+
+  it('does not show its key when it dies with the key in its last words', async ({ expect }) => {
+    const { api, provider, change } = await start({ needs: 'key', dies: true }, { keyVariable: 'STUB_KEY' });
+    await change({ action: 'add', value: 'gsk_dummyShort01' });
+    const { end, all } = await turn(api, provider);
+    expect(end).toMatchObject({ status: 'failed' });
+    expect(all).toContain('exit code 3');
+    expect(all).not.toContain('gsk_dummyShort01');
+  });
+
+  it('stops when its account goes, and leaves nothing behind', async ({ expect }) => {
+    const { api, provider, change, home } = await start({ needs: 'key', scribbles: true }, { keyVariable: 'STUB_KEY' });
+    const { id } = await change({ action: 'add', value: KEY });
+    const running = turn(api, provider);
+    await until('the agent to write', () => existsSync(join(home.path, 'provider-accounts', id, 's9')));
+    await change({ action: 'remove', id });
+    expect(readdirSync(join(home.path, 'provider-accounts'))).toEqual([]);
+    expect((await running).end).toMatchObject({ status: 'failed' });
+  });
+
+  it('fails a sign-in while the saved keys cannot be read, and agentd goes on', async ({ expect }) => {
+    const home = makeHome();
+    const command = program({ needs: 'sign-in' });
+    writeFileSync(join(home.path, 'acp-agents.json'), JSON.stringify([{ id: 'my-x', name: 'X', version: null, description: '', brand: 'b', isCustom: true, program: { path: command, args: [] }, signIn: { method: 'web' } }]), { mode: 0o600 });
+    writeFileSync(join(home.path, 'provider-keys.enc'), 'damaged', { mode: 0o600 });
+    const { api } = await spawnDaemon(home);
+    const account = (action: object) => api.call<{ id: string; login: LoginView }>('POST', '/v1/providers/acp-my-x/accounts', action);
+    const { id } = await account({ action: 'add', method: 'browser' });
+    await until('the sign-in to end', async () => (await account({ action: 'status', id })).login.state !== 'pending');
+    expect((await account({ action: 'status', id })).login).toMatchObject({ state: 'failed' });
+  });
+
+  it('does not hold up the list of providers when it hangs', async ({ expect }) => {
+    const { agent } = await start({ hangs: true });
+    const before = Date.now();
+    expect((await agent()).problem).toMatch(/not answered yet/);
+    expect((await agent()).problem).toMatch(/not answered yet/);
+    expect(Date.now() - before).toBeLessThan(18_000);
+  });
+
+  it('is stopped when its answer never ends', async ({ expect }) => {
+    const { api, provider } = await start({ babbles: true });
+    expect((await turn(api, provider)).all).toContain('its answer is too long');
+  });
+
+  it('keeps a character that arrives in two parts', async ({ expect }) => {
+    const { api, provider } = await start({ splits: true });
+    expect((await turn(api, provider)).all).toContain('Zürich');
+  });
+
+  it('keeps its program while it runs, and is not installed again while it is removed', async ({ expect }) => {
+    const home = makeHome();
+    installStubs(home);
+    const path = join(home.path, 'stubs');
+    const command = program({ needs: 'key', scribbles: true });
+    writeFileSync(join(path, 'npm'), `#!/bin/sh\nmkdir -p "$3/node_modules/pkg"\ncp '${command}' '${join(command, '../script.json')}' "$3/node_modules/pkg/"\necho '{"bin":"agent.mjs"}' > "$3/node_modules/pkg/package.json"\n`);
+    chmodSync(join(path, 'npm'), 0o755);
+    const { api } = await spawnDaemon(home, { env: { PATH: `${path}:/usr/bin:/bin` } });
+    const { provider, change } = await meet(api, 'pkg@1.0.0', { keyVariable: 'STUB_KEY' });
+    const install = () => api.call<{ state: string }>('POST', `/v1/providers/${provider}/install`);
+    await install();
+    await until('the install', async () => (await api.call<{ state: string }>('GET', `/v1/providers/${provider}/install`)).state === 'completed');
+    const { id } = await change({ action: 'add', value: KEY });
+    const running = turn(api, provider);
+    await until('the agent to write', () => existsSync(join(home.path, 'provider-accounts', id, 's9')));
+    await expect(install()).rejects.toThrow(/is running/);
+    const gone = api.call('DELETE', `/v1/providers/agents/${provider}`);
+    await install().catch(() => {});
+    await gone;
+    await running;
+    expect(existsSync(join(home.path, 'agents', provider.slice('acp-'.length)))).toBe(false);
+  });
+});
+
+it('takes only an exact version, and no file', ({ expect }) => {
+  const isTaken = (command: string) => NewAgent.safeParse({ name: 'X', command }).success;
+  expect(['a@1.2.3', '@scope/a@0.10.0-beta.1', 'a@1.2.3+build.5'].filter((command) => !isTaken(command))).toEqual([]);
+  expect(['a@1.2.3_x', 'a@1.2.3.x', 'a@01.2.3', 'a@1.2.3.tgz', 'a@1.2.3-x.tgz', 'a@1.2.3-x.tar.gz', 'a@^1.2.3'].filter(isTaken)).toEqual([]);
+});
+
+it('reads the page and the code of a sign-in, and refuses a link with a user name', ({ expect }) => {
+  expect(signInUrl('Open https://login.example.com/device?code=1\nCode: ABCD-1234\n')).toBe('https://login.example.com/device?code=1');
+  expect(signInUrl('Open https://login.exam')).toBeNull();
+  expect(signInUrl('https://accounts.google.com@evil.example/\n')).toBeNull();
+  expect(signInUrl('https://sites.google.com/x https://accounts.google.com/o\n', ['accounts.google.com'])).toBe('https://accounts.google.com/o');
+  expect(deviceCode('Enter this code:  ABCD-1234 \n')).toBe('ABCD-1234');
+  expect(deviceCode('Enter this code:\n   ABCD-1234\r\n')).toBe('ABCD-1234');
+  const before = Date.now();
+  expect(deviceCode('\n'.repeat(60_000))).toBeNull();
+  expect(signInUrl('https://'.repeat(60_000))).toBeNull();
+  expect(Date.now() - before).toBeLessThan(1_000);
 });

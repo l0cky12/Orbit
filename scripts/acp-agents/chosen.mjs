@@ -6,7 +6,7 @@
  * `isRemote` means that the page works on another device, so it can also sign in a server.
  */
 export const CHOSEN = {
-  gemini: { brand: 'gemini', key: { variable: 'GEMINI_API_KEY', name: 'Gemini API key' }, signIn: { method: 'oauth-personal', domains: ['google.com'] } },
+  gemini: { brand: 'gemini', key: { variable: 'GEMINI_API_KEY', name: 'Gemini API key' }, signIn: { method: 'oauth-personal', domains: ['accounts.google.com'] } },
   'github-copilot-cli': { brand: 'github-copilot', signIn: { command: ['login'], domains: ['github.com'] } },
   'pi-acp': {
     name: 'Pi', description: 'A small coding agent. It answers through OpenRouter.', brand: 'pi', extraPackages: ['@earendil-works/pi-coding-agent@1.12.0'], key: { variable: 'OPENROUTER_API_KEY', name: 'OpenRouter API key' },
@@ -19,10 +19,10 @@ export const CHOSEN = {
   'mistral-vibe': { brand: 'mistral', key: { variable: 'MISTRAL_API_KEY', name: 'Mistral API key' } },
   kiro: {
     name: 'Kiro', brand: 'kiro', key: { variable: 'KIRO_API_KEY', name: 'Kiro API key' },
-    signIn: { command: ['login', '--use-device-flow'], domains: ['awsapps.com', 'kiro.dev'], isRemote: true },
+    signIn: { command: ['login', '--use-device-flow'], domains: ['view.awsapps.com'], isRemote: true },
   },
-  'factory-droid': { brand: 'factory', key: { variable: 'FACTORY_API_KEY', name: 'Factory API key' }, signIn: { method: 'device-pairing', domains: ['factory.ai'], isRemote: true } },
-  'kimi-code': { brand: 'moonshot', signIn: { command: ['login'], domains: ['kimi.ai', 'kimi.com'], isRemote: true } },
-  auggie: { name: 'Auggie', brand: 'augment', signIn: { command: ['auth', 'login'], domains: ['augmentcode.com'] } },
+  'factory-droid': { brand: 'factory', key: { variable: 'FACTORY_API_KEY', name: 'Factory API key' }, signIn: { method: 'device-pairing', domains: ['auth.factory.ai'], isRemote: true } },
+  'kimi-code': { brand: 'moonshot', signIn: { command: ['login'], domains: ['www.kimi.ai', 'www.kimi.com'], isRemote: true } },
+  auggie: { name: 'Auggie', brand: 'augment', signIn: { command: ['auth', 'login'], domains: ['auth.augmentcode.com'] } },
   'glm-acp-agent': { description: 'The GLM Coding Plan models of Z.ai', brand: 'zai', key: { variable: 'Z_AI_API_KEY', name: 'Z.ai API key' } },
 };
