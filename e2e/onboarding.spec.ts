@@ -309,17 +309,108 @@ test.describe("First run", () => {
     await expect(wizardOf(page)).toBeVisible();
   });
 
-  test("Install leads to the sign-in and then to ready, without another choice", async ({ page }) => {
+  test("Set up leads to the sign-in and then to ready, without another choice", async ({ page }) => {
     await firstLaunch(page);
-    await wizardOf(page).getByRole("button", { name: "Install: Claude Code" }).click();
+    await wizardOf(page).getByRole("button", { name: "Set up: Claude Code" }).click();
     await expect(rowOf(page, "claude-cli")).toContainText("Installing");
     await expect(rowOf(page, "claude-cli").getByRole("link", { name: "Open sign-in page" })).toBeVisible();
     await expect(statusOf(page)).toContainText("Ready to chat");
   });
 
+  const lastSelection = async (page: Page) => (await sent(page)).at(-1)?.selection as { provider: string; model: string; effort?: string } | undefined;
+  async function firstAnswer(page: Page) {
+    await doneOf(page).click();
+    await send(page, "Hello");
+    await expect(page.locator(".msg.from-bot", { hasText: "Here is a first plan." })).toBeVisible();
+    return lastSelection(page);
+  }
+
+  test("person 1 chooses Ollama, and gets the best model that fits the computer", async ({ page }) => {
+    await firstLaunch(page);
+    await wizardOf(page).getByRole("button", { name: "Set up: Ollama" }).click();
+    await expect(rowOf(page, "ollama")).toContainText("gemma4:12b fits GeForce RTX 4070.");
+    await expect(rowOf(page, "ollama")).toContainText("Skydocked downloads 9.8 GB.");
+    await wizardOf(page).getByRole("button", { name: "Download and set up" }).click();
+    await expect(rowOf(page, "ollama")).toContainText("Downloading gemma4:12b. 4.0 GB of 8.0 GB");
+    await expect(statusOf(page)).toContainText("Ready to chat", { timeout: 15_000 });
+    await expect(rowOf(page, "ollama")).toContainText("In use");
+    expect(await firstAnswer(page)).toEqual({ provider: "ollama", model: "skydocked/gemma4:12b-32k" });
+  });
+
+  test("person 2 chooses Claude, and gets the model that fits the plan", async ({ page }) => {
+    await firstLaunch(page, { plans: { claude: "max" } });
+    await wizardOf(page).getByRole("button", { name: "Set up: Claude Code" }).click();
+    await expect(statusOf(page)).toContainText("Ready to chat", { timeout: 15_000 });
+    await expect(statusOf(page)).toContainText("your Max plan");
+    await expect(statusOf(page)).toContainText("You can change it here at any time.");
+    expect(await firstAnswer(page)).toEqual({ provider: "claude-cli", model: "claude-haiku-5-5", effort: "high" });
+  });
+
+  test("person 3 chooses ChatGPT, says which plan it is, and changes the model later", async ({ page }) => {
+    await firstLaunch(page);
+    await wizardOf(page).getByRole("button", { name: "Set up: Codex" }).click();
+    await expect(statusOf(page)).toContainText("Codex doesn't say which plan you have.", { timeout: 15_000 });
+    await statusOf(page).getByRole("button", { name: "Pro", exact: true }).click();
+    await expect(statusOf(page)).toContainText("Your Pro plan has room for this stronger model.");
+    expect(await firstAnswer(page)).toEqual({ provider: "codex-cli", model: "gpt-6.2-sol", effort: "medium" });
+    // The normal model picker. The choice stays after a restart, another plan and a new sign-in.
+    await page.locator("#composer").getByRole("button", { name: /Sol/ }).click();
+    await page.getByRole("button", { name: /^GPT-6-Luna/ }).first().click();
+    await page.keyboard.press("Escape");
+    await change(page, { plans: { codex: "plus" }, claude: "signed-in" });
+    await page.reload();
+    await send(page, "Hello again");
+    await expect.poll(async () => (await lastSelection(page))?.model).toBe("gpt-6-luna");
+  });
+
+  test("a plan that the user is not sure about is asked once", async ({ page }) => {
+    await firstLaunch(page, { codex: "signed-in" });
+    await statusOf(page).getByRole("button", { name: "I'm not sure" }).click();
+    await expect(statusOf(page)).toContainText("Skydocked picked a model that makes your usage last.");
+    await page.reload();
+    await expect(statusOf(page)).toContainText("Skydocked picked a model that makes your usage last.");
+    expect(await firstAnswer(page)).toMatchObject({ provider: "codex-cli", model: "gpt-6.1-terra", effort: "medium" });
+  });
+
+  test("a second provider does not take over until the user chooses Use", async ({ page }) => {
+    await firstLaunch(page, { codex: "signed-in", plans: { codex: "plus", claude: "pro" } });
+    await expect(rowOf(page, "codex-cli")).toContainText("In use");
+    await wizardOf(page).getByRole("button", { name: "Use Codex" }).waitFor({ state: "detached" });
+    await wizardOf(page).getByRole("button", { name: "Set up: Claude Code" }).click();
+    await expect(wizardOf(page).getByRole("button", { name: "Use Claude Code" })).toBeVisible({ timeout: 15_000 });
+    await expect(rowOf(page, "codex-cli")).toContainText("In use");
+    await wizardOf(page).getByRole("button", { name: "Use Claude Code" }).click();
+    await expect(rowOf(page, "claude-cli")).toContainText("In use");
+    expect(await firstAnswer(page)).toMatchObject({ provider: "claude-cli", model: "claude-haiku-5-5" });
+  });
+
+  test("a computer that is too slow for a local model says so before and after a try, and offers the cloud", async ({ page }) => {
+    await firstLaunch(page, { localAi: "slow" });
+    await wizardOf(page).getByRole("button", { name: "Set up: Ollama" }).click();
+    await expect(rowOf(page, "ollama")).toContainText("This computer has no graphics card that a model can use.");
+    await expect(rowOf(page, "ollama").getByRole("button", { name: "Use Ollama's cloud" })).toBeVisible();
+    await wizardOf(page).getByRole("button", { name: "Try it anyway" }).click();
+    await expect(rowOf(page, "ollama")).toContainText("The first answer of a chat would take about 12 minutes.", { timeout: 15_000 });
+    await expect(doneOf(page)).toHaveText("Set up later");
+  });
+
+  test("a full disk downloads nothing, and a setup can be cancelled", async ({ page }) => {
+    await firstLaunch(page, { localAi: "full" });
+    await wizardOf(page).getByRole("button", { name: "Set up: Ollama" }).click();
+    await expect(rowOf(page, "ollama")).toContainText("there is not enough free disk space");
+    await expect(wizardOf(page).getByRole("button", { name: "Download and set up" })).toHaveCount(0);
+    await change(page, { localAi: "fits" });
+    await page.reload();
+    await wizardOf(page).getByRole("button", { name: "Set up: Ollama" }).click();
+    await wizardOf(page).getByRole("button", { name: "Download and set up" }).click();
+    await wizardOf(page).getByRole("button", { name: "Cancel: Ollama" }).click();
+    await expect(rowOf(page, "ollama")).toContainText("Setup cancelled.");
+    await expect(wizardOf(page).getByRole("button", { name: "Set up: Ollama" })).toHaveText("Try again");
+  });
+
   test("a failed install keeps its reason and can be tried again", async ({ page }) => {
     await firstLaunch(page, { install: "fails" });
-    await wizardOf(page).getByRole("button", { name: "Install: Codex" }).click();
+    await wizardOf(page).getByRole("button", { name: "Set up: Codex" }).click();
     await expect(rowOf(page, "codex-cli")).toContainText("npm could not write to ~/.local.");
     await change(page, { install: "completes" });
     await wizardOf(page).getByRole("button", { name: "Try again: Codex" }).click();

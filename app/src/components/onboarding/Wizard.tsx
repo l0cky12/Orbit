@@ -6,7 +6,8 @@ import { CHIEF_OF_STAFF } from "../../core/fresh";
 import { wordsOf } from "../../core/introduction";
 import { useStore } from "../../lib/store";
 import { build } from "../../ui/build";
-import { chooseModel, providers, useChoice } from "../../ui/models";
+import { useLocalAi } from "../../ui/local-ai";
+import { answerWith, chooseModel, providers, useChoice } from "../../ui/models";
 import { introduction } from "../../ui/introduction";
 import { mode, useWorld } from "../../ui/session";
 import { openSettings } from "../dialogs/settings";
@@ -19,6 +20,8 @@ import { PickerTrigger } from "../models/PickerTrigger";
 import { About } from "./About";
 import { CommandCheck } from "./CommandCheck";
 import { Host } from "./Host";
+import { LocalAi } from "./LocalAi";
+import { Picked } from "./Picked";
 import { answerOf, moodOf, setupOf, type Setup } from "./setup";
 import { useAgentd } from "./use-agentd";
 
@@ -37,14 +40,14 @@ interface RowProps {
   /** The overview is from before a failed check, so a row must not say that its account works. */
   readonly isStale: boolean;
   readonly inUse: string | null;
-  readonly onUse: (model: Model) => void;
+  readonly onUse: (provider: string) => void;
 }
 
 const UseButton = ({ provider, name, onUse }: { provider: string; name: string; onUse: () => void }) => (
   <button className="pill is-quiet" data-use={provider} aria-label={`Use ${name}`} onClick={onUse}>Use</button>
 );
 
-function CliEntry({ cli, overview, isStale, inUse, onUse, checking }: RowProps & { cli: CliStatus; checking: boolean }) {
+function CliEntry({ cli, overview, isStale, inUse, onUse, onTry, checking }: RowProps & { cli: CliStatus; checking: boolean; onTry: (model: Model) => void }) {
   const { provider, name } = cli;
   const answer = answerOf(provider, overview);
   const isBusy = cli.login?.state === "pending" || cli.install?.run?.state === "pending";
@@ -60,8 +63,8 @@ function CliEntry({ cli, overview, isStale, inUse, onUse, checking }: RowProps &
     : answer.state === "unknown" && !isBusy ? ["quiet", "Can't tell"]
     : chipOf(cli);
   const action = isConfirming || isOutdated || (model && inUse === provider) ? null
-    : model ? <UseButton provider={provider} name={name} onUse={() => onUse(model)} />
-    : <CliAction cli={cli} />;
+    : model ? <UseButton provider={provider} name={name} onUse={() => onUse(provider)} />
+    : <CliAction cli={cli} install="Set up" />;
   return (
     <ProviderRow provider={provider} name={name} note={<><small>{NOTES[provider]}</small>{cli.path && cli.problem && <small className="provider-problem">{cli.problem}</small>}</>} tone={tone} status={status} action={action}>
       <InstallState cli={cli} />
@@ -70,7 +73,7 @@ function CliEntry({ cli, overview, isStale, inUse, onUse, checking }: RowProps &
       {isReady && !isStale && !model && inUse !== provider && <p className="onboarding-hint">You are signed in, but {name} lists no models. Check that your plan includes {name}, then choose Check again.</p>}
       {untested && inUse !== provider && (
         <p className="onboarding-hint">
-          {name} doesn't say whether you are signed in. Sign in again, or <button className="link-button" data-use={provider} onClick={() => onUse(untested)}>try it as it is</button>.
+          {name} doesn't say whether you are signed in. Sign in again, or <button className="link-button" data-use={provider} onClick={() => onTry(untested)}>try it as it is</button>.
         </p>
       )}
     </ProviderRow>
@@ -90,7 +93,7 @@ function ApiEntry({ api: { provider, key, modelsProblem }, overview, isStale, in
   return (
     <ProviderRow
       provider={provider} name={name} note={note} tone={tone} status={status}
-      action={isReady && !isStale && model && inUse !== provider && <UseButton provider={provider} name={name} onUse={() => onUse(model)} />}
+      action={isReady && !isStale && model && inUse !== provider && <UseButton provider={provider} name={name} onUse={() => onUse(provider)} />}
     />
   );
 }
@@ -127,8 +130,8 @@ function ApiKey({ overview }: { overview: Overview }) {
 
 const InstallCommands = ({ missing }: { missing: readonly CliStatus[] }) => (
   <details className="onboarding-more">
-    <summary>What does Install do?</summary>
-    <p>It adds the provider's own program to your user folder, then starts the sign-in. It needs Node.js, which is free at nodejs.org. These are the commands:</p>
+    <summary>What does Set up do?</summary>
+    <p>It adds the provider's own program to your user folder, then opens the sign-in page. These are the commands:</p>
     <ul>
       {missing.map(({ provider, name, install }) => install && <li key={provider}>{name}: <code>{install.command}</code></li>)}
     </ul>
@@ -137,15 +140,20 @@ const InstallCommands = ({ missing }: { missing: readonly CliStatus[] }) => (
 
 function Accounts({ inUse }: { inUse: string | null }) {
   const { overview, checking, isStale } = useLiveProviders();
-  const use = (model: Model) => chooseModel(model, null);
+  // An older agentd cannot set up Ollama. Its row then shows only a server that runs.
+  const hasNoLocalAi = useLocalAi().trouble !== null;
+  const use = (provider: string) => answerWith({ provider });
   if (!overview) return null;
   const clis = isHome ? [] : overview.cli;
+  const setsUpOllama = !isHome && !hasNoLocalAi;
+  const ollama = firstModelOf({ provider: "ollama" }, overview);
   const missing = clis.filter((cli) => !isUsable(cli) && cli.install);
   return (
     <>
       <ul className="setting-card" aria-label="AI accounts">
-        {clis.map((cli) => <CliEntry cli={cli} overview={overview} isStale={isStale} inUse={inUse} onUse={use} checking={checking} key={cli.provider} />)}
-        {overview.api?.map((api) => <ApiEntry api={api} overview={overview} isStale={isStale} inUse={inUse} onUse={use} key={api.provider} />)}
+        {clis.map((cli) => <CliEntry cli={cli} overview={overview} isStale={isStale} inUse={inUse} onUse={use} onTry={(model) => chooseModel(model, null)} checking={checking} key={cli.provider} />)}
+        {setsUpOllama && <LocalAi isReady={Boolean(ollama)} inUse={inUse === "ollama"} onUse={() => use("ollama")} />}
+        {overview.api?.filter(({ provider }) => !setsUpOllama || provider !== "ollama").map((api) => <ApiEntry api={api} overview={overview} isStale={isStale} inUse={inUse} onUse={use} key={api.provider} />)}
       </ul>
       {missing.length > 0 && <InstallCommands missing={missing} />}
       <details className="onboarding-more" open={isHome || undefined}>
@@ -196,7 +204,7 @@ const CheckAgain = ({ look, checking }: { look: "pill is-quiet" | "link-button";
   </button>
 );
 
-function Status({ setup, botName, checking }: { setup: Setup; botName: string; checking: boolean }) {
+function Status({ setup, botName, checking, overview }: { setup: Setup; botName: string; checking: boolean; overview: Overview | null }) {
   const { tone, title, text, detail } = noticeOf(setup, botName);
   return (
     <div className="onboarding-status" data-tone={tone} data-setup={setup.state}>
@@ -207,6 +215,7 @@ function Status({ setup, botName, checking }: { setup: Setup; botName: string; c
         </div>
       </div>
       {setup.state === "ready" && <PickerTrigger look="c" />}
+      {setup.state === "ready" && overview && <Picked provider={setup.provider} overview={overview} />}
       {(setup.state === "failed" || setup.state === "stopped") && <CheckAgain look="pill is-quiet" checking={checking} />}
       {detail && (
         <details className="onboarding-more">
@@ -287,7 +296,7 @@ export function Wizard({ isNew, onDemo, onDone }: { isNew: boolean; onDemo: () =
           <About answers={answers} look={look} onLook={() => setHops(hops + 1)} onDone={() => { introduction.write({ passed: true }); setPage("accounts"); }} />
         ) : (
           <>
-            <Status setup={setup} botName={bot || "Your Bot"} checking={checking} />
+            <Status setup={setup} botName={bot || "Your Bot"} checking={checking} overview={overview} />
             <section className="providers" aria-busy={checking}>
               {overview && (
                 <header>

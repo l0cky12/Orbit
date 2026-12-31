@@ -9,7 +9,7 @@ import { CliLogins, type LoginView } from './cli-login.js';
 import { CliProvider, loginMethods, readStatus, type CliStatus, type CliTool, type LoginMethod } from './cli-provider.js';
 import type { CliRunner } from './cli-runner.js';
 import { codexCli } from './codex-cli.js';
-import type { ProviderConfig } from './config.js';
+import { isStockProvider, type ProviderConfig } from './config.js';
 import { FakeProvider } from './fake.js';
 import { GeminiProvider } from './gemini.js';
 import { grokCli } from './grok-cli.js';
@@ -28,7 +28,7 @@ export type ApiProviderConfig = Exclude<ProviderConfig, { kind: CliKind | 'fake'
 type ApiProviderView = Selection & ModelList & { key: KeyStatus | null; problem: string | null };
 type CliView = CliStatus & { worksSignedOut: boolean; methods: LoginMethod[]; login: LoginView | null; install: { command: string; run: InstallView | null } };
 type AccountView = { provider: string; id: string; label: string; isDefault: boolean; login: LoginView | null; key: KeyStatus | null };
-type Overview = { configured: Selection; api: ApiProviderView[]; cli: CliView[]; accounts: AccountView[] };
+type Overview = { configured: Selection & { isStock: boolean }; api: ApiProviderView[]; cli: CliView[]; accounts: AccountView[] };
 
 const CLI_TOOLS: Record<CliKind, CliTool> = { 'claude-cli': claudeCli, 'codex-cli': codexCli, 'grok-cli': grokCli, 'opencode-cli': openCodeCli };
 
@@ -163,7 +163,7 @@ export class Providers {
         key: isApiProvider(config) && account.id === 'primary' ? this.#keys.status(config) : null,
       }));
     });
-    return { configured: selectionOf(this.#config), api, cli, accounts };
+    return { configured: { ...selectionOf(this.#config), isStock: isStockProvider(this.#config) }, api, cli, accounts };
   }
 
   findApiProvider(kind: string): ApiProviderConfig | undefined {

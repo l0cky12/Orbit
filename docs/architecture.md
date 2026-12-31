@@ -249,7 +249,8 @@ The first words in the chat come when the wizard closes, so a screen reader does
 
 `components/onboarding/SetupBars.tsx` shows "Connect an AI account to get answers" above the composer while no provider can answer, with a button that opens the wizard. Quick Chat shows the same notice, and its button opens the Provider settings in the main window.
 A signed-in CLI that lists a model counts. A CLI that does not say whether it is signed in counts only when the next message goes to it. An API provider with a key, or a local server that needs none, counts when it lists a model or gets the next message. A rejected key and a server that is off list no model.
-A new Skydocked picks its model by itself: the configured model when its provider is ready, or else the first model of a signed-in CLI, or else the first model of an API provider. It never picks a provider that is not ready, and it picks a model that is turned off only when no other one is left.
+A new Skydocked picks its provider by itself: the one that the user set up, or else the configured one when it is ready, or else a signed-in CLI, or else an API provider. The first provider that answers is kept in `setUp` in the preferences, so another one takes over only when the user chooses **Use**.
+Within that provider, `core/providers/defaults.ts` picks the model and the effort. It is one table by provider, with a list for small plans and one for large plans, and the first model of the list that the account offers wins. The order for Claude comes from [measurements](#model-defaults). `fitsPlan` in the preferences marks a Skydocked that picks this way. One from before it keeps the first model of its provider. It never picks a provider that is not ready, and it picks a model that is turned off only when no other one is left.
 A Bot's own model comes before the one that Skydocked picks. A model that the user picks in the chat bar comes before both.
 `picksModel` in the preferences marks such a Skydocked. The pick itself is not saved. `ui/models.ts` works it out from the latest look at the providers, so the picker, the notice and every message agree in each window.
 A message that has no ready provider makes Skydocked look at the providers once more before it sends. When there is still none, Skydocked sends nothing, says so, and keeps the text in the composer. Point & Chat follows the same rule. When that look fails, Skydocked cannot tell, so it sends the message. A user who picks a model by hand can always send.
@@ -468,6 +469,53 @@ Without a known model, `agentd` sends the effort only if every listed model supp
 `agentd` starts the sign-in of the program and reports its state, its link and its device code.
 Only `https` links to the domains of the service are reported, and other output is dropped.
 One sign-in runs for each program at a time. It ends after 15 minutes, on cancel, and when `agentd` stops.
+
+### Plans
+
+`GET /v1/providers` says which plan an account has, in the provider's own word. No request here reaches a model.
+
+| Program | Where the plan comes from |
+| --- | --- |
+| Claude Code | `account` in the reply to `initialize`, which also lists the models |
+| Codex | `account/read` of `codex app-server`. Codex leaves when its input ends, so the input stays open until the answer is there |
+| Grok | `_x.ai/billing` over `grok agent stdio`. `grok usage` does not tell it |
+| OpenCode | It has no plan to read |
+
+agentd keeps a plan for ten minutes, and asks again after a sign-in. When a program pays with an API key, `usesApiKey` is true and there is no plan.
+The desktop asks the user for the plan only when the provider does not tell it and the answer would change the model.
+
+### Model defaults
+
+`scripts/model-defaults` measures which model a Bot should start with. It runs 35 tasks through a real `agentd` with a stand-in calendar, and a check reads the calendar, the files and the replies. No model grades anything.
+
+```sh
+npm run build
+node scripts/model-defaults/evaluate.mjs claude-cli claude-haiku-5-5 high holdout 2
+node scripts/model-defaults/summary.mjs fails
+```
+
+This uses your own account, and stops at 20 US dollars. Set `EVAL_LIMIT_USD` for another limit.
+After a new measurement, change the lists in `app/src/core/providers/defaults.ts` and the date above them.
+
+### Install
+
+The CLIs come from npm. On a computer without npm, `src/npm.ts` downloads one version of it, checks its SHA-512, and runs it with the Node that comes with Skydocked.
+
+## Local AI
+
+`src/local-ai/` sets up Ollama, and its routes start with `/v1/local-ai`.
+
+| File | Contents |
+| --- | --- |
+| `computer.ts` | The memory, the graphics cards and the free disk space |
+| `choose.ts` | Which models fit, and when one is quick enough |
+| `program.ts` | One version of Ollama from GitHub, checked with SHA-256 and kept in the home folder of `agentd`. An Ollama that the user installed comes first |
+| `ollama.ts` | The requests to the Ollama server on this computer |
+| `setup.ts` | The steps, their progress, and what is undone after a failure |
+
+Ollama names the models it recommends, with the video memory that each one needs. Skydocked tries the largest one that fits. Without a graphics card it tries only the smallest one, and warns first.
+A Bot sends about 18,500 tokens with its first message, and Ollama gives a model 4,096 on most computers and drops the rest without a word. So Skydocked makes a copy of the model with 32,768 tokens, such as `skydocked/qwen3.5:4b-32k`. The copy shares the file and takes no space. The name tells `Providers.compactAt` when a chat has to be summarized.
+A model is used only after it has called a tool correctly, writes at least 8 tokens in a second, and can read a first message within 90 seconds. Otherwise the next smaller one gets a try, and what Skydocked downloaded for the last one is deleted.
 
 ## Teammates, rooms and background workers
 

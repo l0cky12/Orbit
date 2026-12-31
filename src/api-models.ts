@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { listAnthropicModels } from './anthropic.js';
 import type { FoundKey } from './api-keys.js';
+import { contextOf } from './local-ai/choose.js';
 import { errorMessage } from './logger.js';
 import { getJson } from './provider.js';
 import type { ApiProviderConfig } from './providers.js';
@@ -46,7 +47,7 @@ const plain = (id: string, name = id): ListedModel => ({ id, name, efforts: [], 
 
 async function listOllama({ url, ...source }: Source): Promise<ListedModel[]> {
   const { models } = await getJson({ ...source, url: `${url.replace(/\/v1$/, '')}/api/tags`, authorize: bearer }, OllamaTags);
-  return models.filter(({ capabilities }) => capabilities?.includes('completion') ?? true).map(({ name }) => plain(name));
+  return models.filter(({ capabilities }) => capabilities?.includes('completion') ?? true).map(({ name }) => plain(name, contextOf(name) ? `${name.replace(/^skydocked\/|-\d+k$/g, '')} for Bots` : name));
 }
 
 async function listOpenRouter({ url, ...source }: Source): Promise<ListedModel[]> {

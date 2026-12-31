@@ -1,9 +1,21 @@
 import { brandOf, enabledOf, modelsOf, needsSignIn, type Model } from "./catalog";
+import { defaultFor, planOf, type Plans } from "./defaults";
 import type { CliStatus, Overview, Selection } from "./types";
 
 export type Readiness =
   | { readonly state: "ready" }
   | { readonly state: "missing" | "unknown"; readonly reason: string };
+
+/** How Skydocked picks for somebody who picked nothing. Without it, the first model of a provider counts. */
+export interface Automatic {
+  readonly plans?: Plans | undefined;
+  /** The provider that the user set up, and the model that its setup ended with. */
+  readonly setUp?: SetUp | undefined;
+}
+export interface SetUp {
+  readonly provider: string;
+  readonly model?: string;
+}
 
 const READY: Readiness = { state: "ready" };
 
@@ -34,17 +46,17 @@ const isSilentCli = (provider: string, { cli }: Overview) =>
 const usesStrayKey = (provider: string, { api }: Overview) =>
   api?.some((each) => each.provider === provider && each.key?.source === "environment") ?? false;
 
-const subscriptionOf = (provider: string, overview: Overview, disabled?: readonly string[]) => {
+const subscriptionOf = (provider: string, overview: Overview, disabled?: readonly string[], automatic?: Automatic) => {
   const cli = usesStrayKey(provider, overview) ? brandOf(provider)?.cli : undefined;
-  return cli && firstModelOf({ provider: cli }, overview, disabled);
+  return cli && firstModelOf({ provider: cli }, overview, disabled, automatic);
 };
 
 /** Looking at the configured provider alone cannot tell whether a subscription should take its place. */
 export const mayHaveSubscription = (configured: Overview) =>
   usesStrayKey(configured.configured.provider, configured) && brandOf(configured.configured.provider)?.cli !== undefined;
 
-const firstOf = (overview: Overview, disabled?: readonly string[]) =>
-  [...overview.cli, ...(overview.api ?? [])].flatMap((entry) => firstModelOf(entry, overview, disabled) ?? [])[0];
+const firstOf = (overview: Overview, disabled?: readonly string[], automatic?: Automatic) =>
+  [...overview.cli, ...(overview.api ?? [])].flatMap((entry) => firstModelOf(entry, overview, disabled, automatic) ?? [])[0];
 
 /**
  * A provider that is ready counts once it lists a model, because an API with a rejected key and a server that is off list none.
@@ -57,21 +69,35 @@ export function lacksProvider(overview: Overview, choice?: Selection): boolean {
   return readinessOf(next, overview).state !== "ready" && !isSilentCli(next, overview) && !firstOf(overview);
 }
 
-/** The model that a provider which is ready starts with. The configured one wins, because somebody chose it. */
-export function firstModelOf({ provider }: { readonly provider: string }, overview: Overview, disabled: readonly string[] = []): Model | undefined {
+/** The model that fits the plan, unless a setup ended with another one. */
+function automaticModel(provider: string, models: readonly Model[], overview: Overview, { plans, setUp }: Automatic): Model | undefined {
+  const own = setUp?.provider === provider ? models.find(({ selection }) => selection?.model === setUp.model) : undefined;
+  const listed = [...overview.cli, ...(overview.api ?? [])].find((entry) => entry.provider === provider)?.models ?? [];
+  const offered = listed.filter(({ id }) => models.some(({ selection }) => selection?.model === id));
+  const fitting = defaultFor(provider, offered, planOf(provider, overview, plans));
+  const model = own ?? models.find(({ selection }) => selection?.model === fitting?.id);
+  return model && { ...model, pickedEffort: fitting && fitting.id === model.selection?.model ? fitting.effort : null };
+}
+
+/** The model that a provider which is ready starts with. The configured one wins, if somebody chose it. */
+export function firstModelOf({ provider }: { readonly provider: string }, overview: Overview, disabled: readonly string[] = [], automatic?: Automatic): Model | undefined {
   if (readinessOf(provider, overview).state !== "ready") return undefined;
   const models = enabledOf(modelsOf(overview), disabled).filter((model) => model.provider === provider);
-  return models.find(({ isConfigured }) => isConfigured) ?? models[0];
+  const configured = models.find(({ isConfigured }) => isConfigured);
+  if (automatic && (!configured || overview.configured.isStock)) return automaticModel(provider, models, overview, automatic) ?? configured ?? models[0];
+  return configured ?? models[0];
 }
 
 /**
- * What a new Skydocked starts with: the configured model when it can answer, or else the first model of a CLI, or else of an API.
+ * What a new Skydocked starts with: the provider that the user set up, or else the configured model when it can answer, or else the first model of a CLI, or else of an API.
  * A signed-in subscription of the same company comes before an API key from the environment, which would bill each use.
  * Nothing yet while the configured CLI is silent. A model that is turned off is the last resort.
  */
-export function startingModel(overview: Overview, disabled?: readonly string[]): Model | undefined {
+export function startingModel(overview: Overview, disabled?: readonly string[], automatic?: Automatic): Model | undefined {
   const { provider } = overview.configured;
+  const own = automatic?.setUp && firstModelOf(automatic.setUp, overview, disabled, automatic);
+  if (own) return own;
   if (isSilentCli(provider, overview)) return undefined;
-  return subscriptionOf(provider, overview, disabled) ?? firstModelOf({ provider }, overview, disabled) ?? firstOf(overview, disabled)
-    ?? firstModelOf({ provider }, overview) ?? firstOf(overview);
+  return subscriptionOf(provider, overview, disabled, automatic) ?? firstModelOf({ provider }, overview, disabled, automatic) ?? firstOf(overview, disabled, automatic)
+    ?? firstModelOf({ provider }, overview, [], automatic) ?? firstOf(overview, [], automatic);
 }

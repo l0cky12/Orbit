@@ -5,7 +5,7 @@
  */
 export function firstRunShell(first) {
   const KEY = "first-run-fixture";
-  const base = { claude: "missing", codex: "missing", key: false, agentd: { state: "connected", url: "http://127.0.0.1" }, sandbox: "works", platform: "linux", configured: "anthropic", overview: "answers", login: "completes", polls: 0, models: true, reply: "Here is a first plan." };
+  const base = { claude: "missing", codex: "missing", key: false, agentd: { state: "connected", url: "http://127.0.0.1" }, sandbox: "works", platform: "linux", configured: "anthropic", overview: "answers", plans: {}, localAi: "fits", localRun: null, localReady: false, login: "completes", polls: 0, models: true, reply: "Here is a first plan." };
   const state = { ...base, ...first, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
   const callbacks = new Map();
   const listeners = new Map();
@@ -22,8 +22,8 @@ export function firstRunShell(first) {
   };
   const model = (id, name) => ({ id, name, efforts: ["low", "medium", "high"], defaultEffort: null });
   const tools = {
-    claude: { provider: "claude-cli", name: "Claude Code", path: "/home/sample/.local/bin/claude", version: "2.1.358", methods: ["browser"], models: [model("claude-opus-5-6", "Opus 5.6"), model("claude-sonnet-5-6", "Sonnet 5.6")], command: "npm install --global --prefix ~/.local @anthropic-ai/claude-code" },
-    codex: { provider: "codex-cli", name: "Codex", path: "/home/sample/.local/bin/codex", version: "0.180.0", methods: ["browser", "device"], models: [model("gpt-6.3-astra", "GPT-6.3-Astra")], command: "npm install --global --prefix ~/.local @openai/codex" },
+    claude: { provider: "claude-cli", name: "Claude Code", path: "/home/sample/.local/bin/claude", version: "2.1.358", methods: ["browser"], models: [model("claude-opus-5-6", "Opus 5.6"), model("claude-sonnet-5-6", "Sonnet 5.6"), model("claude-haiku-5-5", "Haiku 5.5")], command: "npm install --global --prefix ~/.local @anthropic-ai/claude-code" },
+    codex: { provider: "codex-cli", name: "Codex", path: "/home/sample/.local/bin/codex", version: "0.180.0", methods: ["browser", "device"], models: [model("gpt-6.3-astra", "GPT-6.3-Astra"), model("gpt-6.2-sol", "GPT-6.2-Sol"), model("gpt-6.1-terra", "GPT-6.1-Terra"), model("gpt-6-luna", "GPT-6-Luna")], command: "npm install --global --prefix ~/.local @openai/codex" },
   };
   const TOO_OLD = "cannot be used: this is version 0.9.0, and agentd works only with the versions it was tested with (0.179.0, 0.180.0). Install one of these versions, or update Skydocked";
   const run = (status) => ({ state: status, output: "npm http fetch GET 200 https://registry.npmjs.org/ 214ms", error: status === "failed" ? "npm could not write to ~/.local." : null, startedAt: "2026-01-01T00:00:00Z" });
@@ -36,6 +36,7 @@ export function firstRunShell(first) {
       ...tool, path: found ? tool.path : null, version: found ? (is === "outdated" ? "0.9.0" : tool.version) : null, worksSignedOut: false,
       problem: is === "outdated" ? `${tool.name} ${TOO_OLD}` : null,
       signedIn: is === "silent" || !usable ? null : is === "signed-in",
+      plan: is === "signed-in" ? state.plans[id] ?? null : null, usesApiKey: false,
       models: usable && state.models ? tool.models : [],
       login: is === "signing-in" ? login("pending") : ["failed", "cancelled", "timed_out"].includes(is) ? login(is) : null,
       install: { command, run: is === "installing" ? run("pending") : is === "install-failed" ? run("failed") : null },
@@ -48,9 +49,17 @@ export function firstRunShell(first) {
   const account = (id, label, isDefault) => ({ provider: "openai", id, label, isDefault, login: null, key: null });
   const overview = () => ({
     ...(state.namedAccount && { accounts: [account("primary", "Main", false), account("work", state.namedAccount, true)] }),
-    configured: { provider: state.configured, model: state.configured === "openai" ? "gpt-sample" : "claude-opus-5-6", effort: null },
+    configured: { provider: state.configured, model: state.configured === "openai" ? "gpt-sample" : "claude-opus-5-6", effort: null, isStock: state.configured === "anthropic" },
     cli: [cli("claude"), cli("codex"), absent("grok-cli", "Grok"), absent("opencode-cli", "OpenCode")],
-    api: [api("openai", "OPENAI_API_KEY", Boolean(state.key)), api("anthropic", "ANTHROPIC_API_KEY", false), { provider: "ollama", key: null, problem: null, models: [], modelsProblem: null }, api("gemini", "GEMINI_API_KEY", false)],
+    api: [api("openai", "OPENAI_API_KEY", Boolean(state.key)), api("anthropic", "ANTHROPIC_API_KEY", false), { provider: "ollama", key: null, problem: null, models: state.localReady ? [{ id: "skydocked/gemma4:12b-32k", name: "gemma4:12b for Bots", efforts: [], defaultEffort: null }] : [], modelsProblem: null }, api("gemini", "GEMINI_API_KEY", false)],
+  });
+  const localRun = (change) => ({ state: "pending", step: "install", model: null, received: 0, total: null, signInUrl: null, error: null, result: null, waitSeconds: null, ...change });
+  const LOCAL_STEPS = [
+    { step: "install", received: 9e8, total: 1.8e9 }, { step: "start" }, { step: "download", model: "gemma4:12b", received: 4e9, total: 8e9 }, { step: "try", model: "gemma4:12b" },
+  ];
+  const localView = () => ({
+    memory: 32e9, gpu: state.localAi === "slow" ? null : { name: "GeForce RTX 4070", memory: 12e9 }, server: state.localReady ? "running" : "missing", plan: null,
+    model: state.localAi === "slow" ? "qwen3.5:4b" : "gemma4:12b", isSlow: state.localAi === "slow", download: 9.8e9, hasRoom: state.localAi !== "full", run: state.localRun,
   });
   const SANDBOX_LOG = { missing: "spawn bwrap ENOENT", blocked: "bwrap: setting up uid map: Permission denied", other: "the test command ended with {\"kind\":\"timed_out\"}" };
   const report = () => ({
@@ -112,6 +121,23 @@ export function firstRunShell(first) {
       if (state.polls < 2) return run("pending");
       set({ [id]: state.install === "fails" ? "install-failed" : "signed-out" });
       return run(state.install === "fails" ? "failed" : "completed");
+    },
+    local_ai: () => {
+      if (state.localRun?.state === "pending") {
+        const step = LOCAL_STEPS[state.polls];
+        if (step) set({ polls: state.polls + 1, localRun: localRun(step) });
+        else if (state.localAi === "slow") set({ localRun: localRun({ state: "too_slow", step: "try", waitSeconds: 700 }) });
+        else set({ localReady: true, localRun: localRun({ state: "completed", step: "try", result: "skydocked/gemma4:12b-32k" }) });
+      }
+      return localView();
+    },
+    set_up_local_ai: () => {
+      set({ polls: 0, localRun: localRun({}) });
+      return state.localRun;
+    },
+    cancel_local_ai: () => {
+      set({ localRun: localRun({ state: "cancelled" }) });
+      return state.localRun;
     },
     save_provider_key: ({ provider }) => {
       set({ key: state.rejectsKey ? "rejected" : true });

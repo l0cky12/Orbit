@@ -1,4 +1,4 @@
-// Runs the cases through a real agentd: node scripts/model-defaults/evaluate.mjs <provider> <model> <effort|default> <development|holdout> [repeats]
+// Runs the cases through a real agentd: node scripts/model-defaults/evaluate.mjs <provider> <model> <effort|default> <development|holdout|hard> [repeats]
 // Run `npm run build` first. Results are appended to ~/.cache/skydocked-model-trials/results.jsonl, and a finished trial is not paid for twice.
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { cases, world } from './cases.mjs';
 
 const [, , provider, model, effort = 'default', split = 'development', repeats = '1'] = process.argv;
-if (!provider || !model || !['development', 'holdout'].includes(split)) throw new Error('Give a provider, a model, an effort or default, and development or holdout.');
+if (!provider || !model || !['development', 'holdout', 'hard'].includes(split)) throw new Error('Give a provider, a model, an effort or default, and development, holdout or hard.');
 const here = dirname(fileURLToPath(import.meta.url));
 const root = dirname(dirname(here));
 const { ApiClient } = await import('../../dist/client.js');
@@ -49,6 +49,15 @@ child.on('close', (code) => {
 });
 `, { mode: 0o700 });
   writeFileSync(join(folder, 'package.json'), '{"type":"module"}');
+}
+
+/** Ends a daemon with everything it started. */
+function end(pid, signal) {
+  try {
+    process.kill(-pid, signal);
+  } catch (error) {
+    if (error.code !== 'ESRCH') throw error;
+  }
 }
 
 const filesIn = (folder) => Object.fromEntries(readdirSync(folder, { recursive: true, withFileTypes: true }).filter((each) => each.isFile()).map((each) => {
@@ -123,9 +132,9 @@ async function trial(test, repeat) {
       answeredBy: [...new Set(calls.flatMap(({ models }) => models))], at: new Date().toISOString(), ...(!passed && { last: (replies.at(-1) ?? '').slice(0, 600) }),
     };
   } finally {
-    try { process.kill(-daemon.pid, 'SIGTERM'); } catch {}
+    end(daemon.pid, 'SIGTERM');
     await Promise.race([new Promise((resolve) => (daemon.exitCode === null ? daemon.once('exit', resolve) : resolve())), sleep(8_000)]);
-    try { process.kill(-daemon.pid, 'SIGKILL'); } catch {}
+    end(daemon.pid, 'SIGKILL');
     rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }

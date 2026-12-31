@@ -3,7 +3,7 @@ import { brands, type Brand, type BrandId } from "../../core/providers/catalog";
 import type { ApiProvider, KeyStatus } from "../../core/providers/types";
 import { troubleOf } from "../../native/bridge";
 import { copyText } from "../../ui/actions";
-import { providers } from "../../ui/models";
+import { aimAt, providers } from "../../ui/models";
 import { toast } from "../../ui/overlay-state";
 import { textIn } from "./form";
 
@@ -116,6 +116,9 @@ export function KeyForm({ brand: { id, name }, status, problem, hint, onSave, on
 export const ModelKeyForm = ({ brand, status, problem }: { brand: KeyBrand; status: KeyStatus; problem: string | null }) => (
   <KeyForm
     brand={brand} status={status} problem={problem} hint={`The ${brand.name} models show up in the model menu once the key works.`}
-    onSave={(value) => providers.saveKey(brand.id, value)} onDelete={() => providers.deleteKey(brand.id)}
+    onSave={(value) => {
+      aimAt(brand.id);
+      return providers.saveKey(brand.id, value);
+    }} onDelete={() => providers.deleteKey(brand.id)}
   />
 );

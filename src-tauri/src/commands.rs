@@ -34,7 +34,7 @@ use crate::{
     pages::{Format, Page, PageFile, Share, Theme},
     point_and_chat::{self, Question, Region},
     policies::{HistoryFormat, Rule, ToolRule},
-    providers::{AccountAnswer, ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
+    providers::{AccountAnswer, ApiProvider, Cli, Install, LocalAi, LocalAiRun, Login, LoginMethod, Overview, Selection},
     reports::{self, IssueStatus, Sent},
     routine_suggestions::{ReadAccess, Settings as SuggestionSettings, Suggested, SuggestionDraft},
     routines::{Listing, RoutineChange, Run, Schedule},
@@ -280,12 +280,15 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         take_call_turn,
         end_voice_call,
         call_report,
+        cancel_local_ai,
         check_box_host,
         connect_bot_screen,
         discover_box_hosts,
         follow_voice_call,
+        local_ai,
         provision_box,
         set_default_box,
+        set_up_local_ai,
         stream_speech,
         weekly_usage,
     ]
@@ -743,6 +746,9 @@ client_commands! {
     start_login(provider: Cli, method: LoginMethod) -> Answer<Option<Login>> => start_login(provider, method);
     submit_login_code(provider: Cli, code: String) -> Answer<Option<Login>> => submit_login_code(provider, &code);
     cancel_login(provider: Cli) -> Answer<Option<Login>> => cancel_login(provider);
+    local_ai() -> Answer<LocalAi> => local_ai();
+    set_up_local_ai(cloud: bool) -> Answer<LocalAiRun> => set_up_local_ai(cloud);
+    cancel_local_ai() -> Answer<LocalAiRun> => cancel_local_ai();
     install_status(provider: Cli) -> Answer<Option<Install>> => install(provider);
     start_install(provider: Cli) -> Answer<Option<Install>> => start_install(provider);
     cancel_install(provider: Cli) -> Answer<Option<Install>> => cancel_install(provider);

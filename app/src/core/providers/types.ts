@@ -42,6 +42,10 @@ export interface CliStatus {
   /** Some of its models need no account. */
   readonly worksSignedOut: boolean;
   readonly models: readonly ListedModel[];
+  /** The provider's own word for the plan, such as `plus`. Null when it does not say, and missing from an older agentd. */
+  readonly plan?: string | null;
+  /** The program pays with an API key, although it may be signed in to a subscription too. */
+  readonly usesApiKey?: boolean;
   readonly login: Login | null;
   /** The preferred method comes first. */
   readonly methods: readonly LoginMethod[];
@@ -89,7 +93,8 @@ export interface AccountAnswer {
 
 export interface Overview {
   readonly accounts?: readonly ProviderAccount[];
-  readonly configured: { readonly provider: string; readonly model: string | null; readonly effort: Effort | null };
+  /** `isStock` means that config.json names no provider, so nobody chose this one. */
+  readonly configured: { readonly provider: string; readonly model: string | null; readonly effort: Effort | null; readonly isStock?: boolean };
   readonly api?: readonly ApiProvider[];
   readonly cli: readonly CliStatus[];
 }

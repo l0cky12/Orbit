@@ -19,16 +19,52 @@ fn install(output: &str) -> Value {
 fn claude(login: &Value, run: &Value) -> Value {
     json!({
         "provider": "claude-cli", "name": "Claude Code", "path": "/usr/bin/claude", "version": "2.1.0", "signedIn": null, "worksSignedOut": false,
+        "plan": "max", "usesApiKey": false,
         "models": [{ "id": "opus", "name": "Opus", "efforts": ["low", "extra_high"], "defaultEffort": null }], "login": login,
         "problem": null, "methods": ["browser"], "install": { "command": "npm install --global --prefix ~/.local @anthropic-ai/claude-code", "run": run },
     })
+}
+
+fn local_run(sign_in_url: &str) -> Value {
+    json!({
+        "state": "pending", "step": "sign_in", "model": null, "received": 0, "total": null, "signInUrl": sign_in_url,
+        "error": null, "result": null, "waitSeconds": null,
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_step_of_local_ai_reaches_its_endpoint() {
+    let view = json!({
+        "memory": 32_000_000_000_u64, "gpu": { "name": "GeForce", "memory": 12_000_000_000_u64 }, "server": "running", "plan": null,
+        "model": "gemma4:12b", "isSlow": false, "download": 9_800_000_000_u64, "hasRoom": true, "run": local_run("https://ollama.com/connect"),
+    });
+    let shown = view.clone();
+    let daemon = Daemon::answering(move |line| match line {
+        "GET /v1/local-ai" => (200, view.clone()),
+        "POST /v1/local-ai/setup" => (202, local_run("http://ollama.example.net/connect")),
+        _ => (409, json!({ "error": "Local AI is not being set up." })),
+    })
+    .await;
+    let client = &daemon.client;
+    assert_eq!(serde_json::to_value(client.local_ai().await.unwrap()).unwrap(), shown);
+    let run = serde_json::to_value(client.set_up_local_ai(true).await.unwrap()).unwrap();
+    assert_eq!(run["signInUrl"], Value::Null, "a link that is not https never reaches the page");
+    assert!(matches!(client.cancel_local_ai().await, Err(ApiError::Busy(_))));
+    assert_eq!(
+        daemon.asked(),
+        [
+            ("GET /v1/local-ai".to_owned(), Value::Null),
+            ("POST /v1/local-ai/setup".to_owned(), json!({ "cloud": true })),
+            ("POST /v1/local-ai/cancel".to_owned(), json!({})),
+        ]
+    );
 }
 
 /// The app can update while the agentd it started before is still running.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_overview_of_an_older_agentd_can_still_be_read() {
     let mut old = claude(&Value::Null, &Value::Null);
-    for field in ["worksSignedOut", "problem", "methods", "install"] {
+    for field in ["worksSignedOut", "problem", "methods", "install", "plan", "usesApiKey"] {
         old.as_object_mut().unwrap().remove(field);
     }
     let sent = json!({ "configured": { "provider": "fake" }, "cli": [old] });
@@ -37,6 +73,7 @@ async fn the_overview_of_an_older_agentd_can_still_be_read() {
     let cli = &overview["cli"][0];
     assert_eq!(cli["models"][0]["name"], "Opus");
     assert_eq!([&cli["worksSignedOut"], &cli["methods"], &cli["install"]], [&json!(false), &json!([]), &Value::Null]);
+    assert_eq!([&cli["plan"], &cli["usesApiKey"], &overview["configured"]["isStock"]], [&Value::Null, &json!(false), &json!(false)]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -48,10 +85,10 @@ async fn the_overview_keeps_what_is_unknown() {
     opencode["worksSignedOut"] = json!(true);
     opencode["problem"] = json!("OpenCode cannot be used: this is version 1.18.4");
     let cli = json!([claude(&Value::Null, &Value::Null), grok, opencode]);
-    let sent = json!({ "configured": { "provider": "fake" }, "cli": cli });
+    let sent = json!({ "configured": { "provider": "fake", "isStock": true }, "cli": cli });
     let daemon = Daemon::answering(move |_| (200, sent.clone())).await;
     let overview = serde_json::to_value(daemon.client.providers(false).await.unwrap()).unwrap();
-    assert_eq!(overview, json!({ "configured": { "provider": "fake", "model": null, "effort": null }, "api": [], "cli": cli }));
+    assert_eq!(overview, json!({ "configured": { "provider": "fake", "model": null, "effort": null, "isStock": true }, "api": [], "cli": cli }));
     assert_eq!(daemon.asked(), [("GET /v1/providers".to_owned(), Value::Null)]);
 }
 

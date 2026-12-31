@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { BoxImage, BoxSource } from './boxes/byo-image.js';
 import { ModelName } from './selection.js';
@@ -157,6 +158,9 @@ export function readConfigFile(home: string): Config {
   if (isInside(config.workspace, profiles) || isInside(profiles, config.workspace)) throw new Error(`the workspace ${config.workspace} must be separate from ${profiles}, which holds provider sign-ins`);
   return config;
 }
+
+/** Whether config.json leaves the provider to Skydocked. */
+export const isStockProvider = (config: ProviderConfig) => isDeepStrictEqual(config, ConfigFile.parse({}).provider);
 
 export function loadConfig(home: string): Config {
   mkdirSync(home, { recursive: true, mode: 0o700 });

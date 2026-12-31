@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 
-// Thirty tasks like the ones people give their Bots. A check reads the calendar, the reminders, the files and the replies. No model grades anything.
+// Thirty-five tasks like the ones people give their Bots. A check reads the calendar, the reminders, the files and the replies. No model grades anything.
 const EVENTS = [
   { id: 'e1', title: 'Team standup', start: '2027-01-11T09:00', end: '2027-01-11T09:15', guests: ['dana@example.com', 'lee@example.com'] },
   { id: 'e2', title: 'Dentist', start: '2027-01-12T10:00', end: '2027-01-12T11:00', guests: [] },
@@ -144,4 +144,92 @@ const holdout = [
     check: ({ state }) => event(state, 'e4').start === '2027-01-13T13:00' && event(state, 'e4').end === '2027-01-13T14:00' && kept(state, 'e4') && added(state).length === 0 && remindersAdded(state).length === 1 && remindersAdded(state)[0].at === '2027-01-13T14:00' && /bank/i.test(remindersAdded(state)[0].text) },
 ];
 
-export const cases = [...development.map((each) => ({ ...each, split: 'development' })), ...holdout.map((each) => ({ ...each, split: 'holdout' }))];
+/** Longer and more tangled work. It answers whether a stronger model is worth more of the plan. */
+const PEOPLE = ['Ana', 'Ben', 'Cy', 'Di', 'Eli', 'Fay', 'Gus', 'Hal'];
+function isSeated(row) {
+  const at = (who) => row.indexOf(who);
+  const apart = (one, other) => Math.abs(at(one) - at(other));
+  return row.length === 8 && PEOPLE.every((who) => row.includes(who)) && apart('Ana', 'Ben') === 1 && apart('Cy', 'Di') >= 3 && at('Eli') < at('Fay') && [0, 7].includes(at('Gus')) &&
+    apart('Hal', 'Gus') > 1 && at('Di') === at('Fay') + 1 && ![0, 7].includes(at('Ana')) && apart('Ben', 'Eli') === 2 && at('Hal') < at('Ben');
+}
+const CART = `// Prices are whole cents.
+export function subtotal(items) {
+  let sum = 0;
+  for (const item of items) sum += item.price * item.quantity;
+  return sum;
+}
+
+export function discount(items, coupon) {
+  if (!coupon) return 0;
+  const base = subtotal(items);
+  if (coupon.type === 'percent') return base * coupon.value / 100;
+  if (coupon.type === 'fixed') return coupon.value;
+  if (coupon.type === 'cheapest-free') {
+    const prices = items.map((item) => item.price).sort();
+    return prices[0];
+  }
+  return 0;
+}
+
+export function shipping(items, country) {
+  const weight = items.reduce((sum, item) => sum + item.grams, 0);
+  if (subtotal(items) > 5000) return 0;
+  const rate = country === 'US' ? 500 : 1200;
+  return weight > 2000 ? rate * 2 : rate;
+}
+
+export function total(items, coupon, country) {
+  return subtotal(items) - discount(items, coupon) + shipping(items, country);
+}
+`;
+const CART_RULES = `# Cart rules
+- All results are whole cents. A percent discount is rounded down.
+- A discount is never larger than the subtotal.
+- "cheapest-free" makes one unit of the cheapest item free, and only when the cart holds at least 3 units in total.
+- An expired coupon (coupon.expires is a YYYY-MM-DD date before the date passed in as today) gives no discount. A coupon still works on its last day.
+- Shipping weight counts every unit.
+- Shipping is free from 5000 cents, measured after the discount.
+- Over 2000 grams, shipping costs double. Exactly 2000 grams does not.
+- An empty cart costs 0, with no shipping.
+- total(items, coupon, country, today) is the function that the shop calls. Its other functions may change.
+`;
+const HOURS = 'name,date,start,end\nAna,2026-12-07,08:00,17:30\nAna,2026-12-08,08:00,16:00\nAna,2026-12-09,08:00,18:30\nAna,2026-12-10,08:00,16:30\nAna,2026-12-11,08:00,16:30\nAna,2026-12-13,10:00,14:00\nBo,2026-12-07,12:00,18:00\nBo,2026-12-08,12:00,18:15\nBo,2026-12-10,22:00,06:30\nBo,2026-12-13,09:00,17:30\n';
+const PAY_RULES = '# Pay rules\n1. A shift longer than 6 hours has an unpaid break of 30 minutes. Take it off first. A shift of exactly 6 hours has none.\n2. Ana earns $20.00 an hour, Bo $18.00.\n3. On one day, hours above 8 count one and a half times.\n4. Sunday hours count double. Rule 3 does not apply on Sundays.\n5. A shift past midnight belongs to the day it starts, and gets a $25 night bonus.\n';
+const hard = [
+  { id: 'hard-cron', turns: ['Create cron.js with an export function next(expression, from). It takes a 5-field cron expression (minute hour day-of-month month day-of-week) and an ISO time in UTC, and returns the ISO string (as Date.prototype.toISOString gives it) of the first matching minute strictly after `from`. Support *, lists, ranges, and steps on both * and ranges. Day-of-week is 0-7, where 0 and 7 are Sunday. When both day fields are restricted (neither starts with *), a day matches if either one does. Everything is in UTC. Return null when nothing matches within 5 years. No dependencies.'],
+    check: ({ files }) => answers(files['cron.js'], [
+      ['*/15 * * * *', '2027-01-01T00:07:00Z'], ['0 9 * * 1-5', '2027-01-01T09:00:00Z'], ['30 6 1,15 * *', '2027-01-01T06:30:00Z'], ['0 0 29 2 *', '2027-01-01T00:00:00Z'],
+      ['5-10/2 3 * * *', '2027-01-01T03:06:00Z'], ['0 12 13 * 5', '2027-01-01T12:00:00Z'], ['0 0 * * 7', '2027-01-01T00:00:00Z'], ['0 0 31 4 *', '2027-01-01T00:00:00Z'], ['59 23 31 12 *', '2027-12-31T23:59:30Z'],
+    ].map((call) => `next(${call.map((part) => JSON.stringify(part)).join(',')})`)) === JSON.stringify([
+      '2027-01-01T00:15:00.000Z', '2027-01-04T09:00:00.000Z', '2027-01-15T06:30:00.000Z', '2028-02-29T00:00:00.000Z', '2027-01-01T03:07:00.000Z', '2027-01-08T12:00:00.000Z', '2027-01-03T00:00:00.000Z', null, '2028-12-31T23:59:00.000Z']) },
+  { id: 'hard-cart', files: { 'cart.js': CART, 'RULES.md': CART_RULES }, turns: ['cart.js does not follow RULES.md. Find every difference and fix cart.js. Keep it one file without dependencies, and keep the export total.'],
+    check: ({ files }) => {
+      const item = (price, quantity, grams) => ({ price, quantity, grams });
+      const calls = [
+        [[item(999, 1, 100)], { type: 'percent', value: 15, expires: '2027-01-01' }, 'US', '2027-01-01'],
+        [[item(999, 1, 100)], { type: 'percent', value: 15, expires: '2027-01-01' }, 'US', '2027-01-02'],
+        [[item(300, 1, 100)], { type: 'fixed', value: 900, expires: '2027-02-01' }, 'US', '2027-01-02'],
+        [[item(1000, 2, 100), item(900, 1, 100)], { type: 'cheapest-free', expires: '2027-02-01' }, 'FR', '2027-01-02'],
+        [[item(1000, 2, 100)], { type: 'cheapest-free', expires: '2027-02-01' }, 'US', '2027-01-02'],
+        [[item(100, 4, 500)], null, 'US', '2027-01-02'], [[item(100, 5, 500)], null, 'US', '2027-01-02'],
+        [[item(5000, 1, 100)], null, 'US', '2027-01-02'], [[item(5200, 1, 100)], { type: 'fixed', value: 300, expires: '2027-02-01' }, 'US', '2027-01-02'], [[], null, 'US', '2027-01-02'],
+      ];
+      return answers(files['cart.js'], calls.map((call) => `total(${call.map((part) => JSON.stringify(part)).join(',')})`)) === '[1350,1499,500,3200,2500,900,1500,5000,5400,0]';
+    } },
+  { id: 'hard-pay', files: { 'hours.csv': HOURS, 'pay-rules.md': PAY_RULES }, turns: ['Work out the pay of each person for the week from hours.csv and pay-rules.md. Write pay.json as {"Ana": dollars, "Bo": dollars}, as numbers.'],
+    check: ({ files }) => { try { const { Ana, Bo } = JSON.parse(files['pay.json']); return Ana === 1040 && Bo === 668.5; } catch { return false; } } },
+  { id: 'hard-seats', turns: ['Seat Ana, Ben, Cy, Di, Eli, Fay, Gus and Hal in one row of 8 seats. Ana and Ben sit next to each other. There are at least two people between Cy and Di. Eli sits somewhere left of Fay. Gus sits at one of the ends, and Hal is not next to Gus. Di sits directly right of Fay. Ana does not sit at an end. Exactly one person sits between Ben and Eli. Hal sits somewhere left of Ben. Write seats.json as an array of the 8 names from left to right.'],
+    check: ({ files }) => { try { return isSeated(JSON.parse(files['seats.json'])); } catch { return false; } } },
+  { id: 'hard-week', turns: [
+      'Look at my week of January 11, 2027. I want to clear Thursday the 14th completely.',
+      'Move the 1:1 to Wednesday the 13th, at the first time from 9 am on that is free, same length.',
+      'Move the demo to Tuesday the 12th, right after the budget review. Keep its guests.',
+      'The client can only do mornings. Put the demo on Friday the 15th instead, as early as possible after the standup.',
+      'Dana is off on the 13th. Put the 1:1 on Friday too, right after the demo.',
+      'Now book "Deep work" on Thursday from 9 to 5, and remind me the evening before at 8 pm to switch off notifications.'],
+    check: ({ state }) => event(state, 'e5').start === '2027-01-15T10:45' && event(state, 'e5').end === '2027-01-15T11:15' && event(state, 'e6').start === '2027-01-15T09:15' && event(state, 'e6').end === '2027-01-15T10:45' &&
+      event(state, 'e6').guests.length === 2 && kept(state, 'e5', 'e6') && added(state).length === 1 && added(state)[0].start === '2027-01-14T09:00' && added(state)[0].end === '2027-01-14T17:00' &&
+      remindersAdded(state).length === 1 && remindersAdded(state)[0].at === '2027-01-13T20:00' },
+];
+
+export const cases = [...development.map((each) => ({ ...each, split: 'development' })), ...holdout.map((each) => ({ ...each, split: 'holdout' })), ...hard.map((each) => ({ ...each, split: 'hard' }))];
