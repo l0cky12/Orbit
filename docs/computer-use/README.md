@@ -8,7 +8,7 @@
 2. Close private content on every monitor. Type a task of up to 2,000 characters in chat without attachments. Leave the application you want to control open behind Skydocked.
 3. On Windows, send the task as a chat message, as the next section describes. On Linux, in the **+** menu, check the selected model and choose **Start Computer Use**. Skydocked hides its main window and starts controlling the entire desktop immediately. There is no setup dialog or per-input prompt. The draft stays unsent. The main window returns when the session ends.
 4. For a narrower scope or input review, go to **Settings → Computer Use → Open Computer Use** instead. Windows asks to share the desktop for the current draft and review each input. On Linux choose a shared Chrome tab or a compatible X11 window and press **Start session**, or select **Entire desktop** and press **Start with review**. Check the point, text or shortcut before pressing **Allow once**. Do not approve requests for credentials or security prompts.
-5. A hands-free session needs nothing from you and ends when the bot is done. Press **Stop** on the pill at the bottom of the screen to end it early, or **Esc** on Windows. A reviewed session also has **Pause** and **Resume**, and pauses on detected human activity. Ctrl+Alt+Escape stops any desktop session. For a shared tab, use the page indicator to resume or Chrome's debugger bar to cancel. Start again to change scope.
+5. A hands-free session needs nothing from you and ends when the bot is done. Press **Stop** on the pill at the bottom of the screen to end it early, or **Esc** on Windows. A reviewed session also has **Pause** and **Resume**, and pauses on detected human activity. Ctrl+Alt+Escape stops a desktop session on X11, Windows, Hyprland and Sway. On [other Wayland desktops](#wayland) any touch of the mouse or keyboard ends a hands-free session. For a shared tab, use the page indicator to resume or Chrome's debugger bar to cancel. Start again to change scope.
 
 ## Send a task in Windows chat
 
@@ -24,7 +24,7 @@ A task for another app, such as “Open Spotify”, uses the whole desktop, with
 
 ## Work across apps
 
-Open the applications you need and leave their windows unminimized. Desktop sessions send screenshots of all monitors and up to 20 eligible window titles to the selected model, including titles of covered windows. On Hyprland and Sway this includes windows on other workspaces, but not in the scratchpad. Keep private apps closed. The model can request a window by its position in this list. Skydocked checks the title and local window identity again, verifies foreground activation and takes another screenshot before the next step. The window IDs stay local. Chrome tab and single-window shares never provide this list or accept app switches.
+Open the applications you need and leave their windows unminimized. Desktop sessions send screenshots of all monitors and up to 20 eligible window titles to the selected model, including titles of covered windows. On Wayland this includes windows on other workspaces, but not in a scratchpad. GNOME, COSMIC, Cinnamon and Pantheon do not give out window titles, so the bot switches by clicking. Keep private apps closed. The model can request a window by its position in this list. Skydocked checks the title and local window identity again, verifies foreground activation and takes another screenshot before the next step. The window IDs stay local. Chrome tab and single-window shares never provide this list or accept app switches.
 
 - [Linux recording](desktop/linux.mp4) and [screenshot](desktop/linux.png). In a disposable X11 session the purple pointer entered an expression in Mousepad, clicked 7, +, 5 and = in XCalc, then returned to Mousepad. The test read 12 from XCalc’s selection and verified the saved file contained `7 + 5 = 12`.
 - [Windows API recording under Wine](desktop/windows.mp4) and [screenshot](desktop/windows.png). The Win32 supervisor under Windows Python switched between Wine’s Notepad and WordPad, typed separate notes and pressed Ctrl+S in each. The test checked both files, then moved the regular pointer to pause control, resumed and pressed Ctrl+Alt+Escape. A pending edit was discarded. The recording shows the older control strip.
@@ -47,21 +47,35 @@ You can move your mouse while the bot works. If you click, drag, scroll or press
 
 The recording uses the built React composer and the real Python supervisor in Chrome for Testing on Xvfb. A test bridge forwards the draft, model selection and desktop flag, hides the test window and restores it at the end. A script proposes the two clicks. The recorder reads both cursor images and their positions from XFixes. The purple pointer clicks at (1010, 544) and (1006, 662) while the regular pointer stays at (410, 587). The test clicks Pause, Resume and Stop on the strip. After a reload, Alex Lin is enabled and Alex Lee remains disabled. The recording uses no packaged Tauri app, live model or directory service.
 
-## Hyprland and Sway
+## Wayland
 
-Start a session the same way. You do not need to edit your configuration. For the length of the session, Skydocked asks the compositor to report **Ctrl+Alt+Escape** and checks that this works before it sends any input. It binds the keys again after you reload your configuration, and removes them at the end. If the shortcut fails, the session does not start.
+Wayland has one pointer, so the bot moves yours. How you stop it depends on the desktop.
 
-Wayland has one pointer, so the bot moves yours. If you move the mouse, click or type, the bot waits until you have been quiet for one second, takes a new screenshot and continues from there. Hyprland and Sway do not report a mouse button that you hold still, so let go of it before you pause to think.
+| Desktop | Permission | Stop a hands-free session | Switch between apps |
+| --- | --- | --- | --- |
+| Hyprland, Sway | None | Ctrl+Alt+Escape | Yes |
+| niri, labwc, Wayfire, Phosh and other wlroots desktops | None | Touch the mouse or keyboard | Yes |
+| KDE Plasma | The desktop asks every time | Touch the mouse or keyboard | Yes |
+| GNOME, COSMIC | The desktop asks every time | Touch the mouse or keyboard | By clicking |
+| Cinnamon, Pantheon | None | Touch the mouse or keyboard | By clicking |
 
-If you already use Ctrl+Alt+Escape on Hyprland, both actions run. On Sway, only the stop runs. Your own shortcut works again after the session.
+**Stop** on the pill works everywhere. On Hyprland and Sway, the bot waits while you use the mouse or keyboard, takes a new screenshot after one quiet second and continues. Elsewhere a program cannot bind a key, so any touch ends the session. The pill says **Touch anything to stop** and the session begins after one second without input. On a very busy computer a short touch can be missed. Keep moving the mouse until the pill says **Stopped**. If you keep using the mouse or keyboard at the start, the session does not begin. With per-input review, a touch only pauses.
+
+**Permission.** In GNOME's dialog turn on **Allow Remote Interaction**, choose every screen and press **Share**. In COSMIC's dialog choose the screens and press **Allow**. Skydocked does not store the permission.
+
+**Clipboard.** GNOME cannot type a character that your keyboard layout lacks, such as **€** on a US layout. Skydocked pastes it instead, which replaces what you had copied. Terminals do not accept this. Cinnamon and Pantheon have the same limit without the clipboard. There the bot is told that it cannot type the character.
+
+**Hyprland and Sway.** You do not need to edit your configuration. Skydocked asks the compositor to report Ctrl+Alt+Escape and checks that this works before it sends any input. It binds the keys again after you reload your configuration, and removes them at the end. If you already use Ctrl+Alt+Escape on Hyprland, both actions run. On Sway, only the stop runs. Your own shortcut works again after the session. A mouse button that you hold still is not reported, so let go of it before you pause to think.
+
+**Not supported.** Weston and Enlightenment on Wayland offer no way to control them. Skydocked says so and suggests an X11 session.
 
 ![Computer Use on Hyprland with two editors, a purple border and the pill at the bottom](desktop/hyprland.png)
 
-This is Hyprland 0.57.2 in a virtual machine with scripted actions. See [Wayland setup and limitations](../../sidecar/computer_use/WAYLAND.md). Skydocked uses the compositor’s own protocols. It does not request root privileges or fall back to XWayland.
+This is Hyprland 0.57.2 in a virtual machine with scripted actions. See [how it works and what was checked](../../sidecar/computer_use/WAYLAND.md).
 
 ## Window managers on X11
 
-The same scripted task ran in a virtual display on eight setups. Openbox, i3, bspwm, awesome, Xfwm, Metacity, Muffin and the full Cinnamon desktop, which Linux Mint uses, all switched to an editor, typed, saved the file and kept the pill at the bottom center. Without a window manager, clicks work but switching between apps does not.
+The same scripted task ran in a virtual display on 18 setups: Cinnamon, which Linux Mint uses, Muffin, Marco (MATE), Metacity, Xfwm (Xfce), Enlightenment, Openbox, Fluxbox, IceWM, JWM, Window Maker, FVWM3, i3, bspwm, awesome, herbstluftwm, Qtile and xmonad. All switched to an editor, typed and saved the file with the pill at the bottom. xmonad needs its EWMH module. FVWM3 moves the pill a little to the left. Without a window manager, clicks work but switching between apps does not.
 
 ## Watch the pointer in Chrome
 
@@ -85,13 +99,13 @@ To repeat the task, open [the disposable directory](directory/directory.html) fr
 | X11 window | XComposite reads the window. Targeted X events stay inside its window tree. | Some toolkits ignore synthetic events. GTK and Qt controls that require XInput2 can refuse clicks. Separate dialogs are outside the target. No global input fallback. |
 | X11 desktop | Root-window screenshots cover all monitors. XTEST moves the separate pointer and types on the shared keyboard. AT-SPI can add names and positions of visible controls in the active window. | A desktop session can affect any app. Use a 24 or 32 bit display with XInput2 master device creation, XTEST and SHAPE. Leave fullscreen if it covers the controls. |
 | Windows desktop, experimental | Full virtual desktop, window titles, foreground controls and shortcuts. A chat task that names a page or app captures and controls only that window. A colored edge and pointer show the session. | Settings offer the desktop only. Requires [Windows Python and Pillow](../windows.md#computer-use). Tested under Wine. |
-| Hyprland or Sway desktop, experimental | Full desktop, window titles, app switching, outline and stop shortcut. The bot moves your regular pointer. | Desktop only. No separate pointer. A key you press during a short input burst can go unnoticed. GNOME, KDE Plasma and other Wayland desktops refuse to start. Log in to an X11 session there. |
+| Wayland desktop, experimental | Full desktop, outline, and window titles where the desktop gives them out. The bot moves your regular pointer. See [Wayland](#wayland). | Desktop only. No separate pointer. A key you press during a short input burst can go unnoticed. |
 
 A window or tab restricts input and capture. The application can still act on that input, including saving files or opening links. The extension's socket trusts processes running as your Linux user. Only use it on a trusted account.
 
 ## Install
 
-Debian and Ubuntu need `python3-gi gir1.2-gtk-3.0 python3-pil python3-xlib gir1.2-atspi-2.0` for the system Python. On Arch use `python-gobject gtk3 python-pillow python-xlib at-spi2-core`. Hyprland and Sway also need `python3-gi-cairo gir1.2-gtklayershell-0.1` on Debian and Ubuntu, or `python-cairo gtk-layer-shell` on Arch. AppImage users need these on the host too.
+Debian and Ubuntu need `python3-gi gir1.2-gtk-3.0 python3-pil python3-xlib gir1.2-atspi-2.0` for the system Python. On Arch use `python-gobject gtk3 python-pillow python-xlib at-spi2-core`. Wayland also needs `python3-gi-cairo gir1.2-gtklayershell-0.1` on Debian and Ubuntu, or `python-cairo gtk-layer-shell` on Arch. GNOME, KDE Plasma, Cinnamon, COSMIC and Pantheon also need `gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-base`, or `gst-plugin-pipewire gst-plugins-base` on Arch. AppImage users need these on the host too.
 
 For Chrome, follow [Skydrop Chrome Extension](https://github.com/l0cky12/Orbital-Chrome-Extension/tree/0131ce5d40612cc57b99f5efe86f01a18dc5f5b0). Load the unpacked extension and install its Linux native messaging host. Pin it and click its icon in the intended HTTP or HTTPS tab before starting. If Skydocked cannot connect, confirm that both processes use the same desktop login and click the icon again. A share lasts one connection.
 

@@ -264,7 +264,7 @@ class Connection:
             if opcode >= len(events):
                 continue
             name, spec, _ = events[opcode]
-            args = self._unmarshal(spec, body)
+            args = self._unmarshal(spec, body, proxy.version)
             count += 1
             fn = proxy.handlers.get(name)
             if fn is not None:
@@ -277,10 +277,10 @@ class Connection:
         # which we do not use, so there is nothing to drain.
         return
 
-    def _unmarshal(self, spec: tuple, body: bytes) -> list[Any]:
+    def _unmarshal(self, spec: tuple, body: bytes, version: int = 1) -> list[Any]:
         out: list[Any] = []
         pos = 0
-        for _, typ, _ in spec:
+        for _, typ, iface in spec:
             if typ == "int":
                 out.append(struct.unpack_from("<i", body, pos)[0]); pos += 4
             elif typ == "uint":
@@ -295,7 +295,9 @@ class Connection:
                 (i,) = struct.unpack_from("<I", body, pos); pos += 4
                 out.append(self.objects.get(i))
             elif typ == "new_id":
-                raise WaylandProtocolError("server-created objects are not supported")
+                (i,) = struct.unpack_from("<I", body, pos); pos += 4
+                self.objects[i] = Proxy(self, i, iface, version)
+                out.append(self.objects[i])
             elif typ == "array":
                 (n,) = struct.unpack_from("<I", body, pos); pos += 4
                 out.append(bytes(body[pos : pos + n])); pos += n + _pad(n)
@@ -307,7 +309,7 @@ class Connection:
                 raise NotImplementedError(typ)
         return out
 
-    def wait_until(self, pred: Callable[[], bool], timeout: float) -> bool:
+    def wait_until(self, pred: Callable[[], bool], timeout: float, step: float = 0.05) -> bool:
         deadline = time.monotonic() + timeout
         while True:
             if pred():
@@ -315,7 +317,7 @@ class Connection:
             left = deadline - time.monotonic()
             if left <= 0:
                 return False
-            self.dispatch(min(left, 0.05))
+            self.dispatch(min(left, step))
 
     def roundtrip(self, timeout: float = 5.0) -> None:
         deadline = time.monotonic() + timeout

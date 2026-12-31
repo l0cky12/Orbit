@@ -18,6 +18,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Nine accent colors as swatches in the settings, and a **Compact** chat density next to the usual **Cozy** one
 - Hands-free Computer Use keeps working while you move your mouse, waits while you click or type, and ends by itself when the task is done
 - Computer Use on Hyprland and Sway, with hands-free sessions and switching between apps. **Ctrl+Alt+Escape** stops it without a line in your configuration
+- Computer Use on GNOME, KDE Plasma, Cinnamon, COSMIC, Pantheon, niri, labwc, Wayfire and other Wayland desktops. There, touching the mouse or keyboard ends a hands-free session
 - On Windows, ask for a desktop task in a local chat and Computer Use starts in your default browser without a confirmation. **Esc** stops it from any app
 - Bots share useful facts with each other by clear rules, and ask first about your health, money and legal matters. **Settings > Memory** shows which Bot saved each fact and opens the message it came from. A newer fact replaces the older one, and **Undo** in the chat brings it back
 - **Color** in **Settings > Computer Use**, with eight colors and a picker for any other, for the border, the pointer and the pill that show a Computer Use session

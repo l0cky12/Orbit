@@ -149,6 +149,8 @@ class HyprIPC:
 class StopChannel:
     """Latches `triggered` when the user fires the emergency-stop shortcut."""
 
+    touch = False  # The person's mouse and keyboard stop a hands-free session.
+
     def __init__(self) -> None:
         self.triggered = False
 
@@ -160,6 +162,16 @@ class StopChannel:
 
     def close(self) -> None:
         return None
+
+
+class TouchStop(StopChannel):
+    """For compositors where a program cannot bind a key. In a hands-free session any input of the person
+    is the stop. Wayland reports that through ext-idle-notify."""
+
+    touch = True
+
+    def prove(self, press: Callable[[], None]) -> None:
+        return None  # The backend checks idle notifications itself.
 
 
 class HyprlandStop(StopChannel):
@@ -402,12 +414,66 @@ class SwayStop(StopChannel):
             self.ipc.close()
 
 
-def detect() -> "HyprIPC | SwayIPC | None":
-    return HyprIPC.detect() or SwayIPC.detect()
+class WlrWindows:
+    """Window list of any compositor with wlr-foreign-toplevel-management, such as labwc and Wayfire."""
+
+    ACTIVATED = 2
+
+    def __init__(self, conn: Connection):
+        self.conn = conn
+        self.path = "wlr-foreign-toplevel-management"
+        self.handles: dict[int, dict] = {}
+        self.seat = conn.bind("wl_seat", max_version=1)
+        self.manager = conn.bind("zwlr_foreign_toplevel_manager_v1", max_version=3)
+        self.manager.on("toplevel", self._add)
+        conn.roundtrip()
+        conn.roundtrip()
+
+    def _add(self, handle: Proxy) -> None:
+        window = self.handles[handle.id] = {"handle": handle, "title": "", "app": "", "active": False}
+        handle.on("title", lambda title: window.update(title=title or ""))
+        handle.on("app_id", lambda app: window.update(app=app or ""))
+        handle.on("state", lambda states: window.update(
+            active=self.ACTIVATED in struct.unpack(f"={len(states) // 4}I", states)))
+        handle.on("closed", lambda: self.handles.pop(handle.id, None))
+
+    def windows(self) -> list[tuple[tuple, str]]:
+        self.conn.roundtrip()
+        return [((i, w["app"]), w["title"]) for i, w in self.handles.items()
+                if w["title"] and not protected(None, w["app"], w["title"])]
+
+    def active(self) -> tuple[tuple, str]:
+        self.conn.roundtrip()
+        for i, w in self.handles.items():
+            if w["active"]:
+                return (i, w["app"]), w["title"]
+        return (None, None), ""
+
+    def focus(self, identity: tuple) -> None:
+        self.handles[identity[0]]["handle"].activate(self.seat)
+
+    def cursor_pos(self) -> None:
+        return None
+
+    def guard_input(self, x=None, y=None) -> None:
+        # The protocol has no positions, so only typing can be checked.
+        if x is None and any(w["active"] and protected(None, w["app"], w["title"]) for w in self.handles.values()):
+            raise WaylandError("Skydocked cannot type into its own windows.")
+
+    def arm(self, conn: Connection) -> StopChannel:
+        return TouchStop()
+
+
+def detect(conn: Connection) -> "HyprIPC | SwayIPC | WlrWindows | None":
+    return HyprIPC.detect() or SwayIPC.detect() or (
+        WlrWindows(conn) if conn.has_global("zwlr_foreign_toplevel_manager_v1") else None)
 
 
 class IdleWatcher:
     """Wraps ext-idle-notify. `idle` is True once input has been quiet for the timeout."""
+
+    poll_s = 0.05
+    last_input = None  # Not reported. MutterIdle knows it.
 
     def __init__(self, conn: Connection, seat: Proxy, timeout_ms: int, on_resumed: Callable[[], None]):
         notifier = conn.bind("ext_idle_notifier_v1", max_version=2)

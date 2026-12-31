@@ -1,8 +1,9 @@
-"""Run the real supervisor inside a disposable Hyprland or Sway session.
+"""Run the real supervisor inside a disposable Hyprland, Sway or other wlroots session.
 
 Start it from that session with Mousepad installed. The bot's part is scripted. A second set of virtual
 devices plays the person. In a virtual machine, PERSON can name a command that uses the emulated keyboard
-and mouse instead. It takes "move" or keys such as "ctrl+alt+Escape".
+and mouse instead. It takes "move" or keys such as "ctrl+alt+Escape". On a desktop with portals, DIALOG
+names a command that answers the permission dialog.
 """
 
 import json
@@ -17,6 +18,8 @@ import time
 
 SIDECAR = Path(__file__).resolve().parents[2]
 HYPRLAND = "HYPRLAND_INSTANCE_SIGNATURE" in os.environ
+SWAY = "SWAYSOCK" in os.environ
+sys.path.insert(0, str(SIDECAR))
 
 
 def control(*args):
@@ -31,8 +34,24 @@ def until(check, what, seconds=20):
     return value
 
 
+def open_titles():
+    if HYPRLAND:
+        return control("clients")
+    if SWAY:
+        return control("-t", "get_tree")
+    from computer_use.wl_guard import WlrWindows
+    from computer_use.wl_wire import Connection
+    conn = Connection()
+    listed = conn.has_global("zwlr_foreign_toplevel_manager_v1")
+    titles = str(WlrWindows(conn).windows()) if listed else None
+    conn.close()
+    return titles
+
+
 def inside(name):
     """A point in the window, as a share of the whole desktop."""
+    if not HYPRLAND and not SWAY:
+        return {"x": .5, "y": .5}
     if HYPRLAND:
         screens = [(m["x"], m["y"], m["width"] / m["scale"], m["height"] / m["scale"])
                    for m in json.loads(control("monitors", "-j"))]
@@ -87,7 +106,10 @@ def exercise(person, picture=None):
         for name in ("First.txt", "Second.txt"):
             (folder / name).write_text("")
             editors.append(subprocess.Popen(["mousepad", "--disable-server", str(folder / name)]))
-            until(lambda: name in control(*(["clients"] if HYPRLAND else ["-t", "get_tree"])), f"{name} opens", 40)
+            if open_titles() is None:
+                time.sleep(float(os.environ.get("OPENS_IN", 5)))
+            else:
+                until(lambda: name in open_titles(), f"{name} opens", 40)
         time.sleep(1)
         session = subprocess.Popen([sys.executable, "-B", "-u", "-m", "computer_use.session"], cwd=SIDECAR,
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
@@ -116,8 +138,35 @@ def exercise(person, picture=None):
         def saved(name, text):
             until(lambda: (folder / name).read_text().strip() == text, f"{name} is {text!r}, not {(folder / name).read_text()!r}", 5)
 
+        def stopped_by_touch():
+            send(action=dict(kind="type", text="z" * 2000))
+            assert not select.select([session.stdout], [], [], 1)[0], "It stopped before the person did anything"
+            person("move")
+            moved = time.monotonic()
+            message = receive("finished")
+            took = time.monotonic() - moved
+            assert "you used the mouse" in message, message
+            assert took < 4, f"It took {took:.1f} s to stop"  # The farewell on the pill takes one second of this.
+            assert session.wait(timeout=10) == 0
+            person("x")
+            person("ctrl+s")
+            note = until(lambda: "z" in (t := (folder / "Second.txt").read_text()) and t, "the note is saved")
+            assert note.strip().endswith("x") and 0 < note.count("z") < 2000, note
+            print(f"ok   stops when the person moves the mouse, {took:.1f} s later", flush=True)
+
         send(draft="Write two notes", selection={}, direct_desktop=True)
+        if dialog := os.environ.get("DIALOG"):
+            subprocess.Popen(shlex.split(dialog))
         seen = receive()
+        print("apps:", seen.get("apps"), flush=True)
+        if not seen.get("apps"):  # GNOME keeps its window list private. The last window is in front.
+            act(kind="click", x=.5, y=.5)
+            text = os.environ.get("TEXT", "Thursday, 9:30 é€")  # Cinnamon and Pantheon only type what the layout has.
+            act(kind="type", text=text)
+            act(kind="key", keys=["Control", "s"])
+            saved("Second.txt", text)
+            print("ok   clicks, types and saves", flush=True)
+            return stopped_by_touch()
         for name, text in (("First.txt", "Friday, 9:30 é"), ("Second.txt", "Thursday")):
             act(kind="focus", app=next(i for i, title in enumerate(seen["apps"], 1) if name in title))
             act(kind="type", text=text)
@@ -125,12 +174,17 @@ def exercise(person, picture=None):
             saved(name, text)
         print("ok   switches apps, types and saves", flush=True)
         for name, text in (("First.txt", "Friday, 9:30 é"), ("Second.txt", "Thursday")):
+            if not HYPRLAND and not SWAY:  # Windows overlap and their places are unknown.
+                seen = act(kind="focus", app=next(i for i, title in enumerate(seen["apps"], 1) if name in title))
             act(kind="click", **inside(name))
             act(kind="key", keys=["End"])
             act(kind="type", text="!")
             act(kind="key", keys=["Control", "s"])
             saved(name, text + "!")
         print("ok   clicks each window", flush=True)
+
+        if not HYPRLAND and not SWAY:
+            return stopped_by_touch()
 
         person("move")
         send(action=dict(kind="type", text="Discard this"))

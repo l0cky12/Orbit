@@ -28,17 +28,17 @@ MAX_SCROLL_TICKS = 100
 
 
 class Pointer:
-    def __init__(self, conn: Connection, seat: Proxy, sleep: Callable[[float], None], tick: Callable[[], None]):
-        mgr = conn.bind("zwlr_virtual_pointer_manager_v1", max_version=2)
+    def __init__(self, conn: Connection, seat: Proxy, sleep: Callable[[float], None], tick: Callable[[], None], dev=None):
         self.conn = conn
-        self.dev = mgr.create_virtual_pointer(seat)
-        self.mgr = mgr
+        self.mgr = None if dev else conn.bind("zwlr_virtual_pointer_manager_v1", max_version=2)
+        self.dev = dev or self.mgr.create_virtual_pointer(seat)
         self.sleep, self.tick = sleep, tick
         self.held: set[int] = set()
         self.pos: tuple[int, int] | None = None  # last global position we set
         # Hooks the owner uses to check the real cursor against what we asked for.
         self.on_moved: Callable[[int, int], None] | None = None
         self.before_press: Callable[[], None] | None = None
+        self.listen: Callable[[], None] | None = None  # Set where touching is the stop. Waits for quiet.
 
     def move(self, layout: Layout, gx: int, gy: int) -> None:
         # Absolute motion is normalised over the whole layout bounding box.
@@ -55,6 +55,9 @@ class Pointer:
         self.dev.frame()
         (self.held.add if down else self.held.discard)(code)
 
+    def rest(self, seconds: float) -> None:
+        self.listen() if self.listen else self.sleep(seconds)
+
     def click(self, code: int = BTN_LEFT) -> None:
         self.button(code, True)
         self.sleep(0.03)
@@ -62,12 +65,12 @@ class Pointer:
 
     def double_click(self) -> None:
         self.click()
-        self.sleep(0.06)
+        self.rest(0.06)
         self.click()
 
     def drag(self, layout: Layout, start: tuple[int, int], end: tuple[int, int]) -> None:
         self.move(layout, *start)
-        self.sleep(0.05)
+        self.rest(0.05)
         self.button(BTN_LEFT, True)
         try:
             dist = max(abs(end[0] - start[0]), abs(end[1] - start[1]))
@@ -78,7 +81,7 @@ class Pointer:
                 y = start[1] + (end[1] - start[1]) * i // steps
                 self.move(layout, x, y)
                 self.sleep(0.012)
-            self.sleep(0.05)
+            self.rest(0.05)
         finally:
             self.button(BTN_LEFT, False)
 
@@ -101,7 +104,8 @@ class Pointer:
         try:
             self.release_all()
             self.dev.destroy()
-            self.mgr.destroy()
+            if self.mgr:
+                self.mgr.destroy()
         except _DESTROY_ERRORS:
             pass
 
