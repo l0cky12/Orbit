@@ -1,4 +1,5 @@
-import { useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
+import { decision, desktopChat, offerDesktop } from "../../ui/desktop-chat";
 import type { Bot } from "../../core/types";
 import { QUESTIONS } from "../../core/interview";
 import { cloudNameOf } from "../../core/voice/config";
@@ -60,6 +61,7 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
     else if (setup && !setup.request) submitRoutine(bot, setup, draft);
     else {
       if (setup?.saved && draft.trim()) cancelSetup(bot.id);
+      if (!setup?.request && offerDesktop(bot, draft)) return;
       sendWithFiles(bot.id, draft);
     }
   };
@@ -71,6 +73,7 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
         <button type="button" onClick={() => cancelSetup(bot.id)}>Cancel</button>
       </div>}
       <PendingFiles botId={bot.id} files={files} />
+      <DesktopDecision botId={bot.id} />
       {mode === "idle" && <ChatFollowUpList {...followUps} />}
       {mode === "idle" && followUps.problem && <small className="chat-follow-up-problem" role="alert">{followUps.problem}</small>}
       <form
@@ -88,6 +91,24 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
       </form>
     </>
   );
+}
+
+function DesktopDecision({ botId }: { botId: string }) {
+  const request = useStore(desktopChat, state => state.request);
+  useEffect(() => () => {
+    if (desktopChat.get().request?.botId === botId) decision?.cancel();
+  }, [botId]);
+  if (!request || request.botId !== botId) return null;
+  const { phase, selection, route: { program, browser } } = request;
+  const page = browser && (browser.url === undefined ? "the open tab" : browser.url === "about:blank" ? "a new tab" : new URL(browser.url).host);
+  const where = program ?? (browser ? `${page} in ${browser.name ?? "your browser"}` : "your desktop");
+  return <div className="chat-follow-ups" role="status">
+    {phase === "driver" ? <>
+      <p>This build cannot invoke $cua-driver. No action was taken.</p>
+      <button type="button" className="pill is-quiet" onClick={() => void decision?.run()}>Use native Computer Use instead</button>
+    </> : <p>{phase === "running" ? `${selection?.model} is working in ${where}. Press Esc to stop.` : `Starting Computer Use in ${where}…`}</p>}
+    {phase !== "running" && <button type="button" className="pill is-bare" onClick={() => decision?.cancel()}>Cancel</button>}
+  </div>;
 }
 
 function Writing({ bot, draft, spelling, wordWrap, dictating, canSend }: {

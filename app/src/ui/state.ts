@@ -22,6 +22,9 @@ export const SELECTORS = ["a", "b", "c"] as const;
 export const ACCENTS = ["Bot color", "Red", "Orange", "Amber", "Green", "Teal", "Blue", "Purple", "Pink"] as const satisfies readonly ("Bot color" | Capitalize<Color>)[];
 export type Accent = (typeof ACCENTS)[number];
 
+/** Paints the border, the pointer and the pill of Computer Use. */
+export const COMPUTER_USE_COLOR = "#8a42ff";
+
 export const DENSITIES = ["cozy", "compact"] as const;
 export type Density = (typeof DENSITIES)[number];
 
@@ -63,6 +66,8 @@ export interface Prefs {
   readonly reads: boolean;
   readonly writes: boolean;
   readonly quickLayout?: QuickLayout;
+  /** A hex color, such as #8a42ff. */
+  readonly computerUseColor?: string;
   readonly model?: ModelChoice;
   /** A new Skydocked picks the model from the providers it finds, until the user picks one. A Skydocked from before this has no such note, and follows agentd. */
   readonly picksModel?: boolean;
@@ -96,6 +101,8 @@ export interface RoomPick {
 }
 
 export interface SavedView {
+  /** Local transcript only. No frames, in-flight requests or permissions survive a reload. */
+  readonly desktopReports?: Readonly<Record<string, readonly { id: string; after: string; task: string; answer: string }[]>>;
   readonly theme: Theme;
   readonly compact: boolean;
   readonly details: boolean;
@@ -181,9 +188,10 @@ export const freshChat = {
 } satisfies Partial<View>;
 
 export const savedPart = ({
-  theme, compact, details, selected, tab, sort, drafts, replyTargets, roomPicks, roomDrafts, roomOutbox, followUpAttempts, hiddenSuggestions, sidebar, appliedChanges, prefs,
+  theme, compact, details, selected, tab, sort, drafts, replyTargets, roomPicks, roomDrafts, roomOutbox, followUpAttempts, hiddenSuggestions, sidebar, appliedChanges, prefs, desktopReports,
 }: View): SavedView => ({
   theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs,
+  ...(desktopReports && { desktopReports }),
   ...(sidebar && { sidebar }), ...(appliedChanges && { appliedChanges }), ...(followUpAttempts && { followUpAttempts }),
   ...(Object.keys(replyTargets).length && { replyTargets }),
   ...(roomPicks && Object.keys(roomPicks).length && { roomPicks }),
@@ -191,6 +199,7 @@ export const savedPart = ({
   ...(roomOutbox?.length && { roomOutbox }),
 });
 
+const parseColor: Parse<string> = (input) => (typeof input === "string" && /^#[0-9a-f]{6}$/.test(input) ? input : COMPUTER_USE_COLOR);
 const parseDensity: Parse<Density> = (input, path) => (input === undefined ? firstView.prefs.density : oneOf(DENSITIES)(input, path));
 
 export const parseView: Parse<SavedView> = object<SavedView>({
@@ -210,6 +219,7 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     sidebarWidth: number,
     detailsWidth: number,
     quickLayout: oneOf(QUICK_LAYOUTS),
+    computerUseColor: parseColor,
     model: parseModelChoice,
     picksModel: flag,
     favorites: list(text),
@@ -234,6 +244,7 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     rooms: list(object<RoomPlace>({ id: text, section: text, after: (input, path) => (input === null ? null : text(input, path)) }, {})),
   }, {}),
   appliedChanges: list(text),
+  desktopReports: record(list(object({ id: text, after: text, task: text, answer: text }, {}))),
   replyTargets: record(text),
   roomPicks: record(list(object<RoomPick>({ start: number, token: text, id: text }, {}))),
   roomDrafts: record(text),

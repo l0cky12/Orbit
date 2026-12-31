@@ -189,6 +189,7 @@
     "allow-start-box",
     "allow-start-cloud-box",
     "allow-start-computer-use",
+    "allow-open-user-browser",
     "allow-start-connector-login",
     "allow-start-dictation",
     "allow-start-google-login",

@@ -55,6 +55,7 @@ mod template_links;
 mod tray;
 pub mod triggers;
 pub mod updater;
+mod user_browser;
 pub mod vault_form;
 pub mod voice;
 pub mod voice_calls;

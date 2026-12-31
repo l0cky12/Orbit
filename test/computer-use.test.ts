@@ -11,6 +11,20 @@ const frame = {
 const route = '/v1/computer-use/plan';
 
 describe('Computer Use proposals', () => {
+  it('preflights only an existing local chat and never calls a model to check readiness', async ({ expect }) => {
+    const provider = new FakeProvider();
+    const complete = vi.spyOn(provider, 'complete');
+    const { api } = await startInProcess(makeHome(), provider);
+    const { id } = await api.call('POST', '/v1/sessions', {}) as { id: string };
+    const check = (sessionId: string, name: string) => api.call('POST', '/v1/computer-use/check', {
+      sessionId, selection: { provider: name, model: 'vision' },
+    });
+    await expect(check('missing', 'ollama')).rejects.toThrow();
+    await expect(check(id, 'invalid-provider')).rejects.toThrow();
+    await expect(check(id, 'ollama')).resolves.toEqual({ ready: true });
+    expect(complete).not.toHaveBeenCalled();
+  });
+
   it('only proposes one action and leaves no chat or tool authority behind', async ({ expect }) => {
     const provider = new FakeProvider();
     const { api } = await startInProcess(makeHome(), provider);
@@ -39,6 +53,21 @@ describe('Computer Use proposals', () => {
         properties: { kind: { enum: expect.arrayContaining(['click', 'wait', 'stop', 'done']) } },
       } } },
     });
+  });
+
+  it('only switches to a window listed in this desktop observation', async ({ expect }) => {
+    const provider = new FakeProvider();
+    const { api } = await startInProcess(makeHome(), provider);
+    const action = { kind: 'focus', app: 2 };
+    vi.spyOn(provider, 'complete').mockResolvedValue({
+      content: [{ type: 'text', text: JSON.stringify(action) }], stopReason: 'end_turn', stopDetail: '',
+      usage: { contextTokens: 1, outputTokens: 1 }, model: 'vision',
+    });
+    const desktop = { ...frame, scope: 'desktop', apps: ['Calculator', 'Editor'] };
+    expect(await api.call('POST', route, desktop)).toMatchObject({ action });
+    for (const observation of [frame, { ...desktop, scope: 'tab' }, { ...desktop, apps: ['Editor'] }]) {
+      await expect(api.call('POST', route, observation)).rejects.toThrow('current desktop');
+    }
   });
 
   it('refuses malformed, unbounded and compound replies', async ({ expect }) => {
