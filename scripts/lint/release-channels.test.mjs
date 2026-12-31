@@ -22,7 +22,13 @@ test('publish keeps both Nightly downloads, bridges Preview and leaves Stable in
   `, { mode: 0o700 });
   write('mock.mjs', `
     import { existsSync, readFileSync } from 'node:fs';
+    let closed = existsSync('calls');
     globalThis.fetch = async (url) => {
+      if (closed || (url.endsWith('/tags/preview') && !globalThis.dropped)) {
+        closed = false;
+        globalThis.dropped = true;
+        throw new TypeError('fetch failed');
+      }
       if (url.endsWith('/tags/preview')) return Response.json({ prerelease: true });
       if (url.endsWith('/tags/nightly')) {
         const assets = ['latest.json', 'windows.json'].filter(existsSync).map(name => ({ name, url: name }));

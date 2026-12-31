@@ -294,7 +294,8 @@ describe.concurrent('weekly limits', () => {
     expect(lastWords(long.requests[0]!)).toContain('Summarize this conversation');
     expect([paid.requests.length, long.requests.length]).toEqual([1, 2]);
 
-    for (const [promptTokens, requests] of [[24_500, [1, 2, 3]], [40_000, [1, 3, 5]]] as const) {
+    // Between the 16,000 tokens of a chat and those plus the instructions and tools, which are fewer on Windows.
+    for (const [promptTokens, requests] of [[20_000, [1, 2, 3]], [40_000, [1, 3, 5]]] as const) {
       const local = await ollama(undefined, { promptTokens, contextLength: 65_536 });
       const again = await startInProcess(homeWith(paid, local), null);
       const { Quill } = await enlist(again.api, 'Quill');
