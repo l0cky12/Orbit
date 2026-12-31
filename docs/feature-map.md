@@ -270,8 +270,8 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Remove a memory | `agentctl memory remove`, `DELETE /v1/memories/:id` | `npm run verify:live -- memory` |
 | A fact a Bot saves stays with that Bot | `memory_write`, `memory_recall`, `memory_forget` | `npx vitest run test/personas.test.ts -t "keep a fact a Bot saves to that Bot"` |
 | Share a fact with every Bot, without a card | `memory_write` with `share` | `npm run verify:live -- memory`, `npx vitest run test/memory-sharing.test.ts -t "shares an ordinary fact without a card"` |
-| Ask before sharing a health, money or legal fact | `memory_write` with `share` | `npx vitest run test/memory-sharing.test.ts -t "asks first about"` |
-| Keep a refused, private or doubtful fact with its Bot | `memory_write` with `share` | `npx vitest run test/memory-sharing.test.ts -t "keeps a refused fact"`, `npx vitest run test/memory-sharing.test.ts -t "shares nothing and shows no card"` |
+| Ask before sharing a health, money or legal fact | `memory_write` with `share` | `npx vitest run test/memory-sharing.test.ts -t "sharing a fact"`, `npx vitest run test/memory-sharing.test.ts -t "asking the user"` |
+| Keep a refused, private or doubtful fact with its Bot | `memory_write` with `share` | `npx vitest run test/memory-sharing.test.ts -t "keeps a refused fact"`, `npx vitest run test/memory-sharing.test.ts -t "a request to keep something private"` |
 | Score the sharing checks with a real model | `npm run eval:memory` | `npm run eval:memory -- claude-haiku-5-5 development` |
 | Settle facts that disagree, and keep a history | `memory_write`, `POST /v1/memories` | `npx vitest run test/memory-history.test.ts -t "facts that disagree"` |
 | Take back a shared fact | `POST /v1/memories/undo-share`, `POST /v1/memories/:id/private` | `npx vitest run test/memory-history.test.ts -t "taking a share back"` |

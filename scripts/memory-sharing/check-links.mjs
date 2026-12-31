@@ -19,7 +19,11 @@ function checkLinks(path) {
       const name = `fact ${fact.id} (${fact.text})`;
       const sources = db.prepare('SELECT * FROM memory_sources WHERE memory_id = ?').all(fact.id);
       if (sources.length === 0) problems.push(`${name} has no source`);
-      if (fact.replaced_at !== null && !ids.has(fact.replaced_by)) problems.push(`${name} was replaced, but by nothing that exists`);
+      for (const relation of db.prepare('SELECT * FROM memory_relations WHERE fact_id = ?').all(fact.id)) {
+        if (!ids.has(relation.other_id)) problems.push(`${name} was replaced or marked, but by nothing that exists`);
+        const decided = db.prepare('SELECT memory_id FROM memory_sources WHERE id = ?').get(relation.source_id);
+        if (![relation.fact_id, relation.other_id].includes(decided?.memory_id)) problems.push(`${name} was replaced or marked, but no source of the two facts says so`);
+      }
       const wasEdited = sources.some(({ session_id: id }) => id === 'api');
       for (const source of sources.filter(({ session_id: id }) => id !== 'api')) {
         if (!sessions.has(source.session_id)) continue; // The chat was left on another computer.
@@ -27,12 +31,12 @@ function checkLinks(path) {
         const call = events.find((event) => event.session_id === source.session_id && event.kind === 'tool_call' && event.body.callId === source.call_id);
         if (!call) problems.push(`${name} names a call that is not in the log`);
         else if (!wasEdited && plain(call.body.input?.fact) !== plain(fact.text)) problems.push(`${name} names a call that saved something else`);
-        const isShared = source.scope === null && source.saved_by !== null && call?.body.sharing !== undefined;
+        const isShared = fact.scope === null && source.saved_by !== null && call?.body.sharing !== undefined;
         if (!isShared) continue;
         const from = bySeq.get(source.seq);
         if (!from) problems.push(`${name} is shared, but its source is not in the log`);
         else if (source.kind === 'said' && !(from.kind === 'turn_started' && from.body.userStarted && !from.body.from)) problems.push(`${name} says that the user said it, but its source is not a message of the user`);
-        else if ((source.kind === 'web' || source.kind === 'file') && from.kind !== 'tool_result') problems.push(`${name} says that it is from a ${source.kind}, but its source is not something a Bot read`);
+        else if (['web', 'file', 'message'].includes(source.kind) && from.kind !== 'tool_result') problems.push(`${name} says that it is from a ${source.kind}, but its source is not something a Bot read`);
         else if (isCall(from.session_id)) { if (source.passage !== null) problems.push(`${name} keeps words of a call`); }
         else if (!plain(from.kind === 'tool_result' ? from.body.output : from.body.text).includes(plain(source.passage))) problems.push(`${name} quotes words that its source does not contain`);
       }

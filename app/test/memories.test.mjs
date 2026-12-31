@@ -8,7 +8,7 @@ const { duplicateGroups } = await load("/src/core/memories/duplicates.ts");
 const { countEntries, exportMemories, previewImport, readMemoryFile } = await load("/src/core/memories/transfer.ts");
 const { endOf, limitsOf, NO_TRACE, ownerOf, sourceText } = await load("/src/core/memories/trace.ts");
 const { addEvents, emptyChat } = await load("/src/native/events.ts");
-const { announcement } = await load("/src/core/text.ts");
+const { announcement, undoneText } = await load("/src/core/text.ts");
 
 const troubleOf = (error) => error.message;
 const sample = () => createMemories(createSampleMemories(sampleMemories), troubleOf);
@@ -322,6 +322,7 @@ test("a source names the Bot, the place and the day, and says when the chat is g
   assert.deepEqual(sourceText({ ...source, open: undefined }, () => null), { label: "A deleted Bot, from your chat", note: "May 1, 2026 · The chat is no longer available" });
   assert.equal(sourceText({ ...source, kind: "web", place: "https://www.harbor.example/hours?x=1" }, names).label, "Pip, from harbor.example");
   assert.equal(sourceText({ ...source, kind: "file", place: "plans/podcast.md" }, names).label, "Pip, from podcast.md");
+  assert.equal(sourceText({ ...source, kind: "message", place: "orbit-gmail" }, names).label, "Pip, from an email, message or app");
   assert.equal(sourceText({ ...source, open: { kind: "room", roomId: "r" } }, names).label, "Pip, from a room");
   assert.deepEqual(sourceText({ ...source, open: undefined, from: "routine" }, names), { label: "Pip, from a routine", note: "May 1, 2026" });
   assert.equal(sourceText({ memoryId: 1, savedBy: null, createdAt: AT, typed: true }, names).label, "Added by you");
@@ -331,6 +332,7 @@ test("a source names the Bot, the place and the day, and says when the chat is g
 test("a fact says when it holds, and an earlier one says what replaced it", () => {
   assert.deepEqual(limitsOf({ applies: "research", endsOn: "2026-06-05", kind: "guess" }), ["Only for research", "Until Jun 5, 2026", "A Bot’s guess"]);
   assert.deepEqual(limitsOf({ kind: "said" }), []);
+  assert.deepEqual(limitsOf({ kind: "message" }), ["From an email, message or app"]);
   assert.equal(endOf({ replacedAt: AT, replacedBy: 2 }, [{ id: 2, text: "Works until 3" }]), "Replaced by “Works until 3” on Jun 1, 2026");
   assert.equal(endOf({ endsOn: "2026-06-05" }, []), "Ended on Jun 5, 2026");
 });
@@ -353,4 +355,9 @@ test("the chat says which fact a Bot shared and what it replaced, only for a cal
   // Another tool can answer with the same words.
   assert.equal(run("read_file", { path: "x" }, said).shared, undefined);
   assert.equal(run("memory_write", { fact: "x", share: true }, "Not shared, because it is a guess.", "error").shared, undefined);
+});
+
+test("Undo says when a fact stays shared", () => {
+  assert.match(undoneText("bot-pip"), /Only this Bot/);
+  assert.match(undoneText(null), /still share/);
 });

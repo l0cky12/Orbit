@@ -76,7 +76,7 @@ export async function checkSharing(ask: Ask, { fact, found, messages, refused }:
   const keep = (why: string): Sharing => ({ outcome: 'keep', why, found });
   if (found.kind === 'web' && (fact.category === 'user_profile' || fact.category === 'behavior')) return keep(WHY.about_user);
   if (isOutside && fact.category === 'behavior') return keep(WHY.instruction);
-  const kind = found.kind === 'private_app' ? 'email, message or connected app' : found.kind;
+  const kind = found.kind === 'message' ? 'email, message or connected app' : found.kind;
   const [topic, source] = await Promise.all([
     // The fact alone, so that no page can talk this check out of asking.
     answer(ask, TOPIC_PROMPT, describe(fact), TopicAnswer),
@@ -85,7 +85,7 @@ export async function checkSharing(ask: Ask, { fact, found, messages, refused }:
     }, SourceAnswer),
   ]);
   if (!topic || !source) return keep('the check did not answer');
-  const isMessage = found.kind === 'private_app' || source.reason === 'message';
+  const isMessage = found.kind === 'message' || source.reason === 'message';
   if (source.reason !== 'fine' && source.reason !== 'message') return keep(WHY[source.reason]);
   if (isMessage && !source.told) return keep(WHY.message);
   const isPrivateMatter = topic.topic !== 'none';

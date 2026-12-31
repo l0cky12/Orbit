@@ -30,7 +30,7 @@ const textOrNull = (input: unknown, path?: string) => (input === null ? null : t
 
 export const parseMemories = list(object<Memory>({
   id: number, text, category: oneOf(MEMORY_CATEGORIES), subject: textOrNull, scope: textOrNull, createdAt: text, updatedAt: text,
-}, { applies: text, kind: oneOf(["said", "guess", "web", "file"]), official: flag, saidAt: text, endsOn: text, recheckOn: text, disagreesWith: number }));
+}, { applies: text, kind: oneOf(["said", "guess", "web", "file", "message"]), official: flag, saidAt: text, endsOn: text, recheckOn: text, disagreesWith: number }));
 
 const folded = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
 const keyOf = ({ text, subject }: { text: string; subject?: string | null }) => JSON.stringify([folded(text), folded(subject ?? "")]);

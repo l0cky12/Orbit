@@ -73,6 +73,9 @@ export function messageReceipt(item: ToolItem, name = item.teammateMessage?.to):
 }
 
 /** The small line in the chat after a Bot shared a fact. */
+/** `scope` is who reads the fact after Undo. Null means that another Bot or the user shared it too. */
+export const undoneText = (scope: string | null) => (scope === null ? "Your Bots still share this fact, because you or another Bot shared it too" : "Only this Bot has the fact now");
+
 export const sharedLine = ({ text, replaced }: SharedFact) => `Shared with all your Bots: ${text}${replaced === undefined ? "" : `. It replaces: ${replaced}`}`;
 
 export function announcement(item: Item): string {

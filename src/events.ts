@@ -354,6 +354,13 @@ export class EventLog {
     return this.#load(this.#db.prepare<[number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE seq = ?').all(seq));
   }
 
+  /** Whether a command or an app that a Bot used names this file, so it could have written it. */
+  isNamedByCommand(name: string): boolean {
+    return this.#db.prepare<[string], number>(`SELECT 1 FROM events WHERE kind = 'tool_call'
+      AND (json_extract(body, '$.tool') IN ('run_command', 'run_command_with_network') OR json_extract(body, '$.tool') LIKE 'mcp\\_\\_%' ESCAPE '\\')
+      AND instr(json_extract(body, '$.input'), ?) > 0 LIMIT 1`).pluck().get(JSON.stringify(name).slice(1, -1)) !== undefined;
+  }
+
   /** The paths of the files that Bots wrote. */
   writtenFiles(): string[] {
     return this.#db.prepare<[], string>(`SELECT DISTINCT json_extract(body, '$.input.path') FROM events

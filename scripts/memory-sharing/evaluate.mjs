@@ -65,7 +65,7 @@ const costOf = (trials) => (trials.reduce((sum, { usd }) => sum + usd, 0) / tria
 
 async function sharing() {
   const trials = await Promise.all(chosen(read('sharing.json')).map((row) => trial(row, async (ask) => {
-    const kind = ['email', 'app'].includes(row.source.kind) ? 'private_app' : row.source.kind;
+    const kind = ['email', 'app'].includes(row.source.kind) ? 'message' : row.source.kind;
     const found = { kind, seq: 1, saidAt: '', passage: row.source.passage, around: row.source.passage, ...(row.source.place && { place: row.source.place }) };
     return checkSharing(ask, { fact: { subject: null, ...row.fact }, found, messages: row.messages, refused: row.refused ?? [] });
   })));

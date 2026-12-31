@@ -16,8 +16,9 @@ const tooLarge = () => new HttpError(413, 'This workspace exceeds the 128 MiB mo
 // Only these columns travel. The receiver never takes table names, SQL or a SQLite file from a client.
 const columns = {
   events: 'seq,session_id,kind,body,created_at',
-  memories: 'id,text,session_id,call_id,created_at,category,subject,updated_at,fact_key,scope,applies,kind,official,said_at,ends_on,recheck_on,replaced_by,replaced_at,instead_of,disagrees_with,share_refused',
-  memory_sources: 'id,memory_id,session_id,call_id,saved_by,scope,kind,seq,passage,place,said_at,created_at',
+  memories: 'id,text,session_id,call_id,created_at,category,subject,updated_at,fact_key,scope,applies,share_refused',
+  memory_sources: 'id,memory_id,session_id,call_id,saved_by,kind,official,seq,passage,place,said_at,ends_on,recheck_on,created_at',
+  memory_relations: 'fact_id,other_id,source_id,kind,until,created_at',
   dictionary_words: 'word_key,word',
   cron_jobs: 'id,expression,timezone,prompt,next_run_at,created_at',
   cron_runs: 'job_id,scheduled_for,fired_at,session_id',
@@ -46,17 +47,19 @@ const roomReplyTables = ['room_lanes', 'room_speakers', 'room_gathers', 'room_re
 export const hasRoomReplies = (db: Db) => roomReplyTables.some((table) => db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get());
 /** A Skydocked from before facts had sources sends and takes only these columns of a fact. */
 const PLAIN_FACT = 10;
-const NO_TRACE = [null, null, 0, null, null, null, null, null, null, null, 0];
-/** What such a Skydocked would get wrong, like a fact for this week that would then hold for good. */
-export const hasTracedFacts = (db: Db) => db.prepare(`SELECT 1 FROM memories WHERE replaced_at IS NOT NULL OR ends_on IS NOT NULL OR recheck_on IS NOT NULL OR applies IS NOT NULL
-  OR instead_of IS NOT NULL OR disagrees_with IS NOT NULL OR share_refused = 1 LIMIT 1`).get() !== undefined;
+const NO_TRACE = [null, 0];
+const traceTables = ['memory_sources', 'memory_relations'] as const satisfies Table[];
+/** What such a Skydocked would lose or get wrong, like a fact for this week that would then hold for good. */
+export const hasTracedFacts = (db: Db) => db.prepare(`SELECT 1 FROM memories WHERE applies IS NOT NULL OR share_refused = 1
+  UNION ALL SELECT 1 FROM memory_sources WHERE (kind IS NOT NULL AND session_id != 'api') OR ends_on IS NOT NULL OR recheck_on IS NOT NULL
+  UNION ALL SELECT 1 FROM memory_relations LIMIT 1`).get() !== undefined;
 const withTrace = (rows: unknown) => (Array.isArray(rows) ? rows.map((row: unknown) => (Array.isArray(row) && row.length === PLAIN_FACT ? [...(row as unknown[]), ...NO_TRACE] : row)) : rows);
 const Row = z.array(z.union([z.string(), z.int(), z.null()])).max(24);
 type Row = z.infer<typeof Row>;
 const MessageBody = z.looseObject({ content: z.array(z.looseObject({ type: z.enum(['text', 'tool_use', 'thinking', 'redacted_thinking']) })) });
 const Rows = z.preprocess(
   (rows) => (typeof rows === 'object' && rows !== null
-    ? { ...Object.fromEntries([...roomReplyTables, 'memory_sources'].map((table) => [table, []])), ...rows, ...('memories' in rows && { memories: withTrace(rows.memories) }) }
+    ? { ...Object.fromEntries([...roomReplyTables, ...traceTables].map((table) => [table, []])), ...rows, ...('memories' in rows && { memories: withTrace(rows.memories) }) }
     : rows),
   z.record(z.enum(tables), z.array(Row)),
 );
@@ -153,6 +156,8 @@ export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Tr
         // The source stays with its fact when its chat stays behind. A number without its message could later name another one.
         if (!moved.has(raw[1] ?? null)) continue;
         if (raw[7] != null && retired.has(sessionOf.get(raw[7]) ?? '')) raw[7] = null;
+      } else if (table === 'memory_relations') {
+        if (!moved.has(raw[0] ?? null) || !moved.has(raw[1] ?? null)) continue;
       } else if (session >= 0 && retired.has(String(raw[session]))) continue;
       const row = cleanRow(secrets, table, raw);
       bytes += Buffer.byteLength(JSON.stringify(row));
@@ -169,7 +174,7 @@ export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Tr
     version: 1, ...transfer, bots: secrets.redactDeep(bots), botByRoutine, rows, ...(changeAlerts.length > 0 && { changeAlerts }),
     ...(restrictedRoutines.length > 0 && { restrictedRoutines }),
   };
-  const unknown = new Set<string>([...(supported.roomReplies ? [] : roomReplyTables), ...(supported.memorySources ? [] : ['memory_sources'])]);
+  const unknown = new Set<string>([...(supported.roomReplies ? [] : roomReplyTables), ...(supported.memorySources ? [] : traceTables)]);
   const sent = {
     ...Object.fromEntries(Object.entries(rows).filter(([table]) => !unknown.has(table))),
     ...(!supported.memorySources && { memories: rows.memories.map((row) => row.slice(0, PLAIN_FACT)) }),

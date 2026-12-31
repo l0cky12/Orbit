@@ -467,7 +467,7 @@ client_commands! {
     add_memory(memory: NewMemory, is_import: bool) -> Answer<Memory> => add_memory(&memory, is_import);
     trace_memories() -> Answer<Value> => trace_memories();
     make_memory_private(memory_id: u64) -> Answer => make_memory_private(memory_id);
-    undo_share(bot_id: String, call_id: String) -> Answer => undo_share(&bot_id, &call_id);
+    undo_share(bot_id: String, call_id: String) -> Answer<Memory> => undo_share(&bot_id, &call_id);
     delete_memory(memory_id: u64) -> Answer => delete_memory(memory_id);
     list_dictionary() -> Answer<Vec<String>> => dictionary();
     add_dictionary_words(words: Vec<String>) -> Answer<Vec<String>> => add_words(&words);

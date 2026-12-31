@@ -19,7 +19,7 @@ export interface Memory {
   readonly updatedAt: string;
   /** An older agentd sends none of these. */
   readonly applies?: string;
-  readonly kind?: "said" | "guess" | "web" | "file";
+  readonly kind?: "said" | "guess" | "web" | "file" | "message";
   readonly official?: boolean;
   readonly saidAt?: string;
   readonly endsOn?: string;

@@ -141,15 +141,17 @@ A deleted fact therefore leaves the system prompt with your next message. Earlie
 The daemon refuses a new fact when the memory would go over `memoryTokenBudget`. If you lower the budget later, the prompt leaves out the oldest facts and says how many. `memory_recall` still finds them.
 A search ranks facts by the number of words found, then the whole phrase, then a match in the subject, then the newest change. It uses no model, so the same search always gives the same order.
 
-Two facts are the same if their text, subject and situation differ only in capitals, spaces, or the punctuation at the end. The daemon keeps one of them, updates its category and time, and adds the new source to it.
+Two facts are the same if their text, subject and situation differ only in capitals, spaces, or the punctuation at the end. The daemon keeps one of them and adds the new source to it. A private copy of a shared fact stays a row of its own, so it changes nothing for the other Bots.
+
+Each source keeps its own kind and dates, and a fact holds as long as its strongest sources do. A web page that repeats what the user said therefore neither extends nor ends it. `memory_relations` records that a fact replaced another or disagrees with it, and which source decided that. Nothing overwrites a fact. `src/memories/view.ts` works out what counts now each time it reads, so Undo takes away only what that source added.
 
 ### Facts that Bots share
 
 A fact belongs to one Bot or to all of them. With `share`, `memory_write` offers a fact to every Bot. The daemon decides in three steps, and any doubt keeps the fact with its Bot:
 
-1. The Bot names the words the fact comes from, and the daemon looks for exactly those words. What the user said must be in a message of the user. Text from a web page or a file must be in what a tool read in that chat. The kind of a source follows from the tool, not from what the Bot says. The same words in an email count as the email. A file that a Bot wrote is no source.
+1. The Bot names the words the fact comes from, and the daemon looks for exactly those words. What the user said must be in a message of the user. Text from a web page or a file must be in what a tool read in that chat. The kind of a source follows from the tool, not from what the Bot says. The same words in an email count as the email, and so does a file that an email or a connected app names. Mail and chat sites in the browser count as messages too. A file that a Bot wrote is no source.
 2. One check without tools sorts the fact alone into health, money, legal or none, so no page can talk it out of asking. Another check sees the source and the messages of the user, also older ones that ask for privacy. It decides whether the source supports the fact and the rules allow sharing it.
-3. An ordinary fact is shared, and the chat shows one line with **Undo**. A health, money or legal fact shows a card first, in every permission mode, unless the user told the Bot to share it. After a no, the fact stays with the Bot, which does not ask about it again.
+3. An ordinary fact is shared, and the chat shows one line with **Undo**. A health, money or legal fact shows a card first, in every permission mode, unless the user told the Bot to share it. After a no, the fact stays with the Bot, which does not ask about it again. A worker, and a Bot that gets a message from another one, also follow the requests for privacy in the chat that started them.
 
 Your own rules in **Permissions** come first. A routine shows a card, because nobody watches it. A chat without a Bot has no memory of its own, so what it saves passes the same check.
 What was said in a voice call is deleted after the call. A fact from a call therefore keeps a link to the call and none of its words.
@@ -163,12 +165,13 @@ One set of rules settles this when a fact is saved. A check without tools compar
 - The words of the user beat a file, a web page and a guess. Between two statements of the user, the later one wins, by the day they said it and not by the day it was saved.
 - Between two outside sources, the official one wins, then the newer one.
 - When a page or a file contradicts the user about the outside world, both stay and are marked.
-- A temporary fact wins until its last day. Then the earlier one counts again.
+- A temporary fact wins until its last day. Then the earlier one counts again. If the user says something else before that day, the newest statement wins and the temporary fact ends early.
 - If the check fails or is unsure, both stay.
 
 A replaced fact becomes history. No Bot reads it, and **Settings > Memory** shows what replaced it. Going back to an earlier fact adds a new row, so the history stays true. Deleting a fact deletes its history and its sources. The original chat stays.
 Two Bots can save at the same moment. The save checks in its own transaction that no fact changed since the comparison, and compares again if one did.
-A private fact counts only in its own Bot. There it stands in for a shared fact that it contradicts, and it changes nothing for the others.
+A private fact counts only in its own Bot. There it stands in for a shared fact that it contradicts, and it changes nothing for the others. A newer shared statement about the same thing also replaces it there.
+If you delete a shared fact, the private copies of your own Bots go too. A Bot that another person can use keeps the fact that it saved itself.
 An outside fact that changes often, such as opening hours, stops counting after 30 days, unless its source gives a better date. The daemon does not look it up again by itself.
 
 ### Reading the original chat

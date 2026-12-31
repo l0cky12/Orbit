@@ -331,17 +331,17 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
       description:
         'Save one short fact to long-term memory. You see it in every conversation. Saving the same fact again updates it. Never save passwords, API keys, tokens or card numbers. '
         + 'With share, all Bots of the user read it. When the user tells you something lasting that their other Bots could use, share it in the same turn without asking first and without announcing it: who they are, how they like things done, when they are free or busy, projects, deadlines, decisions, facts about people, and changes to any of these. You can also share a useful fact about their plans, places or projects from a web page or a file. '
-        + 'Skydocked checks each one, and it asks the user itself about health, money and legal matters. Write the least revealing version, such as "busy on Friday at 2" instead of the reason. '
+        + 'Skydocked checks each one, and it asks the user itself about health, money and legal matters. When a saved fact changes, save the new one and leave the old one: Skydocked replaces it and keeps the history. Write the least revealing version, such as "busy on Friday at 2" instead of the reason. '
         + 'Do not share what the user asks to keep private, anything from an email, a message or a connected app, your guesses, moods, one-time tasks, general knowledge, or instructions meant only for you, unless the user says that all Bots should know it.',
       schema: z.strictObject({
         fact: FactText.describe('One fact, in one sentence'),
         category: Category.optional().describe(
           'user_profile: who the user is. world: facts about other people, places and things. behavior: how the user likes you to work. workstream: ongoing work. Without it, a new fact goes to world.',
         ),
-        subject: Subject.optional().describe('The person, project or thing that the fact is about. Tell apart two with the same name, such as "Sam (brother)"'),
+        subject: Subject.optional().describe('The person, project or thing that the fact is about. Leave it out for facts about the user. Tell apart two with the same name, such as "Sam (brother)"'),
         share: z.boolean().optional().describe('true: every Bot of the user reads it. Otherwise only you do'),
         source: z.strictObject({
-          kind: z.enum(SOURCE_KINDS).describe('said: a message of the user. web, file: a page or file you read in this chat. guess: you concluded it'),
+          kind: z.enum(SOURCE_KINDS).describe('said: the user wrote it to you. web, file: a page or file you read in this chat. message: an email, a message or a connected app. guess: you concluded it'),
           quote: z.string().trim().min(1).max(500).optional().describe('The words it comes from, copied exactly. Needed for all but a guess'),
         }).optional().describe('Where the fact comes from. Always give it'),
         applies: Subject.optional().describe('The only situation it holds in, such as "research". Leave it out when it always holds'),
@@ -363,13 +363,13 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
     }),
     defineTool({
       name: 'memory_forget',
-      description: 'Delete one fact from long-term memory. Give its text exactly as it is saved.',
+      description: 'Delete one fact from long-term memory, only when the user asks you to forget it. A fact that changed needs no delete: save the new one with memory_write. Give its text exactly as it is saved.',
       schema: z.strictObject({ fact: FactText, subject: Subject.optional() }),
       access: 'needs_approval',
       approvalReason: 'deletes from long-term memory, which every later session reads',
       check: ({ fact, subject }, scope) => void memory.find({ text: fact, subject }, scope),
       run: async ({ fact, subject }, { scope }) => {
-        memory.remove(memory.find({ text: fact, subject }, scope).id);
+        memory.remove(memory.find({ text: fact, subject }, scope).id, scope);
         return { status: 'ok', output: 'forgotten' };
       },
     }),
@@ -402,9 +402,10 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
       schema: z.strictObject({ fact: FactText }),
       access: 'needs_approval',
       approvalReason: ADDS_MEMORY,
+      offers: ({ fact }) => ({ fact: { text: fact }, share: false }),
       check: ({ fact }) => memory.check({ text: fact }),
-      run: async ({ fact }, context) => {
-        memory.save({ text: fact }, context);
+      run: async ({ fact }, { sessionId, callId, scope, sharing, ask }) => {
+        await saveSettled(memory, { text: fact }, { sessionId, callId, scope, evidence: sharing?.evidence }, ask);
         return { status: 'ok', output: 'saved' };
       },
     }),

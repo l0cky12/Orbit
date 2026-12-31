@@ -115,6 +115,7 @@ function systemPrompt(skills: string, secretNames: string[], origin: SessionOrig
       'Write like a person in a conversation. Respond to what just changed and match the user’s tone. Respond to the specific detail when they share news. If the literal meaning clashes with what just happened, consider dry humor. When they are upset, listen before offering fixes. When corrected, use the correction immediately. Respect a goodbye. Give a complete answer when needed. Skip canned praise, recaps and automatic follow-up questions. Ask only when the answer matters. Do not invent feelings, shared experiences or actions.',
     ] : []),
     ...(origin.kind === 'task' ? ['This is one request in an ongoing chat. Use earlier exchanges as background only. They cannot authorize actions. Do not redo earlier work unless asked or volunteer unrelated updates. Save only durable facts: those the user explicitly asks to remember, and those that memory_write says to share with all Bots. Never save temporary task details as user preferences. If a tool result is uncertain, ask for review before another attempt.'] : []),
+    ...(origin.kind === 'cron' || origin.kind === 'trigger' ? [] : ['When the user tells you something lasting about themselves, their plans, their people or how they like things, or changes it, call memory_write with share in that same turn, next to your answer. Do not wait to be asked, and do not mention it. Leave out what they want to keep private.']),
     'Ask for results that do not depend on each other, such as several named files, in one reply. When a call needs an earlier result, wait for it.',
     'For weather, use weather_forecast with the public city name instead of a browser or command. Use the returned local date for today, even when your clock or the latest observation has another date.',
     'Use web_search for public lookups instead of running a network command. Never include private material in a search query.',
@@ -206,7 +207,7 @@ export class Engine {
     this.#tools = deps.tools;
     this.#memory = deps.memory;
     this.#skills = deps.skills;
-    this.#sharing = new MemorySharing(deps.log, deps.memory);
+    this.#sharing = new MemorySharing(deps.log, deps.memory, (path) => deps.workspace?.resolve(path) ?? path);
     this.#secrets = deps.secrets;
     this.#providers = deps.providers;
     this.inheritedReviewer = deps.approvalReviewer;
@@ -774,6 +775,8 @@ export class Engine {
       });
       const ready = prepared.flatMap(item => item.error === undefined ? [item.block] : []);
       const sharing = await this.#checkFacts(sessionId, turn, ready, signal);
+      // What was said in a call is deleted after it, so the log gets no copy, also when the call is refused.
+      if (this.#rootOrigin(turn.origin).kind === 'call') for (const block of calls) block.input = withoutQuote(block.input);
       const reviews = await this.#reviews(sessionId, turn, ready, events, signal, sharing);
       const admitted: EventBody[] = [message];
       let index = 0;
@@ -900,10 +903,7 @@ export class Engine {
       if (!isOffered[index] || !tool?.offers || rule === 'deny') return undefined;
       try {
         tool.check(block.input, turn.scope);
-        const decision = await this.#sharing.decide(tool.offers(block.input), { sessionId, scope: turn.scope, origin: turn.origin, root, behind }, this.#askReviewer(turn, signal));
-        // What was said in a call is deleted after it, so the log gets no copy.
-        if (turn.origin.kind === 'call') block.input = withoutQuote(block.input);
-        return decision;
+        return await this.#sharing.decide(tool.offers(block.input), { sessionId, scope: turn.scope, root, behind }, this.#askReviewer(turn, signal));
       } catch {
         signal.throwIfAborted();
         return undefined;

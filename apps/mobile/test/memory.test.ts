@@ -155,6 +155,7 @@ test('sources are empty on an older daemon and link to the chat or room of a new
   expect(sourceOf(1, sources, [])).toEqual({ text: expect.stringContaining('no longer available') });
   expect(sourceOf(1, [{ ...sources[0]!, open: { kind: 'room', roomId: 'r' } }], bots)).toMatchObject({ open: { pathname: '/room/[id]', id: 'r' } });
   expect(sourceOf(1, [{ memoryId: 1, savedBy: null, createdAt: at, typed: true }], bots)?.text).toMatch(/^Added by you/);
+  expect(sourceOf(1, [{ ...sources[0]!, kind: 'message', place: 'orbit-gmail' }], bots)?.text).toMatch(/from an email, message or app/);
   expect(sourceOf(2, sources, bots)).toBeNull();
   expect(readersOf({ ...tea, scope: null, applies: 'research', endsOn: '2026-06-05', kind: 'web' }, bots)).toBe('All your Bots · only for research · until Jun 5, 2026 · from a web page');
   expect(readersOf({ ...tea, scope: 'pip' }, bots)).toBe('Only Pip');

@@ -1,19 +1,30 @@
+import { basename } from 'node:path';
 import { ATTACHED_FILE } from '../session.js';
 import { wordsOfUser, type AgentEvent } from '../events.js';
-import type { Evidence } from '../memory.js';
 import type { ToolStatus } from '../events.js';
+import type { Evidence } from '../memory.js';
+import type { SourceKind } from './tables.js';
 
 /** Where a Bot says that a fact comes from. */
-export type Pointer = { kind: 'said' | 'web' | 'file' | 'guess'; quote?: string | undefined };
-/** Text from an email, a message of somebody else or a connected app stays with one Bot unless the user says otherwise. */
-export type Found = { kind: 'said' | 'web' | 'file' | 'private_app'; seq: number; saidAt: string; passage: string; around: string; place?: string };
+export type Pointer = { kind: SourceKind; quote?: string | undefined };
+/** The text itself, with what stands around it. A `message` stays with one Bot unless the user says otherwise. */
+export type Found = { kind: Exclude<SourceKind, 'guess'>; seq: number; saidAt: string; passage: string; around: string; place?: string };
 
 const SHORTEST_QUOTE = 12;
 const AROUND = 300;
 const LONGEST_PASSAGE = 500;
 
 /** Pages that show the messages of other people. What they say is a message, not a web page. */
-const MESSAGE_SITES = /(?:^|\.)(?:mail\.google\.com|mail\.yahoo\.com|mail\.proton\.me|mail\.zoho\.com|mail\.aol\.com|outlook\.(?:com|live\.com|office\.com|office365\.com)|icloud\.com|fastmail\.com|gmail\.com|hey\.com|slack\.com|discord\.com|teams\.microsoft\.com|teams\.live\.com|web\.whatsapp\.com|web\.telegram\.org|messenger\.com|messages\.google\.com|voice\.google\.com|chat\.google\.com|signal\.org)$/i;
+const MESSAGE_SITES = new RegExp(
+  `(?:^|\\.)(?:${[
+    'mail\\.google\\.com', 'gmail\\.com', 'mail\\.yahoo\\.com', 'mail\\.proton\\.me', 'mail\\.zoho\\.com', 'mail\\.aol\\.com', 'mail\\.ru', 'gmx\\.(?:com|net|de)', 'tuta\\.com', 'hey\\.com', 'fastmail\\.com', 'icloud\\.com',
+    'outlook\\.(?:com|live\\.com|office\\.com|office365\\.com|cloud\\.microsoft)', 'teams\\.(?:microsoft\\.com|live\\.com|cloud\\.microsoft)', 'slack\\.com', 'discord\\.com', 'whatsapp\\.com', 'telegram\\.org', 'messenger\\.com',
+    'messages\\.google\\.com', 'voice\\.google\\.com', 'chat\\.google\\.com', 'signal\\.org',
+  ].join('|')})$`,
+  'i',
+);
+/** The inbox of a site that also has public pages. */
+const INBOXES = /(?:^|\.)(?:facebook\.com\/messages|linkedin\.com\/messaging|instagram\.com\/direct|(?:x|twitter)\.com\/(?:messages|i\/chat)|reddit\.com\/(?:message|chat)|tiktok\.com\/messages|airbnb\.[a-z.]+\/(?:guest\/)?messages)(?:[/?#]|$)/i;
 const MESSAGE_FILES = /\.(?:eml|msg|mbox|emlx|ics|vcf)$/i;
 
 /** Drops what a model changes when it copies text: case, spacing, Markdown marks and the shape of quotes. */
@@ -58,29 +69,30 @@ function readsIn(events: readonly AgentEvent[]): Read[] {
   });
 }
 
-const hostOf = (address: string): string => {
+function isMessageSite(address: string): boolean {
   try {
-    return new URL(address).hostname;
+    const { hostname, pathname } = new URL(address);
+    return MESSAGE_SITES.test(hostname) || /^(?:web|e)?mail\./i.test(hostname) || INBOXES.test(hostname + pathname);
   } catch {
-    return '';
+    return false;
   }
-};
+}
 
 /** What kind of text a tool answered with. Null means that it can support no fact: a Bot or a program wrote it. */
 function originOf({ tool, input, output }: Read, passage: string): Pick<Found, 'kind' | 'place'> | null {
-  if (tool.startsWith('mcp__')) return { kind: 'private_app', place: tool.split('__')[1] ?? tool };
-  if (tool === 'read_meeting_notes') return { kind: 'private_app', place: 'Meeting notes' };
+  if (tool.startsWith('mcp__')) return { kind: 'message', place: tool.split('__')[1] ?? tool };
+  if (tool === 'read_meeting_notes') return { kind: 'message', place: 'Meeting notes' };
   if (tool === 'web_search') {
     const result = output.split('\n\n').find((block) => block.includes(passage))?.split('\n').find((line) => /^https?:\/\//.test(line));
-    return { kind: result && MESSAGE_SITES.test(hostOf(result)) ? 'private_app' : 'web', place: result ?? 'Web search' };
+    return { kind: result && isMessageSite(result) ? 'message' : 'web', place: result ?? 'Web search' };
   }
   if (/^browser_(?:open|read|click|type|sign_in)$/.test(tool)) {
     const place = /^Address: (\S+)$/m.exec(output)?.[1] ?? fieldOf(input, 'url');
-    return { kind: MESSAGE_SITES.test(hostOf(place)) ? 'private_app' : 'web', place };
+    return { kind: isMessageSite(place) ? 'message' : 'web', place };
   }
   if (tool === 'read_file') {
     const place = fieldOf(input, 'path');
-    return { kind: MESSAGE_FILES.test(place) ? 'private_app' : 'file', place };
+    return { kind: MESSAGE_FILES.test(place) ? 'message' : 'file', place };
   }
   return null;
 }
@@ -90,7 +102,7 @@ type Chat = {
   events: readonly AgentEvent[];
   /** The message of the user behind it, when it is in another conversation. */
   behind: readonly AgentEvent[];
-  /** Whether a Bot wrote this file. Then it is not a source of its own. */
+  /** Whether a Bot or an app put this file there. Then it is not a source of its own. */
   isOwnFile(path: string): boolean;
 };
 
@@ -109,15 +121,20 @@ export function findEvidence(pointer: Pointer, chat: Chat): Found | null {
     }
     return null;
   }
-  const places = readsIn(chat.events).filter(({ status }) => status === 'ok').reverse().flatMap((read) => {
+  const reads = readsIn(chat.events).filter(({ status }) => status === 'ok').reverse();
+  /** A file that an email or an app named is most likely its attachment. */
+  const isAttachment = (path: string) => reads.some((read) => originOf(read, '')?.kind === 'message' && `${JSON.stringify(read.input)} ${read.output}`.includes(basename(path)));
+  const places = reads.flatMap((read) => {
     const found = find(read.output, quote);
     const origin = found && originOf(read, found.passage);
-    return found && origin && !(origin.kind === 'file' && chat.isOwnFile(origin.place ?? '')) ? [{ ...origin, ...found, seq: read.seq, saidAt: read.at }] : [];
+    if (!found || !origin || (origin.kind === 'file' && chat.isOwnFile(origin.place ?? ''))) return [];
+    const kind = origin.kind === 'file' && isAttachment(origin.place ?? '') ? ('message' as const) : origin.kind;
+    return [{ ...origin, kind, ...found, seq: read.seq, saidAt: read.at }];
   });
   // The same words in an email and on a page count as the email, so naming the page does not get them out.
-  return places.find(({ kind }) => kind === 'private_app') ?? places.find(({ kind }) => kind === pointer.kind) ?? null;
+  return places.find(({ kind }) => kind === 'message') ?? places.find(({ kind }) => kind === pointer.kind) ?? null;
 }
 
 export const evidenceOf = ({ kind, seq, saidAt, passage, place }: Found, official = false): Evidence => ({
-  kind: kind === 'private_app' ? 'said' : kind, seq, saidAt, passage, ...(place && { place }), ...(official && { official }),
+  kind, seq, saidAt, passage, ...(place && { place }), ...(official && { official }),
 });

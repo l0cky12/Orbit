@@ -7,8 +7,8 @@ export type Standing = { category: MemoryCategory; kind: SourceKind | null; offi
 /** `both` keeps the two facts as they are. `mark` keeps them and notes that they disagree. */
 export type Outcome = 'replace' | 'keep_saved' | 'mark' | 'both';
 
-const RANK: Record<SourceKind, number> = { said: 3, file: 2, web: 2, guess: 1 };
-const isOutside = (kind: SourceKind | null) => kind === 'web' || kind === 'file';
+export const RANK: Record<SourceKind, number> = { said: 3, file: 2, web: 2, message: 2, guess: 1 };
+const isOutside = (kind: SourceKind | null) => kind !== null && RANK[kind] === 2;
 const isAboutTheWorld = ({ category }: Standing) => category === 'world' || category === 'workstream';
 
 /** Settles two facts that cannot both be true. A fact with an unknown source never replaces another, and only the words of the user replace it. */

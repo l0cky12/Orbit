@@ -461,7 +461,7 @@ export const shell = {
   addMemory: (memory: NewMemory, isImport = false) => invoke<Memory>("add_memory", { memory, isImport }),
   traceMemories: () => invoke<Trace | null>("trace_memories"),
   makeMemoryPrivate: (memoryId: number) => invoke<void>("make_memory_private", { memoryId }),
-  undoShare: (botId: string, callId: string) => invoke<void>("undo_share", { botId, callId }),
+  undoShare: (botId: string, callId: string) => invoke<Memory>("undo_share", { botId, callId }),
   deleteMemory: (memoryId: number) => invoke<void>("delete_memory", { memoryId }),
 
   listDictionary: () => invoke<string[]>("list_dictionary"),

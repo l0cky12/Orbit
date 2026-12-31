@@ -1,11 +1,12 @@
-import { posix } from 'node:path';
+import { basename } from 'node:path';
 import { cut } from '../output.js';
 import type { AgentEvent, EventLog, SessionOrigin } from '../events.js';
 import { factKey } from '../facts.js';
-import { MemoryChanged, type Evidence, type Fact, type Memory, type MemoryStore, type Saved, type Scope } from '../memory.js';
+import { limitsOf, MemoryChanged, type Evidence, type Fact, type Memory, type MemoryStore, type Saved, type Scope } from '../memory.js';
 import { checkSharing, findConflicts, type Ask, type Topic } from './checks.js';
 import { evidenceOf, findEvidence, messagesOf, type Pointer } from './evidence.js';
 import { similar } from './settle.js';
+import type { SourceKind } from './tables.js';
 
 /** What a tool call asks to save, and where the Bot says that it comes from. */
 export type Offer = { fact: Fact; share: boolean; pointer?: Pointer | undefined };
@@ -14,28 +15,42 @@ export type Offer = { fact: Fact; share: boolean; pointer?: Pointer | undefined 
 export type SharingDecision = { outcome: 'share' | 'ask' | 'keep' | 'private'; why?: string; topic?: Topic | 'unsure'; evidence?: Evidence };
 
 const RECENT = 10;
+const REFUSED = 5;
 const LONGEST_MESSAGE = 600;
 /** The user can ask for privacy long before or after the message that the fact comes from. */
 const ABOUT_PRIVACY = /\b(?:private(?:ly)?|secret|confidential|between us|between you and me|only you|just (?:for )?you|don'?t (?:tell|share|mention|repeat|let)|do not (?:tell|share|mention|repeat|let)|never (?:tell|share|mention)|keep (?:this|it|that|everything)|stays? (?:here|with you|between)|other bots?|all (?:of )?(?:my |the )?bots?|every bot|off the record)\b/i;
+const plainQuotes = (text: string) => text.replace(/[‘’ʼ]/g, "'");
+
+/** The start of a message, and the request for privacy in it when that comes later. */
+function shortened(message: string): string {
+  const start = cut(message, LONGEST_MESSAGE, '…');
+  const asked = ABOUT_PRIVACY.exec(plainQuotes(message).slice(LONGEST_MESSAGE));
+  if (!asked) return start;
+  const at = LONGEST_MESSAGE + asked.index;
+  return `${start} … ${message.slice(Math.max(LONGEST_MESSAGE, at - LONGEST_MESSAGE / 2), at + LONGEST_MESSAGE / 2)}`;
+}
 
 export class MemorySharing {
   readonly #log: EventLog;
   readonly #memory: MemoryStore;
+  readonly #resolve: (path: string) => string;
 
-  constructor(log: EventLog, memory: MemoryStore) {
+  /** `resolve` gives a path of a file tool its one full form. */
+  constructor(log: EventLog, memory: MemoryStore, resolve: (path: string) => string = (path) => path) {
     this.#log = log;
     this.#memory = memory;
+    this.#resolve = resolve;
   }
 
   /** Decides before any card, so the user is asked only about what needs them. */
-  async decide(offer: Offer, { sessionId, scope, origin, root, behind }: { sessionId: string; scope: Scope; origin: SessionOrigin; root: SessionOrigin; behind: readonly AgentEvent[] }, ask: Ask): Promise<SharingDecision | undefined> {
+  async decide(offer: Offer, { sessionId, scope, root, behind }: { sessionId: string; scope: Scope; root: SessionOrigin; behind: readonly AgentEvent[] }, ask: Ask): Promise<SharingDecision | undefined> {
     const chat = { events: this.#log.readFamily(sessionId), behind, isOwnFile: (path: string) => this.#isOwnFile(path) };
     const found = offer.pointer ? findEvidence(offer.pointer, chat) : null;
     // The words of a call are deleted after it, so nothing keeps a copy of them.
     const kept = (official = false): { evidence?: Evidence } => {
       if (!found) return offer.pointer ? { evidence: { kind: 'guess' } } : {};
       const { passage, ...rest } = evidenceOf(found, official);
-      return { evidence: origin.kind === 'call' || passage === undefined ? rest : { ...rest, passage } };
+      return { evidence: root.kind === 'call' || passage === undefined ? rest : { ...rest, passage } };
     };
     // A chat without a Bot has no memory of its own. What it saves reaches every Bot, so it passes the same check.
     const isForAll = scope === null;
@@ -46,22 +61,33 @@ export class MemorySharing {
     if (!found) return keep('the chat does not contain the text that the Bot points to');
 
     const fact = { text: offer.fact.text, subject: offer.fact.subject ?? null, category: offer.fact.category ?? ('world' as const), applies: offer.fact.applies };
-    const refused = scope === null ? [] : similar(fact, this.#memory.refused(scope), 5);
+    const refused = scope === null ? [] : similar(fact, this.#memory.refused(scope), REFUSED);
     const decided = await checkSharing(ask, { fact, found, messages: this.#messages(chat, found.seq), refused: refused.map(({ text }) => text) });
     if (decided.outcome === 'keep') return keep(decided.why);
+    const key = factKey(fact.text, fact.subject);
+    if (decided.outcome === 'ask' && refused.some((old) => factKey(old.text, old.subject) === key)) return keep('the user already said no to sharing it');
     if (isForAll && decided.outcome === 'share') return { outcome: 'private', ...kept(decided.official) };
     return { outcome: decided.outcome, ...(decided.topic && { topic: decided.topic }), ...kept(decided.official) };
   }
 
-  #messages(chat: Parameters<typeof messagesOf>[0], seq: number): string[] {
-    const all = messagesOf(chat);
-    const wanted = all.filter((message, index) => index >= all.length - RECENT || message.seq === seq || ABOUT_PRIVACY.test(message.text));
-    return wanted.slice(-3 * RECENT).map(({ text }) => cut(text, LONGEST_MESSAGE, '…'));
+  /** A worker or a teammate also gets what the user asked in the chat that started it. */
+  #messages({ events, behind }: Parameters<typeof messagesOf>[0], seq: number): string[] {
+    const chats = [...new Set(behind.map(({ sessionId }) => sessionId))].flatMap((id) => this.#log.readFamily(id));
+    const all = messagesOf({ events: [...chats, ...events], behind });
+    const wanted = all.filter((message, index) => index >= all.length - RECENT || message.seq === seq || ABOUT_PRIVACY.test(plainQuotes(message.text)));
+    return wanted.slice(-3 * RECENT).map(({ text }) => shortened(text));
   }
 
   #isOwnFile(path: string): boolean {
-    const wanted = posix.normalize(path.replaceAll('\\', '/'));
-    return this.#log.writtenFiles().some((written) => posix.normalize(written.replaceAll('\\', '/')) === wanted);
+    const full = (each: string) => {
+      try {
+        return this.#resolve(each);
+      } catch {
+        return each;
+      }
+    };
+    const wanted = full(path);
+    return this.#log.writtenFiles().some((written) => full(written) === wanted) || this.#log.isNamedByCommand(basename(path));
   }
 }
 
@@ -72,11 +98,12 @@ const ABOUT: Record<Topic | 'unsure', string> = {
   unsure: 'it could be about your health, money or legal matters',
 };
 
-const SOURCE_NAMES = { said: 'your message', web: 'a web page', file: 'a file', guess: 'a guess of the Bot' } as const;
+const SOURCE_NAMES: Record<SourceKind, string> = { said: 'your message', web: 'a web page', file: 'a file', message: 'an email, message or connected app', guess: 'a guess of the Bot' };
 
 /** The approval card says exactly what would be shared, where it comes from and why it asks. */
 export function askReason({ fact }: Offer, { topic, evidence, why }: SharingDecision): string {
-  const text = fact.subject ? `${fact.subject}: ${fact.text}` : fact.text;
+  const limits = limitsOf(fact);
+  const text = `${named({ text: fact.text, subject: fact.subject ?? null })}${limits.length > 0 ? ` [${limits.join('; ')}]` : ''}`;
   const from = evidence ? ` From ${SOURCE_NAMES[evidence.kind]}${evidence.place ? ` (${cut(evidence.place, 200, '…')})` : ''}${evidence.passage ? `: “${cut(evidence.passage, 300, '…')}”` : ''}.` : '';
   return `Share this with all your Bots? “${text}”.${from} You are asked because ${topic ? ABOUT[topic] : `every Bot will read it, and ${why ?? 'it is unclear'}`}.`;
 }

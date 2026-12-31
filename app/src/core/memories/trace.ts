@@ -25,7 +25,7 @@ export const SHARING_RULES: readonly (readonly [string, readonly string[]])[] = 
 const dayText = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 export const dateText = (at: string) => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
-const KINDS: Partial<Record<NonNullable<Memory["kind"]>, string>> = { guess: "A Bot’s guess", web: "From a web page", file: "From a file" };
+const KINDS: Partial<Record<NonNullable<Memory["kind"]>, string>> = { guess: "A Bot’s guess", web: "From a web page", file: "From a file", message: "From an email, message or app" };
 
 /** When a fact holds and how far to trust it. */
 export function limitsOf({ applies, endsOn, recheckOn, kind }: Memory): readonly string[] {
@@ -70,6 +70,7 @@ export function sourceText(source: MemorySource, nameOf: (botId: string) => stri
   const bot = source.savedBy === null ? "A Bot" : (nameOf(source.savedBy) ?? "A deleted Bot");
   const place = placeText(source);
   const from = source.kind === "web" || source.kind === "file" ? (place ?? (source.kind === "web" ? "a web page" : "a file"))
+    : source.kind === "message" ? "an email, message or app"
     : source.from === "routine" ? "a routine" : source.from === "event" ? "an outside event"
     : source.open?.kind === "room" ? "a room" : "your chat";
   const gone = !source.open && !source.from ? " · The chat is no longer available" : "";

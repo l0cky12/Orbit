@@ -5,14 +5,24 @@ import type { MemorySource, MemoryStore } from '../memory.js';
 import { cut } from '../output.js';
 import { defineTool, type BuiltInTool } from '../tools.js';
 import { messagesOf } from './evidence.js';
-import { lookUp } from './lookup.js';
+import { isPrivateMatter, type Ask } from './checks.js';
+import { lookUp, PRIVATE_PART } from './lookup.js';
+import type { SourceKind } from './tables.js';
 
 const TYPED = 'The user typed this fact in, so there is no chat behind it. Ask the user.';
 const GONE = 'The chat this fact came from is no longer available. Ask the user.';
 const day = (at: string | undefined) => (at ? ` on ${at.slice(0, 10)}` : '');
 
-const pageOf = ({ kind, place, passage, saidAt }: MemorySource): string[] =>
-  kind === 'web' || kind === 'file' ? [`It comes from ${kind === 'web' ? 'the web page' : 'the file'} ${cut(place ?? '', 200, '…')}${day(saidAt)}${passage ? `, which said: “${cut(passage, 150, '…')}”` : ''}`] : [];
+const PLACES: Partial<Record<SourceKind, string>> = { web: 'a web page', file: 'a file', message: 'an email, message or connected app' };
+
+/** The page or file behind a fact. Its words were never a message of the user, so they pass the same check as the chat. */
+async function pageOf({ kind, place = '', passage, saidAt }: MemorySource, ask: Ask | undefined): Promise<string[]> {
+  const name = kind && PLACES[kind];
+  if (!name) return [];
+  const [shownPlace, shownPassage] = [cut(place, 200, '…'), passage && cut(passage, 150, '…')];
+  const isHidden = kind === 'message' || !ask || (await isPrivateMatter(ask, [shownPlace, shownPassage].filter(Boolean).join(': ')));
+  return isHidden ? [`It comes from ${name}${day(saidAt)}. ${PRIVATE_PART}`] : [`It comes from ${name}${day(saidAt)}: ${shownPlace}${shownPassage ? `, which said: “${shownPassage}”` : ''}`];
+}
 
 /** Lets a Bot read the part of the original chat that it needs, and no more. */
 export function memorySourceTool({ memory, log }: { memory: MemoryStore; log: EventLog }): BuiltInTool {
@@ -37,9 +47,10 @@ export function memorySourceTool({ memory, log }: { memory: MemoryStore; log: Ev
       const events = log.readFamily(source.sessionId);
       const seq = source.seq ?? events.find((event) => event.kind === 'tool_call' && event.callId === source.callId)?.seq;
       const messages = messagesOf({ events, behind: source.seq === undefined ? [] : log.readEvent(source.seq) });
-      if (seq === undefined || !ask) return { status: 'ok', output: [...pageOf(source), GONE].join('\n') };
+      const page = await pageOf(source, ask);
+      if (seq === undefined || !ask) return { status: 'ok', output: [...page, GONE].join('\n') };
       const answer = await lookUp(ask, { fact: saved.subject ? `${saved.subject}: ${saved.text}` : saved.text, question, messages, seq });
-      return { status: 'ok', output: [...pageOf(source), answer].join('\n') };
+      return { status: 'ok', output: [...page, answer].join('\n') };
     },
   });
 }

@@ -564,7 +564,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. The fact replaces an earlier one of yours that it contradicts. With `?import=1` it is not compared with the others. |
 | `PATCH /v1/memories/:id` | `{text, category?, subject?}` | The memory with its new words. It keeps its sources and the Bots that read it. |
 | `GET /v1/memories/sources` | | `sources`, with the place each fact came from, and `history`, the facts that no longer count |
-| `POST /v1/memories/undo-share` | `{sessionId, callId}` | The fact that this call shared, which is private again. The status is 404 if it is not shared any more. |
+| `POST /v1/memories/undo-share` | `{sessionId, callId}` | The fact that this call shared, which is private again. Its `scope` is `null` when you or another Bot shared it too, because then it stays shared. The status is 404 if this call shares nothing any more. |
 | `POST /v1/memories/:id/private` | | The shared fact, which now belongs to the Bot that saved it. The status is 404 if no Bot saved it. |
 | `DELETE /v1/memories/:id` | | `{removed}` |
 | `GET /v1/dictionary` | | `{words}` |

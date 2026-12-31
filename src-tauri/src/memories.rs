@@ -80,11 +80,11 @@ impl Client {
         self.call(Method::POST, &path_of(&["memories", &id.to_string(), "private"]), None).await.map(drop)
     }
 
-    /// Takes back what one call in the chat of a Bot shared.
-    pub async fn undo_share(&self, bot: &str, call_id: &str) -> Result<(), ApiError> {
+    /// Takes back what one call in the chat of a Bot shared. The fact stays shared when another Bot or the user shared it too.
+    pub async fn undo_share(&self, bot: &str, call_id: &str) -> Result<Memory, ApiError> {
         let session = self.sessions.get(bot).ok_or_else(|| ApiError::Missing("This Bot has no conversation yet.".to_owned()))?;
         let shared = json!({ "sessionId": session, "callId": call_id });
-        self.call(Method::POST, "/v1/memories/undo-share", Some(shared)).await.map(drop)
+        understood(self.call(Method::POST, "/v1/memories/undo-share", Some(shared)).await?)
     }
 
     pub async fn delete_memory(&self, id: u64) -> Result<(), ApiError> {

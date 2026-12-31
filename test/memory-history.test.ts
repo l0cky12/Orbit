@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, it } from 'vitest';
 import { openDatabase } from '../src/db.js';
+import { hasTracedFacts } from '../src/home/snapshot.js';
 import { findConflicts } from '../src/memories/checks.js';
 import { saveSettled } from '../src/memories/sharing.js';
 import { settle, similar } from '../src/memories/settle.js';
@@ -67,8 +68,8 @@ describe('where a fact comes from', () => {
     event('chat', 'session_created', { title: '', origin: { kind: 'chat' } });
     event('chat', 'turn_started', { turnId: '1', text: '', persona: { id: PIP, instructions: '' } });
     // What a version 14 database looks like.
-    db.exec(`DROP TABLE memory_sources; DROP INDEX one_current_memory_per_fact; DROP INDEX memories_by_replacement`);
-    for (const column of ['applies', 'kind', 'official', 'said_at', 'ends_on', 'recheck_on', 'replaced_by', 'replaced_at', 'instead_of', 'disagrees_with', 'share_refused']) db.exec(`ALTER TABLE memories DROP COLUMN ${column}`);
+    db.exec('DROP TABLE memory_sources; DROP TABLE memory_relations; DROP INDEX memories_by_fact');
+    for (const column of ['applies', 'share_refused']) db.exec(`ALTER TABLE memories DROP COLUMN ${column}`);
     db.exec(`CREATE UNIQUE INDEX one_memory_per_fact_in_scope ON memories (COALESCE(scope, ''), fact_key)`);
     const old = db.prepare("INSERT INTO memories (text, session_id, call_id, created_at, updated_at, fact_key, scope) VALUES (?, ?, ?, '2026-01-01', '2026-01-01', ?, ?)");
     old.run('likes tea', 'chat', 'a', '\nlikes tea', null);
@@ -387,9 +388,273 @@ describe('a Bot that another person can use', () => {
   });
 });
 
-it('keeps only one current copy of a fact even against direct writes', ({ expect }) => {
-  const { path, save } = rig();
+it('shows a fact once, also when another program wrote it twice', ({ expect }) => {
+  const { path, store, save } = rig();
   save(PIP, 'Likes tea');
   const other = closeLater(new Database(path));
-  expect(() => other.exec("INSERT INTO memories (text, session_id, call_id, created_at, fact_key) SELECT text, 'x', 'y', created_at, fact_key FROM memories")).toThrow(/UNIQUE/);
+  other.exec("INSERT INTO memories (text, session_id, call_id, created_at, fact_key) SELECT text, 'x', 'y', created_at, fact_key FROM memories");
+  expect(texts(store.list(PIP))).toEqual(['Likes tea']);
+  expect(texts(store.list())).toEqual(['Likes tea']);
+});
+
+const until = (text: string, endsOn: string): Fact => ({ text, category: 'user_profile', endsOn });
+const atGym = (text: string, more: Partial<Fact> = {}): Fact => ({ text, subject: 'Gym', category: 'world', ...more });
+const fromWeb: Evidence = { kind: 'web', place: 'https://gym.example', saidAt: '2026-06-01T00:00:00.000Z' };
+
+describe('how long a fact holds when it has several sources', () => {
+  it('ends with the last statement of the user, in either order', ({ expect }) => {
+    for (const first of ['usual', 'temporary']) {
+      const { store, save, on } = rig();
+      const facts = [['usual', 'Works from home'], ['temporary', until('Works from home', '2026-06-05')]] as const;
+      for (const [, fact] of first === 'usual' ? facts : [...facts].reverse()) save(PIP, fact);
+      on('2026-06-06');
+      expect(texts(store.list())).toEqual(['Works from home']);
+    }
+  });
+
+  it('is not changed by a page that repeats the words of the user', ({ expect }) => {
+    const one = rig();
+    one.save(PIP, atGym('Opens at 7'));
+    one.save(FERN, atGym('Opens at 7', { recheckOn: '2026-07-01' }), { evidence: fromWeb });
+    one.on('2026-07-02');
+    expect(texts(one.store.list())).toEqual(['Opens at 7']);
+
+    const two = rig();
+    two.save(PIP, atGym('Is closed', { endsOn: '2026-06-05' }));
+    two.save(FERN, atGym('Is closed'), { evidence: fromWeb });
+    two.on('2027-01-02');
+    expect(two.store.list()).toEqual([]);
+  });
+
+  it('keeps a permanent private fact after the shared temporary one with the same words', ({ expect }) => {
+    const { store, save, on } = rig();
+    save(PIP, until('Works from home', '2026-06-05'));
+    save(FERN, 'Works from home', { share: false });
+    on('2026-06-06');
+    expect(texts(store.list(FERN))).toEqual(['Works from home']);
+    expect(store.list(PIP)).toEqual([]);
+  });
+
+  it('dates a fact by the user, not by a file that repeats an old statement', ({ expect }) => {
+    const { store, save } = rig({ at: '2026-06-11' });
+    const five = save(PIP, 'Works until 5', { evidence: said('2026-03-01T09:00:00.000Z') }).memory;
+    save(FERN, 'Works until 5', { evidence: { kind: 'file', saidAt: '2026-06-10T09:00:00.000Z', place: 'notes.md' } });
+    save(FERN, 'Works until 3', { evidence: said('2026-06-05T09:00:00.000Z'), conflicts: [five.id] });
+    expect(texts(store.list())).toEqual(['Works until 3']);
+  });
+});
+
+describe('temporary facts', () => {
+  it('returns to the longer temporary fact when a shorter one inside it ends', ({ expect }) => {
+    const { store, save, on } = rig();
+    const usual = save(PIP, 'Works until 5').memory;
+    const month = save(PIP, until('Works until 3', '2026-06-20'), { conflicts: [usual.id] }).memory;
+    save(PIP, until('Works until 1', '2026-06-05'), { conflicts: [month.id] });
+    for (const [day, fact] of [['2026-06-05', 'Works until 1'], ['2026-06-10', 'Works until 3'], ['2026-06-21', 'Works until 5']] as const) {
+      on(day);
+      expect(texts(store.list()), day).toEqual([fact]);
+    }
+  });
+
+  it('returns to the private fact that stood in for a shared one', ({ expect }) => {
+    const { store, save, on } = rig();
+    const five = save(FERN, 'Works until 5').memory;
+    const three = save(PIP, 'Works until 3', { share: false, conflicts: [five.id] }).memory;
+    save(PIP, until('Works until 2', '2026-06-05'), { share: false, conflicts: [three.id, five.id] });
+    expect(texts(store.list(PIP))).toEqual(['Works until 2']);
+    on('2026-06-06');
+    expect(texts(store.list(PIP))).toEqual(['Works until 3']);
+    expect(texts(store.list(FERN))).toEqual(['Works until 5']);
+  });
+
+  it('keeps the usual fact when a guess repeats a temporary one that is over', ({ expect }) => {
+    const { store, save, on } = rig();
+    const usual = save(PIP, 'Works until 5').memory;
+    save(PIP, until('Works until 3', '2026-06-05'), { conflicts: [usual.id] });
+    on('2026-06-06');
+    expect(save(FERN, 'Works until 3', { evidence: { kind: 'guess' } }).replaced).toEqual([]);
+    expect(texts(store.list())).toContain('Works until 5');
+  });
+
+  it('keeps the usual fact when it is said again meanwhile, also after the temporary one is deleted', ({ expect }) => {
+    const { store, save, on } = rig();
+    const usual = save(PIP, 'Works until 5').memory;
+    const temporary = save(PIP, until('Works until 3', '2026-06-05'), { conflicts: [usual.id] }).memory;
+    save(FERN, 'Works until 5');
+    store.remove(temporary.id);
+    on('2026-07-01');
+    expect(texts(store.list())).toEqual(['Works until 5']);
+  });
+
+  it('ends early, or becomes the usual fact, when the user says so later', ({ expect }) => {
+    const { store, save, on } = rig();
+    const temporary = save(PIP, until('Works until 3', '2026-06-05')).memory;
+    on('2026-06-02');
+    const five = save(FERN, 'Works until 5', { conflicts: [temporary.id] }).memory;
+    expect(texts(store.list())).toEqual(['Works until 5']);
+    on('2026-06-03');
+    save(PIP, 'Works until 3', { conflicts: [five.id] });
+    on('2026-06-10');
+    expect(texts(store.list())).toEqual(['Works until 3']);
+  });
+});
+
+describe('Undo in less simple cases', () => {
+  it('takes back every share of the fact by the same Bot', ({ expect }) => {
+    const { store, save } = rig();
+    save(PIP, 'Likes tea');
+    const { sessionId, callId } = save(PIP, 'Likes tea');
+    store.undoShare(sessionId, callId);
+    expect(store.list(FERN)).toEqual([]);
+    expect(texts(store.list(PIP))).toEqual(['Likes tea']);
+  });
+
+  it('gives each of two Bots its own fact back, and opens no private source', ({ expect }) => {
+    const { store, save } = rig();
+    save(FERN, 'Likes tea', { share: false, evidence: { kind: 'said', passage: 'tea, just for you' } });
+    const [one, two] = [save(PIP, 'Likes tea'), save(FERN, 'Likes tea')];
+    for (const { sessionId, callId } of [two, one]) store.undoShare(sessionId, callId);
+    for (const bot of [PIP, FERN]) expect(store.list(bot)).toMatchObject([{ text: 'Likes tea', scope: bot }]);
+    expect(store.list('bot-other')).toEqual([]);
+    expect(JSON.stringify(store.sources(PIP))).not.toContain('just for you');
+  });
+
+  it('keeps the sources of the Bot that still shares the fact', ({ expect }) => {
+    const { store, save } = rig();
+    save(PIP, 'Likes maps', { share: false, evidence: { kind: 'said', passage: 'private maps' } });
+    save(PIP, 'Likes maps', { evidence: { kind: 'said', passage: 'pip maps' } });
+    const { memory } = save(FERN, 'Likes maps', { evidence: { kind: 'said', passage: 'fern maps' } });
+    store.makePrivate(memory.id);
+    expect(store.sources().map(({ savedBy, passage }) => [savedBy, passage]).sort()).toEqual([[FERN, 'fern maps'], [PIP, 'pip maps'], [PIP, 'private maps']]);
+  });
+
+  it('does not bring back a fact that was replaced again since', ({ expect }) => {
+    const { store, save, on } = rig({ at: '2026-03-01' });
+    const five = save(PIP, 'Works until 5').memory;
+    on('2026-06-01');
+    const three = save(FERN, 'Works until 3', { conflicts: [five.id] });
+    on('2026-06-02');
+    save(PIP, 'Works until 4', { conflicts: [three.memory.id] });
+    store.undoShare(three.sessionId, three.callId);
+    for (const bot of [PIP, FERN, 'bot-other']) expect(texts(store.list(bot)), bot).toEqual(['Works until 4']);
+  });
+
+  it('leaves its Bot with the new fact only, whatever it had replaced', ({ expect }) => {
+    const { store, save, on } = rig({ at: '2026-03-01' });
+    const before = [save(PIP, 'Works until 5', { share: false }), save(FERN, 'Works until 5'), save(FERN, 'Leaves work at 5')].map(({ memory }) => memory.id);
+    on('2026-06-01');
+    const three = save(PIP, 'Works until 3', { conflicts: before });
+    expect(texts(store.list(FERN))).toEqual(['Works until 3']);
+    store.undoShare(three.sessionId, three.callId);
+    expect(texts(store.list(PIP))).toEqual(['Works until 3']);
+    expect(texts(store.list(FERN)).sort()).toEqual(['Leaves work at 5', 'Works until 5']);
+  });
+
+  it('brings back a fact whose words were also said as a temporary one', ({ expect }) => {
+    const { store, save, on } = rig();
+    const three = save(PIP, 'Works until 3').memory;
+    on('2026-06-02');
+    const five = save(FERN, 'Works until 5', { conflicts: [three.id] });
+    on('2026-06-03');
+    save(PIP, until('Works until 3', '2026-06-05'), { conflicts: [five.memory.id] });
+    on('2026-07-01');
+    expect(texts(store.list())).toEqual(['Works until 5']);
+    store.undoShare(five.sessionId, five.callId);
+    expect(texts(store.list(PIP))).toEqual(['Works until 3']);
+  });
+
+  it('works after an edit gave a shared fact the words of a private one, and the other way round', ({ expect }) => {
+    for (const edited of ['shared', 'private']) {
+      const { store, save } = rig();
+      const own = save(PIP, 'Likes tea', { share: false });
+      const shared = save(PIP, 'Likes coffee');
+      if (edited === 'shared') store.edit(shared.memory.id, { text: 'Likes tea' }, 'edit');
+      else store.edit(own.memory.id, { text: 'Likes coffee' }, 'edit');
+      expect(store.undoShare(shared.sessionId, shared.callId)).toMatchObject({ scope: PIP });
+      expect(store.list(PIP)).toHaveLength(1);
+      expect(store.list(FERN)).toEqual([]);
+    }
+  });
+
+  it('names a source of the two facts when a fact that another one replaced goes back to its Bot', ({ expect }) => {
+    const { db, store, save } = rig({ at: '2026-06-10' });
+    const { memory: newer } = save(FERN, 'Works until 3');
+    const old = said('2026-05-01T09:00:00.000Z');
+    const mine = save(PIP, 'Works until 5', { evidence: old, conflicts: [newer.id] });
+    save(FERN, 'Works until 5', { evidence: old, conflicts: [newer.id] });
+    store.undoShare(mine.sessionId, mine.callId);
+    expect(texts(store.list(PIP))).toEqual(['Works until 3']);
+    const strays = db.prepare('SELECT * FROM memory_relations WHERE NOT EXISTS (SELECT 1 FROM memory_sources WHERE id = source_id AND memory_id IN (fact_id, other_id))').all();
+    expect(strays).toEqual([]);
+  });
+});
+
+describe('private facts next to shared ones', () => {
+  it('changes nothing that other Bots see when a Bot saves the same words for itself', ({ expect }) => {
+    const { store, save, on } = rig();
+    save(PIP, 'Likes short answers', { evidence: { kind: 'guess' } });
+    const before = [store.section('bot-other'), store.list('bot-other')];
+    on('2026-06-09');
+    save(FERN, { text: 'Likes short answers', category: 'behavior' }, { share: false });
+    expect([store.section('bot-other'), store.list('bot-other')]).toEqual(before);
+  });
+
+  it('hides every shared fact that a private one contradicts, from its own Bot only', ({ expect }) => {
+    const { store, save } = rig();
+    const shared = [save(PIP, 'Lives in Portland'), save(PIP, 'Home is in Portland, Oregon')].map(({ memory }) => memory.id);
+    save(FERN, 'Lives in Chicago', { share: false, conflicts: shared });
+    expect(texts(store.list(FERN))).toEqual(['Lives in Chicago']);
+    expect(store.list(PIP)).toHaveLength(2);
+  });
+
+  it('shows the user a shared fact that only one Bot replaces for itself as current', ({ expect }) => {
+    const { store, save } = rig();
+    const mine = save(PIP, 'Works until 3', { share: false, evidence: said('2026-05-20T09:00:00.000Z') }).memory;
+    save(PIP, 'Works until 5', { evidence: said('2026-05-01T09:00:00.000Z'), conflicts: [mine.id] });
+    expect(texts(store.list(PIP))).toEqual(['Works until 3']);
+    expect(texts(store.list(FERN))).toEqual(['Works until 5']);
+    expect(texts(store.list()).sort()).toEqual(['Works until 3', 'Works until 5']);
+    expect(store.history()).toEqual([]);
+  });
+
+  it('lets a newer shared statement replace a private one that stood in for the same shared fact', ({ expect }) => {
+    const { store, save, on } = rig();
+    const five = save(PIP, 'Works until 5').memory;
+    on('2026-06-02');
+    const three = save(FERN, 'Works until 3', { conflicts: [five.id] });
+    store.undoShare(three.sessionId, three.callId);
+    on('2026-06-03');
+    save(PIP, 'Works until 4', { conflicts: [five.id] });
+    expect(texts(store.list(FERN))).toEqual(['Works until 4']);
+  });
+});
+
+it('keeps what a Bot that another person can use saved itself when the user deletes the fact elsewhere', ({ expect }) => {
+  const { store, save } = rig({ shared: ['bot-guest'] });
+  save('bot-guest', 'Likes tea', { share: false });
+  save(FERN, 'Likes tea', { share: false });
+  store.remove(save(PIP, 'Likes tea').memory.id);
+  expect(texts(store.list('bot-guest'))).toEqual(['Likes tea']);
+  expect(store.list(FERN)).toEqual([]);
+});
+
+it('edits a fact into the words of a temporary one that is over', ({ expect }) => {
+  const { store, save, on } = rig();
+  save(PIP, until('Works until 3', '2026-06-05'));
+  on('2026-07-01');
+  const four = save(PIP, 'Works until 4').memory;
+  expect(store.edit(four.id, { text: 'Works until 3' }, 'edit')).not.toHaveProperty('endsOn');
+  expect(texts(store.list())).toEqual(['Works until 3']);
+});
+
+it('knows what an older Home would lose', ({ expect }) => {
+  const loses = (prepare: (rig_: ReturnType<typeof rig>) => unknown) => {
+    const one = rig();
+    prepare(one);
+    return hasTracedFacts(one.db);
+  };
+  const typed = { sessionId: 'api', callId: 'typed-1', scope: null, savedBy: null, evidence: said('2026-06-01T09:00:00.000Z') };
+  expect(loses(({ save }) => save(PIP, 'Likes tea'))).toBe(true);
+  expect(loses(({ store }) => store.save({ text: 'Likes tea' }, typed))).toBe(false);
+  expect(loses(({ store }) => store.save({ text: 'Is away', endsOn: '2026-06-05' }, typed))).toBe(true);
 });
