@@ -40,7 +40,8 @@ async function check({ id, key, signIn, worksSignedOut }) {
   note('install', install?.state === 'completed', install?.error ?? 'ok');
   if (install?.state !== 'completed') return { id, results };
   if (worksSignedOut) {
-    const { models } = (await agents.views()).find(({ provider }) => provider === kind);
+    const listed = async () => (await agents.views()).find(({ provider }) => provider === kind).models;
+    const models = (await until(async () => { const found = await listed(); return found.length > 0 && found; }, 60)) ?? [];
     const free = models.find(({ id: model }) => /auto\/free/.test(model))?.id;
     note('models without an account', models.length > 0, models.length);
     const reply = await ask(kind, undefined, free).catch((error) => error);
