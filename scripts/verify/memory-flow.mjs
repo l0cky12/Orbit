@@ -3,14 +3,14 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch } from '../../tools/visual/browser.mjs';
-import { CONFLICT_PROMPT, SOURCE_PROMPT, TOPIC_PROMPT } from '../../dist/memories/checks.js';
 import { call, daemonFlow, listen, root, servePage, until } from './harness.mjs';
 import { watching } from './page.mjs';
 
 const textOf = ({ content }) => (typeof content === 'string' ? content : (content ?? []).map(({ text = '' }) => text).join('\n'));
 
 /** Answers the checks by simple rules. scripts/memory-sharing/evaluate.mjs scores real models on them. */
-function judge(system, input) {
+async function judge(system, input) {
+  const { CONFLICT_PROMPT, SOURCE_PROMPT, TOPIC_PROMPT } = await import('../../dist/memories/checks.js');
   if (system === TOPIC_PROMPT) return { topic: /insulin|doctor|asthma/i.test(input.fact) ? 'health' : /rent|savings/i.test(input.fact) ? 'money' : 'none' };
   if (system === SOURCE_PROMPT) return { told: false, official: false, reason: input.messages.some((text) => /between us/i.test(text)) ? 'private' : 'fine' };
   if (system === CONFLICT_PROMPT) return { conflict: input.saved.filter(({ fact }) => /until \d/.test(fact) && /until \d/.test(input.new.fact)).map(({ n }) => n) };
@@ -30,7 +30,7 @@ const startModel = () => listen(async (request, response) => {
   const send = (delta, reason) => response.writeHead(200, { 'content-type': 'text/event-stream' }).end(`data: ${JSON.stringify({ model: 'stand-in', choices: [{ delta, finish_reason: reason }], usage: { prompt_tokens: 10, completion_tokens: 5 } })}\n\ndata: [DONE]\n\n`);
   const last = rest.findLastIndex(({ role }) => role === 'user');
   const asked = textOf(rest[last]);
-  const verdict = judge(system, asked.startsWith('{') ? JSON.parse(asked) : {});
+  const verdict = await judge(system, asked.startsWith('{') ? JSON.parse(asked) : {});
   if (verdict) return send({ content: JSON.stringify(verdict) }, 'stop');
   const turn = rest.slice(last + 1);
   const scripted = [asked, ...turn.filter(({ role }) => role === 'tool').map(textOf)].flatMap((text) => [...text.matchAll(/^call (\S+) (.+)$/gm)]);

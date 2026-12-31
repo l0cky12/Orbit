@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createHmac } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { findChromium } from '../../tools/visual/browser.mjs';
@@ -111,6 +111,12 @@ const stop = {
     });
   },
 };
+
+function installSkill(agent, folder, name, instructions) {
+  const path = join(agent.home, folder);
+  mkdirSync(path, { recursive: true });
+  writeFileSync(join(path, 'SKILL.md'), `---\nname: ${name}\ndescription: Use to test ${name}.\n---\n\n${instructions}\n`);
+}
 
 const skills = {
   name: 'skills',
