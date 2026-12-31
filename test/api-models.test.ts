@@ -141,6 +141,14 @@ describe.concurrent('the model lists of the API providers', () => {
     expect(log.join('\n')).not.toContain(KEY);
   });
 
+  it('waits for a hosted provider that takes longer than five seconds to list the models of a new account', async ({ expect }) => {
+    const server = await startServer();
+    server.served.models = (response) => void setTimeout(() => failing(200, { data: [{ id: 'qwen/qwen3:free', name: 'Qwen3 (free)', architecture: { output_modalities: ['text'] } }] })(response), 6_000);
+    const { api } = await start([{ kind: 'openrouter', baseURL: server.url }]);
+    await api.call('POST', '/v1/providers/openrouter/accounts', { action: 'add', label: 'main', value: KEY });
+    expect(await modelsOf(api, 'openrouter')).toEqual({ models: [plain('qwen/qwen3:free', 'Qwen3 (free)')], modelsProblem: null });
+  });
+
   it('asks once for many views, not at all without a key, and again after the key changes', async ({ expect }) => {
     const server = await startServer();
     server.served.models = failing(200, { data: [{ id: 'gpt-5.5' }] });

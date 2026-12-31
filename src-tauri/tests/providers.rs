@@ -109,6 +109,18 @@ async fn a_key_that_the_environment_wins_over_is_reported_without_its_value() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_key_change_waits_for_a_provider_that_is_slow_to_list_its_models() {
+    let slow = |_: &str| {
+        std::thread::sleep(std::time::Duration::from_secs(11));
+        (200, json!({ "provider": "openrouter", "key": null, "problem": null }))
+    };
+    let (saving, deleting) = tokio::join!(Daemon::answering(slow), Daemon::answering(slow));
+    let (saved, deleted) = tokio::join!(saving.client.save_key("openrouter", "fake-key-to-save"), deleting.client.delete_key("openrouter"));
+    saved.unwrap();
+    deleted.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_provider_name_cannot_leave_the_path_of_its_key() {
     let daemon = Daemon::answering(|_| (200, json!({ "provider": "xai", "key": null, "problem": null }))).await;
     daemon.client.delete_key("../routines").await.unwrap();
