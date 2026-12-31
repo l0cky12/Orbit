@@ -10,10 +10,10 @@ Tailscale, reset on reload.
 - Clear an old block under Never allow. Check that the other rules remain. A fresh
   demo has no old blocks. The spec seeds them in `sessionStorage` and reloads.
 - Export approval history and check the downloaded JSON.
-- Open Skydocked Cloud and toggle the simulated route. Reject private-key input, then add,
+- Open Account and toggle the simulated route. Reject private-key input, then add,
   inspect and remove the test CA.
 - Connect a simulated Tailscale account in Marketplace and confirm that its
-  Network row appears in Skydocked Cloud. Check the inline rule editor at mobile width.
+  Network row appears in Account. Check the inline rule editor at mobile width.
 
 The trace and dialog screenshots show the browser UI. Use a disposable
 desktop or cloud profile to test daemon persistence, connector execution,

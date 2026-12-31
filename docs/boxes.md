@@ -107,7 +107,7 @@ The phone connects to the `agentd` of the box itself, so it works while your com
 
 Paste `{ "ANTHROPIC_API_KEY": "sk-ant-..." }`, press **Enter**, then **Ctrl+D**. Then restart the box with **Stop** and **Start**.
 
-A Bot of the desktop app can also move to a box in your own cloud account, which **BYO Cloud** creates. Ask the Bot, for example "move to my cloud computer dev". These things do not move with it: your Vault, memories, skills, files and connected apps. Its rooms, voice calls and routines still run on your own computer.
+A Bot of the desktop app can also move to a box in your own cloud account, which **BYO Cloud** in **Settings > Boxes** creates. Ask the Bot, for example "move to my cloud computer dev". These things do not move with it: your Vault, memories, skills, files and connected apps. Its rooms, voice calls and routines still run on your own computer.
 
 ## Build the image yourself
 

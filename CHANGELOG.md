@@ -65,7 +65,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Export of a conversation as Markdown or JSON ([#28])
 - **Preview** on HTML and SVG code blocks, which shows the result in a sandboxed panel beside the chat, with its source, **Copy**, and **Download**
 - Instructions and a default model for each Bot in **Manage**, and facts that a Bot saves in its own chat stay with that Bot
-- **BYO Cloud** in the settings: create, start, stop, connect to, and destroy a Skydocked box in your own Fly.io or Hetzner account, with its state and cost. The API tokens stay in the keychain of the computer. The image of the box is public, so **Create box** works without any setup
+- **BYO Cloud** in **Settings > Boxes**: create, start, stop, connect to, and destroy a Skydocked box in your own Fly.io or Hetzner account, with its state and cost. The API tokens stay in the keychain of the computer. The image of the box is public, so **Create box** works without any setup
 - **Backup and import** in the settings: save a conversation as a web page, save every conversation in one file, and keep an imported file as read-only copies ([#70])
 - Select, find duplicates, export, and import in the settings, under **Memory**. An import shows which facts are new before it adds them
 - Filters and search in the activity log, by kind, by how an approval was decided, and by text
@@ -93,7 +93,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - A voice for each Bot, chosen in its side panel or during a call, with samples and the icons of the Bots that use it. Bots you already had keep their voice
 - Voices on your own computer from Piper, KittenTTS and Kokoro, which now has 26 US and UK voices, with a recommendation for your computer in the **Voice** settings
 - Hands-free calls in a Bot’s chat, which start at once after the first one, with interruptions, changes to work that already runs, a labelled **Mute** button (Ctrl D) that also works while the call connects, and a local-only option for installed Ollama models. Calls and Play use the voice of the Bot
-- **Skydocked Cloud** in the settings: sign in, choose a plan, see how many boxes it has left, and create, open, restart, and delete boxes that Skydocked runs for you. It needs the address of a Skydocked Cloud in `cloudUrl`, and there is no public one yet
+- **Skydocked Cloud** in **Settings > Account**: sign in, choose a plan, see how many boxes it has left, and create, open, restart, and delete boxes that Skydocked runs for you. It needs the address of a Skydocked Cloud in `cloudUrl`, and there is no public one yet
 - Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])
 - **Boxes** in the settings: run Bots in Debian 13 desktops on your own Docker host or Proxmox VM, which keep working while your computer is off. `scripts/proxmox-box-host.sh` prepares the VM
 

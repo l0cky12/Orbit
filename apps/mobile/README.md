@@ -6,7 +6,7 @@ You do not need a Mac or a paid Apple Developer account.
 
 ## Sign in to Skydocked Cloud
 
-Skydocked Cloud keeps your chats, Bots, memory and scheduled work running on its own box, so you can pick them up on the iPhone, the laptop or the desktop while your other devices are off. You need a Skydocked Cloud account with a plan. You choose the plan in Skydocked on your computer, under Settings, then Skydocked Cloud. You can skip the relay setup below.
+Skydocked Cloud keeps your chats, Bots, memory and scheduled work running on its own box, so you can pick them up on the iPhone, the laptop or the desktop while your other devices are off. You need a Skydocked Cloud account with a plan. You choose the plan in Skydocked on your computer, under Settings, then Account. You can skip the relay setup below.
 
 1. On the connection screen, choose Skydocked Cloud. If the phone already uses a relay, open Settings and tap Disconnect first.
 2. Enter your email and password. Tap Sign in.
@@ -127,7 +127,7 @@ npx eas-cli@latest submit --platform ios --latest
 |---|---|
 | Cannot reach Skydocked Cloud | Check your internet connection, and the HTTPS address if your build asks for one. The app refuses redirects. |
 | Your Skydocked Cloud box is starting | A new box can take a few minutes. Wait, then tap Sign in again. |
-| No plan, or no room for another box | Choose a plan or delete a box in Skydocked on your computer, under Settings, then Skydocked Cloud. |
+| No plan, or no room for another box | Choose a plan or delete a box in Skydocked on your computer, under Settings, then Account. |
 | Cannot reach Skydocked | Check that Tailscale is on in both places, and that the relay is running. |
 | Skydocked is not running on the computer | The relay works, but Skydocked does not. Start Skydocked. |
 | The token does not match | Check that Tailscale is on, then copy the token again. It is one line of 64 characters. |

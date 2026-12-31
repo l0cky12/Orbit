@@ -241,6 +241,16 @@ check("the palette opens a settings page", async (t) => {
   await t.key("Enter");
   await t.until(`document.querySelector('.settings-nav [aria-current="page"]')?.textContent.trim() === "Permissions"`);
 });
+check("the palette still finds the settings that moved into Account and Boxes", async (t) => {
+  for (const [typed, page, shown] of [["skydocked cloud", "Account", ".cloud-sign-in"], ["byo", "Boxes", '[data-cloud="fly"]']]) {
+    await t.key("k", { ctrl: true });
+    await t.type(typed);
+    await t.key("Enter");
+    await t.until(`document.querySelector('.settings-nav [aria-current="page"]')?.textContent.trim() === "${page}" && document.querySelector('${shown}')`);
+    await t.key("Escape");
+    await t.until(`!document.querySelector(".dialog-settings")`);
+  }
+}, { query: "demo&freeze" });
 check("settings changes the theme and the accent", async (t) => {
   await t.key(",", { ctrl: true });
   await t.see("dialog[open]", "Theme");

@@ -144,7 +144,7 @@ function Problems({ broken }: Pick<PulledSkills, "broken">) {
 
 const Page = ({ title, back, heading, children }: { title: string; back?: () => void; heading: Ref<HTMLHeadingElement>; children: ReactNode }) => (
   <div className="skills-page">
-    {back && <button className="skills-back" onClick={back}><Icon name="chevronRight" size={15} />Skills</button>}
+    {back && <button className="settings-back" onClick={back}><Icon name="chevronRight" size={15} />Skills</button>}
     <h2 ref={heading} tabIndex={-1}>{title}</h2>
     {children}
   </div>

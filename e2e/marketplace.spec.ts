@@ -323,7 +323,7 @@ test("skills from providers are in Settings and work without an approval", async
   await settings.getByRole("button", { name: /^Who can use Work skills/ }).click();
   await page.getByRole("dialog", { name: "Who can use Work skills" }).getByRole("button", { name: "Quill" }).click();
   await page.keyboard.press("Escape");
-  await settings.locator(".skills-back").click();
+  await settings.locator(".settings-back").click();
   await expect(settings.getByRole("button", { name: /^Work/ })).toContainText("Quill only");
 
   await page.keyboard.press("Enter");

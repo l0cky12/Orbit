@@ -18,12 +18,12 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 | Feature | Reached through | Check |
 |---|---|---|
-| Continue work on a second installation with the first one off | Settings, Skydocked Home, `POST /v1/home/login`, `GET /v1/home/account`, `DELETE /v1/home/session` | `npm run verify:live -- home` |
+| Continue work on a second installation with the first one off | Settings, Account, `POST /v1/home/login`, `GET /v1/home/account`, `DELETE /v1/home/session` | `npm run verify:live -- home` |
 | Sign in or out on a headless computer, or initialize a private test host | `agentctl home login`, `agentctl home status`, `agentctl home logout`, `agentctl home init` | `npx vitest run test/cli-home.test.ts` |
 | Load bots and tasks, check for changes and protect newer edits | `GET /v1/home/revision`, `GET /v1/home/profile`, `PUT /v1/home/profile` | `npx vitest run test/home-profile.test.ts` |
 | Generate a bot profile picture from a description with OpenAI | `POST /v1/home/avatar` | `npx vitest run test/home-profile.test.ts` |
 | Move once, recover an interrupted move and restore a retired Home's local copy | `POST /v1/home/move`, `GET /v1/home/import-capabilities`, `POST /v1/home/import`, `POST /v1/home/cancel`, `agentctl home restore` | `npx vitest run test/home-continuity.test.ts` |
-| Keep unsaved changes on this device | Settings, Skydocked Home, On this device | `node tools/visual/home-settings.mjs "bot changes and drafts stay visible"` |
+| Keep unsaved changes on this device | Settings, Account, On this device | `node tools/visual/home-settings.mjs "bot changes and drafts stay visible"` |
 | Keep a conflicting routine edit open | Routines, Edit | `node tools/visual/home-settings.mjs "a refused edit stays in the routine form"` |
 
 ### Sessions and turns
@@ -687,7 +687,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Save a problem report with a description and the log in one file | About Skydocked, Settings, Report a bug | `node tools/visual/saving.mjs "bug report saves the description and the log"` |
 | Keep a more detailed log | Settings, General, Debug mode | `node tools/visual/saving.mjs "Debug mode turns on without a restart"` |
 | Save every conversation in one file, and import a file as read-only copies | Settings, Backup and import | `node tools/visual/saving.mjs "a backup of this Skydocked is all duplicates" "an imported copy cannot run" "a file that is not a good export" "an import that cannot be saved" "only when it is on the disk" "wait for conversations" "imported copies cannot fill" "copy that another tab saves" "the disk may hold a copy" "the import preview follows"` |
-| See your Skydocked Cloud plan and how many boxes it has left, upgrade, and create, open or delete a box | Settings, Skydocked Cloud | `npm run verify:live -- cloud` for the page, and app/test/cloud.test.mjs for its states |
+| See your Skydocked Cloud plan and how many boxes it has left, upgrade, and create, open or delete a box | Settings, Account | `npm run verify:live -- cloud` for the page, and app/test/cloud.test.mjs for its states |
 | Save a conversation as a web page | Settings, Backup and import | `node tools/visual/saving.mjs "a conversation is saved as a web page"` |
 | See the state of this computer and agentd | Details, Computer | `node tools/visual/saving.mjs "the computer view shows this computer and a running agentd" "the computer view says when agentd is stopped"`, `npx vitest run test/diagnostics.test.ts -t "names the workspace that config.json chooses"` |
 | Open on the default Bot after the window closes or Skydocked quits, and choose that Bot | Settings, Bot | `node tools/visual/saving.mjs "closing the desktop window" "the default Bot"` |
@@ -717,7 +717,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Connect, manage and disconnect MCP servers | Apps | `npm run verify:live -- connectors` |
 | Connect Slack, set up its triggers and delivery channels, and see its health | Apps, Slack | `npm run verify:live -- slack` |
 | Health badges, Check now, Reconnect and recent tool errors | Apps | `npx vitest run test/connector-health.test.ts` |
-| Run Skydocked in your own Fly.io or Hetzner account, with its state and cost | Settings, BYO Cloud | `npm run verify:live -- byo-boxes` |
+| Run Skydocked in your own Fly.io or Hetzner account, with its state and cost | Settings, Boxes, BYO Cloud | `npm run verify:live -- byo-boxes` |
 | See which cloud tokens are stored | Settings, Vault | `npm run verify:live -- byo-boxes` |
 | Find a connector or a Google service, and sign in to Google | Apps, Ctrl Shift M | `node tools/visual/saving.mjs "Apps lists Google and the connectors, and Settings has the installed skills" "the search in Apps filters Google and the connectors" "a Google account signs in and is removed in Apps"` |
 | Share, manage, apps, new Bot and computer dialogs | Their buttons | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |

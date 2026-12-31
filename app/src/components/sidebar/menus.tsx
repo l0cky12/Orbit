@@ -13,7 +13,7 @@ import { THEMES, type Theme } from "../../ui/state";
 import { openUpdates } from "../dialogs/updates";
 import { openAbout } from "../dialogs/about";
 import { confirmDelete } from "../dialogs/bot-dialogs";
-import { openSettings } from "../dialogs/settings";
+import { HOME, openSettings } from "../dialogs/settings";
 import { openShare } from "../dialogs/share";
 import { openShortcuts } from "../dialogs/shortcuts";
 import { askDeleteRoom, askRoomTitle, openJoinRoom, openMakeRoom, openNewRoom, openRoomBots, whoRepliesEntry } from "../multi-agent/RoomDialogs";
@@ -161,7 +161,7 @@ export function openAccountMenu(anchor: Anchor) {
       "-",
       { label: "Theme", icon: "moon", sub: THEMES.map(themeEntry) },
       build.desktopSettings
-        ? { label: mode.kind === "home" ? "Skydocked Home settings" : "Sign in to Skydocked Home", icon: "globe", run: () => openSettings("home") }
+        ? { label: mode.kind === "home" ? "Skydocked Home settings" : "Sign in to Skydocked Home", icon: "globe", run: () => openSettings("account", HOME) }
         : { label: "Sign out", icon: "close", run: () => toast("There is no account to sign out of. This profile is fictional.") },
     ],
     { side: "above", width: 212 },

@@ -45,6 +45,7 @@ test.beforeEach(async ({ page }) => {
           { kind: "waiting_approval", turnId: "blocked", callId: "write", reason: "writes a file" },
         ].map((event, index) => ({ ...event, seq: index + 1, at: "2026-01-01T00:00:00.000Z" })) } });
       },
+      connector_overview: () => ({ connectors: [] }),
       forget_bot: ({ botId }: { botId: string }) => checkQueue(botId),
       reset_conversations: async () => {
         if (localStorage.getItem("fixture-hold-reset")) {

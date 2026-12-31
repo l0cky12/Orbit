@@ -3,6 +3,10 @@
 [data-cloud] + [data-cloud] { margin-top: 20px; }
 [data-cloud] .pill { height: 30px; padding: 0 13px; font-size: var(--label-size); }
 [data-cloud] .setting-card > .byo-trouble { padding: 0 15px 12px; }
+[data-cloud] .setting-row { flex-wrap: wrap; }
+[data-cloud] .setting-row:has(.pill) > span:first-of-type { flex-basis: 100%; }
+.boxes-page .byo-note { margin-bottom: 14px; padding: 0; font-size: var(--label-size); }
+.settings-page .boxes-page [data-cloud] h3 { padding-bottom: 7px; }
 .byo-token { display: grid; gap: 10px; padding: 0 15px 14px; color: var(--text-soft); }
 .byo-token a, .dialog-byo form a { color: var(--text); text-decoration: underline; }
 .byo-box { padding-bottom: 12px; border-top: 1px solid var(--field-border); }

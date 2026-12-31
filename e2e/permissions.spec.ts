@@ -72,7 +72,7 @@ test.describe("Permissions settings", () => {
   });
 
   test("shows the cloud route and adds, inspects and removes a test CA", async ({ page }, info) => {
-    await page.locator('.settings-nav [data-page="cloud"]').click();
+    await page.locator('.settings-nav [data-page="account"]').click();
     const routing = page.getByRole("switch", { name: "Route through this computer" });
     await expect(page.getByText("Direct cloud internet")).toBeVisible();
     await routing.click();
@@ -93,7 +93,7 @@ test.describe("Permissions settings", () => {
     await page.reload();
     await expect(page.locator("#composer-input")).toBeVisible();
     await openPermissions(page);
-    await page.locator('.settings-nav [data-page="cloud"]').click();
+    await page.locator('.settings-nav [data-page="account"]').click();
     await page.getByRole("button", { name: "Inspect Orbit Permissions Test CA" }).click();
     await expect(page.getByText("Orbit Permissions Test CA", { exact: true })).toBeVisible();
     await expect(page.getByText("Expires", { exact: false })).toBeVisible();
@@ -104,7 +104,7 @@ test.describe("Permissions settings", () => {
   });
 
   test("shows Tailscale only after a Marketplace account connects", async ({ page }) => {
-    await page.locator('.settings-nav [data-page="cloud"]').click();
+    await page.locator('.settings-nav [data-page="account"]').click();
     await expect(page.getByText("Tailscale", { exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+Shift+m");
@@ -117,7 +117,7 @@ test.describe("Permissions settings", () => {
     await page.keyboard.press("Escape");
     await marketplace.getByRole("button", { name: "Close" }).click();
     await openPermissions(page);
-    await page.locator('.settings-nav [data-page="cloud"]').click();
+    await page.locator('.settings-nav [data-page="account"]').click();
     await expect(page.getByText("Tailscale", { exact: true })).toBeVisible();
     await expect(page.getByText("Connected in Marketplace", { exact: true })).toBeVisible();
   });
