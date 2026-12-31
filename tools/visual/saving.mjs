@@ -1617,6 +1617,8 @@ async function openPicker(t) {
   await t.until(`document.querySelector(".picker [data-model], .picker-notice") && !document.querySelector(".picker-models[aria-busy=true]")`);
 }
 async function openProviders(t) {
+  // Settings that just closed stay in the page while they fade, and their buttons would be found first.
+  await t.until(`!document.querySelector("dialog.is-closing")`);
   await t.evaluate(`void Orbit.openSettings("providers")`);
   await t.until(`document.querySelector('.providers[aria-busy="false"] .provider')`);
 }

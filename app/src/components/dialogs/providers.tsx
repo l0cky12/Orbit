@@ -97,7 +97,9 @@ export function Providers({ find }: { find?: string | undefined }) {
       <div className="providers" aria-busy={checking}>
         {trouble && <p className="providers-trouble" role="alert">{trouble}</p>}
         <AccountDirectory first={find} overview={overview} home={inHome} checking={checking} />
-        {inHome && <p className="providers-home" role="note">{HOME_KEYS} {HOME_CLI}</p>}
+        {inHome && <p className="providers-home" role="note">{overview.privateHomeCli
+          ? "Subscriptions run on your private server. Anyone signed in to this Home can use and manage these accounts."
+          : <>{HOME_KEYS} {HOME_CLI}</>}</p>}
       </div>
     );
   }

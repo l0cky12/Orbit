@@ -68,11 +68,12 @@ function gzipLibrary(request: IncomingMessage, upstream: IncomingMessage): boole
   return url.pathname === '/v1/library/content' && type === 'application/octet-stream' && size >= 32 * 1024 && size <= 8 * 1024 * 1024;
 }
 
-export async function forwardHome(api: ApiClient, request: IncomingMessage, response: ServerResponse, managed = false) {
+export async function forwardHome(api: ApiClient, request: IncomingMessage, response: ServerResponse, managed = false, privateHomeCli = false) {
   const { method = '', url: target = '' } = request;
   const key = managed && (method === 'PUT' || method === 'DELETE') && /^\/v1\/providers\/[a-z0-9-]+\/key$/.test(target);
   const accounts = managed && method === 'POST' && /^\/v1\/providers\/(openai|anthropic|xai|openrouter|gemini|openai-compatible)\/accounts$/.test(target);
-  if (!accounts && !key && !(managed && isHomeEgress(method, target)) && !allowed(method, target, managed)) return answer(response, 404, { error: 'No such Home endpoint.' });
+  const subscription = !managed && privateHomeCli && method === 'POST' && /^\/v1\/providers\/(codex|claude|grok)-cli\/accounts$/.test(target);
+  if (!subscription && !accounts && !key && !(managed && isHomeEgress(method, target)) && !allowed(method, target, managed)) return answer(response, 404, { error: 'No such Home endpoint.' });
   const closed = new AbortController();
   response.once('close', () => closed.abort());
   const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -101,7 +102,7 @@ export async function forwardHome(api: ApiClient, request: IncomingMessage, resp
   else await pipeline(upstream, response);
 }
 
-export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, daemon: { url: string; token: string }, logger?: Logger): Promise<null | { url: string; accountId: string; close(): void }> {
+export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, daemon: { url: string; token: string }, logger?: Logger, privateHomeCli = false): Promise<null | { url: string; accountId: string; close(): void }> {
   if (!owner) return null;
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(daemon.url)) throw new Error('Skydocked Home requires a loopback daemon.');
   const api = new ApiClient(daemon.url, daemon.token);
@@ -143,7 +144,7 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
       clearTimeout(expiry);
       active.delete(response);
     });
-    await forwardHome(api, request, response);
+    await forwardHome(api, request, response, false, privateHomeCli);
   };
 
   const server = createServer((request, response) => {
