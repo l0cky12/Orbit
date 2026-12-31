@@ -49,6 +49,9 @@ function callTitle(tool: string, input: unknown): Pick<Call, 'title' | 'icon' | 
   return { title, icon };
 }
 
+export const limitText = ({ limit, model }: Extract<AgentEvent, { kind: 'limit_reached' }>) =>
+  `This ${limit.kind === 'bot' ? 'Bot' : 'routine'} reached its weekly limit. ${model} on your computer goes on.`;
+
 export const emptyTranscript: Transcript = { outcomes: new Map(), entries: [], turnId: null, title: '', lastSeq: 0, selection: null };
 
 export function addEvents(before: Transcript, events: readonly AgentEvent[]): Transcript {
@@ -96,6 +99,9 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
         if (event.kind === 'turn_started') selection = event.selection ?? null;
         break;
       }
+      case 'limit_reached':
+        entries.push({ kind: 'note', id: `e${event.seq}`, text: limitText(event), tone: 'quiet' });
+        break;
       case 'review_started':
         active = active.map(item => item.turnId === event.turnId ? { ...item, label: 'Checking…' } : item);
         break;

@@ -226,6 +226,8 @@ const COMMANDS: &[&str] = &[
     "voice_sample",
     "voice_status",
     "weekly_usage",
+    "usage_limits",
+    "change_usage_limits",
 ];
 
 fn main() {

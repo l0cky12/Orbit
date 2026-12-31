@@ -167,7 +167,7 @@ function checkHistory({ db, log }: Storage) {
   }
   const invalid = db.prepare(`
     SELECT 1 FROM events WHERE seq <= 0 OR json_extract(body, '$.kind') IS NOT kind
-      OR kind NOT IN ('chat_pending', 'chat_cancel', 'review_started', 'model_deferred', 'session_created', 'segment_started', 'turn_started', 'turn_steered', 'assistant_message', 'tool_call',
+      OR kind NOT IN ('chat_pending', 'chat_cancel', 'review_started', 'model_deferred', 'limit_reached', 'session_created', 'segment_started', 'turn_started', 'turn_steered', 'assistant_message', 'tool_call',
         'waiting_approval', 'approval_decided', 'tool_started', 'tool_result', 'request_rejected', 'turn_ended', 'call_ended', 'call_task', 'call_result', 'call_report', 'call_closed')
     UNION ALL SELECT 1 FROM chat_tasks t WHERE NOT EXISTS (
       SELECT 1 FROM events p WHERE p.session_id=t.parent AND p.kind='session_created'

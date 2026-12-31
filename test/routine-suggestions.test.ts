@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterEach, it, vi } from 'vitest';
 import { runEverything, closeLater, makeHome, root, Session, startInProcess } from './helpers.js';
 import { ANA, BO, CLIENT, MockGoogle } from './mock-google.js';
+import { failing, startServer } from './model-server.js';
 import { ApiClient } from '../src/client.js';
 import { openDatabase } from '../src/db.js';
 import { ServiceId } from '../src/google/services.js';
@@ -666,4 +667,28 @@ it('counts an unrecognized check only by choice, on the same account, and propos
   reader.calls = () => [toolCall(TASKS, taskInput(ANA.email, 'missing-source'))];
   expect(await check(await read(randomUUID(), text), true)).toEqual({ suggestion: null });
   expect(history()).toHaveLength(0);
+});
+
+it('stops a reviewed Google read at its weekly limit, or summarizes it on this computer', async ({ expect }) => {
+  const about = failing(200, { capabilities: ['completion', 'tools'] });
+  const local = await startServer(about, failing(200, { message: { content: 'Local summary' }, done: true, done_reason: 'stop', prompt_eval_count: 5, eval_count: 5 }));
+  local.served.models = failing(200, { models: [{ name: 'small:4b' }] });
+  const { api, connect, read, offer, save, run, optIn, reader } = await rig({ providers: [{ kind: 'ollama', baseURL: local.url }] });
+  await connect('tasks');
+  await optIn();
+  const routine = await save((await offer(await read()))!);
+  const once = async () => {
+    const session = await run(routine);
+    await session.approveAll();
+    return { session, view: await session.settled() };
+  };
+  await once();
+  expect(reader.restricted).toHaveLength(1);
+  await api.call('PUT', '/v1/usage-limits', { kind: 'routine', id: routine.id, tokens: 1 });
+  expect((await once()).view.lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('This routine reached its weekly limit') });
+  await api.call('PUT', '/v1/usage-limits', { model: 'small:4b' });
+  const { session, view } = await once();
+  expect(view.lastTurn).toMatchObject({ status: 'completed' });
+  expect(await session.reply()).toBe('Local summary');
+  expect(reader.restricted).toHaveLength(1);
 });
