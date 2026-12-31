@@ -202,7 +202,7 @@ function AccountDetail({ entry, overview }: { entry: Entry; overview: Overview }
         </div>
         {issue && <p className="provider-problem">{issue}</p>}
         {cli && overview.privateHomeCli && (
-          <p>Sign in to an account on the server. To sign out, remove the account here.</p>
+          <p>Remove an added account to delete its sign-in from the server. Removing the server’s own account only disconnects it from Skydocked.</p>
         )}
         {cli && <InstallState cli={cli} />}
         {edit === "add" && <AccountForm entry={entry} account={undefined} edit={edit} busy={busy} onSubmit={change} cancel={() => show(null)} />}
@@ -265,7 +265,7 @@ function AccountDetail({ entry, overview }: { entry: Entry; overview: Overview }
       {error && <p className="provider-problem" role="alert">{error}</p>}
       {isSetAside && (
         <p className="account-help">
-          <button className="link-button" disabled={busy} onClick={() => void change({ action: "restore" })}>{cli ? `Use the ${name} sign-in of this computer` : "Use the key of this computer"}</button>
+          <button className="link-button" disabled={busy} onClick={() => void change({ action: "restore" })}>{cli ? `Use the ${name} sign-in of ${overview.privateHomeCli ? "the server" : "this computer"}` : "Use the key of this computer"}</button>
         </p>
       )}
       {count === 0 && canAdd && !isConnected(overview, provider) && <p className="account-help">The models of {name} show up in the model picker once you have an account.</p>}

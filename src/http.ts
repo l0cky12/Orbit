@@ -581,8 +581,10 @@ function routes({ tasks, placeOf, home, privateHomeCli, cloud, engine, providers
       if (!privateHomeCli) return ok(overview);
       const cli = overview.cli.flatMap((item) => {
         const method = remoteMethod(item.provider);
-        if (!method || !item.path || item.problem || !item.methods.includes(method)) return [];
-        return [{ ...item, methods: [method], install: null, login: null }];
+        if (!method) return [];
+        const available = item.path && !item.problem && item.methods.includes(method);
+        if (!available && !overview.accounts.some((account) => account.provider === item.provider)) return [];
+        return [{ ...item, methods: available ? [method] : [], install: null, login: null }];
       });
       return ok({ ...overview, cli, privateHomeCli: true });
     }],
