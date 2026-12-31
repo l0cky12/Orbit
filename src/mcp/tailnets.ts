@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tailnetFolder, type Config } from '../config.js';
 import { errorMessage, type Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
 import { checkBeforeSend, serverEnv } from '../mcp.js';
 import { ownerEnv } from '../process.js';
 import { SignInNeeded } from './oauth.js';
@@ -216,7 +217,7 @@ export class Tailnets {
         if (TailnetId.safeParse(id).success && !this.#isSaved(id)) this.#forget(id, true);
       }
     } catch (error) {
-      this.#log.error('could not look for old Tailscale devices', { reason: errorMessage(error) });
+      this.#log.error('could not look for old Tailscale devices', describeError(error));
     }
   }
 
@@ -260,7 +261,7 @@ export class Tailnets {
     try {
       if ('self' in state) this.#signedIn(id, state.self, signIn);
     } catch (error) {
-      this.#log.error('could not save a Tailscale account', { reason: errorMessage(error) });
+      this.#log.error('could not save a Tailscale account', describeError(error));
       if (signIn) this.#failSignIn(signIn, errorMessage(error));
     }
     if (this.#isSaved(id)) this.#deps.changed();
@@ -319,7 +320,7 @@ export class Tailnets {
       await node.stop();
       rmSync(this.#stateFolder(id), { recursive: true, force: true });
     } catch (error) {
-      this.#log.error('a Tailscale device could not sign out; the next start of the daemon tries again', { id, reason: errorMessage(error) });
+      this.#log.error('a Tailscale device could not sign out; the next start of the daemon tries again', describeError(error));
       await node?.stop();
     }
   }

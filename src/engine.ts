@@ -16,7 +16,8 @@ import { isRestricted, wordsOfUser, type AgentEvent, type Decision, type EventBo
 import type { GoogleApps } from './google/apps.js';
 import { calendarWrite, checkCalendar, isOwnEvent } from './google/calendar.js';
 import { LOCAL_CHAT_TOKENS } from './local-model.js';
-import { errorMessage, type Logger } from './logger.js';
+import { errorMessage, startAttempt, type Attempt, type Logger } from './logger.js';
+import { describeError, type LogFields } from './log-fields.js';
 import { NOTHING_TO_REPORT } from './notifications/alerts.js';
 import type { MemoryStore, Scope } from './memory.js';
 import { renderText } from './output.js';
@@ -515,12 +516,13 @@ export class Engine {
         // Append is synchronous. We clear #running before listeners can post the next turn.
         const ended = bodies.at(-1);
         if (ended?.kind === 'turn_ended') {
+          this.#logger.info('turn ended', { sessionId, turnId: turn.turnId, kind: turn.origin.kind, outcome: ended.status });
           if (ended.status === 'completed') this.#suggestions?.completed(sessionId, turn, events, read);
           break;
         }
       }
     } catch (error) {
-      if (!signal.aborted) this.#logger.error('session stopped; it resumes when the daemon restarts', { sessionId, error: errorMessage(error) });
+      if (!signal.aborted) this.#logger.error('session stopped; it resumes when the daemon restarts', { sessionId, ...describeError(error) });
     }
     this.#running.delete(sessionId);
     // A remote turn ends inside its run, so the next message can come before this line and find the session busy.
@@ -544,13 +546,14 @@ export class Engine {
       if (stopped) return [stopped];
     }
     if (isRestricted(origin) && (step.kind === 'start_segment' || step.kind === 'call_model')) {
-      return this.#withModel(turnId, signal, () => this.#restrictedTurn(sessionId, turn, origin, events, signal, step.kind), turn.standIn ? NO_STAND_IN : 'Google routine failed');
+      return this.#withModel(turnId, signal, () => this.#restrictedTurn(sessionId, turn, origin, events, signal, step.kind), turn.standIn ? NO_STAND_IN : 'Google routine failed', undefined, { sessionId, kind: 'routine' });
     }
     const route = { sessionId, selection: turn.selection, voiceCall, standIn: turn.standIn };
+    const about = { sessionId, provider: this.#providerOf(route), kind: step.kind, ...(voiceCall && { mode: voiceCall }) };
     const failure = turn.standIn ? NO_STAND_IN : undefined;
     switch (step.kind) {
       case 'start_segment':
-        return this.#withModel(turnId, signal, () => this.#startSegment(route, events, turn, step.summarizeThrough, signal), failure, origin.kind === 'task' ? events : undefined);
+        return this.#withModel(turnId, signal, () => this.#startSegment(route, events, turn, step.summarizeThrough, signal), failure, origin.kind === 'task' ? events : undefined, about);
       case 'call_model':
         return this.#withModel(turnId, signal, async () => {
           const provider = this.#modelFor(route);
@@ -603,7 +606,7 @@ export class Engine {
           } finally {
             draft?.close();
           }
-        }, failure, origin.kind === 'task' ? events : undefined);
+        }, failure, origin.kind === 'task' ? events : undefined, about);
       case 'stop_at_limit':
         return [{ kind: 'turn_ended', turnId, status: 'failed', reason: `stopped after ${this.#limits.maxModelCallsPerTurn} model calls` }];
       case 'end_with_question':
@@ -721,10 +724,18 @@ export class Engine {
     return this.#recordReply(sessionId, events, turn, reply, provider, signal);
   }
 
-  async #withModel(turnId: string, signal: AbortSignal, work: () => Promise<EventBody[]>, failure = 'model call failed', events?: AgentEvent[]): Promise<EventBody[]> {
+  async #withModel(turnId: string, signal: AbortSignal, work: () => Promise<EventBody[]>, failure = 'model call failed', events?: AgentEvent[], about: LogFields = {}): Promise<EventBody[]> {
+    const log = startAttempt(this.#logger, 'model request', { turnId, ...about });
     try {
-      return await untilAborted(signal, this.#ready().then(work));
+      const bodies = await untilAborted(signal, this.#ready().then(work));
+      const reply = bodies.find((body) => body.kind === 'assistant_message');
+      const ended = bodies.at(-1);
+      const isFailed = ended?.kind === 'turn_ended' && ended.status === 'failed';
+      log.finished(reply?.kind === 'assistant_message' ? { model: reply.model, outcome: reply.stopReason, tokens: reply.usage.outputTokens } : isFailed ? { outcome: 'failed' } : {});
+      return bodies;
     } catch (error) {
+      if (signal.aborted) log.stopped();
+      else log.failed(error, error instanceof RateLimited ? { outcome: 'limited', retryMs: error.retryAfterMs } : {});
       if (error instanceof RateLimited && events && error.retryAfterMs <= 300_000) {
         const attempts = events.filter(event => event.kind === 'model_deferred' && event.turnId === turnId).length;
         if (attempts < 2) return [{ kind: 'model_deferred', turnId, retryAt: Date.now() + Math.max(error.retryAfterMs, 500 * 2 ** attempts) }];
@@ -955,7 +966,13 @@ export class Engine {
 
   #calendarCheck(call: Pick<Call, 'tool' | 'input'>, turn: Turn, signal: AbortSignal, permitted = () => true) {
     if (!this.#google || !this.#calendarAccess(call, turn)) return null;
-    return checkCalendar(this.#google, call, { calendars: [] }, signal, () => this.#calendarAccess(call, turn) && permitted()).catch(() => null);
+    return checkCalendar(this.#google, call, { calendars: [] }, signal, () => this.#calendarAccess(call, turn) && permitted()).catch((error: unknown) => this.#calendarFailed(error, signal));
+  }
+
+  /** The caller only learns that nothing was checked. */
+  #calendarFailed(error: unknown, signal: AbortSignal): null {
+    if (!signal.aborted) this.#logger.error('a calendar could not be checked', describeError(error));
+    return null;
   }
 
   #rootOrigin(origin: SessionOrigin) {
@@ -1031,6 +1048,21 @@ export class Engine {
   }
 
   async #runTool(sessionId: string, turn: Turn, call: Call, signal: AbortSignal, observe: (read: ReadEvidence) => void): Promise<EventBody[]> {
+    const log = startAttempt(this.#logger, 'tool', { tool: call.tool, sessionId, turnId: turn.turnId });
+    try {
+      const bodies = await this.#runToolOnce(sessionId, turn, call, signal, observe, log);
+      const result = bodies.find((body) => body.kind === 'tool_result');
+      if (signal.aborted) log.stopped();
+      else log.finished({ outcome: result?.kind === 'tool_result' ? result.status : undefined });
+      return bodies;
+    } catch (error) {
+      if (signal.aborted) log.stopped();
+      else log.failed(error);
+      throw error;
+    }
+  }
+
+  async #runToolOnce(sessionId: string, turn: Turn, call: Call, signal: AbortSignal, observe: (read: ReadEvidence) => void, log: Attempt): Promise<EventBody[]> {
     const { turnId, scope, origin } = turn;
     const problem = this.#restrictedProblem(origin);
     if (problem) return finishCall(turnId, call, 'denied', problem);
@@ -1073,7 +1105,7 @@ export class Engine {
         const permitted = () => this.#calendarCurrent(call, turn, saved);
         if (!permitted()) return finishCall(turnId, call, 'denied', 'Calendar check expired or access changed. Nothing was saved.');
         const checked = await checkCalendar(this.#google, call, saved.options, signal, permitted)
-          .catch(() => null);
+          .catch((error: unknown) => this.#calendarFailed(error, signal));
         if (!checked || checked.revision !== saved.revision || !permitted()) {
           return finishCall(turnId, call, 'denied', 'Calendar availability or event details changed, or the check failed. Nothing was saved. Ask before trying again.');
         }
@@ -1100,11 +1132,12 @@ export class Engine {
       result = await running.then(
         ({ status, output, packRevision }) => ({ status, output: clean(output), ...(packRevision && { packRevision }) }),
         (error: unknown) => {
-          throw new Error(clean(errorMessage(error)));
+          throw new Error(clean(errorMessage(error)), { cause: error });
         },
       );
       if (read && result.status === 'ok' && !signal.aborted) observe(read);
     } catch (error) {
+      if (!signal.aborted) log.refused(error);
       if (origin.kind === 'task' && call.tool.startsWith('mcp__') && call.access !== 'safe') return this.#uncertain(sessionId, turn, call);
       result = { status: 'error', output: renderText(errorMessage(error), this.#limits.outputLimitBytes, this.#secrets) };
     }

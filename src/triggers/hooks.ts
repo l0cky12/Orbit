@@ -1,7 +1,8 @@
 import type { IncomingHttpHeaders } from 'node:http';
 import { z } from 'zod';
 import type { Keychain } from '../keychain.js';
-import { errorMessage, type Logger } from '../logger.js';
+import type { Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
 import type { Routine, Routines } from '../routines/routines.js';
 import type { Secrets } from '../secrets.js';
 import type { Triggers } from './triggers.js';
@@ -44,7 +45,7 @@ export class Hooks {
   async receive(routineId: string, headers: IncomingHttpHeaders, body: Buffer, now = new Date()): Promise<HookAnswer> {
     const signing = this.#signingOf(routineId);
     const secret = signing && (await this.#secretOf(routineId).catch((error: unknown) => {
-      this.#logger.error('a webhook was refused, because the keychain did not open', { routineId, error: errorMessage(error) });
+      this.#logger.error('a webhook was refused, because the keychain did not open', { routineId, ...describeError(error) });
       return null;
     }));
     const signed = signing && secret && verify(signing, { headers, body, secret, now });
@@ -90,7 +91,7 @@ export class Hooks {
     try {
       await (await this.#openVault()).delete(secretName(routineId));
     } catch (error) {
-      this.#logger.error('the secret of a removed webhook is still in the keychain', { routineId, error: errorMessage(error) });
+      this.#logger.error('the secret of a removed webhook is still in the keychain', { routineId, ...describeError(error) });
     }
   }
 

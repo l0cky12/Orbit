@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { Keychain } from '../keychain.js';
 import { errorMessage, type Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
 import type { Secrets } from '../secrets.js';
 import { AccountId, EndedReason, GrantEnded, type GoogleOAuth, type SignIn, type Tokens } from './oauth.js';
 import { labelOf, scopesOf, ServiceId } from './services.js';
@@ -199,7 +200,7 @@ export class GoogleAccounts {
       this.#held.delete(id);
       this.#save([...this.#accounts.values()].filter((other) => other.id !== id));
       if (refreshToken !== null) {
-        await this.#oauth.revoke(refreshToken).catch((error: unknown) => this.#log.error('Google did not revoke a removed sign-in', { error: errorMessage(error) }));
+        await this.#oauth.revoke(refreshToken).catch((error: unknown) => this.#log.error('Google did not revoke a removed sign-in', describeError(error)));
       }
       return true;
     });
@@ -220,7 +221,7 @@ export class GoogleAccounts {
   }
 
   async #renewAll(ids: string[]): Promise<void> {
-    const failed = (error: unknown) => this.#log.error('a Google sign-in was not renewed', { error: errorMessage(error) });
+    const failed = (error: unknown) => this.#log.error('a Google sign-in was not renewed', describeError(error));
     await Promise.all(ids.map((id) => this.accessToken(id).catch(failed)));
   }
 
@@ -307,7 +308,7 @@ export class GoogleAccounts {
         this.#changed?.(before, this.get(before.id));
       } catch (error) {
         // The account is already saved. Its caller must still revoke or renew the grant at Google.
-        this.#log.error('Google account history was not cleared', { error: errorMessage(error) });
+        this.#log.error('Google account history was not cleared', describeError(error));
       }
     }
   }

@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { describeDetails, hasHiddenCharacters, looksPrivate, type BugReport, type IssueState, type ReportDetails, type Submission } from "../../core/bug-report";
+import { describeDetails, hasHiddenCharacters, looksPrivate, reportHead, type BugReport, type IssueState, type ReportDetails, type Submission } from "../../core/bug-report";
 import { list, number } from "../../lib/parse";
 import { openDocument } from "../../lib/storage";
 import { createStore, useStore } from "../../lib/store";
-import { isNative, shell } from "../../native/bridge";
-import { copyText } from "../../ui/actions";
+import { isNative, shell, troubleOf } from "../../native/bridge";
+import { copyText, saveFile } from "../../ui/actions";
 import { closeDialog, openDialog } from "../../ui/overlay-state";
 import { savedToDisk, uiStorage } from "../../ui/session";
 import { Switch } from "../Switch";
@@ -77,6 +77,34 @@ function ReportHistory() {
   );
 }
 
+/** The file stays on this computer until the user does something with it. */
+function SavedReport({ text, description }: { text: string | null; description: string }) {
+  const save = () => {
+    if (text === null) return;
+    const name = `skydocked-report-${new Date().toLocaleDateString("en-CA")}.txt`;
+    saveFile({ name, type: "text/plain", text: reportHead(description) + text });
+  };
+  return (
+    <fieldset className="report-file">
+      <div>
+        <span>Save a report on this computer</span>
+        <button className="pill is-solid" type="button" data-action="save-report" disabled={text === null} onClick={save}>Save report</button>
+      </div>
+      <p>One file with your description, facts about this computer and the recent log. Messages, names and files are left out of the log. Nothing is sent.</p>
+      {text === null ? <p role="status">Reading the log…</p> : (
+        <details>
+          <summary>Read it first</summary>
+          {/* The log can be long, so it is a block of its own that typing leaves alone. */}
+          <div className="report-text" tabIndex={0} role="region" aria-label="What the report contains">
+            <pre>{reportHead(description)}</pre>
+            <pre>{text}</pre>
+          </div>
+        </details>
+      )}
+    </fieldset>
+  );
+}
+
 function ReportForm() {
   const attempt = useStore(reports, (state) => state.attempt);
   const previous = attempt && attempt.status !== "sent" ? attempt.report : null;
@@ -84,6 +112,7 @@ function ReportForm() {
   const [include, setInclude] = useState(!previous || !!previous.diagnostics);
   const [details, setDetails] = useState<ReportDetails | null>(previous?.diagnostics ?? null);
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [log, setLog] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isNative) {
@@ -91,6 +120,7 @@ function ReportForm() {
       setDetails({});
       return;
     }
+    void shell.problemReport().then(setLog, (error: unknown) => setLog(`The log could not be read: ${troubleOf(error)}\n`));
     void shell.bugReportingEnabled().then(setEnabled, () => setEnabled(false));
     if (details !== null || attempt?.status === "sent") return;
     void Promise.all([shell.installedVersion().catch(() => ""), readDiagnostics(shell.collectDiagnostics)])
@@ -127,7 +157,9 @@ function ReportForm() {
         <textarea autoFocus rows={5} maxLength={4000} disabled={sending} value={text} name="description"
           placeholder="What did you do, and what happened instead?" onChange={(event) => setText(event.target.value)} />
       </label>
-      <p>Anyone can read this issue on GitHub. Leave out private information.{" "}
+      {isNative && <SavedReport text={log} description={description} />}
+      <h3>Post on GitHub instead</h3>
+      <p>Anyone can read this issue on GitHub, and it never includes the log. Leave out private information.{" "}
         <a href={`${repository}/security/policy`} target="_blank" rel="noreferrer">Report security problems privately</a>
       </p>
       {preview && (
@@ -165,19 +197,20 @@ function ReportForm() {
   );
 }
 
+export const openReport = () => openDialog({
+  className: "dialog-report",
+  title: "Report a bug",
+  body: <ReportForm />,
+  onClose() {
+    if (reports.get().attempt?.status === "sent") reports.set({ attempt: null });
+  },
+});
+
 export function ReportActions() {
   const numbers = useStore(reports, (state) => state.numbers);
-  const open = () => openDialog({
-    className: "dialog-report",
-    title: "Report a bug",
-    body: <ReportForm />,
-    onClose() {
-      if (reports.get().attempt?.status === "sent") reports.set({ attempt: null });
-    },
-  });
   return (
     <>
-      <button className="pill is-solid" data-action="report-bug" onClick={open}>Report a bug</button>
+      <button className="pill is-solid" data-action="report-bug" onClick={openReport}>Report a bug</button>
       {numbers.length > 0 && (
         <button className="pill" data-action="my-reports"
           onClick={() => openDialog({ className: "dialog-report", title: "My reports", body: <ReportHistory /> })}>My reports</button>

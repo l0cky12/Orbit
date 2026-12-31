@@ -3,7 +3,8 @@ import type { Db } from '../db.js';
 import type { Engine } from '../engine.js';
 import type { AgentEvent, EventBody, EventLog, Persona } from '../events.js';
 import { HttpError } from '../http.js';
-import { errorMessage, type Logger } from '../logger.js';
+import { errorMessage, startAttempt, type Attempt, type Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
 import { cut } from '../output.js';
 import type { Secrets } from '../secrets.js';
 import type { Selection } from '../selection.js';
@@ -32,6 +33,7 @@ type Line = {
   acting: Set<string>;
 };
 type Live = {
+  log: Attempt;
   parent: string;
   mode: VoiceCall;
   selection: Selection | undefined;
@@ -61,7 +63,7 @@ export type NewTurn = { turnId: string; text: string; heard?: string | undefined
 export type ReportView = { state: 'ready'; text: string } | { state: 'writing' } | { state: 'failed'; reason: string };
 
 type Deps = {
-  db: Db; log: EventLog; words: CallWords; engine: Engine; secrets: Secrets; logger: Pick<Logger, 'error'>; leaseMs?: number; retryMs?: readonly number[];
+  db: Db; log: EventLog; words: CallWords; engine: Engine; secrets: Secrets; logger: Logger; leaseMs?: number; retryMs?: readonly number[];
   /** Whether a background worker of a session still runs, or has an answer that the session did not get yet. */
   hasWorker: (sessionId: string) => boolean;
 };
@@ -124,9 +126,12 @@ export class VoiceCalls {
     for (const [callId, live] of this.#live) if (live.parent === parent) await this.end(callId);
     const chosen = selection ?? chat.selection ?? undefined;
     const callId = engine.createSession(chat.title, { kind: 'call', parentSessionId: parent, ...(persona && { botId: persona.id }) }, chosen);
-    this.#live.set(callId, {
+    const live: Live = {
+      log: startAttempt(this.#deps.logger, 'voice call', { sessionId: callId, mode: voiceCall, provider: chosen?.provider }),
       parent, mode: voiceCall, selection: chosen, persona, main: this.#line(callId), aside: null, taken: Promise.resolve(), isEnding: false, accepted: new Set(), updates: [], followers: 0, left: undefined, heardThrough: null, wake: new Set(),
-    });
+    };
+    this.#live.set(callId, live);
+    live.log.step('opened');
     this.#lease(callId);
     return { callId };
   }
@@ -192,6 +197,7 @@ export class VoiceCalls {
     const result = this.#deps.engine.post(line.sessionId, text, turnId, live.selection, live.persona, undefined, live.mode, undefined, 'user', undefined, context);
     if (result !== 'started' && result !== 'duplicate') throw new HttpError(409, 'The Bot could not take this turn. Start the call again.');
     live.accepted.add(turnId);
+    live.log.debug('turn accepted', { turnId, sessionId: line.sessionId });
   }
 
   async *follow(callId: string, after: number, closed: AbortSignal): AsyncGenerator<string> {
@@ -202,6 +208,7 @@ export class VoiceCalls {
     live.wake.add(ring);
     closed.addEventListener('abort', ring);
     live.followers++;
+    live.log.step('connected');
     live.heardThrough = null;
     clearTimeout(live.left);
     try {
@@ -216,7 +223,10 @@ export class VoiceCalls {
     } finally {
       live.wake.delete(ring);
       closed.removeEventListener('abort', ring);
-      if (--live.followers === 0) this.#lease(callId);
+      if (--live.followers === 0) {
+        if (this.#live.get(callId) === live) live.log.step('connection lost');
+        this.#lease(callId);
+      }
     }
   }
 
@@ -224,9 +234,13 @@ export class VoiceCalls {
   async end(callId: string): Promise<void> {
     const live = this.#live.get(callId);
     if (!live) return;
+    const wasLost = live.followers === 0;
     live.isEnding = true;
     await live.taken;
     if (!this.#live.delete(callId)) return;
+    const said = { outcome: wasLost ? 'connection lost' : 'hang up', count: live.accepted.size };
+    if (wasLost) live.log.stopped(said);
+    else live.log.finished(said);
     clearTimeout(live.left);
     for (const ring of live.wake) ring();
     this.#writeUnheard(callId, live);
@@ -390,7 +404,7 @@ export class VoiceCalls {
     if (!live) return;
     clearTimeout(live.left);
     live.heardThrough = this.#deps.engine.view(callId)?.lastSeq ?? null;
-    live.left = setTimeout(() => void this.end(callId).catch((error: unknown) => this.#deps.logger.error('a call could not end', { error: errorMessage(error) })), this.#deps.leaseMs ?? LEASE_MS).unref();
+    live.left = setTimeout(() => void this.end(callId).catch((error: unknown) => this.#deps.logger.error('a call could not end', describeError(error))), this.#deps.leaseMs ?? LEASE_MS).unref();
   }
 
   #tell(callId: string, update: CallUpdate): void {
@@ -539,7 +553,7 @@ export class VoiceCalls {
         const waits = this.#deps.retryMs ?? RETRY_MS;
         const timer = setTimeout(() => this.#write(callId), waits[Math.min(attempts, waits.length) - 1]).unref();
         this.#failed.set(callId, { attempts, reason: errorMessage(error), timer });
-        this.#deps.logger.error('the report of a call could not be written yet', { attempts });
+        this.#deps.logger.error('the report of a call could not be written yet', { sessionId: callId, attempts, ...describeError(error) });
       },
     );
     this.#writing.set(callId, work.finally(() => this.#writing.delete(callId)));

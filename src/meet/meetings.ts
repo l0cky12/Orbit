@@ -1,6 +1,7 @@
 import type { Db } from '../db.js';
 import { HttpError } from '../http.js';
-import type { Logger } from '../logger.js';
+import { startAttempt, type Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
 import type { Agent } from '../multi-agent/roster.js';
 import type { Providers } from '../providers.js';
 import type { Secrets } from '../secrets.js';
@@ -84,8 +85,12 @@ export class Meetings {
     if (!browser.canSignIn) throw new HttpError(409, 'Google sign-in needs Chrome or Chromium on a Linux desktop.');
     const controller = new AbortController();
     const timeout = AbortSignal.timeout(ACCOUNT_MS);
+    const log = startAttempt(this.#options.logger, 'Google sign-in', { service: 'meet' });
     const done = browser.signIn(bot, AbortSignal.any([controller.signal, timeout]))
-      .catch(() => {
+      .then(() => log.finished({ signedIn: browser.hasProfile(bot) }))
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) log.stopped();
+        else log.failed(error, timeout.aborted ? { outcome: 'timeout' } : {});
         if (!controller.signal.aborted) this.#errors.set(bot, timeout.aborted
           ? 'Google sign-in timed out. Try again and close the window when you finish.'
           : 'Could not open Google sign-in. Check that Chrome can open on this desktop.');
@@ -118,9 +123,9 @@ export class Meetings {
         this.#finish(meeting, result);
         return result;
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         this.#errors.set(bot, 'The meeting stopped unexpectedly. Skydocked could not finish the notes.');
-        this.#options.logger.error('could not finish Google Meet notes');
+        this.#options.logger.error('could not finish Google Meet notes', describeError(error));
         db.prepare('UPDATE meet_notes SET finished_at = ?, notice = ? WHERE id = ?')
           .run(new Date().toISOString(), STOPPED, meeting.id);
         return { notes: '', notice: STOPPED, summary: false };
@@ -166,7 +171,7 @@ export class Meetings {
     this.#errors.delete(bot);
     this.#options.db.prepare('DELETE FROM meet_notes WHERE bot = ?').run(bot);
     const cleared = Promise.all([call?.done, login?.done]).then(() => this.#options.browser.disconnect(bot))
-      .catch(() => this.#options.logger.error('could not remove the Google Meet profile of a deleted Bot'))
+      .catch((error: unknown) => this.#options.logger.error('could not remove the Google Meet profile of a deleted Bot', describeError(error)))
       .finally(() => this.#clearing.delete(bot));
     this.#clearing.set(bot, cleared);
   }

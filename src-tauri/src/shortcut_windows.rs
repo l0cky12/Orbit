@@ -52,7 +52,7 @@ pub async fn run(
         }
         for key in registered {
             if let Err(error) = keys.unregister(key) {
-                eprintln!("orbit: could not release {key}: {error}");
+                crate::journal::error("a shortcut could not be released", &error);
             }
         }
         if !bound {

@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { z } from 'zod';
 import { errorMessage, type Logger } from '../../logger.js';
+import { describeError } from '../../log-fields.js';
 import { parseJson } from '../../provider.js';
 import { SlackRefusal } from './api.js';
 
@@ -69,7 +70,7 @@ export class SlackSocket {
           return;
         }
         this.#state = { kind: 'connecting', error: errorMessage(error) };
-        this.#log.error('the Slack connection ended; agentd connects again', { error: errorMessage(error) });
+        this.#log.error('the Slack connection ended; agentd connects again', describeError(error));
       }
       const pause = Math.min(firstRetryMs * 2 ** failures++, longestRetryMs) * (0.75 + Math.random() / 2);
       await sleep(pause, undefined, { signal: this.#closing.signal }).catch(() => {});
@@ -92,7 +93,7 @@ export class SlackSocket {
           try {
             this.#onEvent(frame.payload);
           } catch (error) {
-            return this.#log.error('a Slack event could not be kept, so Slack has to send it again', { error: errorMessage(error) });
+            return this.#log.error('a Slack event could not be kept, so Slack has to send it again', describeError(error));
           }
         }
         const envelope = Envelope.safeParse(raw);
