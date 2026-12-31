@@ -193,9 +193,10 @@ function noticeOf(setup: Setup, botName: string, subscriptions: boolean): Notice
     case "unconfirmed":
       return { tone: "quiet", title: "This account is not confirmed", text: `${setup.reason} You can start chatting to try it, or connect another account.` };
     case "needed":
+      if (subscriptions) return { tone: "quiet", title: "Connect an AI account", text: "Connect a subscription on your server in Settings or add an API key." };
       return setup.signIn
         ? { tone: "quiet", title: "One step left", text: `${setup.signIn} is installed on this computer. Sign in to use it.` }
-        : { tone: "quiet", title: "Connect an AI account", text: subscriptions ? "Connect a subscription in Settings or add an API key." : isHome ? "Your Bots answer through it. Add an API key." : "Your Bots answer through it. Use a Claude, ChatGPT or Grok subscription you already have, or an API key." };
+        : { tone: "quiet", title: "Connect an AI account", text: isHome ? "Your Bots answer through it. Add an API key." : "Your Bots answer through it. Use a Claude, ChatGPT or Grok subscription you already have, or an API key." };
     case "ready":
       return { tone: "good", title: "Ready to chat", text: `${botName} answers with this model.` };
   }
