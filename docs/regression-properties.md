@@ -79,7 +79,7 @@ including shared fixes, compiler checks and platform-specific tests.
 | ce29cb40 | apps/mobile/test/local-call.test.ts | Each partition of six tool events must speak only the final answer once. All 32 partitions failed. |
 | ce29cb40 | apps/mobile/test/vault.test.ts | Distinct address fields survive an email edit in either order. Identical display text merged the addresses. |
 | c047dec8 | apps/mobile/test/links.test.ts | Re-escaped malformed IDs cannot open a Bot, chat or card. All 12 combinations opened a target. |
-| ce29cb40 | packages/cloud-control-plane/test/config.test.ts | Fly memory must be a positive multiple of 256. Invalid sizes were accepted. |
+| ce29cb40 | test/config.test.ts in Skydocked-cloud | Fly memory must be a positive multiple of 256. Invalid sizes were accepted. |
 
 ## Server and connectors
 
@@ -235,7 +235,6 @@ npm run test:unit --prefix app
 npm test --prefix apps/mobile
 npm run build
 npm run test:live --prefix apps/mobile
-npm test --prefix packages/cloud-control-plane
 npm run lint:rules
 node --test scripts/*.test.mjs scripts/smoke-deb/*.test.mjs
 npm run build --prefix app

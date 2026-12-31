@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { createPublicKey, verify } from 'node:crypto';
 import { once } from 'node:events';
 import { createWriteStream, existsSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { launch } from '../../tools/visual/browser.mjs';
 import { daemonFlow, root, servePage, until } from './harness.mjs';
@@ -11,20 +11,21 @@ import { daemonFlow, root, servePage, until } from './harness.mjs';
 const email = 'verify@example.com';
 const password = 'verify-live cloud password';
 
-const service = join(root, 'packages/cloud-control-plane');
+/** A checkout of the private Skydocked-cloud repository. The checks that use the control plane need it. */
+export const cloudSource = process.env.SKYDOCKED_CLOUD && resolve(root, process.env.SKYDOCKED_CLOUD);
 
 let installing;
 export const installCloud = () => installing ??= install();
 
 async function install() {
-  if (existsSync(join(service, 'node_modules'))) return;
-  const [code] = await once(spawn('npm', ['ci', '--silent'], { cwd: service, stdio: 'inherit' }), 'close');
-  assert.equal(code, 0, 'npm ci failed in packages/cloud-control-plane');
+  if (existsSync(join(cloudSource, 'node_modules'))) return;
+  const [code] = await once(spawn('npm', ['ci', '--silent'], { cwd: cloudSource, stdio: 'inherit' }), 'close');
+  assert.equal(code, 0, `npm ci failed in ${cloudSource}`);
 }
 
 async function startCloud(folder) {
   await installCloud();
-  const child = spawn(process.execPath, [join(service, 'test/stand-in.ts')], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [join(cloudSource, 'test/stand-in.ts')], { stdio: ['pipe', 'pipe', 'pipe'] });
   child.stderr.pipe(createWriteStream(join(folder, 'control-plane.log')));
   const closed = once(child, 'close');
   const first = once(createInterface({ input: child.stdout }), 'line').then(([line]) => JSON.parse(line));
