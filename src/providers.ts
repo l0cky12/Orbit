@@ -19,7 +19,7 @@ import { errorMessage } from './logger.js';
 import { OpenAICompatibleProvider } from './openai-compat.js';
 import { openCodeCli } from './opencode-cli.js';
 import type { AccountAction, ProviderAccounts } from './provider-accounts.js';
-import type { Provider } from './provider.js';
+import { RequestRejected, type Provider } from './provider.js';
 import { nativeEffort, publicEffort, selectionSchema, type CliKind, type Selection } from './selection.js';
 import { OfflineRouteRefused, type VoiceCall } from './voice/call-mode.js';
 import { offlineOllama } from './voice/offline-model.js';
@@ -33,6 +33,8 @@ type Overview = { configured: Selection & { isStock: boolean }; api: ApiProvider
 const CLI_TOOLS: Record<CliKind, CliTool> = { 'claude-cli': claudeCli, 'codex-cli': codexCli, 'grok-cli': grokCli, 'opencode-cli': openCodeCli };
 
 const OLLAMA_URL = 'http://127.0.0.1:11434/v1';
+/** How Ollama says it, in this and in older versions. */
+const CONTEXT_TOO_SMALL = /context (length|size|window)/i;
 const SONNET: Record<string, string | undefined> = { 'claude-cli': 'sonnet', anthropic: 'claude-sonnet-5-6' };
 
 /** A look at a provider reads files and blocks agentd, so other requests get their turn between two looks. */
@@ -77,6 +79,8 @@ export class Providers {
   readonly #accounts: ProviderAccounts;
   readonly #models = new ApiModels();
   readonly #override: Provider | undefined;
+  /** The models on this computer that Ollama gave too little context for a Bot. */
+  readonly #outgrown = new Set<string>();
   #default: Provider | undefined;
 
   constructor(config: ProviderConfig, configs: ProviderConfig[], keys: ApiKeys, runner: CliRunner, accounts: ProviderAccounts, home: string, override?: Provider) {
@@ -106,8 +110,7 @@ export class Providers {
       if (config.apiKeyName !== undefined && !key) throw new OfflineRouteRefused(noKey(config.kind, config.apiKeyName));
       return offlineOllama(config, key);
     }
-    const local = this.localAi.model;
-    if (local !== null && this.isSetUpHere(selection)) return this.#onThisComputer(local, selection);
+    if (this.isFree(selection) && !(selection === null && this.#override)) return this.#onThisComputer(selection);
     return selection ? this.#create(this.#selected(selection), selection.account) : (this.#override ?? (this.#default ??= this.#create(this.#config)));
   }
 
@@ -126,11 +129,29 @@ export class Providers {
     return isOnThisComputer(config?.baseURL) && !isCloudModel(model ?? config?.model ?? '');
   }
 
-  /** The two kinds of request that need a fixed form go the way they do for every other Ollama model. */
-  #onThisComputer(model: string, selection: Selection | null): Provider {
-    const own = this.standIn(model);
-    const compatible = this.#create(selection ? this.#selected(selection) : this.#config, selection?.account);
-    return { complete: (request, signal, listener) => (request.outputSchema || request.dictation ? compatible : own).complete(request, signal, listener) };
+  /**
+   * A model that the user installed runs with the settings of their Ollama, until a prompt does not fit in its context.
+   * From then on it gets a larger one, like a model that Skydocked set up. The two kinds of request that need a fixed form go the way they do for every other provider.
+   */
+  #onThisComputer(selection: Selection | null): Provider {
+    const config = selection ? this.#selected(selection) : this.#config;
+    const compatible = this.#create(config, selection?.account);
+    if (config.kind !== 'ollama' || !config.model || new URL(config.baseURL).pathname !== '/v1') return compatible;
+    const { model, effort } = config;
+    const sized = new LocalModel({ baseURL: config.baseURL, key: this.#key(config, selection?.account) }, model, effort);
+    return {
+      complete: async (request, signal, listener) => {
+        if (request.outputSchema || request.dictation) return compatible.complete(request, signal, listener);
+        if (this.hasSizedContext(selection)) return sized.complete(request, signal, listener);
+        try {
+          return await compatible.complete(request, signal, listener);
+        } catch (error) {
+          if (!(error instanceof RequestRejected) || !CONTEXT_TOO_SMALL.test(error.message)) throw error;
+          this.#outgrown.add(model);
+          return sized.complete(request, signal, listener);
+        }
+      },
+    };
   }
 
   standIn(model: string): Provider {
@@ -153,10 +174,10 @@ export class Providers {
     return withChoice(config, selection);
   }
 
-  /** A model that Skydocked set up runs over Ollama's own API, which never drops the start of a long prompt. */
-  isSetUpHere(selection: Selection | null): boolean {
-    const { provider, model } = selection ?? selectionOf(this.#config);
-    return provider === 'ollama' && model !== undefined && model === this.localAi.model && this.isFree({ provider, model });
+  /** Skydocked chooses the context of a model that it set up, and of one that needed more than Ollama gave it. */
+  hasSizedContext(selection: Selection | null): boolean {
+    const model = selection?.model ?? this.findApiProvider('ollama')?.model;
+    return model !== undefined && (model === this.localAi.model || this.#outgrown.has(model)) && this.isFree(selection);
   }
 
   /** Scheduled routines use the daemon default. Reading this route never queries provider models. */

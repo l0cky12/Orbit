@@ -61,7 +61,7 @@ describe('what a computer can run', () => {
   });
 });
 
-type Behaviour = { models: string[]; tokensPerSecond: Record<string, number>; plan?: string | undefined; pullFails?: boolean; hangs?: boolean; ignoresTools?: boolean; chatHangs?: boolean };
+type Behaviour = { models: string[]; tokensPerSecond: Record<string, number>; plan?: string | undefined; pullFails?: boolean; hangs?: boolean; ignoresTools?: boolean; chatHangs?: boolean; roomy?: boolean };
 
 /** Answers like Ollama 0.40.26. It proves what Skydocked does with the answers, not what a model says. */
 async function fakeOllama(change: Partial<Behaviour> = {}) {
@@ -91,8 +91,10 @@ async function fakeOllama(change: Partial<Behaviour> = {}) {
         reply.write(`${JSON.stringify({ status: 'pulling', digest: 'sha256:a', total: 100, completed: 100 })}\n`);
         return void reply.end(`${JSON.stringify({ status: 'success' })}\n`);
       case '/api/delete': state.models = state.models.filter((name) => name !== model); return send({});
-      case '/api/show': return send({ capabilities: ['completion', 'tools'], model_info: {} });
-      case '/v1/chat/completions': return send({ error: 'this way drops the start of a long prompt' }, 400);
+      case '/api/show': return send({ capabilities: ['completion', 'tools', 'thinking'], model_info: {} });
+      case '/v1/chat/completions':
+        if (!state.roomy) return send({ error: { message: 'the prompt is longer than the context length currently available to the model; shorten the prompt, adjust the context length in settings, or use a model with a longer context length' } }, 400);
+        return void reply.writeHead(200, { 'content-type': 'text/event-stream' }).end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Hello from there' }, finish_reason: 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 4 } })}\n\ndata: [DONE]\n\n`);
       case '/api/chat': {
         chats.push(body);
         if (body.stream) return send({ message: { content: 'Hello from here' }, done: true, done_reason: 'stop', prompt_eval_count: 20, eval_count: 4 });
@@ -235,6 +237,25 @@ describe('setting up local AI', () => {
     state.models = ['other:1b'];
     expect(await daemon.api.call('GET', '/v1/local-ai')).toMatchObject({ ready: null });
     rmSync(join(home.path, 'local-ai.json'));
+  });
+
+  it('gives a model that the user installed more context once a Bot needs it, and keeps the chosen effort', async ({ expect }) => {
+    const { url, chats, asked, state } = await fakeOllama({ models: ['mine:8b'], roomy: true });
+    const { api } = await spawnDaemon(makeHome({ provider: { kind: 'ollama', model: 'mine:8b', baseURL: url, effort: 'low' } }));
+    const session = await Session.create(api);
+    await session.send('hello');
+    expect(JSON.stringify(await session.events())).toContain('Hello from there');
+    expect(chats).toEqual([]);
+
+    state.roomy = false;
+    expect((await session.send('and now?')).lastTurn).toMatchObject({ status: 'completed' });
+    expect(JSON.stringify(await session.events())).toContain('Hello from here');
+    expect(chats[0]).toMatchObject({ model: 'mine:8b:local', truncate: false, think: 'low', options: { num_ctx: expect.any(Number) } });
+
+    // Loading a model takes long, so the small context is not tried again.
+    asked.length = 0;
+    await session.send('and again?');
+    expect(asked.filter((line) => line.includes('chat'))).toEqual(['/api/chat mine:8b:local']);
   });
 
   it.skipIf(process.platform === 'win32')('starts one server for everybody who waits, and ends it with what it started', async ({ expect }) => {
