@@ -115,7 +115,7 @@ async function useCloud(tab, { agent, step, folder, cloud }) {
     const id = /^orbit-box-(\w+)\.fly\.dev$/.exec(page.hostname)[1];
     assert.equal(page.pathname, '/connect');
     const claims = await claimsOf(page.hash.replace('#token=', ''), cloud);
-    assert.deepEqual([claims.aud, claims.iss, claims.exp - claims.iat], [`orbit-box:${id}`, 'https://cloud.skydocked.test', 120]);
+    assert.deepEqual([claims.aud, claims.iss, claims.exp - claims.iat], [`orbit-box:${id}`, 'https://cloud.orbit.test', 120]);
   });
   let portal;
   await step('Upgrade leads to the billing portal, and a larger plan makes room', async () => {

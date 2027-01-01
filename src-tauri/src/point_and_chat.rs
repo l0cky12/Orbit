@@ -29,7 +29,7 @@ use crate::{
 };
 
 /// Set to `mock`, this answers with a fixed picture and leaves the screen alone.
-const CAPTURE_WITH: &str = "ORBIT_SCREEN_CAPTURE";
+const CAPTURE_WITH: &str = "SKYDOCKED_SCREEN_CAPTURE";
 const MOCK_FRAME: &[u8] = include_bytes!("../icons/icon.png");
 #[cfg(any(test, not(windows)))]
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";

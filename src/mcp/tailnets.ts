@@ -54,9 +54,9 @@ function openInBrowser(workspace: string, log: Logger) {
       const root = process.env.SystemRoot;
       if (!root) throw new Error('Windows SystemRoot is missing');
       const powershell = join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-      const command = '$url = $env:ORBIT_SIGN_IN_URL; Remove-Item Env:ORBIT_SIGN_IN_URL; Start-Process -FilePath $url -ErrorAction Stop';
+      const command = '$url = $env:SKYDOCKED_SIGN_IN_URL; Remove-Item Env:SKYDOCKED_SIGN_IN_URL; Start-Process -FilePath $url -ErrorAction Stop';
       const shell = spawn(powershell, ['-NoProfile', '-NonInteractive', '-Command', command], {
-        env: { ...process.env, ORBIT_SIGN_IN_URL: url },
+        env: { ...process.env, SKYDOCKED_SIGN_IN_URL: url },
         windowsHide: true,
         stdio: 'ignore',
         signal,

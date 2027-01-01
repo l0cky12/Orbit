@@ -216,7 +216,7 @@ function environment({ home, data, web }, port, profiles) {
       delete env[name];
     }
   }
-  for (const name of ['NODE_OPTIONS', 'ORBIT_AGENTD', 'ORBIT_NIGHTLY']) delete env[name];
+  for (const name of ['NODE_OPTIONS', 'ORBIT_AGENTD', 'SKYDOCKED_NIGHTLY']) delete env[name];
   if (options['cpu-prof']) env.NODE_OPTIONS = `--cpu-prof --cpu-prof-dir=${profiles}`;
   if (options['no-cli']) {
     const key = Object.keys(env).find((name) => name.toUpperCase() === 'PATH');
