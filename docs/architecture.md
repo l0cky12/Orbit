@@ -14,6 +14,9 @@ Browsers block ES modules on pages opened from disk, so the scripts are classic 
 They share one global object, `Skydocked`.
 `tools/build-prototype.mjs` joins the styles, scripts, and font into one file, `dist/skydocked.html`.
 
+`prototype/chat-mockup/` is a proposal for a new chat design that matches the sidebar. The app does not use it yet.
+Open `skydocked-chat.html` from that folder in a browser. After a change, run `node prototype/chat-mockup/build.mjs` to build it again.
+
 ### State and rendering
 
 `scripts/store.js` holds the interface state in `Skydocked.state`.
