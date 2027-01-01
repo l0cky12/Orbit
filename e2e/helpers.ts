@@ -68,11 +68,12 @@ export async function tabUntil(page: Page, predicate: () => Promise<boolean>, li
 export async function focusedDescriptor(page: Page) {
   return page.evaluate(() => {
     const el = document.activeElement;
-    if (!(el instanceof HTMLElement)) return { tag: "", position: -1, focusVisible: false, label: "", outline: "" };
+    if (!(el instanceof HTMLElement)) return { tag: "", identity: "", focusVisible: false, label: "", outline: "" };
     const style = getComputedStyle(el);
     return {
       tag: el.tagName,
-      position: [...document.querySelectorAll("*")].indexOf(el),
+      // Loading status rows can move a control within the document during a Tab sequence.
+      identity: el.dataset.focusTestId ??= crypto.randomUUID(),
       focusVisible: el.matches(":focus-visible"),
       id: el.id,
       action: el.getAttribute("data-action"),

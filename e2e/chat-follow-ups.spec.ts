@@ -97,7 +97,7 @@ test("Send stays available during an approval and legacy queued messages can sti
   const draft = page.getByRole("textbox", { name: "Message", exact: true });
   const sendNext = page.getByRole("button", { name: "Send next", exact: true });
   await page.addInitScript(() => localStorage.setItem("fixture-queue", JSON.stringify({
-    sessionId: "chat-one", paused: false, messages: [{ id: "saved", text: "A queued follow-up" }],
+    sessionId: "chat-one", paused: false, messages: [{ id: "saved", text: "A queued follow-up", revision: "saved-v1" }],
   })));
   await page.goto("/");
   await draft.fill("An independent request");

@@ -160,3 +160,13 @@ Saving a Bot list compares the account revision inside the same transaction that
 | iPhone | Expo iOS bundle export, sign-in, draft recovery, duplicate-send handling and live daemon tests under Node | Run the app on an iPhone or iOS Simulator and check Keychain and background behavior |
 | macOS | No native build run | Port Linux-specific desktop services and sandbox integration, package and test sign-in, sleep and resume |
 | Windows | No native build run | Replace Unix file modes and process controls with Windows equivalents, port desktop services and sandboxing, package and test |
+
+## Settings and execution on Home
+
+Upgrade the Home server (including the box image for managed deployments) before updating the desktop app. Restart the daemon after changing flags. If support cannot be checked, reopen Settings after reconnecting. [Deployment parity and verification](home-parity.md) lists the checks and limitations.
+
+- [Providers](home-providers.md) searches all available runtimes and accounts. [Custom commands](home-acp.md) require a local sandbox.
+- [Boxes](home-boxes.md) uses the server's network. A dedicated private Home requires `SKYDOCKED_PRIVATE_HOME_BOXES=1`. This gives every signed-in device host administration and potentially billable provisioning rights.
+- Permission rules on a private server are read-only unless its owner sets `SKYDOCKED_PRIVATE_HOME_PERMISSIONS=1`. This allows every signed-in device to change approval requirements. Enable only on a trusted, single-owner Home. Removing the flag leaves existing rules in effect.
+- All signed-in devices can set or remove weekly Bot and routine limits. These are shared workspace preferences. Enforce spending limits with the billing provider. Only the server can select its local fallback model.
+- Create a separate Home Vault with a strong, unique passphrase. Save it outside Skydocked. To transfer supported items manually, use an encrypted Vault backup. Backups containing Bot forms must be restored locally. Lock before leaving the device. See [security boundaries](../SECURITY.md#home-vault).

@@ -16,8 +16,15 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 ### Skydocked Home
 
+See [deployment parity](home-parity.md), [provider accounts](home-providers.md), [custom agents](home-acp.md) and [host requirements](home-boxes.md).
+
 | Feature | Reached through | Check |
 |---|---|---|
+| Check Home capabilities, permission edits and weekly limits | `GET /v1/home/capabilities`, Settings | `npx vitest run test/home-gateway.test.ts` |
+| Manage isolated Home Vault items and lock a session | `POST /v1/home/vault` | `npm run verify:live -- home`, `node tools/visual/home-settings.mjs "Home Vault"` |
+| Check a host and manage a private computer on Home | Settings, Boxes | `npx vitest run test/bot-computers.test.ts`, `node tools/visual/home-settings.mjs "Home Boxes"` |
+| Search providers and name accounts | Settings, Providers | `npm --prefix e2e test -- provider-directory.spec.ts`, `npm run verify:live -- provider-accounts` |
+| Review a registry entry or test a custom ACP command | Settings, Providers, Add your own agent | `npm --prefix e2e test -- acp-agent.spec.ts`, `npx vitest run test/acp-agents.test.ts` |
 | Continue work on a second installation with the first one off | Settings, Account, `POST /v1/home/login`, `GET /v1/home/account`, `DELETE /v1/home/session` | `npm run verify:live -- home` |
 | Sign in or out on a headless computer, or initialize a private test host | `agentctl home login`, `agentctl home status`, `agentctl home logout`, `agentctl home init` | `npx vitest run test/cli-home.test.ts` |
 | Load bots and tasks, check for changes and protect newer edits | `GET /v1/home/revision`, `GET /v1/home/profile`, `PUT /v1/home/profile` | `npx vitest run test/home-profile.test.ts` |
