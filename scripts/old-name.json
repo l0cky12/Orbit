@@ -157,7 +157,8 @@
       "\\b(that|from|an) [Oo]rbit (made|chat|keeps)\\b",
       "_from_orbit_keeps_",
       "\\bjoin\\(\"orbit\\.json\"\\)",
-      "\\bwhen the app was called Orbit\\b"
+      "\\bwhen the app was called Orbit\\b",
+      "[`']orbit\\.[`']"
     ]
   },
   {
@@ -229,23 +230,6 @@
     "names": [
       "\\\"orbit\\.",
       "\\\\orbit\\\\\\.\\["
-    ]
-  },
-  {
-    "group": "kept for compatibility",
-    "why": "Private notification topics that phones and daemons already share.",
-    "files": [
-      "apps/mobile/src/notifications/settings.ts",
-      "apps/mobile/test/notifications.test.ts",
-      "test/notif*.ts",
-      "test/offline-call.test.ts",
-      "tools/approval-notification-readiness.mjs"
-    ],
-    "names": [
-      "/orbit-\\$\\{",
-      "`orbit-\\$\\{'0'",
-      "\\borbit-0123456789abcdef\\b",
-      "base/orbit-"
     ]
   },
   {

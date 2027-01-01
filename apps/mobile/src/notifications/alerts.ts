@@ -4,7 +4,7 @@ import { Account } from '../api/home';
 import type { Vault } from '../state/connection';
 import type { Device, Message, NotificationSettings, NotificationsApi } from './api';
 
-const SAVED_AS = 'orbit.notifications';
+const SAVED_AS = 'skydocked.notifications';
 /** The background task runs without the app's own connection, which the phone cannot read while it is locked. So this entry has a copy. */
 const Saved = z.object({ deviceId: z.string(), url: z.string(), token: z.string(), account: Account.optional(), shown: z.array(z.string()) });
 type Saved = z.infer<typeof Saved>;

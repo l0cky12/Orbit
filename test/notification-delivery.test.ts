@@ -28,7 +28,7 @@ function setup(quietHours: QuietHours | null = null) {
   const apns = new Apns({ key: generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, keyId: 'test', teamId: 'test', environment: 'development', bundleId: 'test' });
   const send = vi.spyOn(apns, 'send').mockResolvedValue(undefined);
   const notifications = new Notifications({ home, db, log, secrets, apns, logger: { info() {}, error() {} } });
-  notifications.register('phone', Registration.parse({ apnsToken: 'ab'.repeat(32), webhook: 'https://ntfy.sh/orbit-0123456789abcdef', quietHours }));
+  notifications.register('phone', Registration.parse({ apnsToken: 'ab'.repeat(32), webhook: 'https://ntfy.sh/skydocked-0123456789abcdef', quietHours }));
   const waiting = () => new Devices(home, secrets).get('phone')?.waiting;
   return { notifications, send, log, waiting };
 }

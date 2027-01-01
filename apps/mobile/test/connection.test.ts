@@ -38,7 +38,7 @@ test('never sends the token to an address that is not safe', async () => {
 });
 
 test('forgets the token', async () => {
-  const vault = memoryVault({ 'orbit.connection': '{"url":"http://box:7718","token":"good"}' });
+  const vault = memoryVault({ 'skydocked.connection': '{"url":"http://box:7718","token":"good"}' });
   const connection = createConnection({ vault, ...healthy().network });
   await connection.restore();
   await connection.forget();
@@ -47,7 +47,7 @@ test('forgets the token', async () => {
 });
 
 test.each(['not json', '{"url":1}', '[]'])('starts without a connection when the saved one is damaged: %s', async (text) => {
-  const connection = createConnection({ vault: memoryVault({ 'orbit.connection': text }), ...healthy().network });
+  const connection = createConnection({ vault: memoryVault({ 'skydocked.connection': text }), ...healthy().network });
   await connection.restore();
   expect(connection.store.get().current.status).toBe('none');
 });
@@ -55,7 +55,7 @@ test.each(['not json', '{"url":1}', '[]'])('starts without a connection when the
 const unsentMessage = { turnId: 't1', text: 'hello', problem: 'offline' };
 
 test('keeps unsent messages on the phone across a restart, and deletes them when you forget the connection', async () => {
-  const vault = memoryVault({ 'orbit.connection': '{"url":"http://box:7718","token":"good"}', 'orbit.unsent': JSON.stringify({ s1: unsentMessage }) });
+  const vault = memoryVault({ 'skydocked.connection': '{"url":"http://box:7718","token":"good"}', 'skydocked.unsent': JSON.stringify({ s1: unsentMessage }) });
   const connection = createConnection({ vault, ...healthy().network });
   await connection.restore();
   expect(connection.unsent.store.get().byChat).toEqual({ s1: unsentMessage });
@@ -65,7 +65,7 @@ test('keeps unsent messages on the phone across a restart, and deletes them when
 });
 
 test('unsent messages of one computer do not follow you to another', async () => {
-  const vault = memoryVault({ 'orbit.connection': '{"url":"http://box:7718","token":"good"}', 'orbit.unsent': JSON.stringify({ s1: unsentMessage }) });
+  const vault = memoryVault({ 'skydocked.connection': '{"url":"http://box:7718","token":"good"}', 'skydocked.unsent': JSON.stringify({ s1: unsentMessage }) });
   const connection = createConnection({ vault, ...healthy().network });
   await connection.restore();
   await connection.connect({ ok: true, url: 'http://box:7718', token: 'new', tookMs: 0, version: undefined });
@@ -81,20 +81,20 @@ test.each([
   { text: '{"s1":null}', readable: true },
   { text: '{"s1":7,"s2":false}', readable: true },
 ])('starts without unsent messages when the saved ones are damaged: $text', async ({ text, readable }) => {
-  const vault = memoryVault({ 'orbit.connection': '{"url":"http://box:7718","token":"good"}', 'orbit.unsent': text });
+  const vault = memoryVault({ 'skydocked.connection': '{"url":"http://box:7718","token":"good"}', 'skydocked.unsent': text });
   const read = vi.spyOn(vault, 'read');
   const connection = createConnection({ vault, ...healthy().network });
   await connection.restore();
   expect(connection.store.get().current.status).toBe('connected');
-  expect(read).toHaveBeenCalledWith('orbit.unsent');
+  expect(read).toHaveBeenCalledWith('skydocked.unsent');
   expect(connection.unsent.store.get().byChat).toEqual({});
   connection.unsent.keep('other', unsentMessage);
   await connection.unsent.flush();
   if (!readable) {
-    expect(vault.saved['orbit.unsent']).toBe(text);
+    expect(vault.saved['skydocked.unsent']).toBe(text);
     expect(connection.unsent.store.get().saving).toBe('failed');
   } else {
-    expect(JSON.parse(vault.saved['orbit.unsent']!)).toEqual({ ...JSON.parse(text), other: unsentMessage });
+    expect(JSON.parse(vault.saved['skydocked.unsent']!)).toEqual({ ...JSON.parse(text), other: unsentMessage });
   }
 });
 
@@ -269,13 +269,13 @@ describe('when the computer cannot be reached', () => {
 });
 
 test.each(['switch', 'forget'])('a failed cleanup during %s leaves a consistent, writable connection after restart', async action => {
-  const vault = memoryVault({ 'orbit.connection': '{"url":"http://box:7718","token":"good"}', 'orbit.drafts': '{"s1":{"text":"old"}}' });
+  const vault = memoryVault({ 'skydocked.connection': '{"url":"http://box:7718","token":"good"}', 'skydocked.drafts': '{"s1":{"text":"old"}}' });
   const open = () => createConnection({ vault, ...healthy().network });
   const first = open();
   await first.restore();
   const remove = vault.remove;
   vault.remove = async key => {
-    if (key === 'orbit.drafts') throw new Error('locked');
+    if (key === 'skydocked.drafts') throw new Error('locked');
     await remove(key);
   };
   const other = { ok: true as const, url: 'http://other:7718', token: 'good', tookMs: 1, version: undefined };
@@ -291,7 +291,7 @@ test.each(['switch', 'forget'])('a failed cleanup during %s leaves a consistent,
   const next = open();
   await next.restore();
   expect(next.store.get().current).toMatchObject(expected);
-  expect(vault.saved['orbit.drafts']).toBeUndefined();
+  expect(vault.saved['skydocked.drafts']).toBeUndefined();
   if (action === 'forget') {
     expect(vault.saved).toEqual({});
     await next.connect(other);
@@ -304,7 +304,7 @@ test.each(['switch', 'forget'])('a failed cleanup during %s leaves a consistent,
 });
 
 test('failure to commit a switch leaves the old connection writable', async () => {
-  const vault = memoryVault({ 'orbit.connection': '{"url":"http://box:7718","token":"good"}' });
+  const vault = memoryVault({ 'skydocked.connection': '{"url":"http://box:7718","token":"good"}' });
   const first = createConnection({ vault, ...healthy().network });
   await first.restore();
   vi.spyOn(vault, 'write').mockRejectedValueOnce(new Error('locked'));

@@ -8,15 +8,16 @@ import type { DaemonClient } from '../api/client';
 import { forgetIntents } from '../intents/files';
 import { alerts } from '../notifications/phone';
 import { createChats } from './chat';
-import { createConnection, type Vault } from './connection';
+import { createConnection } from './connection';
+import { withOldNames } from './renamed';
 
 const options: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 
-const vault: Vault = {
+const vault = withOldNames({
   read: (key) => SecureStore.getItemAsync(key, options),
   write: (key, value) => SecureStore.setItemAsync(key, value, options),
   remove: (key) => SecureStore.deleteItemAsync(key, options),
-};
+});
 
 export const connection = createConnection({
   vault,

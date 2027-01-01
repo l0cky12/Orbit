@@ -55,7 +55,7 @@ describe('offline voice calls', () => {
     const first = { ...offline, turnId: 'first', text: 'First call message', persona };
     const notifications = `/v1/notifications/devices/${randomUUID()}`;
     await api.call('PUT', notifications, { showPreview: true });
-    await api.call('PUT', `/v1/notifications/devices/${randomUUID()}`, { webhook: `${push.url}/orbit-0123456789abcdef`, showPreview: true });
+    await api.call('PUT', `/v1/notifications/devices/${randomUUID()}`, { webhook: `${push.url}/skydocked-0123456789abcdef`, showPreview: true });
 
     await api.call('POST', path, first);
     expect((await session.settled()).lastTurn).toMatchObject({ turnId: 'first', status: 'completed' });

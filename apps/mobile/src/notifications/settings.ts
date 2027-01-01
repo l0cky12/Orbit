@@ -4,7 +4,7 @@ export const DEFAULT_SERVER = 'https://ntfy.sh';
 export function newWebhook(server: string, randomBytes: (count: number) => Uint8Array): string | null {
   const root = server.trim().replace(/\/+$/, '');
   if (!/^https:\/\/[^\s/?#@]+(?:\/[^\s?#@]*)?$/i.test(root) || !URL.canParse(root)) return null;
-  return `${root}/orbit-${[...randomBytes(16)].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+  return `${root}/skydocked-${[...randomBytes(16)].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;
 }
 
 export const topicOf = (webhook: string): string => webhook.slice(webhook.lastIndexOf('/') + 1);
