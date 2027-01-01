@@ -44,7 +44,11 @@ const savedVoice: Parse<Voice> = (input, path) => {
   return source && id ? { ...voice, source, id } : voice;
 };
 
-const savedBot = object<Bot>(
+/** Older versions, also on another device of the same account, mark one Bot as `primary`. It was always at the top. */
+interface SavedBot extends Bot {
+  readonly primary?: boolean;
+}
+const savedBot = object<SavedBot>(
   {
     id: text, name: text, shape: oneOf(SHAPES), color, preview: text, about: text, language: text, computer,
     routines: list(object<Omit<Routine, "health">>({ id: text, title: text, when: text, on: flag }, {
@@ -61,8 +65,9 @@ const savedBot = object<Bot>(
   },
 );
 export const parseBot: Parse<Bot> = (input, path) => {
-  const parsed = savedBot(input, path);
-  return parsed.hidden ? { ...parsed, pinned: false } : parsed;
+  const { primary, ...bot } = savedBot(input, path);
+  if (bot.hidden) return { ...bot, pinned: false };
+  return primary ? { ...bot, pinned: true } : bot;
 };
 
 const id = text;

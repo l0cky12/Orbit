@@ -43,7 +43,7 @@ export const scenes = [
     ],
     regions: {
       "search and new buttons": [214, 10, 320, 62],
-      "primary Bot label": [130, 168, 206, 192],
+      "pinned Bot label": [130, 168, 206, 192],
       "roster row 1": [76, 226, 292, 274],
       "roster row 3": [76, 366, 314, 412],
       "roster row 4": [76, 436, 314, 482],

@@ -709,7 +709,7 @@ describe('a task that outlives its call', () => {
     const asked = 'Use the dark theme.';
     const isChat = ({ request }: Scene) => JSON.stringify(request.messages.at(-1)).includes(asked);
     const { release, api, chat, call } = await working((scene) => (isChat(scene) ? { tool: 'change_setting', input: { change: { setting: 'theme', value: 'dark' } } } : researcher(scene)));
-    await api.call('POST', '/v1/desktop/settings', { shown: { primaryBot: null, pinnedBots: [], theme: 'light', accent: 'Blue', density: 'cozy', sendKey: 'enter', sound: true, notifications: true }, done: [] });
+    await api.call('POST', '/v1/desktop/settings', { shown: { pinnedBots: [], theme: 'light', accent: 'Blue', density: 'cozy', sendKey: 'enter', sound: true, notifications: true }, done: [] });
     await call.end();
     release();
     await call.written();

@@ -256,19 +256,43 @@ test.describe("with room for every card", () => {
     expect((await order(page)).slice(0, 2)).toEqual(["[Work]", one]);
   });
 
-  test("the primary Bot makes rooms and never leaves the top", async ({ page }) => {
+  test("a pinned Bot makes rooms and stays at the top", async ({ page }) => {
     await fakeRooms(page);
     await openApp(page, "/?demo&agentd");
-    const primary = page.locator("#pinned .pin", { has: page.locator(".badge-primary") });
+    const pinned = page.locator("#pinned .pin").first();
     const [one] = await rowsOf(page);
     const before = await order(page);
-    await hold(page, primary, bot(page, one!), 0.02);
+    await hold(page, pinned, bot(page, one!), 0.02);
     await expect(page.locator(".drop-line")).toBeHidden();
     await page.mouse.up();
     expect(await order(page)).toEqual(before);
-    await drag(page, primary, bot(page, one!));
+    await drag(page, pinned, bot(page, one!));
     await expect(page.getByRole("dialog", { name: /^Create a room with/ })).toBeVisible();
-    await expect(primary).toBeVisible();
+    await expect(pinned).toBeVisible();
+  });
+
+  test("the last Bot in sight cannot be archived or deleted, and a disabled item opens no submenu", async ({ page }) => {
+    await fakeRooms(page);
+    await openApp(page, "/?demo&agentd");
+    const shown = page.locator("#pinned [data-bot], #roster [data-bot]");
+    const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
+    await shown.last().click({ button: "right" });
+    await item("Create room with").hover();
+    await expect(page.locator(".menu")).toHaveCount(2);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".menu")).toHaveCount(0);
+    for (let left = await shown.count() - 1; left > 0; left--) {
+      await shown.last().click({ button: "right" });
+      await item("Archive").click();
+      await expect(shown).toHaveCount(left);
+    }
+    await shown.click({ button: "right" });
+    await expect(item("Archive")).toBeDisabled();
+    await expect(item("Delete")).toBeDisabled();
+    await expect(item("Unpin")).toBeEnabled();
+    await item("Create room with").hover({ force: true });
+    await expect(page.locator(".menu")).toHaveCount(1);
   });
 
   test("the keyboard does all of it", async ({ page }) => {

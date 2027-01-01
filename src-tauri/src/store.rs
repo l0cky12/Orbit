@@ -324,7 +324,7 @@ impl Sessions {
             // Quick Chat may already show a Bot that has yet to open its first session.
             held.removed_bots.extend(bot_ids);
             held.removed_bots.extend(held.by_bot.keys().cloned());
-            // Start over reuses only the primary Bot ID in freshWorld().
+            // Start over reuses only the ID of the first Bot in freshWorld().
             held.removed_bots.remove("chief-of-staff");
             held.forgotten.extend(mem::take(&mut held.by_bot).into_values());
             held.forgotten_routines.extend(mem::take(&mut held.bot_by_routine).into_keys());

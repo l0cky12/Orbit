@@ -121,7 +121,8 @@ export function modelsOf(overview: Overview): readonly Model[] {
   const ready: Model = {
     key: configuredKey,
     provider: configured.provider,
-    name: configured.model ?? "Default model",
+    // The program chooses the model and does not say which one.
+    name: configured.model ?? nameOf(configured.provider, overview) ?? configured.provider,
     efforts: configured.effort ? [configured.effort] : [],
     defaultEffort: configured.effort,
     // A failed model lookup must not turn an explicit account pin into the daemon default.
@@ -152,6 +153,9 @@ export function currentOf(choice: ModelChoice | undefined, overview: Overview | 
   const model = overview && modelsOf(overview).find(({ isConfigured }) => isConfigured);
   return model ? { key: model.key, provider: model.provider, name: model.name, effort: overview.configured.effort } : null;
 }
+
+/** Stands in for the name while no model can answer. */
+export const noModelName = (overview: Overview | null) => overview?.connected?.length === 0 ? "Connect a provider" : "Choose a model";
 
 /** An explicit empty account follows the provider default even when the Bot has a pin. */
 export function choose({ name, efforts, defaultEffort, selection, isConfigured, configuredEffort }: Model, wanted: Effort | null, account?: string): ModelChoice | null {

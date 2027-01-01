@@ -297,7 +297,7 @@ In the Access column, `safe` describes the tool’s default classification. Auto
 | `use_cloud_computer` | always asks, with a form | `bot`, `cloud`, `computer`, `provider`, `model` |
 | `list_teammates` | safe | |
 | `read_settings` | safe | |
-| `change_setting` | safe, and always asks after the chat held text from outside | `change`, with `setting` and `bot` or `value`. The settings are `primary_bot`, `bot_pinned`, `theme`, `accent`, `density`, `send_key` and `sound`. |
+| `change_setting` | safe, and always asks after the chat held text from outside | `change`, with `setting` and `bot` or `value`. The settings are `bot_pinned`, `theme`, `accent`, `density`, `send_key` and `sound`. |
 | `request_setting_change` | always asks | `change`, with `setting` `notifications` or `bot_name`, and `value` |
 | `send_to_agent` | safe | `to`, `message`, `priority` |
 | `read_transcript` | safe | `agent`, `limit` |

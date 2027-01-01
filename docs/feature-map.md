@@ -638,7 +638,6 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Edit a Bot and block connected apps across accounts | Bot settings | `node tools/visual/saving.mjs "Bot settings save the name and profile as they are typed"`, `npx vitest run test/bot-apps.test.ts` |
 | Give a Bot its own rules, model and reasoning level | Bot settings | `npx vitest run test/personas.test.ts -t "follow an edit on the next turn"` |
 | Delete a Bot | Bot settings, Bot menu | `node tools/visual/saving.mjs "a deleted Bot is gone after a confirmation, also after a reload"` |
-| Make a Bot the default Bot | Bot menu | `node tools/visual/saving.mjs "a Bot becomes the default Bot from its menu"` |
 | Pin or archive a Bot, or mark it unread | Bot menu for pin and archive, Ctrl Shift U for unread | `node tools/visual/saving.mjs "pinned, archived and unread Bots survive a reload"` |
 | Open the archived Bots and unarchive one | Archived, below the Bots | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "a Bot can be pinned, archived and unarchived from its menu" "pinning an archived Bot takes it out of the archive" "the Bot shortcuts reach an archived Bot only while the archive is open"` |
 | A Bot that answers in the background is unread | Notification state | `node tools/visual/saving.mjs "a Bot that answers in the background marks itself unread"` |
@@ -709,7 +708,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See your Skydocked Cloud plan and how many boxes it has left, upgrade, and create, open or delete a box | Settings, Account | `npm run verify:live -- cloud` for the page, and app/test/cloud.test.mjs for its states |
 | Save a conversation as a web page | Settings, Backup and import | `node tools/visual/saving.mjs "a conversation is saved as a web page"` |
 | See the state of this computer and agentd | Details, Computer | `node tools/visual/saving.mjs "the computer view shows this computer and a running agentd" "the computer view says when agentd is stopped"`, `npx vitest run test/diagnostics.test.ts -t "names the workspace that config.json chooses"` |
-| Open on the default Bot after the window closes or Skydocked quits, and choose that Bot | Settings, Bot | `node tools/visual/saving.mjs "closing the desktop window" "the default Bot"` |
+| Open on the last Bot after the window closes or Skydocked quits | Start of the app | `node tools/visual/saving.mjs "closing the desktop window" "the desktop app starts on the last Bot"` |
 | Chat in a small window in one of four layouts | Super Space, tray menu, `skydocked --quick-chat`; the layout is in Settings, Quick Chat | `node tools/visual/saving.mjs "the picker fits every Quick Chat window"` |
 | Choose whether to send crash and health reports | Settings | `node tools/visual/saving.mjs "crash and health reports are off until the user turns them on"` |
 | Choose the Stable or Nightly update channel, check for an update, read its notes, and update and restart | Settings, Updates | `node tools/visual/saving.mjs "the desktop Updates section shows the installed version" "notes as text and installs with progress" "an update check that fails says why" "updates apply only to the desktop app"` |

@@ -28,7 +28,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - An **AI accounts** page in setup that says whether Skydocked can answer, which subscription each program works with, and what to do when something fails. Open it again from **Settings > General**
 - Ideas for a first message to the Chief of Staff, which follow the topics you picked in setup. Skydocked writes the one you choose in the message field, and you send it
 - **Search settings** above the pages of Settings. It finds pages, sections and single settings by name, by description or by a common word such as `dark mode`, shows where each one is, and takes you to it. **Ctrl K** finds single settings too
-- **Default bot** in **Settings > Bot**. Skydocked opens on this Bot each time, also after you close the window to the tray. It starts as the Chief of Staff
+- Skydocked opens on the last Bot you used, also after you close the window to the tray
 - Quick Chat window in four layouts, opened with a global shortcut, the tray, or `orbit --quick-chat` ([#13])
 - Tray icon and desktop notifications ([#13])
 - Startup animation, an eclipse that turns into the Skydocked moon and opens onto your chats. It opens as soon as Skydocked is ready, and you can click and type while it opens
@@ -60,15 +60,15 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Sections in the sidebar for Bots and rooms, which you create, rename, move, fold and delete with a right-click
 - Pills above the message field for the background workers of a Bot, with their state, their result, approvals, and **Stop**
 - Search results that open the conversation at the message ([#22])
-- Tell a Bot "make this my default Bot" or "use the dark theme", and it changes the setting and offers **Undo**. A Bot can change the default Bot, pins, the look, the send key and the sound. It asks first to change notifications or a Bot's name, or when its chat read something from outside. It cannot change permissions
+- Tell a Bot "pin yourself" or "use the dark theme", and it changes the setting and offers **Undo**. A Bot can change pins, the look, the send key and the sound. It asks first to change notifications or a Bot's name, or when its chat read something from outside. It cannot change permissions
 - Tell a Bot "connect my Hetzner account" or "create a cloud computer". Skydocked shows its own masked form for the key and checks it, and the Bot learns only whether it works. A card always shows the price before anything is created
 - Tell a Bot "use my cloud computer dev", and its chat moves there and goes on while your computer is off. A masked form asks for the API key of the model there. **Bring back** in the menu of the Bot undoes it
-- **Make default bot** in the menu of a Bot. A routine that has no Bot goes to the default Bot
+- A routine that has no Bot shows on the first Bot of the sidebar
 - Masked forms in the chat for a password, an API key, or a sign-in that a Bot needs, which save it in the keychain and tell the Bot only its name
 - The Ctrl K palette opens skills in Connect apps or in Settings, and routines in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])
 - **Preview** on HTML and SVG code blocks, which shows the result in a sandboxed panel beside the chat, with its source, **Copy**, and **Download**
-- Instructions and a default model for each Bot in **Manage**, and facts that a Bot saves in its own chat stay with that Bot
+- Instructions and a model for each Bot in **Manage**, and facts that a Bot saves in its own chat stay with that Bot
 - **BYO Cloud** in **Settings > Boxes**: create, start, stop, connect to, and destroy a Skydocked box in your own Fly.io or Hetzner account, with its state and cost. The API tokens stay in the keychain of the computer. The image of the box is public, so **Create box** works without any setup
 - **Backup and import** in the settings: save a conversation as a web page, save every conversation in one file, and keep an imported file as read-only copies ([#70])
 - Select, find duplicates, export, and import in the settings, under **Memory**. An import shows which facts are new before it adds them

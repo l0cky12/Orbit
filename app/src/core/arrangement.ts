@@ -36,7 +36,7 @@ export interface Spot {
 
 type Placed = Pick<Bot, "id" | "section">;
 
-export const isPinned = (bot: Pick<Bot, "primary" | "pinned">) => Boolean(bot.primary || bot.pinned);
+export const isPinned = ({ pinned }: Pick<Bot, "pinned">) => pinned === true;
 export const sameEntry = (one: Entry | null | undefined, other: Entry | null | undefined) => one?.kind === other?.kind && one?.id === other?.id;
 
 export const sectionsOf = (bots: readonly Placed[], layout: SidebarLayout): string[] =>

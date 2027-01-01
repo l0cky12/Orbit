@@ -8,6 +8,7 @@ import { botComputers, core, useWorld } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
 import { outline } from "../avatar-shapes";
 import { VoicePicker } from "../details/VoicePicker";
+import { isLastBot } from "../../core/first-bot";
 import { confirmDelete } from "../dialogs/bot-dialogs";
 import { openComputer } from "../dialogs/computer";
 import { LookPicker } from "../dialogs/look-picker";
@@ -115,6 +116,7 @@ function Page({ bot, focus }: { bot: Bot; focus: "profile" | undefined }) {
     const timer = setTimeout(() => setShowsSaved(false), SAVED_MS);
     return () => clearTimeout(timer);
   }, [saves]);
+  const isLast = useWorld(({ bots }) => isLastBot(bots, bot.id));
   const save = (patch: BotPatch) => {
     core.updateBot({ botId: bot.id, patch });
     said();
@@ -149,7 +151,7 @@ function Page({ bot, focus }: { bot: Bot; focus: "profile" | undefined }) {
             <Knowledge botId={bot.id} />
           </div>
         </div>
-        {!bot.primary && <button type="button" className="bot-delete" data-action="delete-bot" onClick={() => confirmDelete(bot.id)}><Icon name="trash" size={15} />Delete Bot</button>}
+        {!isLast && <button type="button" className="bot-delete" data-action="delete-bot" onClick={() => confirmDelete(bot.id)}><Icon name="trash" size={15} />Delete Bot</button>}
       </div>
     </div>
   );

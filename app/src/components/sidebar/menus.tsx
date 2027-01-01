@@ -17,22 +17,22 @@ import { HOME, openSettings } from "../dialogs/settings";
 import { openShare } from "../dialogs/share";
 import { openShortcuts } from "../dialogs/shortcuts";
 import { askDeleteRoom, askRoomTitle, openJoinRoom, openMakeRoom, openNewRoom, openRoomBots, whoRepliesEntry } from "../multi-agent/RoomDialogs";
+import { isLastBot } from "../../core/first-bot";
 import type { RoomSummary } from "../multi-agent/client";
 import { roomsWork, team } from "../multi-agent/state";
 import { askNewSection, askSectionName, confirmDeleteSection } from "./section-dialogs";
 
 const botEntry = ({ id }: Bot): Entry => ({ kind: "bot", id });
 
-function sectionEntry(entry: Entry, disabled = false): MenuEntry {
+function sectionEntry(entry: Entry): MenuEntry {
   const askNew = () => askNewSection(entry);
   const names = sectionNames();
-  if (!names.length) return { label: "Move to new section", icon: "folderPlus", disabled, run: askNew };
+  if (!names.length) return { label: "Move to new section", icon: "folderPlus", run: askNew };
   const current = sectionOf(entry);
   const move = (section: string) => () => moveTo(entry, { section, before: null });
   return {
     label: "Move to section",
     icon: "folderPlus",
-    disabled,
     sub: [
       ...names.map((name) => ({ label: name, checked: current === name, run: move(name) })),
       { label: UNGROUPED, checked: current === "", run: move("") },
@@ -64,16 +64,15 @@ function download(botId: string, format: ExportFormat) {
 }
 
 export function openBotMenu(anchor: Anchor, bot: Bot) {
-  const primary = bot.primary === true;
+  const isLast = isLastBot(core.snapshot().bots, bot.id);
   const place = botComputers.get().places[bot.id];
   const loading = core.snapshot().conversations[bot.id]?.phase !== "ready";
   const update = (patch: BotPatch) => () => core.updateBot({ botId: bot.id, patch });
   openMenu(
     anchor,
     [
-      { label: "Make default bot", icon: "star", disabled: primary, run: () => core.setDefaultBot(bot.id) },
-      { label: bot.pinned ? "Unpin" : "Pin", icon: "pin", disabled: primary, run: update(bot.pinned ? { pinned: false } : { pinned: true, hidden: false }) },
-      sectionEntry(botEntry(bot), primary),
+      { label: bot.pinned ? "Unpin" : "Pin", icon: "pin", run: update(bot.pinned ? { pinned: false } : { pinned: true, hidden: false }) },
+      sectionEntry(botEntry(bot)),
       ...stepEntries(botEntry(bot)),
       ...roomEntries(bot),
       ...(place ? [{ label: `Bring back from ${place.box}`, icon: "terminal" as const, run: () => void bringBack(bot.id) }] : []),
@@ -85,8 +84,8 @@ export function openBotMenu(anchor: Anchor, bot: Bot) {
       "-",
       bot.hidden
         ? { label: "Unarchive", icon: "columns", run: update({ hidden: false }) }
-        : { label: "Archive", icon: "eyeOff", disabled: primary, run: update({ hidden: true, pinned: false }) },
-      { label: "Delete", icon: "trash", danger: true, disabled: primary, run: () => confirmDelete(bot.id) },
+        : { label: "Archive", icon: "eyeOff", disabled: isLast, run: update({ hidden: true, pinned: false }) },
+      { label: "Delete", icon: "trash", danger: true, disabled: isLast, run: () => confirmDelete(bot.id) },
     ],
     { width: 199 },
   );
