@@ -326,7 +326,7 @@ It never sends a command that changes something.
 On other compositors this part is off, and settings do not show the Hyprland section.
 
 The global shortcut for Quick Chat goes through the XDG GlobalShortcuts portal, with the `ashpd` library.
-On a desktop without that portal, a key can run `orbit --quick-chat` instead, and settings say so.
+On a desktop without that portal, a key can run `skydocked --quick-chat` instead, and settings say so.
 Skydocked shows an example for the Hyprland configuration, and never edits the file.
 The example is in Lua when the user has a `hyprland.lua`, and in the older syntax otherwise.
 
@@ -341,8 +341,8 @@ Notifications use the Freedesktop interface, with one notification for each Bot.
 ### Point & Chat
 
 Point & Chat answers a question about the screen, and draws the answer on it.
-The shortcut Super Shift Space, the tray menu, and `orbit --point-and-chat` all open it. A second press closes it.
-On Hyprland, a line such as `bind = SUPER SHIFT, space, exec, orbit --point-and-chat` works without the portal.
+The shortcut Super Shift Space, the tray menu, and `skydocked --point-and-chat` all open it. A second press closes it.
+On Hyprland, a line such as `bind = SUPER SHIFT, space, exec, skydocked --point-and-chat` works without the portal.
 
 1. The shell captures the screen, and only then opens a window over it. The window shows the captured picture, because Wayland does not promise a full-screen window that you can see through.
 2. The question and the picture go to `POST /v1/point-and-chat`. `agentd` asks the chosen model, and checks each drawing in the answer.

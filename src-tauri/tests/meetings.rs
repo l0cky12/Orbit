@@ -1,6 +1,6 @@
 mod stand_in;
 
-use orbit_desktop::meetings::Action;
+use skydocked_desktop::meetings::Action;
 use serde_json::json;
 use stand_in::Daemon;
 

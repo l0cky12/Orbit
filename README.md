@@ -5,7 +5,7 @@ A Bot chats with you, works with files in one workspace folder, runs commands in
 
 Three programs make up Skydocked:
 
-- `orbit` is the desktop app.
+- `skydocked` is the desktop app.
 - `agentd` is the daemon. It keeps the conversations in SQLite, calls the model, and runs the tools. It is a normal process, without Docker or a virtual machine.
 - `agentctl` is a command-line client for the daemon.
 
@@ -31,7 +31,7 @@ On Ubuntu 24.04, Bots cannot run commands until an administrator allows bubblewr
 
 ## Start your first chat
 
-1. Open Skydocked from your application launcher, or run `orbit`. Skydocked starts `agentd` for you.
+1. Open Skydocked from your application launcher, or run `skydocked`. Skydocked starts `agentd` for you.
 
 2. Choose **Set up** next to the AI service you use, and sign in on the page that opens.
 

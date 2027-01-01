@@ -3,11 +3,13 @@
 param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$Screenshot, [switch]$Nightly)
 $ErrorActionPreference = 'Stop'
 
-$name, $program = if ($Nightly) { 'Skydocked Nightly', 'skydocked-nightly' } else { 'Skydocked', 'orbit' }
+$name, $program = if ($Nightly) { 'Skydocked Nightly', 'skydocked-nightly' } else { 'Skydocked', 'skydocked' }
 $folder = Join-Path $env:LOCALAPPDATA $name
 $registry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name"
 $links = 'HKCU:\Software\Classes\orbit-bot'
 $newLinks = 'HKCU:\Software\Classes\skydocked-bot'
+$startup = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$startupName = 'io.github.l0cky12.Orbit'
 $shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$name.lnk"
 if (Test-Path $folder) { throw "$folder exists already" }
 
@@ -60,18 +62,45 @@ function Test-CommandSandbox {
 	if (-not (Test-Path "$env:AGENTD_HOME\workspace\made.txt")) { throw 'The command did not write to the workspace' }
 }
 
-foreach ($run in 'install', 'install again') {
+# Makes the installed Skydocked look like Orbit, which had another program name, and leaves it running.
+function Set-Orbit {
+	Copy-Item "$folder\$program.exe" "$folder\orbit.exe"
+	Remove-Item "$folder\$program.exe"
+	Set-ItemProperty $registry MainBinaryName 'orbit.exe'
+	Set-ItemProperty $startup $startupName "`"\\?\$folder\orbit.exe`" --at-login"
+	$shell = New-Object -ComObject WScript.Shell
+	$link = $shell.CreateShortcut($shortcut)
+	$link.TargetPath = "$folder\orbit.exe"
+	$link.Save()
+	Start-Process "$folder\orbit.exe" -WorkingDirectory $env:SystemRoot
+	Wait-Until 'agentd of Orbit answers' { Invoke-Agentd GET '/v1/health' } | Out-Null
+}
+
+function Test-OrbitIsReplaced {
+	if (Get-Process orbit -ErrorAction Ignore) { throw 'The update left Orbit running' }
+	if (Test-Path "$folder\orbit.exe") { throw 'The update left orbit.exe' }
+	$starts = (Get-Item $startup).GetValue($startupName)
+	if ($starts -ne "`"$folder\$program.exe`" --at-login") { throw "Windows starts $starts at login" }
+	$target = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath
+	if ($target -ne "$folder\$program.exe") { throw "The shortcut opens $target" }
+	Remove-ItemProperty $startup $startupName
+}
+
+foreach ($run in 'install', 'update from Orbit') {
+	$updates = $run -eq 'update from Orbit' -and -not $Nightly
+	if ($updates) { Set-Orbit }
 	Start-Process $Installer -ArgumentList '/S' -Wait
 	foreach ($path in "$folder\$program.exe", "$folder\node.exe", "$folder\agentd\dist\orbit-storage.exe", $registry, $shortcut) {
 		if (-not (Test-Path $path)) { throw "$run did not create $path" }
 	}
+	if ($updates) { Test-OrbitIsReplaced }
 	if ($Nightly) {
 		if (Test-Path $links) { throw 'Skydocked Nightly took over the links to Bot templates' }
 		continue
 	}
 	foreach ($key in $links, $newLinks) { if (-not (Test-Path $key)) { throw "$run did not create $key" } }
 	$opens = (Get-Item "$links\shell\open\command").GetValue('')
-	if ($opens -notmatch [regex]::Escape("$folder\orbit.exe") -or $opens -notmatch '%1') { throw "A link to a Bot template opens $opens" }
+	if ($opens -notmatch [regex]::Escape("$folder\skydocked.exe") -or $opens -notmatch '%1') { throw "A link to a Bot template opens $opens" }
 }
 
 Start-Skydocked | Out-Null

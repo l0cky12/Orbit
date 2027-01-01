@@ -1,6 +1,6 @@
 use std::{fs, time::Duration};
 
-use orbit_desktop::{
+use skydocked_desktop::{
     agentd::{Client, Link, supervise},
     store::Sessions,
 };

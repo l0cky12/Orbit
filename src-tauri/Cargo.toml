@@ -1,5 +1,5 @@
 [package]
-name = "orbit-desktop"
+name = "skydocked-desktop"
 version = "0.2.0"
 description = "The Skydocked desktop shell for Linux and Windows"
 edition = "2024"
@@ -7,10 +7,10 @@ rust-version = "1.98"
 publish = false
 
 [lib]
-name = "orbit_desktop"
+name = "skydocked_desktop"
 
 [[bin]]
-name = "orbit"
+name = "skydocked"
 path = "src/main.rs"
 
 [features]

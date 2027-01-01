@@ -6,7 +6,7 @@
 use std::{fs, path::PathBuf, time::Duration};
 
 use base64::{Engine, prelude::BASE64_STANDARD};
-use orbit_desktop::updater::{self, Offer, Progress, ReleaseChannel, Trouble};
+use skydocked_desktop::updater::{self, Offer, Progress, ReleaseChannel, Trouble};
 use serde_json::{Value, json};
 use tauri::{
     App,

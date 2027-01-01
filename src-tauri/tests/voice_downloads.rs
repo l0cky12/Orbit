@@ -9,7 +9,7 @@ use std::{
 };
 
 use bzip2::{Compression, write::BzEncoder};
-use orbit_desktop::voice::downloads::{Adopted, Downloads, Progress};
+use skydocked_desktop::voice::downloads::{Adopted, Downloads, Progress};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;

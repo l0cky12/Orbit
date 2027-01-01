@@ -2768,49 +2768,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
-name = "orbit-desktop"
-version = "0.2.0"
-dependencies = [
- "ashpd",
- "base64 0.23.1",
- "bzip2",
- "cpal",
- "flate2",
- "futures-util",
- "ksni",
- "libc",
- "libloading",
- "misaki-rs",
- "ort",
- "percent-encoding",
- "png",
- "reqwest",
- "rustix",
- "serde",
- "serde_json",
- "sha2",
- "sonora",
- "tar",
- "tauri",
- "tauri-build",
- "tauri-plugin-deep-link",
- "tauri-plugin-global-shortcut",
- "tauri-plugin-single-instance",
- "tauri-plugin-updater",
- "tauri-winrt-notification",
- "tempfile",
- "time",
- "tokio",
- "url",
- "uuid",
- "webkit2gtk",
- "windows-sys 0.61.2",
- "winreg",
- "zbus 6.8.0",
- "zip",
-]
-
-[[package]]
 name = "ordered-multimap"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3741,6 +3698,49 @@ name = "siphasher"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54b968a05db2b6e4775083dace666558c5ebb5fce602385006c48dfe8d68454e"
+
+[[package]]
+name = "skydocked-desktop"
+version = "0.2.0"
+dependencies = [
+ "ashpd",
+ "base64 0.23.1",
+ "bzip2",
+ "cpal",
+ "flate2",
+ "futures-util",
+ "ksni",
+ "libc",
+ "libloading",
+ "misaki-rs",
+ "ort",
+ "percent-encoding",
+ "png",
+ "reqwest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sonora",
+ "tar",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-deep-link",
+ "tauri-plugin-global-shortcut",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+ "tauri-winrt-notification",
+ "tempfile",
+ "time",
+ "tokio",
+ "url",
+ "uuid",
+ "webkit2gtk",
+ "windows-sys 0.61.2",
+ "winreg",
+ "zbus 6.8.0",
+ "zip",
+]
 
 [[package]]
 name = "slab"

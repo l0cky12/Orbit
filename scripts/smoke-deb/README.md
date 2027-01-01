@@ -47,7 +47,7 @@ Reads the package with `dpkg-deb` and checks:
 
 - the name (`skydocked`, `orbit` or `orbit-desktop`), the version and the architecture (`amd64`). Use `--expect-name`, `--expect-version` and `--expect-arch` to require other values.
 - that it depends on `libwebkit2gtk-4.1-0`, and depends on or recommends `bubblewrap`.
-- that it contains `/usr/bin/orbit`, `/usr/bin/agentd` and a desktop entry, and puts files only in `/usr`, `/etc` and `/opt`.
+- that it contains `/usr/bin/skydocked`, `/usr/bin/orbit`, `/usr/bin/agentd` and a desktop entry, and puts files only in `/usr`, `/etc` and `/opt`.
 
 `does not contain /usr/bin/agentd` means the package has the app without its daemon. Skydocked then finds no `agentd` unless the user installs one separately.
 

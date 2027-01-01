@@ -1,6 +1,6 @@
 mod stand_in;
 
-use orbit_desktop::agentd::ApiError;
+use skydocked_desktop::agentd::ApiError;
 use serde_json::{Value, json};
 use stand_in::{Daemon, TOKEN};
 

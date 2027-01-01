@@ -13,7 +13,7 @@ use std::{
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
-use orbit_desktop::{
+use skydocked_desktop::{
     agentd::{ApiError, Link, Message},
     home::{Connection, ProfileBot},
     multi_agent::Action,
@@ -465,7 +465,7 @@ async fn damaged_or_public_device_settings_never_select_the_local_daemon() {
 
 #[tokio::test]
 async fn a_second_install_reads_the_first_conversation_and_follows_its_events() {
-    use orbit_desktop::follow::{Update, follow};
+    use skydocked_desktop::follow::{Update, follow};
     let revision = AtomicUsize::new(0);
     let gateway = Daemon::answering(move |line| match line {
         "GET /v1/home/profile" if revision.load(Ordering::SeqCst) == 0 => (200, profile(0, &[])),
@@ -520,7 +520,7 @@ async fn a_second_install_reads_the_first_conversation_and_follows_its_events() 
 
 #[tokio::test(flavor = "multi_thread")]
 async fn local_move_review_reaches_the_real_daemon_and_cancels_only_the_selected_message() {
-    use orbit_desktop::agentd::Launch;
+    use skydocked_desktop::agentd::Launch;
     let root = tempfile::tempdir().unwrap();
     let folder = root.path().join("agentd");
     fs::create_dir(&folder).unwrap();
@@ -564,7 +564,7 @@ async fn local_move_review_reaches_the_real_daemon_and_cancels_only_the_selected
 
 #[tokio::test(flavor = "multi_thread")]
 async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping() {
-    use orbit_desktop::{
+    use skydocked_desktop::{
         agentd::Launch,
         follow::follow_run,
         memories::{Category, NewMemory},

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use orbit_desktop::{
+use skydocked_desktop::{
     agentd::{Client, Link},
     store::Sessions,
     voice::{Check, Engine, Voice, downloads::Catalog},
@@ -76,9 +76,9 @@ fn windows_worker_recognizes_two_turns() {
     };
     let root = PathBuf::from(std::env::var_os("SKYDOCKED_TEST_ASR").unwrap());
     let audio = std::fs::read(std::env::var_os("SKYDOCKED_TEST_PCM").unwrap()).unwrap();
-    let models = orbit_desktop::voice::downloads::Downloads::new(root.clone(), Catalog::of_the_page());
+    let models = skydocked_desktop::voice::downloads::Downloads::new(root.clone(), Catalog::of_the_page());
     let args = models.arguments("moonshine-tiny", "").unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_orbit"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_skydocked"))
         .arg("--recognizer-worker")
         // Exercise the same mixed separators as the catalog on Windows.
         .arg(root.join("sherpa-onnx/lib/sherpa-onnx-c-api.dll"))

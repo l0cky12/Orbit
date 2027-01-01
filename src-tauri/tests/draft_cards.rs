@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, fs, path::Path, sync::Mutex, time::Duration};
 
-use orbit_desktop::{
+use skydocked_desktop::{
     agentd::{ApiError, Client, Launch, Link, Message, supervise},
     draft_cards::{Draft, DraftState},
     follow::{Update, follow},

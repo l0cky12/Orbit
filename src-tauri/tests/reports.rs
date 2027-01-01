@@ -1,4 +1,4 @@
-use orbit_desktop::reports::{IssueStatus, Sent, client, endpoint, issue_status, send};
+use skydocked_desktop::reports::{IssueStatus, Sent, client, endpoint, issue_status, send};
 use reqwest::Url;
 use serde_json::{Value, json};
 use tokio::{

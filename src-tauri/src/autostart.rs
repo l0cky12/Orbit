@@ -246,9 +246,9 @@ mod tests {
     #[test]
     fn the_entry_starts_the_program_with_the_login_flag() {
         assert_eq!(
-            entry(APP_ID, &at("/usr/bin/orbit")).unwrap(),
-            "[Desktop Entry]\nType=Application\nName=Skydocked\nComment=Chat with your Bots\nTryExec=/usr/bin/orbit\n\
-            Exec=\"/usr/bin/orbit\" --at-login\nIcon=io.github.l0cky12.Orbit\nTerminal=false\nStartupNotify=false\n"
+            entry(APP_ID, &at("/usr/bin/skydocked")).unwrap(),
+            "[Desktop Entry]\nType=Application\nName=Skydocked\nComment=Chat with your Bots\nTryExec=/usr/bin/skydocked\n\
+            Exec=\"/usr/bin/skydocked\" --at-login\nIcon=io.github.l0cky12.Orbit\nTerminal=false\nStartupNotify=false\n"
         );
     }
 
@@ -378,11 +378,11 @@ mod tests {
         ] {
             let appdir = folder.path().join(name);
             fs::create_dir(&appdir).unwrap();
-            let inside = appdir.canonicalize().unwrap().join("usr/bin/orbit");
+            let inside = appdir.canonicalize().unwrap().join("usr/bin/skydocked");
             assert_eq!(exec(inside, &appdir), expected);
-            assert_eq!(exec("/usr/bin/orbit".into(), &appdir), r#""/usr/bin/orbit" --at-login"#, "started by another AppImage");
+            assert_eq!(exec("/usr/bin/skydocked".into(), &appdir), r#""/usr/bin/skydocked" --at-login"#, "started by another AppImage");
         }
-        assert_eq!(program("/usr/bin/orbit".into(), None, None).file, Path::new("/usr/bin/orbit"));
+        assert_eq!(program("/usr/bin/skydocked".into(), None, None).file, Path::new("/usr/bin/skydocked"));
     }
 
     #[test]

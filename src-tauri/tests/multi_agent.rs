@@ -2,7 +2,7 @@ mod stand_in;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use orbit_desktop::{
+use skydocked_desktop::{
     agentd::{ApiError, FollowUpAction, Message},
     multi_agent::Action,
 };

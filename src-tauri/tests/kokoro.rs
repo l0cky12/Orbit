@@ -1,9 +1,9 @@
 use std::{env, fs, path::PathBuf, process::Command};
 
-use orbit_desktop::kokoro::{Kokoro, Pack};
+use skydocked_desktop::kokoro::{Kokoro, Pack};
 
 fn executable() -> PathBuf {
-    env!("CARGO_BIN_EXE_orbit").into()
+    env!("CARGO_BIN_EXE_skydocked").into()
 }
 
 #[tokio::test]
@@ -174,7 +174,7 @@ fn longest_pause(pcm: &[u8], rate: usize) -> usize {
     loud.windows(2).map(|pair| (pair[1].0 - pair[0].0 - 1) * 10).max().unwrap()
 }
 
-async fn exercise_voices(installation: &orbit_desktop::kokoro::Installation, voices: &[&str]) {
+async fn exercise_voices(installation: &skydocked_desktop::kokoro::Installation, voices: &[&str]) {
     let text = "The library opens at nine. I can bring your book on the way.";
     let mut previous = Vec::new();
     for &voice in voices {

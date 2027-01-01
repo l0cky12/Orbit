@@ -265,7 +265,7 @@ pub fn cached(updater: &Updater, path: &Path) -> Result<Option<Offer>, Problem> 
 #[cfg(target_os = "linux")]
 pub fn rehearse(database: Option<std::ffi::OsString>) -> bool {
     let Ok(running) = std::env::current_exe() else { return false };
-    let library = running.parent().unwrap().join("../lib/orbit");
+    let library = running.parent().unwrap().join("../lib/skydocked");
     std::process::Command::new(library.join("node"))
         .arg(library.join("scripts/preview-check.mjs"))
         .args(database)

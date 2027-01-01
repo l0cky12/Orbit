@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use orbit_desktop::{
+use skydocked_desktop::{
     agentd::{ApiError, Client, Decision, FollowUpAction, Launch, Link, Message, supervise},
     follow::{Update, follow, follow_run},
     library::downloads_folder,

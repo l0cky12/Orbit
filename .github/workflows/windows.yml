@@ -102,13 +102,13 @@ jobs:
         run: node --test src-tauri/tests/agentd-bundle.test.mjs
       - name: Install Skydocked, check it and agentd, and remove it
         if: matrix.part == 'installer'
-        run: src-tauri/tests/launch.ps1 (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe) orbit-windows.png
+        run: src-tauri/tests/launch.ps1 (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe) skydocked-windows.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && matrix.part == 'installer' }}
         with:
-          name: orbit-windows
+          name: skydocked-windows
           path: |
-            orbit-windows.png
+            skydocked-windows.png
             src-tauri/target/release/bundle/nsis/*-setup.exe
       - if: matrix.part == 'nightly'
         run: npm --prefix app run tauri -- build --no-sign --bundles nsis -- --locked
@@ -148,7 +148,7 @@ jobs:
           path: built
       - name: Run Skydocked and Skydocked Nightly together
         run: |
-          $stable = Get-ChildItem built/orbit-windows -Recurse -Filter *-setup.exe
+          $stable = Get-ChildItem built/skydocked-windows -Recurse -Filter *-setup.exe
           $nightly = Get-ChildItem built/unchecked-nightly -Recurse -Filter *-setup.exe
           src-tauri/tests/side-by-side.ps1 $stable.FullName $nightly.FullName side-by-side.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
