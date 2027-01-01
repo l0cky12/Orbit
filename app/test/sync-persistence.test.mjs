@@ -60,9 +60,45 @@ test("sync never adopts another account's settings before ownership reaches disk
   const checkpoint = JSON.parse(disk[key]);
   checkpoint.snapshot = servers.second;
   disk[key] = JSON.stringify(checkpoint);
+  owner = null;
+  answers.home_sync_status = () => owner ? { session: owner, key: owner } : null;
+  const offline = await load("/src/ui/session.ts?disk=disconnected");
+  await offline.preferences.connect();
+  await offline.saveNow();
+  owner = "second";
   const recovering = await load("/src/ui/session.ts?disk=recovery");
   assert.notEqual(recovering.view.get().theme, "light");
   await recovering.preferences.connect();
   assert.equal(recovering.preferences.status.get().phase, "conflict");
   assert.equal(servers.second.appearance.theme, "light");
+});
+
+test("an undo with an unchanged checkpoint must reach disk before reporting success", async () => {
+  const disk = {};
+  let refuse = false;
+  let server = { revision: 0, appearance: null };
+  answers.load_documents = () => ({ ...disk });
+  answers.save_document = ({ key, text }) => {
+    if (refuse) throw Error("Disk full");
+    disk[key] = text;
+  };
+  answers.home_sync_status = () => ({ session: "one", key: "owner" });
+  answers.home_sync = ({ snapshot }) => {
+    if (snapshot) server = { ...snapshot, revision: server.revision + 1 };
+    return structuredClone(server);
+  };
+  const { view, preferences, saveNow } = await load("/src/ui/session.ts?disk=undo");
+  view.set({ theme: "light" });
+  await preferences.connect();
+  view.set({ theme: "dark" });
+  await saveNow();
+  refuse = true;
+  view.set({ theme: "light" });
+  await saveNow();
+  await preferences.refresh();
+  assert.equal(preferences.status.get().phase, "storage");
+  refuse = false;
+  await preferences.refresh();
+  assert.equal(JSON.parse(disk.skydocked).value.view.theme, "light");
+  assert.equal(preferences.status.get().phase, "current");
 });

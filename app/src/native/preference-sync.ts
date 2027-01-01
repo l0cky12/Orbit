@@ -30,7 +30,7 @@ type Phase = "disconnected" | "syncing" | "current" | "offline" | "pending" | "c
 interface Comparison { local: Appearance; remote: Snapshot }
 interface Status { account: Enrollment | null; phase: Phase; comparison: Comparison | null }
 
-function reconcile(base: Appearance | null, local: Appearance, remote: Appearance, choice?: Choice, attempt?: Attempt) {
+function reconcile(base: Appearance | null, local: Appearance, remote: Appearance, revision: number, choice?: Choice, attempt?: Attempt) {
   const conflicts: string[] = [];
   function field<K extends keyof Appearance>(key: K): Appearance[K] {
     if (local[key] === remote[key]) return local[key];
@@ -39,7 +39,11 @@ function reconcile(base: Appearance | null, local: Appearance, remote: Appearanc
     if (attempt && local[key] !== attempt.local[key]) {
       if (remote[key] === attempt.merged[key]) return local[key];
     } else {
-      if (remote[key] === base?.[key]) return local[key];
+      // Two or more revisions can include our lost write and a later
+      // undo by a peer. The current value alone cannot distinguish that
+      // history from unrelated edits. Ask before replaying the change.
+      const uncertain = attempt && revision > attempt.revision + 1 && remote[key] !== attempt.merged[key];
+      if (!uncertain && remote[key] === base?.[key]) return local[key];
       if (local[key] === base?.[key]) return remote[key];
     }
     conflicts.push(key);
@@ -59,6 +63,8 @@ interface Device {
     disconnectSync(session: string): Promise<void>;
   };
   missingSettings?: boolean;
+  recovered?(): void;
+  settled?(): Promise<boolean>;
   read(): Appearance;
   apply(value: Appearance): void;
   save(): Promise<boolean>;
@@ -68,7 +74,7 @@ interface Device {
 
 // A single durable checkpoint also tells us whether local changes belong to a
 // different account. Never infer consent to publish that account's settings.
-const KEY = "home-preferences";
+export const PREFERENCE_CHECKPOINT = "home-preferences";
 export function preferenceSync(device: Device) {
   const status = createStore<Status>({ account: null, phase: "disconnected", comparison: null });
   let generation = 0;
@@ -80,7 +86,7 @@ export function preferenceSync(device: Device) {
   async function record(value: Checkpoint) {
     const text = JSON.stringify(value);
     if (text === durable) return;
-    if (!await device.persist(KEY, text)) throw "storage";
+    if (!await device.persist(PREFERENCE_CHECKPOINT, text)) throw "storage";
     durable = text;
   }
   async function refresh(choice?: Choice) {
@@ -90,7 +96,7 @@ export function preferenceSync(device: Device) {
     running = true;
     let dirty = false;
     try {
-      if (durable === undefined) durable = device.checkpoint(KEY);
+      if (durable === undefined) durable = device.checkpoint(PREFERENCE_CHECKPOINT);
       if (recovery && durable) {
         // The settings document was lost while its checkpoint survived. Never
         // infer a deliberate change from the defaults used for recovery.
@@ -98,6 +104,7 @@ export function preferenceSync(device: Device) {
         await record({ ...saved, owner: "" });
         if (generation !== epoch) return;
       }
+      if (recovery) device.recovered?.();
       recovery = false;
       const raw = durable;
       const previous = raw ? parseCheckpoint(JSON.parse(raw)) : null;
@@ -122,7 +129,7 @@ export function preferenceSync(device: Device) {
         if (switched) return compare("confirm");
       }
       const { merged, conflicts } = remote.appearance
-        ? reconcile(base?.appearance ?? null, local, remote.appearance, decision, restored ? undefined : attempt)
+        ? reconcile(base?.appearance ?? null, local, remote.appearance, remote.revision, decision, restored ? undefined : attempt)
         : { merged: local, conflicts: [] };
       if (conflicts.length && !decision) return compare("conflict");
       let agreed = remote;
@@ -151,6 +158,9 @@ export function preferenceSync(device: Device) {
         if (!await device.save()) throw "storage";
         if (generation !== epoch) return;
         await record(next);
+      } else if (device.settled && !await device.settled()) {
+        if (generation !== epoch) return;
+        if (!await device.save()) throw "storage";
       }
       if (generation === epoch) status.set({ phase: same(device.read(), merged) ? "current" : "pending", comparison: null });
     } catch (error) {

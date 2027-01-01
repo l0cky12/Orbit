@@ -150,3 +150,24 @@ test("restoring an older server snapshot requires a new decision", async () => {
   assert.equal(state.local.theme, "dark");
   assert.equal(sync.status.get().phase, "current");
 });
+
+test("a lost reply cannot cause a device to overwrite another device's later undo", async () => {
+  const server = { revision: 0, appearance: null };
+  const a = device(server), b = device(server);
+  const first = a.start(), second = b.start();
+  await first.connect();
+  await second.connect();
+  a.state.local = { ...initial, theme: "dark" };
+  a.state.loseReply = true;
+  await first.refresh();
+  await second.refresh();
+  assert.equal(b.state.local.theme, "dark");
+  b.state.local = initial;
+  await second.refresh();
+  a.state.loseReply = false;
+  const restart = a.start();
+  await restart.connect();
+  assert.equal(server.revision, 3);
+  assert.equal(server.appearance.theme, "light");
+  assert.equal(restart.status.get().phase, "conflict");
+});

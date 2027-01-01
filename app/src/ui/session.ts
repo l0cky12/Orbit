@@ -5,14 +5,14 @@ import { createMock, type Mock, type SavedCopy } from "../core/mock";
 import { parseCachedWorld, parseWorld, type SavedWorld } from "../core/saved";
 import type { Bot, Item, Mood, Status, World } from "../core/types";
 import { newAnnouncements } from "../core/text";
-import { number, object } from "../lib/parse";
+import { flag, number, object } from "../lib/parse";
 import { movedKey, openDocument, type StorageTrouble } from "../lib/storage";
 import { createStore, useStore } from "../lib/store";
 import { firstVoice } from "../core/voice/config";
 import { isNative, isWindows, shell, troubleOf } from "../native/bridge";
 import { createNative, type News, withoutMessage } from "../native/core";
 import { isMainWindow, openShellStorage } from "../native/documents";
-import { appearanceOf, preferenceSync } from "../native/preference-sync";
+import { appearanceOf, PREFERENCE_CHECKPOINT, preferenceSync } from "../native/preference-sync";
 import { createHomeSync, type HomeStatus } from "../native/home";
 import { createRoutineSuggestions } from "../native/routine-suggestions";
 import { announce, toast } from "./overlay-state";
@@ -34,6 +34,7 @@ interface Saved {
   world?: SavedWorld;
   view: SavedView;
   draftRevision?: number;
+  recoveredPreferences?: boolean;
 }
 
 let encodedWorld: { world: SavedWorld; text: string } | undefined;
@@ -86,7 +87,7 @@ const appDocument = params.frozen || mode.kind === "error"
       storage: uiStorage,
       key: APP_KEY,
       version: 1,
-      parse: object<Saved>({ view: parseView }, { world: shared ? parseCachedWorld : parseWorld, draftRevision: number }),
+      parse: object<Saved>({ view: parseView }, { world: shared ? parseCachedWorld : parseWorld, draftRevision: number, recoveredPreferences: flag }),
       onTrouble,
       ...(!isNative && { serialize: serializeForBrowser }),
     });
@@ -238,13 +239,27 @@ export const view = createStore<View>({
   selected: params.bot ?? (isNative && isMainWindow && params.point === null ? "" : savedView.selected),
 });
 
+// Keep the recovery flag with any defaults saved while disconnected. Clear
+// it only once the old checkpoint can no longer publish those defaults.
+function recoveryRequired() {
+  if (saved) return saved.recoveredPreferences;
+  if (shellStorage && !shared && appDocument) {
+    try { return shellStorage.getItem(PREFERENCE_CHECKPOINT) !== null; }
+    catch { return true; }
+  }
+  return false;
+}
+let recoveredPreferences = recoveryRequired();
+
 function content(): Saved {
   const draftRevision = home?.draftRevision();
-  return { ...(world && { world }), view: savedPart(view.get()), ...(draftRevision !== undefined && { draftRevision }) };
+  return { ...(recoveredPreferences && { recoveredPreferences }), ...(world && { world }), view: savedPart(view.get()), ...(draftRevision !== undefined && { draftRevision }) };
 }
 export const saveViewToDisk = async () => Boolean(appDocument?.write(content())) && await savedToDisk(APP_KEY);
 export const preferences = preferenceSync({
-  missingSettings: !saved,
+  missingSettings: recoveredPreferences,
+  recovered: () => { recoveredPreferences = false; },
+  settled: () => savedToDisk(APP_KEY),
   api: shell,
   read: () => appearanceOf(view.get()),
   apply: ({ theme, ...changes }) => view.set({ theme, prefs: { ...view.get().prefs, ...changes } }),
