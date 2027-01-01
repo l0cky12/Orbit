@@ -217,7 +217,7 @@ mod tests {
 
     fn installed() -> (TempDir, Autostart) {
         let home = tempfile::tempdir().unwrap();
-        let autostart = started_from(&home, "orbit");
+        let autostart = started_from(&home, "skydocked");
         (home, autostart)
     }
 
@@ -260,13 +260,13 @@ mod tests {
 
     #[test]
     fn a_path_that_an_entry_cannot_hold_is_refused() {
-        for path in ["/home/me/a\nb/orbit", "/home/me/back\\slash/orbit", "/home/me/100%/orbit", "/home/me/a=b/orbit"] {
+        for path in ["/home/me/a\nb/skydocked", "/home/me/back\\slash/skydocked", "/home/me/100%/skydocked", "/home/me/a=b/skydocked"] {
             assert!(entry(APP_ID, &at(path)).unwrap_err().to_string().contains("simpler name"), "{path:?}");
         }
     }
 
     #[test]
-    fn an_entry_that_changed_outside_orbit_is_read_again() {
+    fn an_entry_that_changed_outside_skydocked_is_read_again() {
         let (home, autostart) = installed();
         autostart.set(true).unwrap();
         let written = fs::read_to_string(&autostart.entry).unwrap();
@@ -281,9 +281,9 @@ mod tests {
         fs::write(&autostart.entry, "").unwrap();
         assert!(!autostart.is_on().unwrap(), "an empty file");
         autostart.set(true).unwrap();
-        fs::set_permissions(home.path().join("orbit"), fs::Permissions::from_mode(0o644)).unwrap();
+        fs::set_permissions(home.path().join("skydocked"), fs::Permissions::from_mode(0o644)).unwrap();
         assert!(!autostart.is_on().unwrap(), "the program may not run");
-        fs::remove_file(home.path().join("orbit")).unwrap();
+        fs::remove_file(home.path().join("skydocked")).unwrap();
         assert!(!autostart.is_on().unwrap(), "the program is gone");
         assert!(autostart.set(true).unwrap_err().to_string().starts_with("Skydocked is no longer at "));
         fs::remove_file(&autostart.entry).unwrap();
@@ -291,11 +291,11 @@ mod tests {
     }
 
     #[test]
-    fn after_an_update_the_entry_starts_the_orbit_that_runs_now() {
+    fn after_an_update_the_entry_starts_the_skydocked_that_runs_now() {
         for keeps_the_old_file in [true, false] {
             let home = tempfile::tempdir().unwrap();
-            let old = started_from(&home, "Orbit_1.AppImage");
-            let new = started_from(&home, "Orbit_2.AppImage");
+            let old = started_from(&home, "Skydocked_1.AppImage");
+            let new = started_from(&home, "Skydocked_2.AppImage");
             new.follow_update().unwrap();
             assert!(!new.is_on().unwrap(), "an update does not turn it on");
             old.set(true).unwrap();
@@ -304,7 +304,7 @@ mod tests {
             }
             new.follow_update().unwrap();
             assert!(new.is_on().unwrap());
-            assert!(fs::read_to_string(&new.entry).unwrap().contains("Orbit_2.AppImage\" --at-login"));
+            assert!(fs::read_to_string(&new.entry).unwrap().contains("Skydocked_2.AppImage\" --at-login"));
         }
     }
 
@@ -365,15 +365,15 @@ mod tests {
     }
 
     #[test]
-    fn an_appimage_is_started_by_its_file_and_an_installed_orbit_by_its_own_path() {
+    fn an_appimage_is_started_by_its_file_and_an_installed_skydocked_by_its_own_path() {
         let folder = tempfile::tempdir().unwrap();
         let exec = |running: PathBuf, appdir: &Path| {
-            let text = entry(APP_ID, &program(running, Some("/home/me/Orbit.AppImage".into()), Some(appdir.into()))).unwrap();
+            let text = entry(APP_ID, &program(running, Some("/home/me/Skydocked.AppImage".into()), Some(appdir.into()))).unwrap();
             text.lines().find_map(|line| line.strip_prefix("Exec=")).unwrap().to_owned()
         };
         for (name, expected) in [
-            (".mount_OrbitAbCdEf", r#""/home/me/Orbit.AppImage" --at-login"#),
-            ("appimage_extracted_0123abcd", r#""/home/me/Orbit.AppImage" --appimage-extract-and-run --at-login"#),
+            (".mount_SkydockedAbCdEf", r#""/home/me/Skydocked.AppImage" --at-login"#),
+            ("appimage_extracted_0123abcd", r#""/home/me/Skydocked.AppImage" --appimage-extract-and-run --at-login"#),
         ] {
             let appdir = folder.path().join(name);
             fs::create_dir(&appdir).unwrap();
@@ -391,10 +391,10 @@ mod tests {
             assert!(text.contains("MimeType=x-scheme-handler/orbit-bot;\n"), "{text}");
             text.lines().find_map(|line| line.strip_prefix("Exec=")).unwrap().to_owned()
         };
-        assert_eq!(exec("/home/me/Orbit_1.0-x.AppImage", ""), "/home/me/Orbit_1.0-x.AppImage %u");
-        assert_eq!(exec("/home/me/Téléchargements/Orbit.AppImage", ""), "/home/me/Téléchargements/Orbit.AppImage %u");
-        assert_eq!(exec("/home/me/My Apps/Orbit.AppImage", ""), r#""/home/me/My Apps/Orbit.AppImage" %u"#);
-        assert_eq!(exec("/home/me/Orbit.AppImage", "--appimage-extract-and-run "), "/home/me/Orbit.AppImage --appimage-extract-and-run %u");
+        assert_eq!(exec("/home/me/Skydocked_1.0-x.AppImage", ""), "/home/me/Skydocked_1.0-x.AppImage %u");
+        assert_eq!(exec("/home/me/Téléchargements/Skydocked.AppImage", ""), "/home/me/Téléchargements/Skydocked.AppImage %u");
+        assert_eq!(exec("/home/me/My Apps/Skydocked.AppImage", ""), r#""/home/me/My Apps/Skydocked.AppImage" %u"#);
+        assert_eq!(exec("/home/me/Skydocked.AppImage", "--appimage-extract-and-run "), "/home/me/Skydocked.AppImage --appimage-extract-and-run %u");
         assert!(Program { file: "/home/me/100%/Skydocked".into(), flags: "" }.link_entry("orbit-bot").is_err());
     }
 
@@ -402,7 +402,7 @@ mod tests {
     fn moving_only_updates_generated_commands_in_the_main_group() {
         let (home, old) = installed();
         old.set(true).unwrap();
-        let new = started_from(&home, "new orbit");
+        let new = started_from(&home, "new skydocked");
         let written = fs::read_to_string(&old.entry).unwrap();
         let extra = "# keep\nX-GNOME-Autostart-Delay=5\n[Desktop Action other]\nExec=other\nTryExec=also-other";
         fs::write(&old.entry, format!("{written}{extra}")).unwrap();

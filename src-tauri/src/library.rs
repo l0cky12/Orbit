@@ -301,7 +301,7 @@ fn download(folder: &Path) -> std::io::Result<NamedTempFile> {
     let mut builder = Builder::new();
     #[cfg(unix)]
     builder.permissions(Permissions::from_mode(0o666));
-    builder.prefix(".orbit-").tempfile_in(folder)
+    builder.prefix(".skydocked-").tempfile_in(folder)
 }
 
 fn keep(mut file: NamedTempFile, wanted: &Path) -> Result<PathBuf, ApiError> {

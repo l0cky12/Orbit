@@ -1326,7 +1326,7 @@ mod home_commands {
             let status: Value = call("home_status", json!({})).unwrap().deserialize().unwrap();
             assert_eq!(status, json!({"kind":"local"}));
             if label == "main" {
-                let home = json!({"generation":1,"target":{"Home":{"server":"https://orbit.test","device":{
+                let home = json!({"generation":1,"target":{"Home":{"server":"https://skydocked.test","device":{
                     "account":{"id":"test","email":"me@example.test"},"token":"test-token"
                 }}}});
                 crate::home::write_settings(&root.path().join("home.json"), &home.to_string()).unwrap();
@@ -1362,7 +1362,7 @@ mod home_commands {
                 error: CallbackFn(1),
                 url: if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" }.parse().unwrap(),
                 body: InvokeBody::Json(args),
-                headers: [("x-orbit-account".parse().unwrap(), page.into())].into_iter().collect(),
+                headers: [("x-skydocked-account".parse().unwrap(), page.into())].into_iter().collect(),
                 invoke_key: INVOKE_KEY.to_owned(),
             };
             get_ipc_response(&window, request).map(|answer| answer.deserialize::<Value>().unwrap())
@@ -1373,7 +1373,7 @@ mod home_commands {
 
         save(0, "local").unwrap();
         let running = accounts.current();
-        let home = json!({"generation":0,"target":{"Home":{"server":"https://orbit.test","device":{
+        let home = json!({"generation":0,"target":{"Home":{"server":"https://skydocked.test","device":{
             "account":{"id":"test","email":"me@example.test"},"token":"test-token"
         }}}});
         crate::home::write_settings(&selection, &home.to_string()).unwrap();
