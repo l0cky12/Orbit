@@ -141,11 +141,7 @@ export class BoxHosts {
     }
     try {
       const box = await this.provider(host).provision(name, owner ?? undefined);
-      if (bot !== null) {
-        const target = { host, box: name };
-        if (isPrivate) this.#placement.reserve(bot, target);
-        this.#placement.assign(bot, target);
-      }
+      if (bot !== null) this.#placement.assign(bot, { host, box: name }, isPrivate);
       return box;
     } finally {
       if (owner !== null) this.#reserving.delete(owner);
@@ -154,9 +150,13 @@ export class BoxHosts {
 
   async destroy(target: Target): Promise<void> {
     const provider = this.provider(target.host);
-    const isLost = await provider.status(target.box).then(({ lost }) => lost === true, (error: unknown) => error instanceof BoxError && error.kind === 'missing');
-    if (!isLost) this.#refuseUsed((used) => isSameTarget(used, target));
-    await provider.destroyBox(target.box);
+    const box = await provider.status(target.box).catch((error: unknown) => {
+      if (error instanceof BoxError && error.kind === 'missing') return null;
+      throw error;
+    });
+    if (box && !box.lost) this.#refuseUsed((used) => isSameTarget(used, target));
+    // Clearing a missing assignment must never delete a new container that appeared after the check.
+    if (box || !this.#placement.on(target.host).has(target.box)) await provider.destroyBox(target.box);
     this.#placement.forget((used) => isSameTarget(used, target));
   }
 
@@ -258,7 +258,7 @@ export class BoxHosts {
     }
     const parsed = parseHostAddress(address);
     if (!parsed) throw new Error(`${address} is not the address of a Docker host`);
-    return new DockerHostProvider(new DockerHost(parsed, home), source);
+    return new DockerHostProvider(new DockerHost(parsed, home), source, () => this.#placement.on(name));
   }
 
   get #path(): string {

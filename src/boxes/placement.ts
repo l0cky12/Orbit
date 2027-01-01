@@ -29,13 +29,24 @@ export class PlacementFile {
     this.#save({ ...this.#current, defaultBox });
   }
 
-  assign(bot: string, target: Target | null): void {
+  assign(bot: string, target: Target | null, reserve = false): void {
     const others = this.#current.assignments.filter((each) => each.bot !== bot);
-    this.#save({ ...this.#current, assignments: target ? [...others, { bot, target }] : others });
+    const privateBoxes = this.#current.privateBoxes;
+    this.#save({
+      ...this.#current,
+      assignments: target ? [...others, { bot, target }] : others,
+      privateBoxes: reserve && target ? [...privateBoxes.filter((each) => !isSameTarget(each.target, target)), { bot, target }] : privateBoxes,
+    });
   }
 
-  reserve(bot: string, target: Target): void {
-    this.#save({ ...this.#current, privateBoxes: [...this.#current.privateBoxes.filter((each) => !isSameTarget(each.target, target)), { bot, target }] });
+  /** A private reservation survives moving its Bot to another computer. */
+  on(host: string): Map<string, string | undefined> {
+    const { defaultBox, assignments, privateBoxes } = this.#current;
+    const owners = new Map<string, string | undefined>();
+    if (defaultBox?.host === host) owners.set(defaultBox.box, undefined);
+    for (const { target } of assignments) if (target.host === host) owners.set(target.box, undefined);
+    for (const { target, bot } of privateBoxes) if (target.host === host) owners.set(target.box, bot);
+    return owners;
   }
 
   /** Forgets what pointed at computers that are gone. */

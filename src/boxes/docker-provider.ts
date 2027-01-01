@@ -88,7 +88,7 @@ function containerFor(name: string, port: number, token: string, publishOn: stri
 /** Where the image of a box comes from when the host does not have it. */
 export type ImageSource = { image: string; repository: string };
 
-/** Lives only as long as agentd. After a restart the user creates the box again. */
+/** Setup progress lives only as long as agentd. Assignments survive a restart. */
 type Setup = { box: Box; isCancelled: boolean };
 type ImageWork = { detail: string; listeners: Set<(detail: string) => void>; done: Promise<void> };
 
@@ -97,14 +97,16 @@ export class DockerHostProvider implements BoxProvider {
   readonly #host: DockerHost;
   readonly #tunnels = new Map<number, Tunnel>();
   readonly #source: ImageSource | undefined;
+  readonly #placements: () => ReadonlyMap<string, string | undefined>;
   readonly #setups = new Map<string, Setup>();
   readonly #creating = new Set<string>();
   #imageWork: ImageWork | null = null;
   #isClosed = false;
 
-  constructor(host: DockerHost, source?: ImageSource) {
+  constructor(host: DockerHost, source?: ImageSource, placements: () => ReadonlyMap<string, string | undefined> = () => new Map()) {
     this.#host = host;
     this.#source = source;
+    this.#placements = placements;
   }
 
   async health(): Promise<HostHealth> {
@@ -115,7 +117,17 @@ export class DockerHostProvider implements BoxProvider {
   async listBoxes(): Promise<Box[]> {
     const made = (await this.#rows()).map((row) => this.#view(row));
     const pending = [...this.#setups.values()].map(({ box }) => box).filter(({ name }) => made.every((box) => box.name !== name));
-    return [...made, ...pending].sort((a, b) => a.name.localeCompare(b.name));
+    const boxes = [...made, ...pending];
+    // A restart during image preparation can leave an assignment without a container.
+    // Keep it blocked until the user explicitly releases it, even if the host was offline.
+    const seen = new Set(boxes.map(({ name }) => name));
+    for (const [name, privateBot] of this.#placements()) {
+      if (!seen.has(name)) boxes.push({
+        name, state: 'unhealthy', lost: true, ...(privateBot && { privateBot }),
+        detail: 'Docker cannot find this computer. Check the host, then choose Delete to clear its assignments before creating it again.',
+      });
+    }
+    return boxes.sort((a, b) => a.name.localeCompare(b.name));
   }
 
   /** A container that was only just made is not a box that the user stopped. */
@@ -127,7 +139,7 @@ export class DockerHostProvider implements BoxProvider {
 
   /** Both create routes must claim the name before their first request to Docker. */
   #claim(name: string): void {
-    if (this.#creating.has(name)) throw new BoxError('exists', `there is already a box named ${name}`);
+    if (this.#creating.has(name) || this.#placements().has(name)) throw new BoxError('exists', `there is already a box named ${name}`);
     this.#creating.add(name);
   }
 
@@ -150,7 +162,7 @@ export class DockerHostProvider implements BoxProvider {
   async #setUp(name: string, setup: Setup, privateBot: string | undefined): Promise<void> {
     const tell = (detail: string) => void (setup.box = { ...setup.box, detail });
     await this.#ensureImage(tell);
-    if (setup.isCancelled) return;
+    if (setup.isCancelled || this.#isClosed) return;
     tell('Starting the computer');
     await this.#create(name, privateBot);
     if (setup.isCancelled) await this.destroyBox(name);

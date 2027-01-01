@@ -6,6 +6,7 @@ import { BoxHosts, type HostView } from '../src/boxes/hosts.js';
 import type { Box, Placement } from '../src/boxes/types.js';
 import type { VmDriver } from '../src/boxes/vm-provider.js';
 import { ApiClient } from '../src/client.js';
+import * as config from '../src/config.js';
 import { openKeychain } from '../src/keychain.js';
 import { enlist, type Bots } from './cast.js';
 import { DockerEngine } from './docker-engine.js';
@@ -219,12 +220,65 @@ describe('who may use a computer', () => {
 });
 
 describe('setting up a computer in Docker', () => {
+  const published = { name: 'ghcr.io/l0cky12/orbit-box:debian13', labels: { 'orbit.tools': '1' } };
+  function holdDownload(engine: DockerEngine) {
+    engine.hasImage = false;
+    engine.published = published;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    engine.before = (request) => (request.endsWith('/images/create') ? held : Promise.resolve());
+    return release;
+  }
+
   const failed = (box: Box | undefined | false) => (box ? box.detail : undefined);
+
+  it('persists the reservation and assignment together in a single replacement', async () => {
+    const { home, api } = await start();
+    const save = vi.spyOn(config, 'writePrivateJson');
+    try {
+      await provision(api, 'mine', { bot: 'bot-ada', isPrivate: true });
+      const file = join(home.path, 'box-placement.json');
+      expect(save.mock.calls.filter(([path]) => path === file)).toHaveLength(1);
+      const owner = { bot: 'bot-ada', target: { host: 'here', box: 'mine' } };
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ defaultBox: null, assignments: [owner], privateBoxes: [owner] });
+    } finally {
+      save.mockRestore();
+    }
+  });
+
+  it('keeps an interrupted private setup visible until the user releases it and retries', async () => {
+    const { home, api, daemon, engine } = await start();
+    const release = holdDownload(engine);
+    const request = { name: 'mine', bot: 'bot-ada', isPrivate: true };
+    try {
+      await api.call('POST', '/v1/boxes/hosts/here/provision', request);
+      await until('the download', async () => (await boxesOf(api))[0]?.detail?.startsWith('Downloading'));
+      await daemon.stop();
+    } finally {
+      release();
+    }
+    await until('the end of the download', () => engine.asked.some((line) => line.endsWith('/tag')));
+    const { api: again } = await startInProcess(home);
+    engine.broken = 'offline';
+    expect(await boxesOf(again)).toEqual([]);
+    expect((await placementOf(again)).privateBoxes).toHaveLength(1);
+    engine.broken = null;
+    expect(await boxesOf(again)).toMatchObject([{ name: 'mine', state: 'unhealthy', lost: true, privateBot: 'bot-ada', detail: expect.stringContaining('Delete') }]);
+    expect(engine.containers.size).toBe(0);
+    await expect(again.call('POST', '/v1/boxes/hosts/here/provision', request)).rejects.toThrow('409');
+    await expect(again.call('POST', '/v1/boxes/hosts/here/boxes', { name: 'mine' })).rejects.toThrow('409');
+    const requests = engine.asked.length;
+    await again.call('DELETE', '/v1/boxes/hosts/here/boxes/mine');
+    expect(engine.asked.slice(requests).some((line) => line.startsWith('DELETE'))).toBe(false);
+    expect(await placementOf(again)).toEqual({ defaultBox: null, assignments: [], privateBoxes: [] });
+    expect(await provision(again, 'mine', request)).toMatchObject({ state: 'running', privateBot: 'bot-ada' });
+    expect(engine.containers.size).toBe(1);
+  });
 
   it('downloads the image when the host has none, or has one from before Bots could use it', async () => {
     const { engine, api } = await start();
     engine.imageLabels = {};
-    engine.published = { name: 'ghcr.io/l0cky12/orbit-box:debian13', labels: { 'orbit.tools': '1' } };
+    engine.published = published;
     expect(await provision(api, 'team')).toMatchObject({ state: 'running' });
     expect(engine.asked.some((line) => line.endsWith('/images/create'))).toBe(true);
   });
@@ -243,7 +297,7 @@ describe('setting up a computer in Docker', () => {
   it.for([1, 2, 4])('downloads the image once for %i concurrent provisions', async count => {
     const { engine, api } = await start();
     engine.hasImage = false;
-    engine.published = { name: 'ghcr.io/l0cky12/orbit-box:debian13', labels: { 'orbit.tools': '1' } };
+    engine.published = published;
     const made = await Promise.all(Array.from({ length: count }, (_, i) => provision(api, 'box-' + i)));
     expect(made.map(box => box?.state)).toEqual(Array(count).fill('running'));
     expect(engine.asked.filter((line) => line.endsWith('/images/create'))).toHaveLength(1);
@@ -251,11 +305,7 @@ describe('setting up a computer in Docker', () => {
 
   it('makes no container after the user deleted the computer during its setup', async () => {
     const { engine, api } = await start();
-    engine.hasImage = false;
-    engine.published = { name: 'ghcr.io/l0cky12/orbit-box:debian13', labels: { 'orbit.tools': '1' } };
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
-    engine.before = (request) => (request.endsWith('/images/create') ? held : Promise.resolve());
+    const release = holdDownload(engine);
     await api.call('POST', '/v1/boxes/hosts/here/provision', { name: 'team', bot: null, isPrivate: false });
     await until('the download', async () => (await boxesOf(api))[0]?.detail?.startsWith('Downloading'));
     await api.call('DELETE', '/v1/boxes/hosts/here/boxes/team');
