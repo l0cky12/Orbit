@@ -202,14 +202,14 @@ describe.runIf(process.platform === 'win32').concurrent('the Windows sandbox', (
 
   it('passes arguments and variables on unchanged, and nothing else of the daemon', async ({ expect }) => {
     const home = await openHome();
-    vi.stubEnv('ORBIT_TEST_SECRET', 'of the daemon');
+    vi.stubEnv('SKYDOCKED_TEST_SECRET', 'of the daemon');
     const args = ['', ' ', "it's", '"', '\\', 'a\\"b\\\\', '%PATH%', '$HOME `id` $(id)', '*', '-n', 'a\nb\r\n', '\u0001 \u20ac \u{1f600}', '^&|<>', ';'];
     const env = { PATH, EMPTY: '', QUOTED: `it's "%PATH%"\n#;=` };
     const { stdout } = await js(home, 'console.log(JSON.stringify([process.argv.slice(1), process.env]));', args, { env });
     const [received, variables] = JSON.parse(stdout) as [string[], Record<string, string>];
     expect(received).toEqual(args);
     expect(variables).toMatchObject(env);
-    expect(variables).not.toHaveProperty('ORBIT_TEST_SECRET');
+    expect(variables).not.toHaveProperty('SKYDOCKED_TEST_SECRET');
     vi.unstubAllEnvs();
   });
 

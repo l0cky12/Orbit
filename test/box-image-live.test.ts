@@ -6,7 +6,7 @@ import { FakeClouds, FLY_TOKEN } from './fake-clouds.js';
 
 type MachineConfig = { env: Record<string, string>; guest: { cpus: number; memory_mb: number }; mounts: { path: string }[]; processes: { user: string; exec: string[] }[] };
 
-const image = process.env.ORBIT_BOX_IMAGE_TEST;
+const image = process.env.SKYDOCKED_BOX_IMAGE_TEST;
 const token = 'boxTokenForTests';
 const docker = (...command: string[]) => execFileSync('docker', command, { encoding: 'utf8' }).trim();
 
@@ -18,7 +18,7 @@ async function askedOfFly(): Promise<MachineConfig> {
   return clouds.apps[0]?.machines[0]?.config as MachineConfig;
 }
 
-/** Needs Docker and the image: `ORBIT_BOX_IMAGE_TEST=orbit-box:debian13 npx vitest run test/box-image-live.test.ts` */
+/** Needs Docker and the image: `SKYDOCKED_BOX_IMAGE_TEST=orbit-box:debian13 npx vitest run test/box-image-live.test.ts` */
 describe.skipIf(image === undefined)('the box image, started the way Fly.io starts it', () => {
   const name = `orbit-fly-${randomUUID()}`;
   let config: MachineConfig;

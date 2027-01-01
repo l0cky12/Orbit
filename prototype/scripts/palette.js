@@ -1,43 +1,43 @@
 (function () {
-  const { icon, escape, avatar, actions } = Orbit;
+  const { icon, escape, avatar, actions } = Skydocked;
 
   function commands() {
     const go = (label, glyph, run, hint = "") => ({ label, icon: glyph, run, hint, group: "Commands" });
     return [
       go("Create Bot", "plus", () => actions["create-bot"](), "Ctrl N"),
       go("Connect apps", "apps", () => actions["open-apps"](), "Ctrl Shift M"),
-      go("Keyboard shortcuts", "keyboard", () => Orbit.openShortcuts(), "Ctrl /"),
-      go("Compact sidebar", "columns", () => Orbit.set({ compact: !Orbit.state.compact }), "Ctrl B"),
-      go("Use light theme", "sun", () => Orbit.set({ theme: "light" })),
-      go("Use dark theme", "moon", () => Orbit.set({ theme: "dark" })),
-      { ...go("Settings", "gear", () => Orbit.openSettings(), "Ctrl ,"), group: "Settings" },
-      ...Orbit.settingsPages.map(([id, label, glyph]) => ({ label, trail: "Settings", icon: glyph, group: "Settings", run: () => Orbit.openSettings(id) })),
+      go("Keyboard shortcuts", "keyboard", () => Skydocked.openShortcuts(), "Ctrl /"),
+      go("Compact sidebar", "columns", () => Skydocked.set({ compact: !Skydocked.state.compact }), "Ctrl B"),
+      go("Use light theme", "sun", () => Skydocked.set({ theme: "light" })),
+      go("Use dark theme", "moon", () => Skydocked.set({ theme: "dark" })),
+      { ...go("Settings", "gear", () => Skydocked.openSettings(), "Ctrl ,"), group: "Settings" },
+      ...Skydocked.settingsPages.map(([id, label, glyph]) => ({ label, trail: "Settings", icon: glyph, group: "Settings", run: () => Skydocked.openSettings(id) })),
     ];
   }
 
   function results(query) {
     const needle = query.trim().toLowerCase();
     const hit = (text) => text.toLowerCase().includes(needle);
-    const { bots, conversations, library } = Orbit.data;
-    const open = (bot) => () => Orbit.select(bot.id);
+    const { bots, conversations, library } = Skydocked.data;
+    const open = (bot) => () => Skydocked.select(bot.id);
     const botRows = bots.filter((b) => !b.hidden && hit(b.name)).map((b) => ({ group: "Bots", label: b.name, note: b.preview, bot: b, run: open(b) }));
     if (!needle) return [...botRows.slice(0, 6), ...commands().slice(0, 4)];
-    const messages = bots.flatMap((b) => (conversations[b.id] || []).filter((m) => m.kind === "text" && hit(Orbit.plainText(m))).map((m) => {
-      const text = Orbit.plainText(m).replace(/\s+/g, " ");
+    const messages = bots.flatMap((b) => (conversations[b.id] || []).filter((m) => m.kind === "text" && hit(Skydocked.plainText(m))).map((m) => {
+      const text = Skydocked.plainText(m).replace(/\s+/g, " ");
       const at = Math.max(0, text.toLowerCase().indexOf(needle) - 24);
       return { group: "Messages", label: (at ? "…" : "") + text.slice(at, at + 90), note: b.name, bot: b, run: () => {
-        Orbit.select(b.id);
-        Orbit.set({ find: { query: query.trim(), messageId: m.id, index: 0, moved: true } });
+        Skydocked.select(b.id);
+        Skydocked.set({ find: { query: query.trim(), messageId: m.id, index: 0, moved: true } });
       } };
     }));
-    const files = bots.flatMap((b) => (library[b.id] || []).filter((f) => hit(f.name)).map((f) => ({ group: "Library", label: f.name, note: b.name, icon: "page", run: () => Orbit.openFile(f) })));
+    const files = bots.flatMap((b) => (library[b.id] || []).filter((f) => hit(f.name)).map((f) => ({ group: "Library", label: f.name, note: b.name, icon: "page", run: () => Skydocked.openFile(f) })));
     return [...botRows, ...messages.slice(0, 5), ...files.slice(0, 5), ...commands().filter((c) => hit(`${c.trail || ""} ${c.label}`))];
   }
 
   actions["open-palette"] = () => {
     let list = [];
     let at = 0;
-    Orbit.dialog({
+    Skydocked.dialog({
       className: "dialog-palette", label: "Search",
       html: `<label class="palette-field">${icon("search", 18)}<input placeholder="Search Bots, chats, settings..." aria-label="Search" role="combobox" aria-expanded="true" aria-controls="palette-list" autocomplete="off"></label>
         <div class="palette-list scrolls" id="palette-list" role="listbox"></div>`,

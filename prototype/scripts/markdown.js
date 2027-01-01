@@ -37,7 +37,7 @@
 
   function codeBlock(lang, code) {
     return `<figure class="code"><figcaption><span>${escape(lang || "text")}</span>
-      <button class="code-copy" data-action="copy-code">${Orbit.icon("copy", 14)}<span>Copy</span></button></figcaption>
+      <button class="code-copy" data-action="copy-code">${Skydocked.icon("copy", 14)}<span>Copy</span></button></figcaption>
       <pre><code>${highlight(code)}</code></pre></figure>`;
   }
 
@@ -58,7 +58,7 @@
     { test: /^\d+\. /, take: /^\d+\. /, html: (ls) => `<ol>${ls.map((l) => `<li>${inline(l.replace(/^\d+\. /, ""))}</li>`).join("")}</ol>` },
   ];
 
-  Orbit.markdown = function (source) {
+  Skydocked.markdown = function (source) {
     const lines = source.split("\n");
     const out = [];
     let i = 0;
@@ -88,5 +88,5 @@
     }
     return out.join("");
   };
-  Orbit.escape = escape;
+  Skydocked.escape = escape;
 })();

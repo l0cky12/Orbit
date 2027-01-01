@@ -1,8 +1,8 @@
-window.Orbit = window.Orbit || {};
+window.Skydocked = window.Skydocked || {};
 
-Orbit.config = {
+Skydocked.config = {
   name: "Skydocked",
   computerLabel: "Bot's computer",
-  storageKey: "orbit.prototype",
+  storageKey: "skydocked.prototype",
   simulated: true,
 };

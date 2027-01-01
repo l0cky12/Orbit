@@ -59,7 +59,7 @@
     keyboard: '<rect x="2.5" y="6" width="19" height="12.5" rx="2"/><path d="M6.5 10h.01M10.2 10h.01M13.8 10h.01M17.5 10h.01M8 14.5h8"/>',
   };
 
-  Orbit.icon = function (name, size) {
+  Skydocked.icon = function (name, size) {
     if (!paths[name]) throw new Error("Unknown icon: " + name);
     const dim = size ? ` style="width:${size}px;height:${size}px"` : "";
     return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"${dim}>${paths[name]}</svg>`;

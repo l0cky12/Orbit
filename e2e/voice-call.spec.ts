@@ -51,7 +51,7 @@ test.describe("Skydocked voice call", () => {
   test("mute works while the call connects, and the island goes on to show what the Bot does", async ({ page }) => {
     await openApp(page);
     await start(page);
-    const during = (callStatus: "Connecting" | "Listening" | "Speaking") => page.evaluate((now) => window.Orbit!.set({ callStatus: now }), callStatus);
+    const during = (callStatus: "Connecting" | "Listening" | "Speaking") => page.evaluate((now) => window.Skydocked!.set({ callStatus: now }), callStatus);
     const mute = island(page).getByRole("button", { name: "Mute", exact: true });
     const word = island(page).getByRole("status");
     await during("Connecting");
@@ -129,7 +129,7 @@ test.describe("Skydocked voice call", () => {
     expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
     for (const [width, callStatus, mode] of [[400, "Review in chat", "standard"], [400, "Hearing you", "offline"], [320, "Review in chat", "standard"]] as const) {
       await page.setViewportSize({ width, height: 700 });
-      await page.evaluate((now) => window.Orbit!.set({ callStatus: now.callStatus, voiceChat: { botId: "marlow", mode: now.mode, speech: "off" } }), { callStatus, mode });
+      await page.evaluate((now) => window.Skydocked!.set({ callStatus: now.callStatus, voiceChat: { botId: "marlow", mode: now.mode, speech: "off" } }), { callStatus, mode });
       const end = (await island(page).getByRole("button", { name: "End voice chat" }).boundingBox())!;
       const pill = (await island(page).boundingBox())!;
       expect(end.x + end.width, `${callStatus} at ${width}`).toBeLessThanOrEqual(pill.x + pill.width);

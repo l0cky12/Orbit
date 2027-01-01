@@ -259,9 +259,9 @@ test.describe("Skydocked search", () => {
 test("global Search scans once per edit, refreshes live rows and navigates without rescanning", async ({ page }) => {
   await openApp(page, "/?demo&freeze&bot=marlow");
   const reads = await page.evaluateHandle(() => {
-    const orbit = window.Orbit!;
+    const skydocked = window.Skydocked!;
     let count = 0;
-    orbit.data.conversations = { sprocket: [
+    skydocked.data.conversations = { sprocket: [
       { kind: "text", id: "a", from: "bot", get md() { count++; return "**Topaz** first"; } },
       { kind: "text", id: "b", from: "user", md: "Topaz second" },
     ] };
@@ -288,22 +288,22 @@ test("global Search scans once per edit, refreshes live rows and navigates witho
 
   // Compare with a single render-driven search. StrictMode repeats calculations in development.
   await page.evaluate(() => {
-    window.Orbit!.data.library = { sprocket: [{ name: "Topaz.txt", type: "txt", group: "Files", filter: "files" }] };
+    window.Skydocked!.data.library = { sprocket: [{ name: "Topaz.txt", type: "txt", group: "Files", filter: "files" }] };
   });
   await expect(page.getByRole("option").last()).toContainText("Topaz.txt");
   expect(edited - before).toBeGreaterThan(0);
   expect(edited - before).toBe(await count() - edited);
 
   await page.evaluate(() => {
-    const orbit = window.Orbit!;
-    orbit.data.bots = orbit.data.bots.map((bot) => bot.id === "sprocket" ? { ...bot, name: "Topaz Bot" } : bot);
+    const skydocked = window.Skydocked!;
+    skydocked.data.bots = skydocked.data.bots.map((bot) => bot.id === "sprocket" ? { ...bot, name: "Topaz Bot" } : bot);
   });
   await expect(page.getByRole("option").first()).toContainText("Topaz Bot");
   await expect(selected).toContainText("Topaz first");
   await input.press("z");
   await expect(selected).toContainText("Topaz Bot");
   await page.evaluate(() => {
-    window.Orbit!.data.conversations = { sprocket: [{ kind: "text", id: "c", from: "bot", md: "New topaz" }] };
+    window.Skydocked!.data.conversations = { sprocket: [{ kind: "text", id: "c", from: "bot", md: "New topaz" }] };
   });
   await expect(page.getByRole("option")).toHaveCount(3);
   await input.press("ArrowDown");

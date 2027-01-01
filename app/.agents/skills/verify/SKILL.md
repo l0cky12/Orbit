@@ -30,7 +30,7 @@ Run `app/.agents/skills/verify/run doctor` first and repeat it if the UI looks w
 This read-only smoke test requires the Skydocked title, eight Bots, Marlow's composer,
 the model picker and the simulated conversation notice. Require one pass and exit 0.
 The helper ignores inherited base URLs and disables server reuse. If port 4173 is
-taken set another, e.g. `export ORBIT_E2E_PORT=4189`. Leave occupied ports alone.
+taken set another, e.g. `export SKYDOCKED_E2E_PORT=4189`. Leave occupied ports alone.
 
 Run one helper at a time in a checkout. Vite allows one dev server per checkout, on
 any port, so your own `npm --prefix app run dev` also blocks the helper. It then fails
@@ -49,7 +49,7 @@ Use the UI for changes. Never call internal setters or test endpoints.
 
 ## Evidence
 
-The helper prints a unique directory under `artifacts/orbit/`. Keep its
+The helper prints a unique directory under `artifacts/skydocked/`. Keep its
 `run.log` and each `results/*/trace.zip`. Report the revision, test, entry point,
 exit code and artifact paths. Inspect the action, DOM snapshots and resulting
 frames with `e2e/node_modules/.bin/playwright show-trace` followed by the trace path.
@@ -64,7 +64,7 @@ external tool effects need separate checks on a disposable desktop profile.
 
 Playwright closes its contexts, deletes temporary downloads and stops its own
 Vite process on exit, including test failures. After an interruption check
-`ss -ltnp "sport = :${ORBIT_E2E_PORT:-4173}"`. Stop only a leftover PID you can
+`ss -ltnp "sport = :${SKYDOCKED_E2E_PORT:-4173}"`. Stop only a leftover PID you can
 identify as this run's child. Never kill by name. Keep the proof directory.
 Check that the log and trace files still exist after teardown with
-`find artifacts/orbit -type f -name run.log -o -name trace.zip`.
+`find artifacts/skydocked -type f -name run.log -o -name trace.zip`.

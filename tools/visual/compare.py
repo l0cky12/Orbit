@@ -8,7 +8,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "verification"
-REFERENCE = Path(os.environ.get("ORBIT_REFERENCE") or Path.home() / "Projects/grok-bot-clone/reference/transfer/reference/media")
+REFERENCE = Path(os.environ.get("SKYDOCKED_REFERENCE") or Path.home() / "Projects/grok-bot-clone/reference/transfer/reference/media")
 MISMATCH = 24
 REACH = 14
 EDGE_LIMIT = 4
