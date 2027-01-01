@@ -156,6 +156,10 @@ check("default Home sign-in keeps the device workspace open, including after res
   }
   await t.click('.home-settings [type="submit"]');
   await t.see(".home-settings", "Upload settings");
+  const shown = await t.evaluate(`[...document.querySelectorAll(".home-settings .setting-row")]
+    .filter(row => row.querySelector("small")?.textContent.startsWith("This device · "))
+    .map(row => row.querySelector("b").textContent)`);
+  assert.deepEqual(shown, ["Theme", "Accent", "Density", "Spell check", "Line wrapping"]);
   await t.click("[data-action=use-local]");
   await t.see(".home-settings", "Up to date");
   assert.equal(await t.evaluate("calls.some(c => c.command === 'home_switch')"), false);

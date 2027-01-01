@@ -209,9 +209,11 @@ function SyncSettings({ disconnect }: { disconnect: () => void }) {
         </Row>
         {comparison && (
           <>
-            {remote && (["theme", "accent", "density", "spelling", "wordWrap"] as const).map((key) =>
-              comparison.local[key] !== remote[key] && (
-                <Row key={key} label={labels[key]} note={`This device · ${display(comparison.local[key])}    Home · ${display(remote[key])}`} />
+            {(["theme", "accent", "density", "spelling", "wordWrap"] as const).map((key) =>
+              comparison.local[key] !== remote?.[key] && (
+                <Row key={key} label={labels[key]} note={remote
+                  ? `This device · ${display(comparison.local[key])}    Home · ${display(remote[key])}`
+                  : `This device · ${display(comparison.local[key])}`} />
               ))}
             <Row label={remote ? "Which version should win when both changed?" : "Upload settings from this device?"}
               note={remote ? "Changes to different settings are combined automatically." : "Sync waits for your choice. You can also disconnect."}>
