@@ -18,7 +18,9 @@ import { openCreateBot } from "./bot-dialogs";
 import { openFile } from "./file";
 import { findMessages, foundInAgentd, searchTarget } from "./palette-jump";
 import { openMessage } from "./open-message";
-import { openSettings, settingsPages, settingsPlaces } from "./settings";
+import { openSetting, openSettings, settingsPages, settingsPlaces } from "./settings";
+import { findSettings, reasonFor, type Place } from "./settings-search";
+import { usePlaces } from "./SettingsSearch";
 import { openShortcuts } from "./shortcuts";
 
 interface Result {
@@ -73,8 +75,14 @@ const skillResult = (skill: SkillSummary): Result => ({
 interface Searched extends Pick<World, "bots" | "conversations" | "library"> {
   readonly skills: readonly SkillSummary[];
   readonly found?: FoundMessages | undefined;
+  readonly places?: Parameters<typeof findSettings>[1];
 }
-export function search(query: string, { bots, skills, conversations, library, found }: Searched): readonly Result[] {
+const settingResult = (place: Place, query: string): Result => ({
+  key: `setting ${place.key}`, group: "Settings", label: place.label, trail: place.path.join(" › ") || "Settings", note: reasonFor(place, query),
+  face: settingsPages.find(({ id }) => id === place.target.page)!.icon, run: () => openSetting(place.target),
+});
+
+export function search(query: string, { bots, skills, conversations, library, found, places = [] }: Searched): readonly Result[] {
   const typed = query.trim();
   const needle = typed.toLowerCase();
   const hit = (text: string) => text.toLowerCase().includes(needle);
@@ -126,7 +134,11 @@ export function search(query: string, { bots, skills, conversations, library, fo
       })),
   );
   const commands = COMMANDS.filter(({ trail = "", label, keywords = "" }) => hit(`${trail} ${label} ${keywords}`));
-  return [...people, ...named, ...routines.slice(0, GROUP_LIMIT), ...messages, ...files.slice(0, GROUP_LIMIT), ...commands, ...described];
+  const settings = findSettings(typed, places)
+    .filter(({ label }) => !commands.some((each) => each.group === "Settings" && each.label === label))
+    .slice(0, GROUP_LIMIT)
+    .map((place) => settingResult(place, typed));
+  return [...people, ...named, ...routines.slice(0, GROUP_LIMIT), ...messages, ...files.slice(0, GROUP_LIMIT), ...commands, ...settings, ...described];
 }
 
 const rowId = (index: number) => `palette-${index}`;
@@ -230,9 +242,10 @@ function Palette() {
 
   const found = useAgentdSearch(query.trim());
   const skills = list?.skills;
+  const places = usePlaces(settingsPages, query.trim() !== "");
   const results = useMemo(
-    () => search(query, { bots, skills: skills ?? [], conversations, library, found }),
-    [query, bots, skills, conversations, library, found],
+    () => search(query, { bots, skills: skills ?? [], conversations, library, found, places }),
+    [query, bots, skills, conversations, library, found, places],
   );
   /* Capture the first key only on edits, even if there were no matches. Late skills keep
      that selection, but agentd can reorder messages unless the user chose a row. */

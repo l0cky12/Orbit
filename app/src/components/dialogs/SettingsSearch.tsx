@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { firstCleanup } from "../../core/voice/cleanup";
 import type { IconName } from "../../lib/icon-paths";
 import { createStore, useStore } from "../../lib/store";
@@ -7,8 +7,9 @@ import { build } from "../../ui/build";
 import { useHomeCapabilities } from "../../ui/home-capabilities";
 import { closeDialog } from "../../ui/overlay-state";
 import { showsSample } from "../../ui/params";
-import { mode, routineSuggestions, useView } from "../../ui/session";
+import { mode, preferences, routineSuggestions, useView } from "../../ui/session";
 import { Icon } from "../Icon";
+import { vault } from "../vault/state";
 import { readPermissions } from "./permissions";
 import type { SettingsPage } from "./settings";
 import { findSettings, markedParts, placesIn, reasonFor, type Facts, type Place, type Target } from "./settings-search";
@@ -16,13 +17,18 @@ import { staged } from "./updates";
 
 const noSuggestions = createStore({ settings: null });
 
-/** Asks for the permissions only once somebody searches, because the other facts are known without a request. */
-function useFacts(searching: boolean): Facts {
-  const status = useDesktopStatus();
+type SearchPages = readonly { readonly id: SettingsPage; readonly label: string }[];
+
+/** What a search can find in this window. It asks for the permissions and the Vault lock only once somebody searches. */
+export function usePlaces(pages: SearchPages, searching: boolean) {
+  const hyprland = Boolean(useDesktopStatus()?.hyprland);
   const access = useHomeCapabilities();
+  const homeClouds = access.kind === "home" && (access.boxes || access.byoBoxes);
   const suggestions = useStore<{ readonly settings: unknown }, boolean>(routineSuggestions?.store ?? noSuggestions, ({ settings }) => settings !== null);
   const cleanup = useView((v) => (v.prefs.cleanup ?? firstCleanup).on);
+  const synced = useStore(preferences.status, ({ account }) => account !== null);
   const [permissions, setPermissions] = useState({ cloudNetwork: false, reviewer: false });
+  const [vaultLocked, setVaultLocked] = useState<boolean | null>(null);
   useEffect(() => {
     if (!searching) return;
     let active = true;
@@ -30,16 +36,22 @@ function useFacts(searching: boolean): Facts {
     readPermissions().then(({ cloud, mode: review }) => {
       if (active) setPermissions({ cloudNetwork: Boolean(cloud), reviewer: review === "auto" });
     }).catch(() => {});
+    if (mode.kind !== "home") {
+      vault.overview().then(({ locked }) => {
+        if (active) setVaultLocked(locked === true);
+      }).catch(() => {});
+    }
     return () => { active = false; };
   }, [searching]);
-  return {
-    desktop: build.desktopSettings,
-    home: mode.kind === "home",
-    homeClouds: access.kind === "home" && (access.boxes || access.byoBoxes),
-    sample: showsSample && !build.desktopSettings,
-    hyprland: Boolean(status?.hyprland),
-    suggestions, staged, cleanup, ...permissions,
-  };
+  return useMemo(() => {
+    const facts: Facts = {
+      desktop: build.desktopSettings,
+      home: mode.kind === "home",
+      sample: showsSample && !build.desktopSettings,
+      homeClouds, hyprland, suggestions, staged, cleanup, synced, vaultLocked, ...permissions,
+    };
+    return placesIn(pages, facts);
+  }, [pages, homeClouds, hyprland, suggestions, cleanup, synced, vaultLocked, permissions]);
 }
 
 const Marked = ({ text, query }: { text: string; query: string }) =>
@@ -61,8 +73,8 @@ export function SettingsSearch({ pages, onPick, children }: SearchProps) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState("");
   const searching = query.trim() !== "";
-  const facts = useFacts(searching);
-  const found = searching ? findSettings(query, placesIn(pages, facts)) : [];
+  const places = usePlaces(pages, searching);
+  const found = findSettings(query, places);
   const index = Math.max(0, found.findIndex(({ key }) => key === active));
   const type = (text: string) => {
     setQuery(text);

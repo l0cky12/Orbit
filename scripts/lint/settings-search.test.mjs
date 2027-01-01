@@ -20,6 +20,7 @@ const NOT_SETTINGS = new Set([
   'cloud-subscription/CloudPage.tsx: Plan', 'cloud-subscription/CloudPage.tsx: Boxes', 'cloud-subscription/CloudPage.tsx: New box',
   'cloud-subscription/CloudPage.tsx: Account',
   'dialogs/home-settings.tsx: Queued messages on this device', 'dialogs/home-settings.tsx: Skydocked Cloud',
+  'dialogs/home-settings.tsx: Cannot read sync sign-in',
   "dialogs/memory.tsx: Don't save passwords, keys or card numbers", 'dialogs/memory.tsx: Keep the chosen fact',
   'dialogs/permissions.tsx: Tailscale',
   'dialogs/settings.tsx: Updates',
@@ -37,6 +38,8 @@ const NOT_SETTINGS = new Set([
 const CHOSEN = new Set([
   'cloud-subscription/CloudPage.tsx: account.standing === "ended" ? "Your plan has ended" : "Choose a plan"',
   'cloud-subscription/CloudPage.tsx: planOf(account)?.name ?? "Your plan"',
+  'dialogs/home-settings.tsx: account ? syncLabels[phase] : "Sync settings"',
+  'dialogs/home-settings.tsx: remote ? "Which version should win when both changed?" : "Upload settings from this device?"',
   'dialogs/voice-models.tsx: name ?? "No model chosen"',
 ]);
 

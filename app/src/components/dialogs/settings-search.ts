@@ -16,6 +16,10 @@ export interface Facts {
   /** "Auto-review" is on, which shows the choice of its model. */
   readonly reviewer: boolean;
   readonly cloudNetwork: boolean;
+  /** This device syncs its settings with Skydocked Home while it stays local. */
+  readonly synced: boolean;
+  /** Null until the Vault of this device answers. A locked one hides its tools. */
+  readonly vaultLocked: boolean | null;
 }
 
 interface Entry {
@@ -40,6 +44,8 @@ interface Group extends Omit<Entry, "label"> {
 const desktop = (facts: Facts) => facts.desktop;
 const web = (facts: Facts) => !facts.desktop;
 const local = (facts: Facts) => !facts.home;
+const synced = (facts: Facts) => facts.desktop && !facts.home && facts.synced;
+const openVault = (facts: Facts) => !facts.home && facts.vaultLocked === false;
 
 const PAGE_WORDS: Readonly<Record<SettingsPage, string>> = {
   general: "preferences options",
@@ -202,8 +208,14 @@ const GROUPS: readonly Group[] = [
 
   { page: "account", path: ["Skydocked Cloud"], when: local, words: "plan billing subscription payment upgrade boxes sign in sign out password" },
   {
-    page: "account", path: ["Skydocked Home"], when: (facts) => facts.desktop && !facts.home,
-    rows: [{ label: "Shared workspace", note: "Use the same bots and chats on every device. It runs on one box from your Skydocked Cloud plan.", words: "sync devices sign in move" }],
+    page: "account", path: ["Skydocked Home"], when: (facts) => facts.desktop && !facts.home, words: "shared remote workspace move sign in",
+    rows: [{ label: "Sync settings", when: (facts) => !facts.synced, words: "synchronize devices theme accent density sign in" }],
+  },
+  { page: "account", find: "home", path: ["Skydocked Home", "Sync settings"], when: synced, words: "synchronize sync now devices theme accent density" },
+  { page: "account", find: "home", path: ["Skydocked Home", "Connected account"], when: synced, words: "disconnect sync sign out device" },
+  {
+    page: "account", find: "home", path: ["Skydocked Home", "Transfer chat history"], when: synced, words: "send copy chats conversations devices",
+    rows: [{ label: "One encrypted copy", note: "Send a read-only copy of the open chat. The original stays here. No commands or approvals run on the other device.", words: "passphrase" }],
   },
   { page: "account", path: ["Skydocked Home"], when: (facts) => facts.home, words: "sign out log out plan billing shared workspace" },
   { page: "account", path: ["On this device"], when: (facts) => facts.home, words: "sync status unsaved drafts" },
@@ -279,9 +291,16 @@ const GROUPS: readonly Group[] = [
   },
   { page: "permissions", path: [], rows: [{ label: "Approval history", words: "export csv json log audit" }] },
 
-  { page: "vault", path: ["Vault tools"], when: local, words: "back up backup restore" },
-  { page: "vault", path: ["Service keys"], when: local, words: "tools tokens environment" },
-  { page: "vault", path: ["Website logins"], when: local, words: "browser sign in password" },
+  {
+    page: "vault", path: [], when: local,
+    rows: [
+      { label: "Lock Vault", when: openVault, at: '[data-action="toggle-vault-lock"]', words: "secure passwords" },
+      { label: "Unlock Vault", when: (facts) => facts.vaultLocked === true, at: '[data-action="toggle-vault-lock"]', words: "open passwords service keys website logins tools back up" },
+    ],
+  },
+  { page: "vault", path: ["Vault tools"], when: openVault, words: "back up backup restore" },
+  { page: "vault", path: ["Service keys"], when: openVault, words: "tools tokens environment" },
+  { page: "vault", path: ["Website logins"], when: openVault, words: "browser sign in password" },
 ];
 
 export interface Target {

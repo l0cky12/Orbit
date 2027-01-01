@@ -9,7 +9,7 @@ globalThis.requestAnimationFrame = () => 0;
 const { settingsPages } = await load("/src/components/dialogs/settings.tsx");
 const { findSettings, markedParts, placesIn, reasonFor } = await load("/src/components/dialogs/settings-search.ts");
 
-const local = { home: false, homeClouds: false, sample: false, hyprland: false, suggestions: true, staged: false, cleanup: false, reviewer: true, cloudNetwork: false };
+const local = { home: false, homeClouds: false, sample: false, hyprland: false, suggestions: true, staged: false, cleanup: false, reviewer: true, cloudNetwork: false, synced: false, vaultLocked: false };
 const BUILDS = {
   web: { ...local, desktop: false, suggestions: false },
   desktop: { ...local, desktop: true },
@@ -39,6 +39,13 @@ test("a dependent setting is found only while it shows", () => {
   const names = (facts) => find("correction cue", { ...BUILDS.web, ...facts }).map(nameOf);
   assert.deepEqual(names({ cleanup: false }), ["Voice › Transcript cleanup › Clean up transcripts"]);
   assert.deepEqual(names({ cleanup: true }), ["Voice › Transcript cleanup › Correction cue"]);
+});
+
+test("a locked Vault offers to unlock it, and not the tools that it hides", () => {
+  const names = (vaultLocked) => find("service keys", { ...BUILDS.desktop, vaultLocked }).map(nameOf);
+  assert.deepEqual(names(false), ["Vault › Service keys"]);
+  assert.deepEqual(names(true), ["Vault › Unlock Vault"]);
+  assert.deepEqual(names(null), []);
 });
 
 test("each result has its own key in every build", () => {

@@ -261,3 +261,14 @@ test("queued turns keep their displayed search target across event batch boundar
     }
   }
 });
+
+test("a single setting is found with its path, after commands, and a page is listed once", async () => {
+  const { settingsPages } = await load("/src/components/dialogs/settings.tsx");
+  const { placesIn } = await load("/src/components/dialogs/settings-search.ts");
+  const places = placesIn(settingsPages, { desktop: false, vaultLocked: false });
+  const settings = (query) => search(query, { bots: [], skills: [], conversations: {}, library: {}, places }).map(({ group, trail, label, note }) => [group, trail, label, note]);
+  assert.deepEqual(settings("space between"), [["Settings", "General › Appearance", "Density", "Space between messages and list rows"]]);
+  assert.deepEqual(settings("use dark").map(([group, , label]) => [group, label]), [["Commands", "Use dark theme"]]);
+  assert.equal(settings("voice").filter(([, , label]) => label === "Voice").length, 1);
+  assert.ok(settings("a").filter(([group, trail]) => group === "Settings" && trail !== "Settings").length <= 5);
+});

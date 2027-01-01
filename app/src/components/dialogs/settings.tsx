@@ -213,8 +213,8 @@ export const settingsPlaces: readonly { page: SettingsPage; find?: string; label
   { page: "boxes", find: BYO_CLOUD, label: "BYO Cloud", icon: "globe" },
 ];
 
-function Settings({ first, find }: { first: SettingsPage; find?: string | undefined }) {
-  const [shown, setShown] = useState<{ id: SettingsPage; find?: string | undefined; visit: number; target?: Target }>({ id: first, find, visit: 0 });
+function Settings({ first, find, target }: { first: SettingsPage; find?: string | undefined; target?: Target | undefined }) {
+  const [shown, setShown] = useState<{ id: SettingsPage; find?: string | undefined; visit: number; target?: Target | undefined }>({ id: first, find, visit: 0, target });
   const nav = useRef<HTMLElement>(null);
   /* In a narrow window the pages are a strip, which a search removes for a moment. */
   const keepNav = useCallback((node: HTMLElement | null) => {
@@ -229,7 +229,10 @@ function Settings({ first, find }: { first: SettingsPage; find?: string | undefi
   /* A page reads `find` once, so a result with one opens the page anew. Other results keep what is typed on an open page. */
   const jump = (target: Target) => setShown({ id: target.page, find: target.find, visit: shown.visit + (target.find === undefined ? 0 : 1), target });
   useReveal(page, shown.target);
-  useEffect(() => nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ focusVisible: false }), []);
+  const isTargeted = useRef(target !== undefined);
+  useEffect(() => {
+    if (!isTargeted.current) nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ focusVisible: false });
+  }, []);
   return (
     <>
       <SettingsSearch pages={settingsPages} onPick={jump}>
@@ -269,3 +272,7 @@ function Settings({ first, find }: { first: SettingsPage; find?: string | undefi
 /** `find` is what the page searches for when it opens. */
 export const openSettings = (page: SettingsPage = "general", find?: string) =>
   openDialog({ className: "dialog-wide dialog-settings", label: "Settings", body: <Settings first={page} find={find} /> });
+
+/** Opens Settings at what a search found. */
+export const openSetting = (target: Target) =>
+  openDialog({ className: "dialog-wide dialog-settings", label: "Settings", body: <Settings first={target.page} find={target.find} target={target} /> });

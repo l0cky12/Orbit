@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { settingsShell } from "./fixtures/settings-shell.mjs";
 
-const BUILDS = { web: null, desktop: { hyprland: true, cloud: true }, home: { home: true, cloud: true } } as const;
+const BUILDS = { web: null, desktop: { hyprland: true, cloud: true }, home: { home: true, cloud: true }, synced: { synced: true, locked: true } } as const;
 type Build = keyof typeof BUILDS;
 
 async function open(page: Page, build: Build = "web") {
@@ -110,7 +110,7 @@ for (const scheme of ["light", "dark"] as const) {
 /** Rows that stand for saved things and states, not for settings. */
 const DATA = [
   /^Website logins need the desktop app$/, /^Needs the desktop app$/, /^No logins saved$/, /^Updates$/, /^Check for updates$/, /^Skydocked is up to date$/,
-  /^Don't save passwords/, /^Earlier facts/, /^Advanced/, /^No message drafts$/, /^(Bots|All Bots|Bot changes|Saved)/, /@/, /^No microphone was found$/, /^No model chosen$/, /^Unlock Home Vault$/,
+  /^Don't save passwords/, /^Earlier facts/, /^Advanced/, /^No message drafts$/, /^(Bots|All Bots|Bot changes|Saved)/, /@/, /^No microphone was found$/, /^No model chosen$/, /^Unlock Home Vault$/, /^Check saved settings on this device/,
 ];
 
 for (const build of Object.keys(BUILDS) as Build[]) {
@@ -236,4 +236,25 @@ test("Escape from the clear button clears the search first", async ({ page }) =>
   await page.keyboard.press("Escape");
   await expect(search).toHaveValue("");
   await expect(search).toBeFocused();
+});
+
+test("Ctrl K finds a single setting and opens it, and a page still opens on its button", async ({ page }) => {
+  await page.goto("/?demo");
+  await expect(page.locator("#composer-input")).toBeVisible();
+  const palette = page.getByRole("dialog", { name: "Search" });
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  for (const [query, control] of [["space between", /^Density/], ["at the limit", /^At the limit/]] as const) {
+    await page.keyboard.press("Control+k");
+    await palette.getByRole("combobox").fill(query);
+    await page.keyboard.press("Enter");
+    await expect(settings.getByRole("button", { name: control })).toBeFocused();
+    await expect(settings.getByRole("button", { name: control })).toBeInViewport();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".dialog-settings")).toHaveCount(0);
+  }
+  await page.keyboard.press("Control+k");
+  await palette.getByRole("combobox").fill("permissions");
+  await page.keyboard.press("Enter");
+  await expect(currentPage(page)).toHaveText("Permissions");
+  await expect(currentPage(page)).toBeFocused();
 });
