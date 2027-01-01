@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Box, BoxHost, Detection, Target } from "../../core/boxes/types";
+import { useHomeCapabilities } from "../../ui/home-capabilities";
 import { isSimulated, troubleOf } from "../../native/bridge";
 import { closeDialog, openMenu, toast } from "../../ui/overlay-state";
 import { useWorld } from "../../ui/session";
@@ -86,7 +87,7 @@ function Members({ data, open, target, box }: Shown & { target: Target; box: Box
           <Icon name="chevronRight" size={15} />
         </button>
         {box.state === "running" && (
-          <button className="box-text box-screen" data-screen={bot.id} aria-label={`Open ${bot.name}’s screen`} onClick={() => openScreen(bot)}>
+          <button className="box-text box-screen" data-screen={bot.id} aria-label={`Open ${bot.name}’s screen`} disabled={data.inHome} onClick={() => openScreen(bot)}>
             <BoxIcon name="monitor" />Screen
           </button>
         )}
@@ -146,7 +147,7 @@ function Computer({ data, open, host, box }: Shown & { host: BoxHost; box: Box }
             <button className="pill" data-start={name} aria-label={`Start ${name}`} disabled={busy !== null} onClick={() => run("Starting", (boxes) => boxes.start(host.name, name))}>Start</button>
           )}
           {(state === "running" || (state === "unhealthy" && !failed)) && (
-            <button className="pill" data-connect={name} aria-label={`Connect to ${name}`} disabled={busy !== null} onClick={() => openConnect(host.name, name)}>Connect</button>
+            <button className="pill" data-connect={name} aria-label={`Connect to ${name}`} disabled={data.inHome || busy !== null} onClick={() => openConnect(host.name, name)}>Connect</button>
           )}
           {failed ? (
             <button className="pill" data-delete={name} aria-label={`Delete ${name}`} disabled={busy !== null} onClick={remove}>Delete</button>
@@ -167,7 +168,7 @@ function Attached({ data, open, host }: Shown & { host: BoxHost }) {
   return (
     <li>
       <PlatformIcon platform={platformOf(host)} />
-      <div className="box-grow"><b>{platforms[platformOf(host)]}</b><small className={host.status.state === "error" ? "boxes-trouble" : undefined}>{noteOf(host)}</small></div>
+      <div className="box-grow"><b>{platforms[platformOf(host)]}</b><small className={host.status.state === "error" ? "boxes-trouble" : undefined}>{noteOf(host, data.inHome)}</small></div>
       <button className="box-text" data-detach={host.name} aria-label={`Detach ${host.name}`} onClick={detach}>Detach</button>
     </li>
   );
@@ -177,7 +178,7 @@ function Detected({ data, item, done }: { data: Directory; item: Detection; done
   const [busy, setBusy] = useState(false);
   const attach = () => {
     setBusy(true);
-    attachDetected(item, data.hosts.map(({ name }) => name), done).catch((error: unknown) => toast(troubleOf(error))).finally(() => setBusy(false));
+    attachDetected(item, data.hosts.map(({ name }) => name), done, data.inHome).catch((error: unknown) => toast(troubleOf(error))).finally(() => setBusy(false));
   };
   return (
     <li data-detected={item.platform}>
@@ -192,7 +193,7 @@ function Detected({ data, item, done }: { data: Directory; item: Detection; done
 
 type Discovery = ReturnType<typeof useDiscovery>;
 
-/** What agentd finds on this PC. It looks when Boxes opens, and again on request. A row that came later would move the buttons below it. */
+/** What agentd finds on its machine. It looks when Boxes opens, and again on request. A row that came later would move the buttons below it. */
 function useDiscovery() {
   const [found, setFound] = useState<readonly Detection[] | null>(null);
   const [scans, setScans] = useState(0);
@@ -218,7 +219,7 @@ function LocalPlatforms({ data, open, discovery, done }: Shown & { discovery: Di
   return (
     <section className="box-platforms">
       <div className="box-line">
-        <span className="box-grow" role="status">{busy ? "Looking on this PC" : scans > 1 ? "Detected just now" : "Detected on this PC"}</span>
+        <span className="box-grow" role="status">{busy ? `Looking on ${data.here}` : scans > 1 ? "Detected just now" : `Detected on ${data.here}`}</span>
         <button className="box-text" data-action="scan" disabled={busy} onClick={scan}><Icon name="refresh" size={14} />Scan again</button>
       </div>
       <ul>
@@ -226,7 +227,7 @@ function LocalPlatforms({ data, open, discovery, done }: Shown & { discovery: Di
         {fresh?.map((item) => <Detected key={`${item.platform} ${item.address}`} data={data} item={item} done={done} />)}
       </ul>
       {trouble && <p className="boxes-trouble" role="alert">{trouble}</p>}
-      {fresh?.length === 0 && data.local.length === 0 && <p>Nothing found. Start Docker, VirtualBox or Hyper-V on this PC and scan again, or add another computer as a host.</p>}
+      {fresh?.length === 0 && data.local.length === 0 && <p>Nothing found. Start Docker, VirtualBox or Hyper-V on {data.here} and scan again, or add another computer as a host.</p>}
     </section>
   );
 }
@@ -238,15 +239,15 @@ function HostDetail({ data, open, host, children }: Shown & { host: BoxHost | un
   const computers = hosts.flatMap((each) => each.boxes.map((box) => ({ host: each, box })));
   const anyShared = computers.some(({ host: each, box }) => !data.owner({ host: each.name, box: box.name }));
   return (
-    <section className="box-details" aria-label={host?.name ?? "This PC"}>
+    <section className="box-details" aria-label={host?.name ?? data.machine}>
       <div className="box-line box-machine">
         <Machine local={!host} />
         <div>
           <div className="box-line box-name">
-            <h3>{host?.name ?? "This PC"}</h3>
-            {hosts.length > 0 && <span className="box-badge" data-state={ready ? "running" : "unhealthy"}>{ready ? "Connected" : "Not available"}</span>}
+            <h3>{host?.name ?? data.machine}</h3>
+            {hosts.length > 0 && <span className="box-badge" data-state={ready ? "running" : "unhealthy"}>{creator && platformOf(creator) !== "docker" ? "Ready to provision" : ready ? "Connected" : "Unavailable"}</span>}
           </div>
-          <small>{host?.address ?? "Bots can use its computers while this PC is awake."}</small>
+          <small>{host?.address ?? `Bots can use its computers while ${data.here} is online.`}</small>
         </div>
       </div>
       {children}
@@ -256,9 +257,10 @@ function HostDetail({ data, open, host, children }: Shown & { host: BoxHost | un
           <Icon name="plus" size={14} />New computer
         </button>
       </div>
+      {data.inHome && computers.length > 0 && <Tip>Connect and Screen need a desktop link on the computer running Skydocked. Home cannot forward those links to this device.</Tip>}
       {computers.map(({ host: each, box }) => <Computer key={`${each.name} ${box.name}`} data={data} open={open} host={each} box={box} />)}
       {computers.length === 0 && (
-        <p className="box-empty">{creator ? "No computers here yet. Create the first one and Skydocked sets it up for you." : hosts.length ? "This host cannot create a computer now." : "Attach a platform above to create computers on this PC."}</p>
+        <p className="box-empty">{creator ? "No computers here yet. Create the first one and Skydocked sets it up for you." : hosts.length ? "This host cannot create a computer now." : `Attach a platform above to create computers on ${data.here}.`}</p>
       )}
       {computers.length > 0 && (
         <Tip>{anyShared
@@ -287,12 +289,12 @@ function Hosts({ data, open, discovery, selected, select, message, done }: Shown
         <button className="box-text" data-action="roster" onClick={() => open({ kind: "roster" })}><Icon name="people" size={15} />Bot assignments</button>
       </div>
       {message && <p className="box-success" role="status"><Icon name="check" size={16} />{message}</p>}
-      <Heading title="Your hosts" {...(isSimulated && { note: "Simulated. Nothing runs here." })}>
+      <Heading title="Your hosts" {...(isSimulated && { note: "Simulated. Nothing runs here." })} {...(data.inHome && { note: "The Home server checks hosts and stores their credentials. To use your computer, add its SSH address." })}>
         <button className="pill" data-action="add-host" onClick={() => open({ kind: "add" })}><Icon name="plus" size={14} />Add host</button>
       </Heading>
       <div className="box-master">
         <nav className="box-rail" aria-label="Hosts">
-          {tab("", "This PC", data.local.map((each) => platforms[platformOf(each)]).join(", ") || "Nothing attached", <BoxIcon name="monitor" />)}
+          {tab("", data.machine, data.local.map((each) => platforms[platformOf(each)]).join(", ") || "Nothing attached", <BoxIcon name="monitor" />)}
           {remote.map((each) => (
             <div key={each.name}>{tab(each.name, each.name, each.status.state === "error" ? "Not available" : platforms[platformOf(each)], <BoxIcon name={platformOf(each) === "docker" ? "disk" : "server"} />)}</div>
           ))}
@@ -334,12 +336,12 @@ function Content({ data, first }: { data: Directory; first: string }) {
     case "default": return <ChangeDefault flow={flow} target={page.target} />;
     default: return (
       <Hosts data={data} open={open} discovery={discovery} selected={selected} select={(host) => home("", host)} message={message}
-        done={(name, platform) => home(`${platforms[platform]} attached. You can now create a computer.`, name)} />
+        done={(name, platform) => home(`${platforms[platform]} attached. Check its status before creating a computer.`, name)} />
     );
   }
 }
 
-export function BoxesPage({ find }: { find?: string | undefined }) {
+function HostManagement({ find, location }: { find?: string | undefined; location: "local" | "home" }) {
   usePolling();
   const overview = useOverview();
   const trouble = useTrouble();
@@ -347,8 +349,30 @@ export function BoxesPage({ find }: { find?: string | undefined }) {
   return (
     <div className="boxes-page">
       {trouble && <p className="boxes-trouble" role="alert">{trouble}</p>}
-      {overview ? <Content data={directory(overview.hosts, overview.placement, bots)} first={find === BYO_CLOUD ? find : ""} />
+      {overview ? <Content data={directory(overview.hosts, overview.placement, bots, location)} first={find === BYO_CLOUD ? find : ""} />
         : <><Heading title="Your hosts" />{trouble ? <section aria-label={BYO_CLOUD}><h3>{BYO_CLOUD}</h3><ByoCloudPage /></section> : <p role="status">Looking at your hosts</p>}</>}
+    </div>
+  );
+}
+
+export function BoxesPage({ find }: { find?: string | undefined }) {
+  const access = useHomeCapabilities();
+  if (access.kind === "local" || (access.kind === "home" && access.boxes)) {
+    return <HostManagement find={find} location={access.kind} />;
+  }
+  return (
+    <div className="boxes-page">
+      <Heading title="Your hosts" />
+      {access.kind === "loading" && <p role="status">Checking which hosts Home can use…</p>}
+      {access.kind === "unavailable" && <p className="boxes-trouble" role="alert">{access.message}</p>}
+      {access.kind === "home" && (
+        <>
+          <Tip callout>{access.deployment === "managed"
+            ? "Managed Home cannot manage Docker or virtual machines on your network. Use BYO Cloud below, or switch to local mode to add a host."
+            : <>Host management is off. On a dedicated private Home server, the owner can set <code>SKYDOCKED_PRIVATE_HOME_BOXES=1</code> and restart Skydocked. This lets signed-in devices control hosts and their computers.</>}</Tip>
+          {access.byoBoxes && <section aria-label={BYO_CLOUD}><h3>{BYO_CLOUD}</h3><ByoCloudPage /></section>}
+        </>
+      )}
     </div>
   );
 }

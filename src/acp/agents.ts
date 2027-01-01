@@ -31,13 +31,14 @@ const NOT_LOOKED: Look = { signedIn: null, models: [], problem: null };
 const SLOW: Look = { ...NOT_LOOKED, problem: 'It has not answered yet. Look again in a minute.' };
 type Kept = { until: number; known: Look | undefined; shown: Promise<Look> };
 type Run = { kind: string; id: string; controller: AbortController; done: Promise<unknown> };
-export type AgentInstallRefusal = InstallRefusal | 'in_use' | 'removing';
+export type AgentInstallRefusal = InstallRefusal | 'in_use' | 'removing' | 'disabled';
 type Login = { view: LoginView; controller: AbortController; done: Promise<void> };
 type Install = { view: InstallView; controller: AbortController; done: Promise<void> };
 
 type Sandbox = { args: (command?: string[]) => string[]; env: Record<string, string>; key: string | undefined; call: string; signal: AbortSignal };
 
 export type AgentView = Look & {
+  disabled: boolean;
   configuration?: ReturnType<typeof configurationOf>;
   provider: string; name: string; brand: string; description: string; website: string | null; isCustom: boolean;
   path: string | null; version: string | null; worksSignedOut: boolean; plan: null; usesApiKey: boolean;
@@ -90,14 +91,17 @@ export class AcpAgents {
     let program: Program | null = null;
     try {
       if (listed.disabled) problem = 'Disabled on this computer. Enable the agent to use it again.';
-      else program = programOf(this.#home, this.#own, listed);
+      else {
+        program = programOf(this.#home, this.#own, listed);
+        if (!program && listed.program) problem = 'Cannot find this program. Edit the agent and check its path.';
+      }
     } catch (error) {
       problem = errorMessage(error);
     }
     const look = program && !this.#isInstalling(provider) && (hasAccount || listed.worksSignedOut || listed.isCustom) ? await this.#look(listed) : NOT_LOOKED;
     const agent = this.#catalog.find(provider) ?? listed;
     return {
-      ...look, configuration: configurationOf(agent), problem: problem ?? look.problem, provider, name: agent.name, brand: agent.brand, description: agent.description, website: agent.website, isCustom: agent.isCustom,
+      ...look, disabled: agent.disabled, configuration: configurationOf(agent), problem: problem ?? look.problem, provider, name: agent.name, brand: agent.brand, description: agent.description, website: agent.website, isCustom: agent.isCustom,
       path: program?.file ?? null, version: program && agent.version, worksSignedOut: agent.worksSignedOut, plan: null,
       usesApiKey: hasAccount && this.#accounts.savedKey(provider) !== undefined,
       methods: methodsOf(agent), keyName: agent.key?.name ?? null, login: null,
@@ -164,7 +168,7 @@ export class AcpAgents {
 
   #with<T>(agent: Agent, account: string | undefined, timeoutMs: number, signal: AbortSignal, use: (connection: Connection) => Promise<T>): Promise<T> {
     return this.#inSandbox(agent, account, signal, ({ args, env, key, signal: either }) =>
-      Connection.with((options) => this.#runner.run('bwrap', args(), { env, timeoutMs, ...options }), either, use, key));
+      Connection.with((options) => this.#runner.run('bwrap', args(), { cleanEnv: true, env, timeoutMs, ...options }), either, use, key));
   }
 
   async #inSandbox<T>(agent: Agent, account: string | undefined, signal: AbortSignal, use: (sandbox: Sandbox) => Promise<T>): Promise<T> {
@@ -216,8 +220,12 @@ export class AcpAgents {
     return new AcpProvider(access, (signal, use) => this.#with(agent, account, TURN_MS, signal, use), model);
   }
 
-  add(input: NewAgent): string {
-    return kindOf(this.#catalog.add(input));
+  async add(input: NewAgent): Promise<string> {
+    if (!input.provider && !('action' in input)) return kindOf(this.#catalog.add(input));
+    const kind = input.provider;
+    if (!kind) throw new Error('Choose an agent.');
+    await this.manage(kind, 'action' in input ? { action: input.action } : { action: 'edit', config: input });
+    return kind;
   }
 
   async manage(kind: string, input: AgentAction) {
@@ -253,6 +261,8 @@ export class AcpAgents {
       await this.cancelInstall(kind);
       for (const { id } of this.#accounts.list(kind, null)) await this.change(kind, { action: 'remove', id });
       this.#catalog.remove(agent);
+      this.forget(kind);
+      this.#installs.delete(kind);
       removeAgent(this.#home, agent);
     });
   }
@@ -371,12 +381,12 @@ export class AcpAgents {
     const { method, command } = agent.signIn ?? {};
     if (command) {
       // Its input stays open, because an agent can take the end of it for a cancel.
-      const { outcome } = await this.#runner.run('bwrap', args(command), { env, feed: () => {}, onOutput, timeoutMs: LOGIN_MS, signal });
+      const { outcome } = await this.#runner.run('bwrap', args(command), { cleanEnv: true, env, feed: () => {}, onOutput, timeoutMs: LOGIN_MS, signal });
       signal.throwIfAborted();
       if (outcome.kind !== 'exited' || outcome.code !== 0) throw new Error('the sign-in stopped before it was done');
       return;
     }
-    await Connection.with((options) => this.#runner.run('bwrap', args(), { env, timeoutMs: LOGIN_MS, ...options, onOutput: (chunk, from) => {
+    await Connection.with((options) => this.#runner.run('bwrap', args(), { cleanEnv: true, env, timeoutMs: LOGIN_MS, ...options, onOutput: (chunk, from) => {
       if (from === 'stderr') onOutput(chunk);
       options.onOutput(chunk, from);
     } }), signal, async (connection) => {
@@ -389,7 +399,7 @@ export class AcpAgents {
 
   install(kind: string): InstallView | AgentInstallRefusal {
     const agent = this.#find(kind);
-    if (agent.disabled) throw new Error('This agent is disabled.');
+    if (agent.disabled) return 'disabled';
     if (this.#closed) return 'stopping';
     if (this.#leaving.has(kind)) return 'removing';
     if (this.#isInstalling(kind)) return 'running';

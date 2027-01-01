@@ -1,10 +1,10 @@
+import { mode } from "../../ui/session";
 import { useState, type ComponentType, type ReactNode } from "react";
 import type { Address, CardEntry, ContactEntry, KeyEntry, KeyPreset, LoginEntry, VaultCategory, VaultEntry, VaultFields } from "../../core/vault";
 import { openDialog, toast } from "../../ui/overlay-state";
 import { Icon } from "../Icon";
 import { Field } from "../dialogs/form";
-import { vault } from "./client";
-import { change } from "./state";
+import { change, vault } from "./state";
 import { SecretField, VaultForm, type Read } from "./vault-form";
 
 const KEEP = "Leave empty to keep the saved one";
@@ -108,7 +108,7 @@ function ContactForm({ entry }: { entry?: ContactEntry }) {
       <datalist id="vault-countries">
         {countries.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
       </datalist>
-      <p>Your Bots can read your contact info to fill in forms and bookings.</p>
+      {mode.kind !== "home" && <p>Your Bots can read your contact info to fill in forms and bookings.</p>}
       <label className="vault-check">
         <input type="checkbox" checked={isSame} onChange={() => setSame(!isSame)} />
         Billing address is the same

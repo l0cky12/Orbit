@@ -28,7 +28,7 @@ async function startApi() {
 }
 
 /** Answers the page like the Rust side of the desktop app, with the providers and one chat of the real agentd. */
-function standInShell(session) {
+export function standInShell(session) {
   const callbacks = new Map();
   const ask = async (path, body, method = body ? 'POST' : 'GET') => {
     const answer = await fetch(path, { method, ...(body && { body: JSON.stringify(body) }) });
@@ -45,6 +45,8 @@ function standInShell(session) {
     save_document: ({ key, text }) => sessionStorage.setItem(`saved:${key}`, text),
     desktop_status: () => ({ agentd: { state: 'connected', url: 'http://127.0.0.1' }, shortcut: { state: 'off' }, trayShown: false, notifications: null, hyprland: null, openAtLogin: false }),
     provider_overview: ({ configuredOnly }) => ask(`/v1/providers${configuredOnly ? '?configured=1' : ''}`),
+    add_agent: ({ agent }) => ask('/v1/providers/agents', agent),
+    remove_agent: ({ provider }) => ask(`/v1/providers/agents/${provider}`, undefined, 'DELETE'),
     provider_account: ({ provider, action }) => ask(`/v1/providers/${provider}/accounts`, action),
     save_provider_key: ({ provider, value }) => ask(`/v1/providers/${provider}/key`, { value }, 'PUT'),
     login_status: ({ provider }) => login(provider, ''),
@@ -83,6 +85,13 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
   const press = async (selector) => {
     await becomes(`document.querySelector(${JSON.stringify(selector)})?.matches(':not(:disabled)')`);
     await tab.click(selector);
+  };
+  const enterKey = async (scope, key) => {
+    const field = `${scope} input[type="password"][name="key"]`;
+    await press(field);
+    assert.equal(await tab.evaluate(`document.activeElement.matches(${JSON.stringify(field)})`), true, 'the key field has focus before typing');
+    await tab.type(key);
+    assert.equal(await tab.evaluate(`document.querySelector(${JSON.stringify(field)}).value.length`), key.length, 'the key field received the whole input');
   };
   const pressButton = async (scope, label) => {
     const found = `[...document.querySelectorAll(${JSON.stringify(`${scope} button`)})].find((el) => el.innerText.trim() === ${JSON.stringify(label)} && !el.disabled)`;
@@ -148,18 +157,24 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
     assert.equal(await tab.evaluate(`document.querySelectorAll('[data-account]').length`), 0);
     await shoot('3-claude-empty');
   });
-  await step('one click signs in without a name and makes the only account, which is used at once', async () => {
+  await step('name two accounts, switch the default and select a model', async () => {
+    await press(`${claude} [name="signInName"]`);
+    await tab.type('Work');
     await pressButton(claude, 'Sign in');
     await becomes('globalThis.openedPages.length > 0');
     assert.deepEqual(await tab.evaluate('globalThis.openedPages'), [await tab.evaluate(`document.querySelector('.login-panel a').href`)]);
     await finishSignIn('.account-options');
-    await until('the account', async () => (await names('claude-cli')).join() === 'Account*');
+    await until('the account', async () => (await names('claude-cli')).join() === 'Work*');
     await sees('.account-detail', 'Configured model');
     assert.equal(await tab.evaluate(`document.querySelectorAll('.account-default').length`), 0);
     await shoot('4-claude-one');
+    await press(`${claude} [name="signInName"]`);
+    await tab.type('Personal');
     await pressButton(claude, 'Add account');
     await finishSignIn('.account-options');
-    await until('the second account', async () => (await names('claude-cli')).join() === 'Account*,Account 2');
+    await until('the second account', async () => (await names('claude-cli')).join() === 'Work*,Personal');
+    await press('[aria-label="Set Personal as default"]');
+    await until('Personal to be the default', async () => (await names('claude-cli')).join() === 'Work,Personal*');
     await sees('.account-default', 'Default');
     await shoot('5-claude-two');
     await close();
@@ -172,12 +187,12 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
   });
   await step('an expired sign-in asks to sign in again, and Send again gets the answer', async () => {
     expire();
-    assert.deepEqual(await names('claude-cli'), ['Account*', 'Account 2']);
+    assert.deepEqual(await names('claude-cli'), ['Work', 'Personal*']);
     await send('Draw the seed swap poster');
     await sees('.access', 'Sign in to Claude Code again');
-    await sees('.access', '“Account”');
+    await sees('.access', '“Personal”');
     const { status, access } = await lastEnd();
-    assert.deepEqual([status, access.trouble, access.provider, access.account.label], ['failed', 'sign_in', 'claude-cli', 'Account']);
+    assert.deepEqual([status, access.trouble, access.provider, access.account.label], ['failed', 'sign_in', 'claude-cli', 'Personal']);
     await shoot('7-sign-in-card');
     await pressButton('.access', 'Sign in again');
     await sees('.access', 'Open the sign-in page');
@@ -190,9 +205,22 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
     await becomes(`!document.querySelector('.access')`);
     await shoot('10-answered');
   });
+  await step('the selected account survives a restart of agentd and the page', async () => {
+    await tab.open('about:blank');
+    await agent.shutDown();
+    await agent.boot();
+    assert.deepEqual(await names('claude-cli'), ['Work', 'Personal*']);
+    await tab.open(`${page.url}/?theme=dark`);
+    await becomes("document.querySelector('.composer .picker-trigger')");
+    await openProvider('anthropic');
+    await sees('.account-list', 'Work');
+    await sees('.account-line:has(.account-default)', 'Personal');
+    await shoot('10-restarted');
+    await close();
+  });
   await step('removing the default moves it, and removing the last account leaves none', async () => {
     await openProvider('anthropic');
-    for (const [label, left] of [['Account', 'Account 2*'], ['Account 2', '']]) {
+    for (const [label, left] of [['Personal', 'Work*'], ['Work', '']]) {
       await pressButton('.account-list', label);
       await press('.remove-account');
       if (!left) await shoot('11-remove');
@@ -209,8 +237,7 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
   await step('a refused API key asks for a new one in the chat, and never records it', async () => {
     await openProvider('openai');
     await pressButton(card('openai'), 'Add API key');
-    await press('.account-form [name="key"]');
-    await tab.type(OLD_KEY);
+    await enterKey('.account-form', OLD_KEY);
     await press('.account-form [type=submit]');
     await until('the account', async () => (await names('openai')).join() === 'API key*');
     await close();
@@ -228,12 +255,12 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
     await tab.evaluate(`document.documentElement.dataset.theme = 'light'`);
     assert.equal(await tab.evaluate(`[...document.querySelectorAll('.access, .access *')].every((el) => el.getBoundingClientRect().right <= innerWidth)`), true, 'the card fits a narrow window');
     await shoot('13-key-card-narrow-light');
-    await tab.call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
-    await tab.evaluate(`document.documentElement.dataset.theme = 'dark'`);
-    await press('.access [name="key"]');
-    await tab.type(NEW_KEY);
+    // Exercise recovery in the narrow layout before resizing can move the input under the pointer.
+    await enterKey('.access', NEW_KEY);
     await pressButton('.access', 'Save key');
     await sees('.access', 'Your message is still here.');
+    await tab.call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+    await tab.evaluate(`document.documentElement.dataset.theme = 'dark'`);
     await shoot('14-key-saved');
     await pressButton('.access', 'Send again');
     await sees('.bubble', 'Here is the first sketch.');

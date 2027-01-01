@@ -8,10 +8,11 @@ export function badgeOf(box: Box): string {
   return { starting: "Starting", running: "Running", unhealthy: "Not answering", stopped: "Stopped" }[box.state];
 }
 
-export function noteOf({ status, platform = "docker" }: BoxHost): string {
-  if (status.state === "error") return `Not available: ${status.message}`;
+export function noteOf({ status, platform = "docker" }: BoxHost, inHome = false): string {
+  if (status.state === "error") return `${status.kind === "image_missing" ? "Missing image" : "Unavailable"}: ${status.message}`;
   if (platform !== "docker") return status.hasImage ? "Each computer is a VM of its own." : "The image was not found on this host.";
   if (!status.hasImage) return `Docker ${status.engine}. It downloads the desktop image with your first computer.`;
+  if (inHome) return `Docker ${status.engine}. The Home server manages this host.`;
   return `Docker ${status.engine}. ${status.phoneReady ? "Phones on your tailnet can connect." : "Only this PC can connect."}`;
 }
 

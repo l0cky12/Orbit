@@ -1,8 +1,14 @@
 # Vault storage and access
 
-**Settings → Vault** uses the device daemon. Home enrollment, a failed sync, switching Home accounts and disconnecting leave the same local profile in place. A Home account does not create a second OS user. People who need private Vaults on a shared computer should use separate OS accounts and separate profiles.
+**Settings → Vault** uses the device daemon when using this computer, including with Home sync enabled. Home enrollment, a failed sync, switching Home accounts and disconnecting leave the same local profile in place. A Home account does not create a second OS user. People who need private Vaults on a shared computer should use separate OS accounts and separate profiles.
 
-## What can see a credential
+## Explicit remote sessions
+
+Selecting a remote Home runtime opens a separate **Home Vault** on that server. Connecting sync alone never sends the local Vault there. The remote client first checks support, then requires a separate passphrase. An unavailable server or expired grant leaves the remote Vault closed. Return to this computer to use its existing Vault. Each store has its own lock and backup. A remote deletion affects every device using that server account.
+
+Only use a server and operator you trust. That server receives the passphrase, item fields, import previews and backup operations over the authenticated connection and can read them during use. Keep local exports off the remote server unless you deliberately want to transfer them. The grant expires after 15 minutes and unlocking replaces the previous grant. Remote Bots have no access, including to login and contact metadata. The remote store rejects backups containing Bot forms. See [Home Vault security](../SECURITY.md#home-vault) for the grant, transport and recovery limits.
+
+## What can see a local credential
 
 | Boundary | Allowed operation | Remaining trust |
 |---|---|---|
@@ -47,6 +53,7 @@ Use Node 24, the repository build and a disposable test profile. The browser che
 
 ```sh
 npx vitest run test/{vault,vault-form,vault-transfer,secret-redaction,security-findings,tool-policy,approval-gate}.test.ts --maxWorkers=1 --maxConcurrency=2
+npx vitest run test/home-gateway.test.ts -t "keeps Home Vault separate" --maxWorkers=1
 node --test app/test/vault.test.mjs
 SKYDOCKED_CHROME_SANDBOX=1 npm run verify:live -- vault
 ```

@@ -243,6 +243,8 @@
     "allow-update-slack-trigger",
     "allow-update-vault-entry",
     "allow-vault-code",
+    "allow-home-capabilities",
+    "allow-home-vault",
     "allow-vault-overview",
     "allow-set-vault-lock",
     "allow-voice-preflight",

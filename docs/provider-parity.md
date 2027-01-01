@@ -6,7 +6,7 @@ Use **Add named account** to repeat setup. Expand an account to rename it, test 
 
 ## Ownership and recovery
 
-The desktop uses the same local daemon for provider operations with Home sync connected, offline or disconnected. Provider access still requires the chosen service or local runtime. The separate legacy remote workspace uses the server's accounts and operator policy. Its gateway refuses custom destination overrides and the local connection test.
+The desktop uses the same local daemon for provider operations with Home sync connected, offline or disconnected. Provider access still requires the chosen service or local runtime. The separate [remote workspace](home-providers.md) uses the server's accounts and operator policy. Its gateway refuses custom destination overrides and the local connection test.
 
 Each named API account keeps its identifier, label, default flag and optional compatible server URL in local account metadata. The existing encrypted provider key file and OS keyring protect newly saved keys. Existing environment keys and CLI profiles retain their previous behavior. New CLI sign-ins use separate local profiles. A provider, its credentials, installed executables, account identifiers and local paths do not travel in appearance sync. Configure the provider on each device. A missing or deleted pinned account requires selection of a new account.
 
@@ -32,7 +32,7 @@ These rows describe supported adapters. Integration tests use isolated local HTT
 | LM Studio, custom | OpenAI-compatible server URL, optional API key | Requires model listing and compatible chat completions. Example URL is http://localhost:1234/v1 |
 | Meta, Cohere, Perplexity, Cerebras, Hugging Face, NVIDIA, Vercel, DeepInfra, SambaNova, Nebius, Novita AI, SiliconFlow, Chutes, Requesty, Venice, Poe, Upstage, StepFun | Hosted API keys | Only models returned by the service are listed |
 
-The [hosted catalog](../src/hosted-providers.ts) defines the 32 built-in compatible services. The [bundled ACP registry](../src/acp/agents.json) describes agent installation and authentication. The offline browser sample includes the hosted names and key identifiers, checked against the daemon catalog. It discards entered keys and cannot test a real server.
+The [hosted catalog](../src/hosted-providers.ts) defines the 32 built-in compatible services. The [bundled ACP registry](../src/acp/agents.json) describes agent installation and authentication. The [adapter and price matrix](home-providers.md#adapter-and-price-matrix) lists the sources for the metered examples shown in Providers. The offline browser sample includes the hosted names and key identifiers, checked against the daemon catalog. It discards entered keys and cannot test a real server.
 
 ## What verification means
 

@@ -80,7 +80,7 @@ const answers = {
     if (script.tool) return undefined;
     if (script.tells) {
       const list = (folder) => { try { return readdirSync(folder); } catch { return null; } };
-      const seen = { model, env: process.env, args: readFileSync('/proc/self/cmdline', 'utf8'), folders: Object.fromEntries(script.tells.map((folder) => [folder, list(folder)])) };
+      const seen = { model, cwd: process.cwd(), env: process.env, args: readFileSync('/proc/self/cmdline', 'utf8'), folders: Object.fromEntries(script.tells.map((folder) => [folder, list(folder)])) };
       say(JSON.stringify({ text: JSON.stringify(seen), tool_calls: [] }));
     } else say(script.says ?? JSON.stringify({ text: `heard ${prompt[0].text.includes('hello') ? 'hello' : 'nothing'} on ${model}`, tool_calls: [] }));
     return { stopReason: 'end_turn' };

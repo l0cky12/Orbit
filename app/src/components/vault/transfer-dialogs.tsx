@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
 import { importReader, savedText, type ImportPreview, type ImportRow, type VaultImport } from "../../core/vault";
 import { saveFile } from "../../ui/actions";
+import { mode } from "../../ui/session";
 import { closeDialog, openDialog, toast } from "../../ui/overlay-state";
-import { vault } from "./client";
-import { change, readable } from "./state";
+import { change, readable, vault } from "./state";
 import { SecretField, VaultForm } from "./vault-form";
 
 const SOURCES: Readonly<Record<ImportPreview["source"], string>> = { env: ".env file", "1password": "1Password export", bitwarden: "Bitwarden export", chrome: "Chrome export" };
@@ -122,6 +122,7 @@ function ImportDialog() {
   return (
     <div className="vault-import">
       <p>Choose a .env file, or a CSV export from 1Password, Bitwarden or Chrome. You see what is in it before anything is saved.</p>
+      {mode.kind === "home" && <p>Preview sends the entire file or pasted text, including passwords, to your Home server.</p>}
       <label className="field">
         <span>Or paste its text</span>
         <textarea rows={6} spellCheck={false} autoComplete="off" placeholder="STRIPE_SECRET_KEY=..." value={text} onChange={({ target }) => setText(target.value)} />
@@ -168,6 +169,7 @@ function RestoreForm() {
       }}
     >
       <p>Adds the entries of a backup to this Vault. It deletes nothing, and keeps the newer version of an entry.</p>
+      {mode.kind === "home" && <p>Restore sends the backup and passphrase to your Home server. Restore backups containing Bot forms on your computer instead.</p>}
       <div className="vault-file">
         <span>{file ? file.name : "No file chosen"}</span>
         <FileButton accept=".json,application/json" label="Choose backup" onChoose={(chosen) => void chosen.text().then((text) => setFile({ name: chosen.name, text }))} />

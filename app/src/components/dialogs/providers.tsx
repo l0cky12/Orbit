@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { brandOf, EFFORT_NAMES, modelsOf, type Model } from "../../core/providers/catalog";
+import { brandOf, EFFORT_NAMES, matchesProvider, modelsOf, type Model } from "../../core/providers/catalog";
 import { isWaiting } from "../../core/providers/store";
 import type { ApiProvider, Overview } from "../../core/providers/types";
 import { providers, useProviders } from "../../ui/models";
 import { mode } from "../../ui/session";
+import { Icon } from "../Icon";
 import { AccountDirectory } from "./provider-accounts";
 import { CliRow } from "./provider-cli";
 import { keyBrands, ModelKeyForm, SetupSteps, type KeyBrand } from "./provider-keys";
@@ -74,12 +75,13 @@ export function useLiveProviders() {
   return state;
 }
 
-/** In Skydocked Home the providers belong to the Skydocked Cloud box, which has no CLI to sign in to or install. */
+/** Explanation for older managed Homes and for onboarding when only API keys are available. */
 export const HOME_KEYS = "In Skydocked Home, API keys you enter here are stored on your Skydocked Cloud box. Keys on a local Skydocked stay on that computer and never transfer when you move.";
 const HOME_CLI = "A Skydocked Cloud box does not support CLI sign-in or install. Use an API key.";
 
 export function Providers({ find }: { find?: string | undefined }) {
   const { overview, checking, trouble } = useLiveProviders();
+  const [query, setQuery] = useState("");
   const inHome = mode.kind === "home";
   if (!overview) {
     return (
@@ -92,58 +94,42 @@ export function Providers({ find }: { find?: string | undefined }) {
       </div>
     );
   }
-  if (overview.accounts && inHome && overview.privateHomeCli === false) {
-    return (
-      <div className="providers">
-        <h2>Providers</h2>
-        <p className="providers-home" role="note">
-          The owner of this Home server hasn't allowed other devices to change its providers. On the server, start agentd with <code>SKYDOCKED_PRIVATE_HOME_CLI=1</code>, then check again.
-          Everyone signed in to this Home can then add and use its accounts.
-        </p>
-        <button className="link-button" data-action="check-providers" disabled={checking} onClick={() => void providers.load()}>{checking ? "Checking" : "Check again"}</button>
-      </div>
-    );
-  }
   if (overview.accounts) {
     return (
       <div className="providers" aria-busy={checking}>
         {trouble && <p className="providers-trouble" role="alert">{trouble}</p>}
         <AccountDirectory first={find} overview={overview} home={inHome} checking={checking} />
-        {inHome && <p className="providers-home" role="note">{overview.privateHomeCli
-          ? "Providers run on your private server. Anyone signed in to this Home can use and manage these accounts."
+        {inHome && overview.privateHomeCli !== false && <p className="providers-home" role="note">{overview.privateHomeCli
+          ? "Providers run on your Home server. Anyone signed in to this Home can use and manage these accounts."
           : <>{HOME_KEYS} {HOME_CLI}</>}</p>}
       </div>
     );
   }
   const models = modelsOf(overview);
-  const servers = overview.api?.filter(({ provider }) => !brandOf(provider)) ?? [];
+  // Older daemons support one key or sign-in per runtime, with no account endpoints.
+  const matches = (id: string, name = id) => matchesProvider(brandOf(id, overview) ?? { id, name }, [id, name], query);
+  const servers = overview.api?.filter(({ provider, name }) => !brandOf(provider) && matches(provider, name)) ?? [];
+  const keys = keyBrands.filter(({ id }) => (!inHome || id !== "ollama") && matches(id));
+  const programs = inHome ? [] : overview.cli.filter(({ provider, name }) => matches(provider, name));
   return (
-    <div className="providers" aria-busy={checking}>
+    <div className="providers account-directory" aria-busy={checking}>
       <h2>Providers</h2>
       {trouble && <p className="providers-trouble" role="alert">{trouble}</p>}
-      <section>
-        <header>
-          <h3>CLI subscriptions</h3>
-          <button className="link-button" data-action="check-providers" disabled={checking} onClick={() => void providers.load()}>
-            {checking ? "Checking" : "Check again"}
-          </button>
-        </header>
-        {!inHome && (
-          <ul className="setting-card">
-            {overview.cli.map((cli) => <CliRow cli={cli} models={models.filter(({ provider }) => provider === cli.provider)} key={cli.provider} />)}
-          </ul>
-        )}
-        <p>{inHome ? HOME_CLI : "Sign in through a CLI to use a plan you already pay for."}</p>
-      </section>
-      <section>
-        <h3>API key providers</h3>
-        {inHome && <p className="providers-home" role="note">{HOME_KEYS}</p>}
-        <ul className="setting-card">
-          {keyBrands.filter((brand) => !inHome || brand.id !== "ollama").map((brand) => <KeyRow brand={brand} overview={overview} key={brand.id} />)}
-          {servers.map((api) => <ServerRow api={api} models={models.filter(({ provider }) => provider === api.provider)} key={api.provider} />)}
-        </ul>
-        <p>{overview.api?.length ? "agentd keeps the keys you save here and never shows them again." : "agentd doesn't report which keys are set."}</p>
-      </section>
+      {inHome && <p className="providers-home" role="note">{HOME_KEYS} {HOME_CLI}</p>}
+      <label className="library-search">
+        <Icon name="search" size={14} />
+        <input type="search" aria-label="Search providers" placeholder="Search providers" value={query} onChange={({ target }) => setQuery(target.value)} />
+      </label>
+      <ul className="setting-card">
+        {programs.map((cli) => <CliRow cli={cli} models={models.filter(({ provider }) => provider === cli.provider)} key={cli.provider} />)}
+        {keys.map((brand) => <KeyRow brand={brand} overview={overview} key={brand.id} />)}
+        {servers.map((api) => <ServerRow api={api} models={models.filter(({ provider }) => provider === api.provider)} key={api.provider} />)}
+        {!programs.length && !keys.length && !servers.length && <li className="account-empty" role="status">No matching providers</li>}
+      </ul>
+      <p className="account-help">Update agentd to manage multiple accounts for each provider.</p>
+      <button className="link-button account-refresh" data-action="check-providers" disabled={checking} onClick={() => void providers.load()}>
+        {checking ? "Checking" : "Check again"}
+      </button>
     </div>
   );
 }

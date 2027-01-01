@@ -86,7 +86,7 @@ test.describe("Skydocked smoke", () => {
     await expect(settings.locator("#setup-anthropic")).toBeVisible();
     await expect(settings.getByRole("button", { name: "Check again" })).toBeVisible();
     await settings.getByRole("button", { name: "Add API key" }).click();
-    await expect(settings.getByLabel("Account name")).toHaveCount(0);
+    await expect(settings.locator('.account-detail[data-provider="anthropic"]').getByLabel("Account name")).toBeFocused();
     await settings.getByLabel("Anthropic API key").fill("sample-key-for-preview");
     await settings.getByRole("button", { name: "Save key" }).click();
     await expect(settings.getByText("Key saved", { exact: true })).toBeVisible();

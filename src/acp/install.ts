@@ -1,4 +1,4 @@
-import { existsSync, statSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, closeSync, realpathSync, rmSync, chmodSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, closeSync, realpathSync, rmSync, chmodSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import type { CliRunner } from '../cli-runner.js';
@@ -10,13 +10,14 @@ import type { Program } from './sandbox.js';
 
 const INSTALL_MS = 10 * 60_000;
 const UNPACK_MS = 5 * 60_000;
-const Package = z.object({ bin: z.union([z.string(), z.record(z.string(), z.string())]) });
+const Package = z.object({ name: z.string(), version: z.string(), bin: z.union([z.string(), z.record(z.string(), z.string())]) });
 
 const packageName = (spec: string) => spec.slice(0, spec.lastIndexOf('@'));
 const versionOf = ({ version, npm }: Agent) => version ?? npm?.packages[0]?.split('@').at(-1) ?? 'program';
 const folderFor = (home: string, agent: Agent) => join(home, 'agents', agent.id, agent.installId ?? versionOf(agent));
 
 function isScript(file: string): boolean {
+  if (!statSync(file).isFile()) throw new Error('Choose a regular file for the agent program.');
   if (/\.[cm]?js$/.test(file)) return true;
   const start = Buffer.alloc(64);
   const open = openSync(file, 'r');
@@ -34,7 +35,6 @@ export function programOf(home: string, own: string[], agent: Agent): Program | 
   if (program) {
     if (!existsSync(program.path)) return null;
     const file = realpathSync(program.path);
-    if (!statSync(file).isFile()) throw new Error('Choose a regular file for the agent program.');
     return { folder: folderOf(file, own), file, isScript: isScript(file), args: program.args, env };
   }
   const root = folderFor(home, agent);
@@ -42,7 +42,8 @@ export function programOf(home: string, own: string[], agent: Agent): Program | 
     const folder = join(root, 'node_modules');
     const about = join(folder, packageName(npm.packages[0]!), 'package.json');
     if (!existsSync(about)) return null;
-    const { bin } = Package.parse(JSON.parse(readFileSync(about, 'utf8')));
+    const { name, version, bin } = Package.parse(JSON.parse(readFileSync(about, 'utf8')));
+    if (name + '@' + version !== npm.packages[0]) return null;
     const entry = typeof bin === 'string' ? bin : Object.values(bin)[0];
     const file = entry && join(dirname(about), entry);
     if (!file || !isInside(folder, file) || !existsSync(file)) return null;
@@ -64,7 +65,7 @@ export async function installAgent(home: string, agent: Agent, runner: CliRunner
     if (agent.npm) {
       const script = runner.find('npm') === null ? await ownNpm(home, signal) : undefined;
       const args = ['install', '--prefix', draft, '--ignore-scripts', '--no-audit', '--no-fund', ...agent.npm.packages];
-      const { outcome, stderr } = await runner.run('npm', args, { script, onOutput, timeoutMs: INSTALL_MS, signal });
+      const { outcome, stderr } = await runner.run('npm', args, { cleanEnv: true, script, onOutput, timeoutMs: INSTALL_MS, signal });
       if (outcome.kind !== 'exited' || outcome.code !== 0) throw new Error(`npm could not install it: ${stderr.bytes.toString().trim().slice(-300)}`);
     } else if (build) {
       const archive = join(parent, `${basename(draft)}.download`);

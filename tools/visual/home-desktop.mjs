@@ -14,6 +14,17 @@ export function desktop(options) {
     ...Object.fromEntries(Object.keys(sessionStorage).filter((key) => key.startsWith("doc:")).map((key) => [key.slice(4), sessionStorage.getItem(key)])),
   });
   const answers = {
+    home_vault: ({ input }) => {
+      if (input.action === "status") return { initialized: true };
+      if (input.action === "unlock") return { session: "test-grant" };
+      if (failure()) throw failure();
+      return { entries: [], presets: [] };
+    },
+    home_capabilities: () => options.capabilities,
+    box_overview: () => options.hosts ?? [],
+    discover_box_hosts: () => [],
+    box_placement: () => ({ defaultBox: null, assignments: [], privateBoxes: [] }),
+    byo_clouds: () => [],
     chat_reminders: () => ({ items: [] }),
     claim_reminders: () => ({ bots: [] }),
     home_status: () => options.connected

@@ -4372,7 +4372,7 @@ check("the notice in Quick Chat leads to the Provider settings of the main windo
   await t.until("globalThis.openProviderSettings");
   for (let times = 0; times < 2; times++) {
     await t.evaluate("openProviderSettings()");
-    await t.see(`${OPEN_DIALOG} h2, ${OPEN_DIALOG} h3`, "API key providers");
+    await t.see(`${OPEN_DIALOG} h2`, "Providers");
   }
   equal(await t.evaluate(`document.querySelectorAll("dialog[open]").length`), 1, "open dialogs");
 });
@@ -6683,6 +6683,7 @@ function heldBrowser() {
       globalThis.browserActions.push(request);
       if (globalThis.browserTrouble) throw globalThis.browserTrouble;
     },
+    vault_overview: () => ({ locked: false, entries: [], presets: [] }),
     list_site_logins: () => ({ store: "secret-service", logins: [...logins].map(([site, username]) => ({ site, username })) }),
     save_site_login: ({ site, username, password }) => {
       if (!site.includes(".")) throw `${site} is not a website`;
@@ -6789,6 +6790,7 @@ check("the Vault saves and deletes a website login and never shows its password"
   await openUsedDesktop(t, heldBrowser);
   await t.key(",", { ctrl: true });
   await t.click('.settings-nav [data-page="vault"]');
+  await t.until(`document.querySelector(".vault-tools summary") !== null`);
   await t.click('.vault-tools summary');
   await t.see(".site-logins", "No logins saved");
   await fill(t, "site", "example");

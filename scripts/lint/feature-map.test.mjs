@@ -50,7 +50,7 @@ const routesIn = (text) => matches(text, /'((?:GET|POST|PUT|PATCH|DELETE)',\s*'\
 
 const shipped = {
   'agentctl command': matches(/const USAGE = `([^`]+)`/.exec(read('src/cli.ts'))[1], /(?:^ {2}|\| )((?:cron |memory |skill |home )?[a-z]+)/gm).map((command) => `agentctl ${command}`),
-  'Home route': routesIn(read('src/home/profile.ts') + read('src/home/snapshot.ts')),
+  'Home route': routesIn(read('src/home/profile.ts') + read('src/home/snapshot.ts') + read('src/home/vault.ts')),
   'HTTP route': routesIn(read('src/http.ts') + read('src/pages/routes.ts') + read('src/skills/market-routes.ts')),
   'memory route': routesIn(read('src/memories/routes.ts')),
   'HTTP route of a card': globSync('src/cards/*/routes.ts', { cwd: root }).flatMap((file) => routesIn(read(file))),
@@ -84,3 +84,17 @@ for (const [kind, names] of Object.entries(shipped)) {
     assert.deepEqual(names.filter((name) => !listed.has(name)), []);
   });
 }
+
+test('each infrastructure operation has an explicit Home forwarding or local-only decision', () => {
+  const localOnly = new Set([
+    'POST boxes/hosts/:/boxes',
+    'POST boxes/hosts/:/boxes/:/connect',
+    'POST boxes/placement/bots/:/screen',
+  ]);
+  const registered = shipped['HTTP route']
+    .filter((route) => route.includes(' /v1/boxes') || route.includes(' /v1/byo-boxes'))
+    .map((route) => route.replace(' /v1/', ' ').replace(/:\w+/g, ':'));
+  const forwarded = matches(read('src/home/gateway.ts'), /'((?:GET|POST|DELETE|PUT|PATCH) (?:byo-)?boxes[^']*)'/g);
+  assert.ok(forwarded.length > 0);
+  assert.deepEqual([...forwarded, ...localOnly].sort(), registered.sort());
+});

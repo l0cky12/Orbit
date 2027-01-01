@@ -191,6 +191,12 @@ describe('the Docker driver', () => {
     expect(engine.containers.size).toBe(0);
   });
 
+  it('explains missing network isolation without suggesting the Docker safety override', async () => {
+    engine.broken = 'cannot restrict inter-container communication: stat /proc/sys/net/bridge/bridge-nf-call-iptables: no such file or directory: set environment variable DOCKER_IGNORE_BR_NETFILTER_ERROR=1 to ignore';
+    await expect(provider.createBox({ name: 'isolated' })).rejects.toThrow('Ask the Docker host administrator to enable bridge filtering');
+    expect(engine.containers.size).toBe(0);
+  });
+
   it('speaks a newer API to an engine that refuses the old one', async () => {
     engine.oldestApi = 44;
     expect(await provider.health()).toMatchObject({ hasImage: true });

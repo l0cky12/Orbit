@@ -5,11 +5,11 @@ import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
 import { BotPicker, ReviewComputer, useComputerDraft } from "./Computer";
 import { BoxIcon } from "./Machine";
-import { DIRECT, listOf, same, type Directory } from "./placement";
+import { listOf, same, type Directory } from "./placement";
 import { change } from "./state";
 import { Back, Fact, Heading, Option, Step, Tip, type Flow } from "./Steps";
 
-const onto = (data: Directory, target: Target | null) => target ? `works on ${data.labelOf(target)}` : "works directly on this PC";
+const onto = (data: Directory, target: Target | null) => target ? `works on ${data.labelOf(target)}` : `works directly on ${data.here}`;
 
 /** Says who can reach whose files, and what each Bot still keeps to itself. */
 function Sharing({ data, bots, target }: { data: Directory; bots: readonly Bot[]; target: Target }) {
@@ -45,7 +45,7 @@ export function Roster({ flow, edit }: { flow: Flow; edit: (id: string) => void 
           })}
         </div>
       ) : <Tip>Create a bot to assign it to a computer.</Tip>}
-      <Tip>{data.defaultBox ? "Bots set to Default follow your default computer." : "Bots set to Default work directly on this PC until you choose a default computer."} Bots with their own assignment stay on that computer.</Tip>
+      <Tip>{data.defaultBox ? "Bots set to Default follow your default computer." : `Bots set to Default work directly on ${data.here} until you choose a default computer.`} Bots with their own assignment stay on that computer.</Tip>
     </>
   );
 }
@@ -55,7 +55,7 @@ export function ChangeDefault({ flow, target }: { flow: Flow; target: Target | n
   const followers = data.bots.filter((bot) => !data.assigned(bot.id));
   const save = async () => {
     await change((boxes) => boxes.setDefault(target));
-    flow.home(target ? `${target.box} is now the default computer.` : "Bots that follow the default now work directly on this PC.", target?.host);
+    flow.home(target ? `${target.box} is now the default computer.` : `Bots that follow the default now work directly on ${data.here}.`, target?.host);
   };
   return (
     <Step flow={flow} submit={save} confirm={target ? "Change default" : "Stop using it"} busyLabel="Changing the default"
@@ -67,8 +67,8 @@ export function ChangeDefault({ flow, target }: { flow: Flow; target: Target | n
         <Fact label="Bots that follow the default">{listOf(followers) || "None"}</Fact>
       </div>
       <Tip callout>
-        {target ? <Sharing data={data} bots={followers} target={target} /> : "Bots that follow the default will work directly on this PC, as they did before you had a default computer. "}
-        {data.defaultBox ? `Files stay on ${data.defaultBox.box}. ` : "Files on this PC stay there. "}
+        {target ? <Sharing data={data} bots={followers} target={target} /> : `Bots that follow the default will work directly on ${data.here}, as they did before you had a default computer. `}
+        {data.defaultBox ? `Files stay on ${data.defaultBox.box}. ` : `Files on ${data.here} stay there. `}
         Bots with their own assignment do not move.
       </Tip>
     </Step>
@@ -95,7 +95,7 @@ function ReviewAssignment({ flow, bot, target }: { flow: Flow; bot: Bot; target:
       </div>
       <Tip callout>
         {next && (owner ? `Only ${bot.name} can use ${next.box}. ` : <Sharing data={data} bots={[bot]} target={next} />)}
-        {moves && `${bot.name} keeps its conversations. Files and browser sign-ins stay ${now ? `on ${now.box}` : "on this PC"}.`}
+        {moves && `${bot.name} keeps its conversations. Files and browser sign-ins stay ${now ? `on ${now.box}` : `on ${data.here}`}.`}
         {data.reserved(bot.id) && !owner && ` ${data.reserved(bot.id)!.box} stays reserved for ${bot.name}.`}
       </Tip>
     </Step>
@@ -132,15 +132,15 @@ export function BotSettings({ flow, bot, fromRoster }: { flow: Flow; bot: Bot; f
   const next = target ?? data.defaultBox;
   const peers = next ? data.members(next).filter((item) => item.id !== bot.id) : [];
   const unchanged = target !== undefined && same(target, assigned);
-  if (draft.review) return <ReviewComputer flow={flow} draft={draft} bot={bot} isPrivate />;
+  if (draft.review) return <ReviewComputer flow={flow} request={draft.review} back={draft.back} />;
   if (review && target !== undefined) return <ReviewAssignment flow={{ ...flow, back: () => setReview(false) }} bot={bot} target={target} />;
   return (
-    <Step flow={flow} backLabel={fromRoster ? "Bot assignments" : "Your hosts"} submit={unchanged ? flow.back : create ? draft.prepare : () => setReview(true)}
+    <Step flow={flow} backLabel={fromRoster ? "Bot assignments" : "Your hosts"} submit={unchanged ? flow.back : create ? (form) => draft.prepare(form, bot, true) : () => setReview(true)}
       disabled={create ? !draft.host : target === undefined} confirm={unchanged ? "Done" : create ? "Review computer" : "Review change"}>
-      <Heading title={bot.name} note={current ? `Works on ${data.labelOf(current)}` : "Works directly on this PC"} lead={<Avatar bot={bot} size="44px" />} />
+      <Heading title={bot.name} note={current ? `Works on ${data.labelOf(current)}` : `Works directly on ${data.here}`} lead={<Avatar bot={bot} size="44px" />} />
       <h3>Computer</h3>
       <div className="box-group">
-        <Option title="Use default computer" note={data.defaultBox ? `${data.labelOf(data.defaultBox)}. Follows your default.` : `${DIRECT}, until you choose a default computer.`} icon={<Icon name="star" />}
+        <Option title="Use default computer" note={data.defaultBox ? `${data.labelOf(data.defaultBox)}. Follows your default.` : `${data.labelOf(null)}, until you choose a default computer.`} icon={<Icon name="star" />}
           name="use" value="default" checked={mode === "default"} onChange={() => setMode("default")} />
         <Option title="Use an existing computer" note="Choose a shared computer and stay on it." icon={<Icon name="people" />}
           name="use" value="shared" checked={mode === "shared"} onChange={() => setMode("shared")} />
@@ -162,7 +162,7 @@ export function BotSettings({ flow, bot, fromRoster }: { flow: Flow; bot: Bot; f
       ) : target !== undefined && (
         <Tip callout>
           <b>{data.labelOf(next)}</b><br />
-          {mode === "private" ? `Only ${bot.name} can use this computer.` : !next ? `${bot.name} uses the files and programs on this PC.` : peers.length ?
+          {mode === "private" ? `Only ${bot.name} can use this computer.` : !next ? `${bot.name} uses the files and programs on ${data.here}.` : peers.length ?
             `${bot.name} shares files and installed software with ${listOf(peers)}. Each bot has its own screen and its own browser sign-ins.` : `No other bot uses this computer yet.`}
           {reserved && mode !== "private" && ` ${reserved.box} stays reserved for ${bot.name}.`}
         </Tip>

@@ -19,14 +19,14 @@ test.describe("Skydocked keyboard navigation", () => {
         expect(stop.outlineWidth, `${stop.label} draws a focus ring`).toBe("2px");
       }
     }
-    expect(new Set(forward.map((stop) => stop.position)).size).toBe(forward.length);
+    expect(new Set(forward.map((stop) => stop.identity)).size).toBe(forward.length);
 
     const backward = [forward.at(-1)!];
     for (let step = 0; step < 10; step++) {
       await page.keyboard.press("Shift+Tab");
       backward.push(await focusedDescriptor(page));
     }
-    expect(backward.map((stop) => stop.position)).toEqual(forward.map((stop) => stop.position).reverse());
+    expect(backward.map((stop) => stop.identity)).toEqual(forward.map((stop) => stop.identity).reverse());
   });
 
   for (const { draft, action } of [

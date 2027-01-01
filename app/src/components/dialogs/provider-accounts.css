@@ -1,7 +1,8 @@
 .account-directory { --logo: 21px; --inset: 13px; }
 .account-toolbar, .account-heading, .account-summary, .account-name, .account-actions, .account-line { display: flex; align-items: center; gap: 10px; }
-.account-toolbar { justify-content: space-between; padding: 28px 21px 16px 4px; }
+.account-toolbar { flex-wrap: wrap; overflow-wrap: anywhere; justify-content: space-between; padding: 28px 21px 16px 4px; }
 .account-directory .account-toolbar h2 { padding: 0; font-size: 21px; line-height: 34px; letter-spacing: -0.035em; font-weight: 600; }
+.account-toolbar > span { margin-inline-start: auto; }
 .account-toolbar > span, .account-summary > small { flex: none; color: var(--text-soft); font-size: var(--small-size); }
 .account-toolbar .pill.account-back, .account-directory .account-heading .pill { gap: 5px; height: 34px; padding: 0 11px; border-radius: 9px; font-size: var(--label-size); }
 .account-back .icon { transform: rotate(180deg); }
@@ -16,7 +17,7 @@
 .account-summary > .icon, .account-name > .icon { color: var(--text-soft); }
 .account-detail { overflow-wrap: anywhere; }
 .account-heading { padding: 12px var(--inset) 6px; }
-.account-heading > div { flex: 1; min-width: 0; }
+.account-heading > div { flex: 1 1 135px; min-width: 0; }
 .account-heading b { display: block; font-weight: var(--weight-medium); }
 .account-heading .provider-chip { white-space: normal; font-size: var(--small-size); }
 .account-detail .setting-card > .library-search { margin: 6px var(--inset); border-radius: 9px; }
@@ -51,9 +52,12 @@
 .account-info small { display: block; margin-top: 8px; font-size: inherit; }
 .account-form { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
 .account-detail .setting-card > .account-form { padding: 8px var(--inset) 12px; border-bottom: 1px solid var(--hairline); }
-.account-form input, .account-form select, .account-select select { width: 100%; min-width: 0; height: 35px; padding: 0 10px; font: inherit; border-radius: 9px; border: 1px solid var(--field-border); background: var(--field); color: var(--text); }
-.account-form input { flex: 1 1 160px; }
-.account-form input:focus-visible, .account-select select:focus-visible { outline: 2px solid var(--accent); }
+.account-sign-in input, .account-form input, .account-form select, .account-select select { width: 100%; min-width: 0; height: 35px; padding: 0 10px; font: inherit; border-radius: 9px; border: 1px solid var(--field-border); background: var(--field); color: var(--text); }
+.account-sign-in, .account-form .field { display: grid; flex: 1 1 165px; min-width: 0; gap: 4px; font-size: var(--small-size); color: var(--text-soft); }
+.account-sign-in input, .account-form input { font-size: var(--label-size); }
+.account-form > input { flex: 1 1 160px; align-self: end; }
+.account-directory .providers-home { overflow-wrap: anywhere; }
+.account-sign-in input:focus-visible, .account-form input:focus-visible, .account-select select:focus-visible { outline: 2px solid var(--accent); }
 .account-form select { flex: 1 1 116px; background: var(--menu); }
 .account-form .account-actions { margin-left: auto; }
 .account-select { display: grid; min-width: 0; gap: 6px; margin: 14px 0; }
@@ -85,8 +89,6 @@
   .picker-reasoning:has(.account-select) { max-height: 152px; }
 }
 
-.account-toolbar { flex-wrap: wrap; }
-.account-toolbar h2 { overflow-wrap: anywhere; }
 .account-toolbar .pill { gap: 5px; }
 .provider-setup { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px var(--inset); }
 .providers .provider-setup > h3 { padding: 0; font-size: var(--label-size); color: var(--text); }
@@ -97,6 +99,5 @@
 .provider-pricing { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 4px 14px; }
 .provider-pricing a { text-decoration: underline; text-underline-offset: 3px; }
 .add-named-account { margin: 0 4px 12px; }
-.account-toolbar .account-actions > span { color: var(--text-soft); font-size: var(--small-size); }
 .picker-models > .account-select { display: flex; align-items: center; gap: 8px; margin: 4px 10px; font-size: 12px; white-space: nowrap; }
 .picker-models > .account-select select { height: 30px; padding-inline: 6px; }

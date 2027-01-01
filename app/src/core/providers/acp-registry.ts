@@ -17,17 +17,19 @@ const registry = object<{ agents: readonly unknown[] }>({ agents: list((value) =
 export function readRegistry(input: unknown): NewAgent[] {
   const { agents } = registry(input);
   if (agents.length > 5000) throw new Error("Choose a registry with at most 5,000 agents.");
-  return agents.flatMap((value) => {
+  const entries = agents.flatMap((value) => {
     try {
       const { name, distribution: { npx } } = entry(value);
       const { package: command, args = [], env = {} } = npx;
       if (!name.trim() || name.length > 60 || command.length > 500 || args.length > 50 || Object.keys(env).length) return [];
       if (!versioned.test(command) || /\.(?:tgz|tar|tar\.gz)$/i.test(command)) return [];
-      if (args.some((arg) => arg.length > 1000 || /[\r\n\u202a-\u202e\u2066-\u2069]/.test(arg) || arg.includes("\0"))) return [];
+      if (/[\p{Cc}\p{Cf}]/u.test(name) || args.some((arg) => arg.length > 1000 || /[\p{Cc}\p{Cf}]/u.test(arg))) return [];
       return [{ name, command, args }];
     } catch {
       // Non-npm distributions and malformed records are not installable.
       return [];
     }
   });
+  if (!entries.length) throw new Error("No compatible agents. Choose a registry with pinned npm versions and no preset environment variables.");
+  return entries;
 }

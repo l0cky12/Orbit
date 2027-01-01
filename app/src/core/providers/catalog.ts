@@ -22,6 +22,14 @@ export const brands: readonly (Brand & { readonly id: BrandId; readonly aliases:
   { id: "ollama", name: "Ollama", aliases: "local" },
 ];
 
+const searchable = (value: string) => value.toLowerCase().replace(/[\s._-]+/g, "");
+
+export function matchesProvider(brand: Brand, names: readonly string[], query: string) {
+  const aliases = brands.find(({ id }) => id === brand.id)?.aliases ?? "";
+  const wanted = searchable(query);
+  return [brand.name, brand.id, aliases, ...names].some((name) => searchable(name).includes(wanted));
+}
+
 type Way = CliStatus | ApiProvider;
 export const waysOf = ({ cli, api = [] }: Overview): readonly Way[] => [...cli, ...api];
 const brandIdOf = (way: Way) => ("agent" in way ? way.agent?.brand : "brand" in way ? way.brand : undefined);

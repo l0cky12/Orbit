@@ -14,6 +14,7 @@ function CommandForm({ initial, save, editing = false }: { initial?: NewAgent | 
   const [command, setCommand] = useState(initial?.command ?? "");
   const [argumentsList, setArguments] = useState(() => (initial?.args ?? []).map((value, id) => ({ value, id })));
   const next = useRef(argumentsList.length);
+  const addButton = useRef<HTMLButtonElement>(null);
   const local = command.trim().startsWith("/");
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -40,24 +41,27 @@ function CommandForm({ initial, save, editing = false }: { initial?: NewAgent | 
     <form className="setting-card agent-form" onSubmit={(event) => void onSubmit(event)}>
       <p><strong>Custom command</strong> · This computer</p>
       <p>Only use a trusted ACP agent. It runs in a Linux sandbox with internet access and can read its program folder and its own account.</p>
-      <Field label="Name" name="name" defaultValue={initial?.name} placeholder="My agent" maxLength={60} required pattern=".*\S.*" />
+      <Field label="Name" name="name" autoFocus defaultValue={initial?.name} placeholder="My agent" maxLength={60} required pattern=".*\S.*" />
       <Field label="npm package with its version, or full path of a program" name="command" value={command}
         onChange={(event) => setCommand(event.target.value)} placeholder="my-agent@1.2.3" maxLength={500} spellCheck={false} required />
       <p>Enter one argument per field. Spaces and quotes stay as typed. Keep keys and passwords out of these fields.</p>
       {argumentsList.map(({ value, id }, index) => (
         <div key={id} className="agent-argument">
-          <Field label={`Argument ${index + 1}`} value={value} maxLength={1000} spellCheck={false}
+          <Field label={`Argument ${index + 1}`} value={value} autoFocus={id >= (initial?.args.length ?? 0)} maxLength={1000} spellCheck={false}
             onChange={(event) => setArguments(argumentsList.map((item) => item.id === id ? { id, value: event.target.value } : item))} />
           <button className="pill is-quiet" type="button" aria-label={`Remove argument ${index + 1}`}
-            onClick={() => setArguments(argumentsList.filter((arg) => arg.id !== id))}>Remove</button>
+            onClick={() => {
+              setArguments(argumentsList.filter((arg) => arg.id !== id));
+              requestAnimationFrame(() => addButton.current?.focus());
+            }}>Remove</button>
         </div>
       ))}
-      <button type="button" className="pill is-quiet" disabled={argumentsList.length >= 50}
+      <button ref={addButton} type="button" className="pill is-quiet" disabled={argumentsList.length >= 50}
         onClick={() => setArguments([...argumentsList, { id: next.current++, value: "" }])}>Add argument</button>
       <Field label="Accent color (optional)" name="accent" defaultValue={initial?.accent} placeholder="#246aff" pattern="#[0-9a-fA-F]{6}" maxLength={7} />
       <details>
         <summary>Advanced settings</summary>
-        <Field label="Working folder inside the sandbox" name="directory" defaultValue={initial?.directory} placeholder="work" pattern="[a-zA-Z0-9_\-]+" maxLength={64} />
+        <Field label="Working folder inside the sandbox" name="directory" defaultValue={initial?.directory} placeholder="work" pattern="[a-zA-Z0-9_\-][a-zA-Z0-9_ .\-]*" maxLength={80} />
         <p>Each session gets an empty folder. Your workspace stays outside the sandbox.</p>
         <Field label="Environment variable for the account API key" name="keyVariable" defaultValue={initial?.keyVariable} placeholder="MY_AGENT_API_KEY" spellCheck={false} />
         <p>Enter only the variable name. Add the key through Accounts after setup. The agent receives that key when it runs.</p>
@@ -89,7 +93,6 @@ export function AgentForm({ onAdded, agents }: { onAdded: (provider: string) => 
     try {
       if (file.size > 2_000_000) throw new Error("Choose a JSON file smaller than 2 MB.");
       const entries = readRegistry(JSON.parse(await file.text()));
-      if (!entries.length) throw new Error("Choose an ACP registry with versioned npm packages and no environment overrides.");
       setSource(entries);
     } catch (problem) {
       setSource([]);
@@ -120,7 +123,7 @@ export function AgentForm({ onAdded, agents }: { onAdded: (provider: string) => 
   );
 }
 
-export function AgentControls({ provider, config }: { provider: string; config: AgentConfiguration }) {
+export function AgentControls({ provider, config, cli }: { provider: string; config: AgentConfiguration; cli: CliStatus }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -131,21 +134,23 @@ export function AgentControls({ provider, config }: { provider: string; config: 
     setBusy(true);
     try {
       const result = await providers.manageAgent(provider, action);
-      if (action.action === "test") setMessage(`ACP connected. ${result.models} models. ${result.images ? "Accepts images." : "Text only."}`);
+      if (providers.get().isStale) setError("Could not refresh the connection. Reload Providers to check its status.");
+      else if (action.action === "test") setMessage(`ACP connected. ${result.models} models. ${result.images ? "Accepts images." : "Text only."}`);
     } catch (problem) {
       setError(troubleOf(problem));
     } finally {
       setBusy(false);
     }
   }
+  const status = config.disabled ? "Disabled" : cli.problem ?? (cli.signedIn ? `Connected · ${cli.models.length} ${cli.models.length === 1 ? "model" : "models"}` : cli.path ? "Check your account" : "Install to connect");
   return (
     <div className="account-help agent-setup">
-      <p>{config.accent && <i className="account-dot" aria-hidden="true" style={{ backgroundColor: config.accent }} />} This computer · {config.disabled ? "Disabled" : "Enabled"}</p>
+      <p>{config.accent && <i className="account-dot" aria-hidden="true" style={{ backgroundColor: config.accent }} />} This computer · {status}</p>
       <div className="account-actions">
         <button type="button" className="pill is-quiet" disabled={busy} onClick={() => { setMessage(""); setError(""); setEditing(!editing); }}>{editing ? "Cancel edit" : "Edit agent"}</button>
         <button type="button" className="pill is-quiet" disabled={busy || editing}
           onClick={() => void act({ action: config.disabled ? "enable" : "disable" })}>{config.disabled ? "Enable agent" : "Disable agent"}</button>
-        <button type="button" className="pill is-quiet" disabled={busy || editing || config.disabled} onClick={() => void act({ action: "test" })}>Test connection</button>
+        <button type="button" className="pill is-quiet" disabled={busy || editing || config.disabled || (!cli.path && !!cli.install)} onClick={() => void act({ action: "test" })}>Test connection</button>
       </div>
       <p role="status">{busy ? "Checking…" : message}</p>
       {error && <p role="alert" className="provider-problem">{error}</p>}
