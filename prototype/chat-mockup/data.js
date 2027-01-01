@@ -1,4 +1,4 @@
-export const EXTRA = { sidebar: '<rect x="3.5" y="4.5" width="17" height="15" rx="3.5"/><path d="M9.5 4.5v15"/>', chevronLeft: '<path d="m15 5-7 7 7 7"/>', arrowDown: '<path d="M12 5v14M6 13l6 6 6-6"/>' };
+export const EXTRA = { screen: '<rect x="3" y="4.5" width="18" height="12" rx="2.5"/><path d="M9 20h6M12 16.5V20"/>', folder: '<path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>', out: '<path d="M8 16 16.5 7.5M9.5 7.5h7v7"/>', play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>', pause: '<path d="M8.5 6v12M15.5 6v12" stroke-width="3"/>', bellOff: '<path d="M6.5 10a5.5 5.5 0 0 1 9-4.2M17.5 11c0 4 1.5 5 1.5 6H8M10 20h4M4 4l16 16"/>', blank: "", sidebar: '<rect x="3.5" y="4.5" width="17" height="15" rx="3.5"/><path d="M9.5 4.5v15"/>', chevronLeft: '<path d="m15 5-7 7 7 7"/>', arrowDown: '<path d="M12 5v14M6 13l6 6 6-6"/>' };
 export const BOTS = [
   { id: "pip", name: "Pip", shape: "tile", tone: "#2b2b2b", role: "Chief of staff", about: "Keeps your day in order and passes work to the other bots.", top: true },
   { id: "marlow", name: "Marlow", shape: "bean", tone: "#14c16f", role: "Research and planning", about: "Finds options, compares them and books things once you agree." },
@@ -27,8 +27,8 @@ export const SKILLS = [
   { id: "fix", name: "Fix a bug", note: "Finds the cause, then shows the change" },
 ];
 export const FILES = {
-  brief: { name: "Launch brief.md", kind: "Document", size: "4 KB", md: `# Launch brief\n\n**Date:** Thursday 21 January, 6 pm\n**Place:** Harbor Hall, upstairs room\n\n## What we are launching\nA calmer home for the bots you work with. People see who is working, who needs them, and nothing else.\n\n## Who is coming\n- 40 customers from the early group\n- 12 partners\n- The whole team\n\n## The evening\n1. Doors and drinks at 6 pm\n2. A ten-minute demo at 6:45 pm\n3. Questions, then food\n\n## Still open\n- Who gives the demo\n- Whether we record it` },
-  budget: { name: "Launch budget.csv", kind: "Table", size: "1 KB", md: `| Item | Planned | Spent |\n|---|---:|---:|\n| Room | $1,800 | $600 |\n| Food and drinks | $1,450 | $0 |\n| Posters | $220 | $220 |\n| Sound | $300 | $0 |\n| **Total** | **$3,770** | **$820** |` },
+  brief: { from: "quill", name: "Launch brief.md", kind: "Document", size: "4 KB", md: `# Launch brief\n\n**Date:** Thursday 21 January, 6 pm\n**Place:** Harbor Hall, upstairs room\n\n## What we are launching\nA calmer home for the bots you work with. People see who is working, who needs them, and nothing else.\n\n## Who is coming\n- 40 customers from the early group\n- 12 partners\n- The whole team\n\n## The evening\n1. Doors and drinks at 6 pm\n2. A ten-minute demo at 6:45 pm\n3. Questions, then food\n\n## Still open\n- Who gives the demo\n- Whether we record it` },
+  budget: { from: "marlow", name: "Launch budget.csv", kind: "Table", size: "1 KB", md: `| Item | Planned | Spent |\n|---|---:|---:|\n| Room | $1,800 | $600 |\n| Food and drinks | $1,450 | $0 |\n| Posters | $220 | $220 |\n| Sound | $300 | $0 |\n| **Total** | **$3,770** | **$820** |` },
 };
 const VENUES = [
   { site: "harborhall.example", short: "Harbor Hall", title: "Harbor Hall: room hire", text: "The upstairs room holds 80 people standing. Evening hire is $1,800, with sound included until 10 pm." },
