@@ -12,8 +12,8 @@ it('syncs through the authenticated gateway without exposing device services or 
   const { daemon } = await startInProcess(home);
   const server = daemon.homeUrl;
   if (!server) throw new Error('Missing Home gateway');
-  async function device() {
-    const login = await fetch(server + '/v1/home/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+  async function device(syncOnly = true) {
+    const login = await fetch(server + '/v1/home/login', { method: 'POST', body: JSON.stringify({ email, password, syncOnly }) });
     const { token } = await login.json();
     return (path = '/v1/home/sync', method = 'GET', body?: unknown) => fetch(server + path, {
       method, headers: { authorization: 'Bearer ' + token }, body: JSON.stringify(body),
@@ -21,6 +21,10 @@ it('syncs through the authenticated gateway without exposing device services or 
   }
   const first = await device();
   const second = await device();
+  const legacy = await device(false);
+  expect((await legacy('/v1/home/profile')).status).toBe(200);
+  expect((await first('/v1/home/profile')).status).toBe(404);
+  expect((await first('/v1/home/account')).status).toBe(200);
   for (const path of ['/v1/vault', '/v1/boxes', '/v1/byo-boxes']) {
     expect(await (await first(path)).json()).toEqual({ error: 'No such Home endpoint.' });
   }

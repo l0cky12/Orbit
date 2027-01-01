@@ -95,7 +95,7 @@ export async function initHome(home: string, email: string, password: string, po
   return { account, port };
 }
 
-const Credentials = z.object({ email: z.string().max(254), password: z.string().max(1024) });
+const Credentials = z.object({ email: z.string().max(254), password: z.string().max(1024), syncOnly: z.boolean().optional() });
 const SESSION_MS = 14 * 24 * 60 * 60 * 1000;
 
 export function loadAccount(home: string) {
@@ -118,7 +118,7 @@ export function loadAccount(home: string) {
       const { email, password } = credentials.data;
       const matches = timingSafeEqual(await derive(password, salt), Buffer.from(passwordHash, 'hex'));
       if (signal.aborted || !matches || email.trim().toLowerCase() !== account.email) return null;
-      const token = 'oh_' + randomBytes(32).toString('base64url');
+      const token = (credentials.data.syncOnly ? 'os_' : 'oh_') + randomBytes(32).toString('base64url');
       const devices = Object.fromEntries(Object.entries(settings.devices).filter(([, expires]) => expires > Date.now()));
       devices[hash('sha256', token)] = Date.now() + SESSION_MS;
       save(devices);
@@ -126,9 +126,11 @@ export function loadAccount(home: string) {
     },
     authenticate(authorization: string | undefined) {
       if (!authorization?.startsWith('Bearer ')) return null;
-      const id = hash('sha256', authorization.slice(7));
+      // The scope prefix is bound to the stored digest along with the random token.
+      const token = authorization.slice(7);
+      const id = hash('sha256', token);
       const expires = settings.devices[id];
-      return expires && expires > Date.now() ? { id, expires } : null;
+      return expires && expires > Date.now() ? { id, expires, syncOnly: token.startsWith('os_') } : null;
     },
     revoke(id: string) {
       const devices = { ...settings.devices };

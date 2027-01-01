@@ -90,9 +90,9 @@ async fn a_restart_selects_private_documents_by_server_and_account_and_keeps_loc
     let local = open(root);
     local.documents.save("skydocked", "offline").unwrap();
     local.client.sessions.set("pip", "local-pip").unwrap();
-    local.login(&format!("{server}/"), EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    local.login_remote(&format!("{server}/"), EMAIL, PASSWORD, false, vec![]).await.unwrap();
     assert_eq!(json!(local.status()), json!({"kind":"local"}));
-    assert!(local.login(&server, EMAIL, PASSWORD, false, vec![]).await.is_err());
+    assert!(local.login_remote(&server, EMAIL, PASSWORD, false, vec![]).await.is_err());
     let file = root.join("home.json");
     #[cfg(windows)]
     assert!(!fs::read_to_string(&file).unwrap().contains(DEVICE));
@@ -106,7 +106,7 @@ async fn a_restart_selects_private_documents_by_server_and_account_and_keeps_loc
     assert!(home.documents.load().unwrap().is_empty());
     assert_eq!(home.client.sessions.get("pip"), None);
     home.documents.save("skydocked", "first").unwrap();
-    assert!(home.login(&server, EMAIL, PASSWORD, false, vec![]).await.is_err());
+    assert!(home.login_remote(&server, EMAIL, PASSWORD, false, vec![]).await.is_err());
     home.logout().await.unwrap();
     assert!(!fs::read_to_string(&file).unwrap().contains(DEVICE));
     let local = open(root);
@@ -114,17 +114,17 @@ async fn a_restart_selects_private_documents_by_server_and_account_and_keeps_loc
     assert_eq!(local.client.sessions.get("pip").as_deref(), Some("local-pip"));
 
     account.store(2, Ordering::SeqCst);
-    local.login(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    local.login_remote(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap();
     let second = open(root);
     assert!(second.documents.load().unwrap().is_empty());
     second.logout().await.unwrap();
     account.store(1, Ordering::SeqCst);
-    open(root).login(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    open(root).login_remote(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap();
     assert_eq!(open(root).documents.load().unwrap()["skydocked"], "first");
     open(root).logout().await.unwrap();
 
     let other = Daemon::answering(|line| auth(line, "../../1")).await;
-    open(root).login(&address(&other), EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    open(root).login_remote(&address(&other), EMAIL, PASSWORD, false, vec![]).await.unwrap();
     assert!(open(root).documents.load().unwrap().is_empty());
     for request in gateway.requests.lock().unwrap().iter() {
         match request.line.as_str() {
@@ -160,7 +160,7 @@ async fn the_local_daemon_moves_the_saved_maps_and_only_a_confirmed_move_retires
     old.client.sessions.set("former", "retired").unwrap();
     old.client.sessions.set_routine("r1", "former").unwrap();
     old.client.forget("former").await.unwrap();
-    let error = old.login(&server, EMAIL, PASSWORD, true, bots(&["pip"])).await.unwrap_err();
+    let error = old.login_remote(&server, EMAIL, PASSWORD, true, bots(&["pip"])).await.unwrap_err();
     assert!(error.contains("Sign in again"));
     assert_eq!(json!(open(root).status()), json!({"kind":"local"}));
     assert!(gateway.asked().iter().any(|(line, _)| line == "DELETE /v1/home/session"));
@@ -176,7 +176,7 @@ async fn the_local_daemon_moves_the_saved_maps_and_only_a_confirmed_move_retires
     let _quit = run(&retry);
     retry.client.sessions.stopped("retired").unwrap();
     retry.client.sessions.routine_deleted("r1").unwrap();
-    retry.login(&server, EMAIL, PASSWORD, true, bots(&["pip"])).await.unwrap();
+    retry.login_remote(&server, EMAIL, PASSWORD, true, bots(&["pip"])).await.unwrap();
     assert_eq!(local.asked().len(), 2);
     let (route, retirement) = &local.asked()[0];
     assert_eq!(route, "POST /v1/desktop/retire-queues");
@@ -225,7 +225,7 @@ async fn home_routes_start_after_account_verification() {
         auth(line, "mine")
     })
     .await;
-    open(root.path()).login(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    open(root.path()).login_remote(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
     let home = open(root.path());
     let _quit = run(&home);
     timeout(Duration::from_secs(5), routed.notified()).await.unwrap();
@@ -247,7 +247,7 @@ async fn stale_or_revoked_credentials_never_contact_local_agentd_or_publish_cach
         })
         .await;
         local_endpoint(root, &local);
-        open(root).login(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
+        open(root).login_remote(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
         let home = open(root);
         let _quit = run(&home);
         assert!(home.client.home_profile().await.is_err());
@@ -283,7 +283,7 @@ async fn only_an_explicit_read_or_a_successful_save_switches_conversations() {
         _ => auth(line, "a1"),
     })
     .await;
-    open(root).login(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    open(root).login_remote(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
     let home = open(root);
     let _quit = run(&home);
     let client = &home.client;
@@ -333,7 +333,7 @@ async fn home_asks_the_server_to_own_routines_and_reads_the_current_owner() {
         _ => auth(line, "a1"),
     })
     .await;
-    open(root).login(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    open(root).login_remote(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
     let home = open(root);
     let _quit = run(&home);
     home.client.home_profile().await.unwrap();
@@ -397,7 +397,7 @@ async fn an_offline_home_can_sign_out_without_starting_a_local_daemon_in_its_pla
     local_endpoint(root.path(), &local);
     let body = auth("POST /v1/home/login", "a1").1.to_string();
     let server = one_reply(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())).await;
-    open(root.path()).login(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    open(root.path()).login_remote(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap();
     let home = open(root.path());
     let _quit = run(&home);
     assert!(home.client.home_profile().await.is_err());
@@ -424,13 +424,13 @@ async fn login_rejects_unsafe_origins_and_redirects_without_switching_modes() {
         &format!("{server}?account=one"),
         &format!("{server}#account"),
     ] {
-        let error = local.login(address, EMAIL, PASSWORD, false, vec![]).await.unwrap_err();
+        let error = local.login_remote(address, EMAIL, PASSWORD, false, vec![]).await.unwrap_err();
         assert!(error.contains("HTTPS"), "{address}: {error}");
     }
 
     let redirect =
         one_reply(format!("HTTP/1.1 307 Temporary Redirect\r\nLocation: {server}/v1/home/login\r\nContent-Length: 0\r\n\r\n")).await;
-    assert!(local.login(&redirect, EMAIL, PASSWORD, false, vec![]).await.is_err());
+    assert!(local.login_remote(&redirect, EMAIL, PASSWORD, false, vec![]).await.is_err());
     assert!(gateway.asked().is_empty());
     assert_eq!(json!(open(root.path()).status()), json!({"kind":"local"}));
 }
@@ -440,7 +440,7 @@ async fn damaged_or_public_device_settings_never_select_the_local_daemon() {
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
     let gateway = Daemon::answering(|line| auth(line, "a1")).await;
-    open(root).login(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    open(root).login_remote(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
     let file = root.join("home.json");
     let try_open = || Connection::open(root.to_owned(), root.join("agentd"));
     #[cfg(windows)]
@@ -482,7 +482,7 @@ async fn a_second_install_reads_the_first_conversation_and_follows_its_events() 
     let desktop = tempfile::tempdir().unwrap();
     let laptop = tempfile::tempdir().unwrap();
     for root in [desktop.path(), laptop.path()] {
-        open(root).login(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
+        open(root).login_remote(&address(&gateway), EMAIL, PASSWORD, false, vec![]).await.unwrap();
     }
     let first = open(desktop.path());
     let stop = run(&first);
@@ -640,11 +640,11 @@ async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping(
         change_alerts: Some(true),
     };
     let routine = original.client.create_routine("pip", &plan).await.unwrap();
-    original.login(&server, EMAIL, PASSWORD, true, bots(&["pip"])).await.unwrap();
+    original.login_remote(&server, EMAIL, PASSWORD, true, bots(&["pip"])).await.unwrap();
     shut_down(quit).await;
     drop(original);
 
-    open(laptop.path()).login(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    open(laptop.path()).login_remote(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap();
     let second = open(laptop.path());
     let quit = start(&second).await;
     let received = json!(second.client.home_profile().await.unwrap());
@@ -695,14 +695,14 @@ async fn configured_cloud_offers_only_its_origin_and_explains_provisioning_and_q
     let local = open(root.path());
     assert_eq!(json!(local.status()), json!({"kind":"local","cloudUrl":server}));
     let other = Daemon::answering(|_| (409, json!({"error":"quota_reached"}))).await;
-    assert!(local.login(&address(&other), EMAIL, PASSWORD, false, vec![]).await.is_err());
+    assert!(local.login_remote(&address(&other), EMAIL, PASSWORD, false, vec![]).await.is_err());
     assert!(other.asked().is_empty());
-    let error = local.login(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap_err();
+    let error = local.login_remote(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap_err();
     assert!(error.contains("starting") && !error.contains("untrusted"), "{error}");
     fs::write(agentd.join("config.json"), r#"{"cloudUrl":"https://name:password@example.org/cloud"}"#).unwrap();
     let unconfigured = open(root.path());
     assert_eq!(json!(unconfigured.status()), json!({"kind":"local"}));
-    let error = unconfigured.login(&address(&other), EMAIL, PASSWORD, false, vec![]).await.unwrap_err();
+    let error = unconfigured.login_remote(&address(&other), EMAIL, PASSWORD, false, vec![]).await.unwrap_err();
     assert!(error.contains("box"), "{error}");
 }
 
@@ -715,8 +715,49 @@ async fn a_refused_move_explains_which_local_work_to_finish() {
     let connection = open(root.path());
     let _quit = run(&connection);
     connected(&connection).await;
-    let error = connection.login(&address(&gateway), EMAIL, PASSWORD, true, vec![]).await.unwrap_err();
+    let error = connection.login_remote(&address(&gateway), EMAIL, PASSWORD, true, vec![]).await.unwrap_err();
     assert!(error.contains("approvals"), "{error}");
     assert!(gateway.asked().iter().any(|(line, _)| line == "DELETE /v1/home/session"));
     assert_eq!(json!(open(root.path()).status()), json!({"kind":"local"}));
+}
+
+#[tokio::test]
+async fn sync_sign_in_retains_local_services_documents_and_sessions_even_when_auth_expires() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let local = Daemon::answering(|line| match line {
+        "GET /v1/boxes" => (200, json!({"hosts":[]})),
+        "GET /v1/byo-boxes" => (200, json!({"clouds":[]})),
+        "GET /v1/vault" => (200, json!({"entries":[], "presets":[]})),
+        _ => (404, json!({})),
+    })
+    .await;
+    local_endpoint(root, &local);
+    let gateway = Daemon::answering(|line| match line {
+        "GET /v1/home/account" => (401, json!({})),
+        _ => auth(line, "sync-owner"),
+    })
+    .await;
+    let original = open(root);
+    original.documents.save("skydocked", "my local settings").unwrap();
+    original.client.sessions.set("pip", "original-chat").unwrap();
+    original.login(&address(&gateway), EMAIL, PASSWORD).await.unwrap();
+    let reopened = open(root);
+    assert_eq!(reopened.data, root, "Sign-in changed the desktop storage directory");
+    let _quit = run(&reopened);
+    connected(&reopened).await;
+    assert_eq!(reopened.documents.load().unwrap()["skydocked"], "my local settings");
+    assert_eq!(reopened.client.sessions.get("pip").as_deref(), Some("original-chat"));
+    assert!(reopened.client.box_hosts().await.unwrap().is_empty());
+    assert!(reopened.client.byo_clouds().await.unwrap().is_empty());
+    reopened.client.vault().await.unwrap();
+    assert_eq!(gateway.asked().len(), 1);
+    let status = reopened.sync_status().unwrap();
+    let session = status["session"].as_str().unwrap();
+    assert!(!status.to_string().contains(DEVICE));
+    assert_eq!(reopened.sync(session, None).await.unwrap_err(), "expired");
+    assert!(reopened.disconnect_sync("stale").await.is_err());
+    reopened.disconnect_sync(session).await.unwrap();
+    assert!(reopened.sync_status().unwrap().is_null());
+    assert_eq!(open(root).documents.load().unwrap()["skydocked"], "my local settings");
 }

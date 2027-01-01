@@ -170,8 +170,11 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
     if (method === 'DELETE' && url === '/v1/home/session') {
       owner.revoke(device.id);
       for (const [open, id] of active) if (id === device.id) open.destroy();
-      await api.call('POST', '/v1/sessions/follow-ups/pause').catch(() => {});
+      if (!device.syncOnly) await api.call('POST', '/v1/sessions/follow-ups/pause').catch(() => {});
       return answer(response, 200, { ok: true });
+    }
+    if (device.syncOnly && (url !== '/v1/home/sync' || (method !== 'GET' && method !== 'PUT'))) {
+      return answer(response, 404, { error: 'No such Home endpoint.' });
     }
     active.set(response, device.id);
     const expiry = setTimeout(() => response.destroy(), device.expires - Date.now());

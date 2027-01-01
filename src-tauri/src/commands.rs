@@ -153,6 +153,9 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         google_overview,
         hide_quick_chat,
         home_login,
+        home_sync_status,
+        home_sync,
+        home_disconnect,
         home_move_follow_ups,
         home_logout,
         home_profile,
@@ -322,9 +325,29 @@ async fn home_login(
     email: String,
     password: String,
     r#move: bool,
+    remote: Option<bool>,
     bots: Vec<ProfileBot>,
 ) -> Result<(), String> {
-    current.login(&server, &email, &password, r#move, bots).await
+    if r#move || remote.unwrap_or(false) {
+        current.login_remote(&server, &email, &password, r#move, bots).await
+    } else {
+        current.login(&server, &email, &password).await
+    }
+}
+
+#[tauri::command]
+fn home_sync_status(current: Current) -> Result<Value, String> {
+    current.sync_status()
+}
+
+#[tauri::command]
+async fn home_sync(current: Current, session: String, snapshot: Option<crate::home::Snapshot>) -> Result<crate::home::Snapshot, String> {
+    current.sync(&session, snapshot).await
+}
+
+#[tauri::command]
+async fn home_disconnect(current: Current, session: String) -> Result<(), String> {
+    current.disconnect_sync(&session).await
 }
 
 #[tauri::command]

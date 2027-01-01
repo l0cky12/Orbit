@@ -24,6 +24,9 @@ use crate::{
     store::{Documents, Sessions, replace_file},
 };
 
+mod sync;
+pub use sync::Snapshot;
+
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 const MOVE_WITHIN: Duration = Duration::from_secs(180);
 const CHANGED: &str = "Your bots changed on another device. Reload the saved version before trying again.";
@@ -98,6 +101,7 @@ pub struct Profile {
 /// A connection keeps the target that it opened with. `Accounts` opens another one after a sign-in or a sign-out.
 pub struct Connection {
     file: PathBuf,
+    enrollment: tokio::sync::Mutex<()>,
     saved: Saved,
     cloud_url: Option<String>,
     link: watch::Sender<Link>,
@@ -197,9 +201,9 @@ pub(crate) fn write_settings(path: &Path, text: &str) -> io::Result<()> {
     replace_file(path, text)
 }
 
-fn read_selection(path: &Path) -> io::Result<Saved> {
+fn read_private<T: serde::de::DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {
     let metadata = match path.symlink_metadata() {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Saved { generation: 0, target: Target::Local }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         result => result?,
     };
     if !metadata.is_file() {
@@ -212,7 +216,11 @@ fn read_selection(path: &Path) -> io::Result<Saved> {
     let bytes = fs::read(path)?;
     #[cfg(windows)]
     let bytes = protect_settings(&BASE64_STANDARD.decode(bytes).map_err(|_| io::Error::other("Invalid Skydocked Home settings."))?, false)?;
-    let saved: Saved = serde_json::from_slice(&bytes).map_err(|_| io::Error::other("Skydocked could not read the Home settings."))?;
+    serde_json::from_slice(&bytes).map(Some).map_err(|_| io::Error::other("Skydocked could not read the Home settings."))
+}
+
+fn read_selection(path: &Path) -> io::Result<Saved> {
+    let saved: Saved = read_private(path)?.unwrap_or(Saved { generation: 0, target: Target::Local });
     if let Target::Home { server, device } = &saved.target
         && (origin(server).as_ref().ok() != Some(server) || !device.valid())
     {
@@ -286,7 +294,7 @@ impl Connection {
         let (link, linked) = watch::channel(Link::Connecting);
         let client = Arc::new(Client::new(linked, sessions));
         let cloud_url = local_daemon.as_deref().and_then(cloud_url).or(configured);
-        Ok(Self { file, saved, cloud_url, link, client, documents, data, local_daemon })
+        Ok(Self { file, enrollment: tokio::sync::Mutex::new(()), saved, cloud_url, link, client, documents, data, local_daemon })
     }
 
     pub fn status(&self) -> Status<'_> {
@@ -385,22 +393,35 @@ impl Connection {
         self.client.call(method, path, body).await.map_err(ApiError::into_message)
     }
 
-    pub async fn login(&self, server: &str, email: &str, password: &str, move_data: bool, mut bots: Vec<ProfileBot>) -> Result<(), String> {
-        let _guard = self.client.opening.lock().await;
-        if self.local_daemon.is_none() || !matches!(read_selection(&self.file).map_err(|e| e.to_string())?.target, Target::Local) {
+    async fn authenticate(
+        &self,
+        server: &str,
+        email: &str,
+        password: &str,
+        moving: bool,
+        sync_only: bool,
+    ) -> Result<(String, Device), String> {
+        if self.sync_device()?.is_some()
+            || self.local_daemon.is_none()
+            || !matches!(read_selection(&self.file).map_err(|e| e.to_string())?.target, Target::Local)
+        {
             return Err("Sign out of Skydocked Home before signing in again.".into());
         }
         let server = origin(server)?;
         if self.cloud_url.as_ref().is_some_and(|configured| *configured != server) {
             return Err("Sign in at the Skydocked Cloud address configured on this device.".into());
         }
-        if move_data {
+        if moving {
             self.client.wait_for_start().await?;
+        }
+        let mut credentials = json!({ "email": email.trim(), "password": password });
+        if sync_only {
+            credentials["syncOnly"] = json!(true);
         }
         let response = http_client()
             .post(format!("{server}/v1/home/login"))
             .timeout(ANSWER_WITHIN)
-            .json(&json!({ "email": email.trim(), "password": password }))
+            .json(&credentials)
             .send()
             .await
             .map_err(|_| "Skydocked could not reach Skydocked Cloud. Check your connection and try again.")?;
@@ -409,6 +430,26 @@ impl Connection {
         }
         let device =
             response.json::<Device>().await.ok().filter(Device::valid).ok_or("Skydocked Home returned an invalid sign-in response.")?;
+        Ok((server, device))
+    }
+
+    pub async fn login(&self, server: &str, email: &str, password: &str) -> Result<(), String> {
+        let _guard = self.enrollment.lock().await;
+        let (server, device) = self.authenticate(server, email, password, false, true).await?;
+        self.save_sync_device(server, device).await
+    }
+
+    pub async fn login_remote(
+        &self,
+        server: &str,
+        email: &str,
+        password: &str,
+        move_data: bool,
+        mut bots: Vec<ProfileBot>,
+    ) -> Result<(), String> {
+        let _enrollment = self.enrollment.lock().await;
+        let _guard = self.client.opening.lock().await;
+        let (server, device) = self.authenticate(server, email, password, move_data, false).await?;
         if move_data {
             for bot in &mut bots {
                 bot.session_id = self.client.sessions.get(&bot.id);
