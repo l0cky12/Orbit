@@ -7,6 +7,7 @@ import { writePrivateJson } from '../config.js';
 import { errorMessage } from '../logger.js';
 import type { DockerHost } from './docker-host.js';
 import { DockerHostProvider } from './docker-provider.js';
+import { withMissingBoxes } from './placement.js';
 import type { BoxProvider } from './provider.js';
 import { BotKey, BoxError, BoxName, type Box, type BoxConnection, type BoxRuntime, type BoxSpec, type HostHealth, type Platform } from './types.js';
 import { dockerIn, FAILED_MARK, forgetKeys, makeKeys, userData, type Guest } from './vm-guest.js';
@@ -77,6 +78,7 @@ type Options = {
   home: string;
   driver: () => Promise<VmDriver>;
   machines: MachineFile;
+  placements?: () => ReadonlyMap<string, string | undefined>;
   repository: string;
   dockerAt?: (home: string, id: string, guest: Guest) => DockerHost;
   pollMs?: number;
@@ -104,7 +106,8 @@ export class VmHostProvider implements BoxProvider {
 
   async listBoxes(): Promise<Box[]> {
     const boxes = await Promise.all(this.#all.map((machine) => this.#view(machine)));
-    return boxes.sort((a, b) => a.name.localeCompare(b.name));
+    return withMissingBoxes(boxes, this.#options.placements?.() ?? new Map(),
+      'Skydocked has no VM record for this computer. Check the host, then choose Delete to clear its assignments before creating it again.');
   }
 
   createBox({ name }: BoxSpec, privateBot?: string): Promise<Box> {
@@ -190,7 +193,7 @@ export class VmHostProvider implements BoxProvider {
   }
 
   #refuseTaken(name: string): void {
-    if (this.#all.some((machine) => machine.name === name)) throw new BoxError('exists', `there is already a computer named ${name}`);
+    if (this.#options.placements?.().has(name) || this.#all.some((machine) => machine.name === name)) throw new BoxError('exists', `there is already a computer named ${name}`);
   }
 
   #named(name: string): Machine {

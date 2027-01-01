@@ -2,10 +2,19 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writePrivateJson } from '../config.js';
 import { errorMessage } from '../logger.js';
-import { Placement, type Target } from './types.js';
+import { Placement, type Box, type Target } from './types.js';
 
 export const isSameTarget = (one: Target | null, other: Target | null) => one?.host === other?.host && one?.box === other?.box;
 const EMPTY: Placement = { defaultBox: null, assignments: [], privateBoxes: [] };
+
+/** A restart between setup or deletion and saving placement leaves a reservation to release explicitly. */
+export function withMissingBoxes(boxes: Box[], placements: ReadonlyMap<string, string | undefined>, detail: string): Box[] {
+  const seen = new Set(boxes.map(({ name }) => name));
+  for (const [name, privateBot] of placements) {
+    if (!seen.has(name)) boxes.push({ name, state: 'unhealthy', lost: true, ...(privateBot && { privateBot }), detail });
+  }
+  return boxes.sort((a, b) => a.name.localeCompare(b.name));
+}
 
 /** Which computer each Bot uses. A Bot without an assignment follows the default, and without a default it works on this computer. */
 export class PlacementFile {

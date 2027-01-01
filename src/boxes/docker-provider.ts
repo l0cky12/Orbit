@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { errorMessage } from '../logger.js';
 import { DockerHost, messageOf, type EngineAnswer } from './docker-host.js';
+import { withMissingBoxes } from './placement.js';
 import type { BoxProvider } from './provider.js';
 import { SECCOMP_PROFILE } from './seccomp.js';
 import { desktopLink } from './ticket.js';
@@ -45,6 +46,7 @@ function parsed<T>(schema: z.ZodType<T>, { body }: EngineAnswer): T {
   if (!answer.success) throw new BoxError('engine_failed', `Docker gave an answer that Skydocked cannot read: ${z.prettifyError(answer.error)}`);
   return answer.data;
 }
+const ownerConflict = 'The Docker owner label differs from the private reservation. Ask the host administrator to restore the original computer or back up and remove the replacement before clearing the assignment.';
 const missing = (name: string) => new BoxError('missing', `there is no box named ${name}`);
 const imageMissing = () => new BoxError('image_missing', `the host has no ${IMAGE} image. Run scripts/proxmox-box-host.sh there, or build the image.`);
 const ImageDetails = z.object({ Config: z.object({ Labels: z.record(z.string(), z.string()).nullish() }) });
@@ -121,19 +123,17 @@ export class DockerHostProvider implements BoxProvider {
   }
 
   async listBoxes(): Promise<Box[]> {
-    const made = (await this.#rows()).map((row) => this.#view(row));
+    const rows = await this.#rows();
+    const placements = this.#placements();
+    const made = rows.map((row): Box => {
+      const name = row.Labels['orbit.box'];
+      const privateBot = placements.get(name);
+      if (privateBot && privateBot !== row.Labels['orbit.owner']) return { name, state: 'unhealthy', privateBot, detail: ownerConflict };
+      return this.#view(row);
+    });
     const pending = [...this.#setups.values()].map(({ box }) => box).filter(({ name }) => made.every((box) => box.name !== name));
-    const boxes = [...made, ...pending];
-    // A restart during image preparation can leave an assignment without a container.
-    // Keep it blocked until the user explicitly releases it, even if the host was offline.
-    const seen = new Set(boxes.map(({ name }) => name));
-    for (const [name, privateBot] of this.#placements()) {
-      if (!seen.has(name)) boxes.push({
-        name, state: 'unhealthy', lost: true, ...(privateBot && { privateBot }),
-        detail: 'Docker cannot find this computer. Check the host, then choose Delete to clear its assignments before creating it again.',
-      });
-    }
-    return boxes.sort((a, b) => a.name.localeCompare(b.name));
+    return withMissingBoxes([...made, ...pending], placements,
+      'Docker cannot find this computer. Check the host, then choose Delete to clear its assignments before creating it again.');
   }
 
   /** A container that was only just made is not a box that the user stopped. */
@@ -388,7 +388,11 @@ export class DockerHostProvider implements BoxProvider {
 
   /** The label keeps every action away from containers that Skydocked did not create. */
   async #rows(name?: string): Promise<Row[]> {
-    return parsed(z.array(Row), await this.#call('GET', `/containers/json?all=true&filters=${ownedBy(name)}`));
+    const rows = parsed(z.array(Row), await this.#call('GET', `/containers/json?all=true&filters=${ownedBy(name)}`));
+    // Check the whole response before a targeted action can inspect, change or delete any container.
+    const owner = name === undefined ? undefined : this.#placements().get(name);
+    if (owner && rows.some((row) => row.Labels['orbit.owner'] !== owner)) throw new BoxError('host_denied', ownerConflict);
+    return rows;
   }
 
   async #row(name: string): Promise<Row> {

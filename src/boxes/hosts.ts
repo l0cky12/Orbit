@@ -23,6 +23,7 @@ export type HostView = BoxHost & {
   boxes: Box[];
 };
 
+type Change = { kind: 'create'; owner: string | null } | { kind: 'delete' | 'assign' };
 type Attached = { host: BoxHost; provider: BoxProvider };
 export type ReadToken = () => Promise<string>;
 
@@ -60,8 +61,8 @@ export class BoxHosts {
   readonly #placement: PlacementFile;
   readonly #machines: MachineFile;
   readonly #tokens = new Map<string, string>();
-  readonly #changing = new Set<string>();
-  readonly #provisioning = new Map<Target, string | null>();
+  readonly #hostChanges = new Set<string>();
+  readonly #boxChanges = new Map<Target, Change>();
   #attached: readonly Attached[];
 
   constructor(options: Options) {
@@ -101,12 +102,12 @@ export class BoxHosts {
     if ((await this.check({ token, ...host })) !== null) throw new BoxError('host_denied', 'Compare the fingerprint of the certificate and trust it first.');
     this.#refuseTaken(host);
     if (token !== undefined && needsToken(host)) {
-      this.#changing.add(host.name);
+      this.#hostChanges.add(host.name);
       try {
         await this.#keychain((keychain) => keychain.set(tokenEntry(host.name), token));
         this.#tokens.set(host.name, token);
       } finally {
-        this.#changing.delete(host.name);
+        this.#hostChanges.delete(host.name);
       }
     }
     const old = this.#attached.find((each) => each.host.name === host.name);
@@ -120,7 +121,7 @@ export class BoxHosts {
     this.#refuseChanging(name);
     const gone = this.#attached.find(({ host }) => host.name === name);
     if (!gone) return false;
-    this.#refuseProvisioning(name);
+    this.#refuseChanges(name);
     this.#refuseUsed((target) => target.host === name);
     if (this.#machines.on(name).length > 0) throw new BoxError('in_use', `Skydocked made virtual machines on ${name}. Delete its computers first, or they would keep running without you.`);
     this.#save(this.#attached.filter((each) => each !== gone));
@@ -128,11 +129,11 @@ export class BoxHosts {
     gone.provider.close();
     if (needsToken(gone.host)) {
       this.#tokens.delete(name);
-      this.#changing.add(name);
+      this.#hostChanges.add(name);
       try {
         await this.#keychain((keychain) => keychain.delete(tokenEntry(name)));
       } finally {
-        this.#changing.delete(name);
+        this.#hostChanges.delete(name);
       }
     }
     return true;
@@ -150,32 +151,40 @@ export class BoxHosts {
     if (isPrivate && this.#placement.current.privateBoxes.some((each) => each.bot === bot)) throw new BoxError('exists', 'this Bot has a private computer already');
     const target = { host, box: name };
     const owner = isPrivate ? bot : null;
-    return this.#reserve(target, owner, () => this.provider(host).provision(name, owner ?? undefined, () => {
+    return this.#reserve(target, { kind: 'create', owner }, () => this.provider(host).provision(name, owner ?? undefined, () => {
       if (bot !== null) this.#placement.assign(bot, target, isPrivate);
     }));
   }
 
   createBox(host: string, spec: BoxSpec): Promise<Box> {
-    return this.#reserve({ host, box: spec.name }, null, () => this.provider(host).createBox(spec));
+    return this.#reserve({ host, box: spec.name }, { kind: 'create', owner: null }, () => this.provider(host).createBox(spec));
   }
 
-  async #reserve(target: Target, owner: string | null, create: () => Promise<Box>): Promise<Box> {
+  async #reserve<T>(target: Target, change: Change, work: () => Promise<T>): Promise<T> {
     const { host, box: name } = target;
     this.#refuseChanging(host);
-    // Checking the host can take seconds. Reserve the name and private Bot before that first await.
-    for (const [pending, reserved] of this.#provisioning) {
-      if (isSameTarget(pending, target)) throw new BoxError('exists', `Skydocked is already setting up ${name} on ${host}.`);
-      if (owner !== null && owner === reserved) throw new BoxError('exists', 'Skydocked is already setting up a private computer for this Bot.');
+    // Keep the name reserved from the first host check through the final placement write.
+    for (const [pending, reserved] of this.#boxChanges) {
+      if (isSameTarget(pending, target)) {
+        if (change.kind === 'create' && reserved.kind === 'create') throw new BoxError('exists', `Skydocked is already setting up ${name} on ${host}.`);
+        throw new BoxError('in_use', `Skydocked is changing ${name} on ${host}. Try again when it finishes.`);
+      }
+      if (change.kind === 'create' && reserved.kind === 'create' && change.owner !== null && change.owner === reserved.owner)
+        throw new BoxError('exists', 'Skydocked is already setting up a private computer for this Bot.');
     }
-    this.#provisioning.set(target, owner);
+    this.#boxChanges.set(target, change);
     try {
-      return await create();
+      return await work();
     } finally {
-      this.#provisioning.delete(target);
+      this.#boxChanges.delete(target);
     }
   }
 
-  async destroy(target: Target): Promise<void> {
+  destroy(target: Target): Promise<void> {
+    return this.#reserve(target, { kind: 'delete' }, () => this.#destroy(target));
+  }
+
+  async #destroy(target: Target): Promise<void> {
     const provider = this.provider(target.host);
     const box = await provider.status(target.box).catch((error: unknown) => {
       if (error instanceof BoxError && error.kind === 'missing') return null;
@@ -192,15 +201,21 @@ export class BoxHosts {
   }
 
   async setDefault(target: Target | null): Promise<void> {
-    if (target && (await this.#ownerOf(target)) !== undefined) throw new BoxError('host_denied', `${target.box} is private to one Bot, so it cannot be the default computer`);
-    this.#placement.setDefault(target);
+    if (!target) return this.#placement.setDefault(null);
+    await this.#reserve(target, { kind: 'assign' }, async () => {
+      if ((await this.#ownerOf(target)) !== undefined) throw new BoxError('host_denied', `${target.box} is private to one Bot, so it cannot be the default computer`);
+      this.#placement.setDefault(target);
+    });
   }
 
   async assign(bot: string, target: Target | null): Promise<void> {
     this.#refuseUnknown(bot);
-    const owner = target ? await this.#ownerOf(target) : undefined;
-    if (target && owner !== undefined && owner !== bot) throw new BoxError('host_denied', `${target.box} is private to another Bot`);
-    this.#placement.assign(bot, target);
+    if (!target) return this.#placement.assign(bot, null);
+    await this.#reserve(target, { kind: 'assign' }, async () => {
+      const owner = await this.#ownerOf(target);
+      if (owner !== undefined && owner !== bot) throw new BoxError('host_denied', `${target.box} is private to another Bot`);
+      this.#placement.assign(bot, target);
+    });
   }
 
   targetFor(bot: string): Target | null {
@@ -226,12 +241,12 @@ export class BoxHosts {
   }
 
   #refuseChanging(name: string): void {
-    if (this.#changing.has(name)) throw new BoxError('in_use', 'Wait for the host credentials to finish saving.');
+    if (this.#hostChanges.has(name)) throw new BoxError('in_use', 'Wait for the host credentials to finish saving.');
   }
 
-  #refuseProvisioning(name: string): void {
-    for (const target of this.#provisioning.keys()) {
-      if (target.host === name) throw new BoxError('in_use', `Skydocked is checking ${name} for a new computer. Wait until it is done.`);
+  #refuseChanges(name: string): void {
+    for (const target of this.#boxChanges.keys()) {
+      if (target.host === name) throw new BoxError('in_use', `Skydocked is changing a computer on ${name}. Wait until it is done.`);
     }
   }
 
@@ -240,7 +255,7 @@ export class BoxHosts {
     const taken = this.#attached.find(({ host }) => host.name === name)?.host;
     if (!taken) return;
     if (!needsToken(taken) || taken.platform !== platform || taken.address !== address) throw new BoxError('exists', `there is already a host named ${name}`);
-    this.#refuseProvisioning(name);
+    this.#refuseChanges(name);
     if (this.#machines.on(name).some(({ step }) => step === 'creating' || step === 'installing')) throw new BoxError('in_use', `Skydocked is setting up a computer on ${name}. Wait until it is done.`);
   }
 
@@ -284,6 +299,7 @@ export class BoxHosts {
   #connect(host: BoxHost, token = this.#saved(host)): BoxProvider {
     const { home, source, driverOf = realDriver } = this.#options;
     const { name, address, platform = 'docker' } = host;
+    const placements = () => this.#placement.on(name);
     if (platform !== 'docker') {
       let made: Promise<VmDriver> | undefined;
       const driver = () => {
@@ -293,11 +309,11 @@ export class BoxHosts {
         });
         return made;
       };
-      return new VmHostProvider({ host: name, platform, home, machines: this.#machines, repository: source.repository, driver });
+      return new VmHostProvider({ host: name, platform, home, machines: this.#machines, placements, repository: source.repository, driver });
     }
     const parsed = parseHostAddress(address);
     if (!parsed) throw new Error(`${address} is not the address of a Docker host`);
-    return new DockerHostProvider(new DockerHost(parsed, home), source, () => this.#placement.on(name));
+    return new DockerHostProvider(new DockerHost(parsed, home), source, placements);
   }
 
   get #path(): string {

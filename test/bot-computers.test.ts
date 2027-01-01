@@ -327,6 +327,117 @@ it('manages a computer through an opted-in private Home across a restart', { tim
   expect(await api.call('GET', '/v1/boxes')).toEqual({ hosts: [] });
 });
 
+describe('recovering private computers', () => {
+  const target = { host: 'lab', box: 'mine' };
+  const request = { name: target.box, bot: 'ada', isPrivate: true };
+
+  function open(home: string, driver?: VmDriver) {
+    const boxes = new BoxHosts({
+      home, source: { image: '', repository: 'https://example.test/source.git#main' }, secrets: { hide: () => {} }, hasBot: () => true,
+      openKeychain: () => openKeychain({ home, backend: 'encrypted-file' }),
+      ...(driver && { driverOf: async () => driver }),
+    });
+    onFileFinished(async () => boxes.close());
+    return boxes;
+  }
+
+  async function missingDocker() {
+    const engine = await startEngine();
+    const { path } = makeHome();
+    const boxes = open(path);
+    await boxes.attach({ name: target.host, address: engine.address });
+    await boxes.provision(target.host, request);
+    await until('private computer', async () => (await boxes.provider(target.host).status(target.box)).state === 'running');
+    boxes.close();
+    engine.containers.clear();
+    return { path, engine };
+  }
+
+  it.for([undefined, 'ben'])('blocks a same-name Docker replacement with owner %s after restart', async (owner) => {
+    const { path, engine } = await missingDocker();
+    const other = open(makeHome().path);
+    await other.attach({ name: target.host, address: engine.address });
+    await other.provider(target.host).createBox({ name: target.box }, owner);
+    const boxes = open(path);
+    const provider = boxes.provider(target.host);
+    const before = engine.asked.length;
+    expect(await provider.listBoxes()).toMatchObject([{ name: target.box, state: 'unhealthy', privateBot: 'ada', detail: expect.stringContaining('owner') }]);
+    for (const action of [
+      () => boxes.runtime(target, 'ada'), () => boxes.screen('ada'), () => provider.connectUrl(target.box),
+      () => boxes.assign('ben', target), () => boxes.setDefault(target),
+      () => provider.startBox(target.box), () => provider.stopBox(target.box),
+      () => boxes.destroy(target), () => provider.destroyBox(target.box),
+    ]) await expect(action()).rejects.toMatchObject({ kind: 'host_denied' });
+    expect(engine.asked.slice(before).every((line) => line.startsWith('GET '))).toBe(true);
+    expect(engine.only().state).toBe('running');
+    expect(boxes.targetFor('ada')).toEqual(target);
+    await other.destroy(target);
+    await boxes.destroy(target);
+    expect(boxes.placement().privateBoxes).toEqual([]);
+  });
+
+  it('keeps a delayed release from forgetting a new private Docker computer', async () => {
+    const { path } = await missingDocker();
+    const boxes = open(path);
+    const provider = boxes.provider(target.host);
+    let release = () => {};
+    const blocked = new Promise<void>((resolve) => (release = resolve));
+    let waiting = false;
+    const status = provider.status.bind(provider);
+    vi.spyOn(provider, 'status').mockImplementationOnce(async (name) => {
+      try {
+        return await status(name);
+      } finally {
+        waiting = true;
+        await blocked;
+      }
+    });
+    const deleting = boxes.destroy(target);
+    try {
+      await until('a missing computer awaiting release', () => waiting);
+      await expect(boxes.destroy(target)).rejects.toMatchObject({ kind: 'in_use' });
+      await expect(boxes.createBox(target.host, { name: target.box })).rejects.toMatchObject({ kind: 'in_use' });
+      await expect(boxes.assign('ben', target)).rejects.toMatchObject({ kind: 'in_use' });
+      await expect(boxes.setDefault(target)).rejects.toMatchObject({ kind: 'in_use' });
+      await expect(boxes.detach(target.host)).rejects.toMatchObject({ kind: 'in_use' });
+    } finally {
+      release();
+      await deleting;
+    }
+    await boxes.provision(target.host, request);
+    await until('new private computer', async () => (await provider.status(target.box)).state === 'running');
+    await expect(boxes.provision(target.host, { ...request, name: 'second' })).rejects.toMatchObject({ kind: 'exists' });
+    expect(open(path).placement().privateBoxes).toEqual([{ bot: 'ada', target }]);
+  });
+
+  it('recovers the missing VM reservation after a failed placement write during deletion', async () => {
+    const { path } = makeHome();
+    const unexpected = async () => { throw new Error('Unexpected VM operation'); };
+    const driver: VmDriver = {
+      check: async () => {}, create: async () => { throw new Error('Simulated setup failure'); },
+      destroy: vi.fn(async () => {}), status: unexpected, start: unexpected, stop: unexpected, guest: unexpected,
+    };
+    const boxes = open(path, driver);
+    await boxes.attach({ name: target.host, platform: 'vb', address: 'local' });
+    await boxes.provision(target.host, request);
+    await until('failed setup', async () => (await boxes.provider(target.host).status(target.box)).lost);
+    const blocked = join(path, 'box-placement.json.new');
+    mkdirSync(blocked);
+    try {
+      await expect(boxes.destroy(target)).rejects.toThrow();
+    } finally {
+      rmdirSync(blocked);
+      boxes.close();
+    }
+    const reopened = open(path, driver);
+    expect((await reopened.overview())[0]?.boxes).toMatchObject([{ name: target.box, state: 'unhealthy', lost: true, privateBot: 'ada', detail: expect.stringContaining('Delete') }]);
+    await expect(reopened.createBox(target.host, { name: target.box })).rejects.toMatchObject({ kind: 'exists' });
+    await reopened.destroy(target);
+    expect(driver.destroy).toHaveBeenCalledTimes(1);
+    expect(open(path, driver).placement()).toEqual({ defaultBox: null, assignments: [], privateBoxes: [] });
+  });
+});
+
 describe('concurrent computer requests', () => {
   it.for(['same name', 'same private Bot'])('accepts just one setup for the %s', async (collision) => {
     const engine = await startEngine();
