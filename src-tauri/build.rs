@@ -3,6 +3,7 @@ const COMMANDS: &[&str] = &[
     "act_on_cloud",
     "act_on_skill_packs",
     "add_agent",
+    "manage_agent",
     "add_connector",
     "add_dictionary_words",
     "add_memory",

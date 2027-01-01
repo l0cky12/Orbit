@@ -17,6 +17,7 @@
     "allow-act-on-cloud",
     "allow-act-on-skill-packs",
     "allow-add-agent",
+    "allow-manage-agent",
     "allow-add-connector",
     "allow-add-dictionary-words",
     "allow-add-memory",

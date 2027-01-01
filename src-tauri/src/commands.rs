@@ -66,6 +66,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         act_on_cloud,
         act_on_skill_packs,
         add_agent,
+        manage_agent,
         add_connector,
         add_dictionary_words,
         add_memory,
@@ -668,6 +669,7 @@ client_commands! {
     provider_account(provider: String, action: Value) -> Answer<AccountAnswer> => provider_account(&provider, action);
     provider_overview(configured_only: bool) -> Answer<Overview> => providers(configured_only);
     add_agent(agent: Value) -> Answer<NewAgent> => add_agent(agent);
+    manage_agent(provider: String, action: Value) -> Answer<crate::providers::AgentResult> => manage_agent(&provider, action);
     remove_agent(provider: String) -> Answer => remove_agent(&provider);
     save_provider_key(provider: String, value: String) -> Answer<ApiProvider> => save_key(&provider, &value);
     delete_provider_key(provider: String) -> Answer<ApiProvider> => delete_key(&provider);

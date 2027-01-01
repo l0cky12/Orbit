@@ -59,6 +59,7 @@ export interface CliStatus {
     readonly isCustom: boolean;
     /** The key that it takes, such as "Kilo API key". Null when it only has a sign-in. */
     readonly keyName: string | null;
+    readonly configuration?: AgentConfiguration;
   };
 }
 
@@ -67,7 +68,14 @@ export interface NewAgent {
   readonly command: string;
   readonly args: readonly string[];
   readonly keyVariable?: string;
+  readonly directory?: string;
+  readonly environment?: Readonly<Record<string, string>>;
+  readonly accent?: string;
 }
+
+export type AgentConfiguration = NewAgent & { readonly disabled: boolean };
+export type AgentAction = { action: "enable" | "disable" | "test" } | { action: "edit"; config: NewAgent };
+export type AgentResult = { models: number; images: boolean } | Record<string, never>;
 
 export interface KeyStatus {
   readonly name: string;
@@ -166,6 +174,7 @@ export interface ProviderService {
   installStatus(provider: Cli): Promise<Install | null>;
   cancelInstall(provider: Cli): Promise<Install | null>;
   addAgent(agent: NewAgent): Promise<{ readonly provider: string }>;
+  manageAgent(provider: string, action: AgentAction): Promise<AgentResult>;
   removeAgent(provider: string): Promise<void>;
   saveProviderKey(provider: string, value: string): Promise<ApiProvider>;
   deleteProviderKey(provider: string): Promise<ApiProvider>;

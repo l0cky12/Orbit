@@ -6,7 +6,7 @@ import { aimAt, opensSignIn, providers } from "../../ui/models";
 import { Icon } from "../Icon";
 import { BrandLogo } from "../models/BrandLogo";
 import { textIn } from "./form";
-import { AgentForm } from "./provider-agent";
+import { AgentControls, AgentForm } from "./provider-agent";
 import { chipOf, CliAction, CliNote, cliNoteOf, InstallState, LoginState, OtherMethod, otherMethodText } from "./provider-cli";
 import { KeyForm, sourceOf } from "./provider-keys";
 import { Chip, ProviderModels, type Tone } from "./provider-row";
@@ -308,6 +308,7 @@ function AccountDetail({ entry, siblings, overview }: { entry: Entry; siblings: 
       {configured && <p className="account-help">Configured model · {configured.name}{overview.configured.effort && ` · ${EFFORT_NAMES[overview.configured.effort]}`}</p>}
       <ProviderModels provider={provider} name={name} models={models} />
       {cli && <details className="account-info" open={!isUsable(cli)}><summary>Program details</summary><CliNote cli={cli} /></details>}
+      {cli?.agent?.configuration && <AgentControls provider={cli.provider} config={cli.agent.configuration} />}
       {cli?.agent?.isCustom && <RemoveAgent cli={cli} />}
     </div>
   );
@@ -383,7 +384,7 @@ export function AccountDirectory({ first, overview, home, checking }: { first?: 
         ) : <span>{accountCount(entries.reduce((sum, item) => sum + countOf(item), 0))}</span>}
       </div>
       {row && row.entries.map((entry) => <AccountDetail entry={entry} siblings={row.entries} overview={overview} key={entry.provider} />)}
-      {page === OWN_AGENT && <AgentForm onAdded={setOpened} />}
+      {page === OWN_AGENT && <AgentForm onAdded={setOpened} agents={overview.cli} />}
       {!page && (
         <>
           <label className="library-search">

@@ -43,7 +43,7 @@ const inOne = ({ agents, ...overview }: OverviewAnswer): Overview => ({
   ...overview,
   ...(agents && {
     takesAgents: true,
-    cli: [...overview.cli, ...agents.map(({ brand, description, website, isCustom, keyName, ...cli }) => ({ ...cli, agent: { brand, description, website, isCustom, keyName } }))],
+    cli: [...overview.cli, ...agents.map(({ brand, description, website, isCustom, keyName, configuration, ...cli }) => ({ ...cli, agent: { brand, description, website, isCustom, keyName, ...(configuration && { configuration }) } }))],
   }),
 });
 
@@ -182,6 +182,11 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
       const { provider } = await service.addAgent(agent);
       await reload();
       return provider;
+    },
+    async manageAgent(provider: string, action: import("./types").AgentAction) {
+      const result = await service.manageAgent(provider, action);
+      await reload();
+      return result;
     },
     async removeAgent(provider: string) {
       await service.removeAgent(provider);

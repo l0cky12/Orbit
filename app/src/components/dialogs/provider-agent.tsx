@@ -1,21 +1,36 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import { readRegistry } from "../../core/providers/acp-registry";
+import type { AgentAction, AgentConfiguration, CliStatus, NewAgent } from "../../core/providers/types";
 import { troubleOf } from "../../native/bridge";
 import { providers } from "../../ui/models";
 import { Field, textIn } from "./form";
+import "./provider-agent.css";
 
-/** Adds a program that speaks the Agent Client Protocol. It needs a name, because nobody has named it yet. */
-export function AgentForm({ onAdded }: { onAdded: (provider: string) => void }) {
+const SETTINGS = ["ACP_REGION", "ACP_MODEL", "LANG", "TZ", "NO_COLOR"];
+
+function CommandForm({ initial, save, editing = false }: { initial?: NewAgent | undefined; save: (agent: NewAgent) => Promise<void>; editing?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState("");
+  const [command, setCommand] = useState(initial?.command ?? "");
+  const [argumentsList, setArguments] = useState(() => (initial?.args ?? []).map((value, id) => ({ value, id })));
+  const next = useRef(argumentsList.length);
+  const local = command.trim().startsWith("/");
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (busy) return;
     const form = new FormData(event.currentTarget);
     const text = (name: string) => textIn(form, name).trim();
     const keyVariable = text("keyVariable");
+    const directory = text("directory");
+    const accent = text("accent");
+    const environment = Object.fromEntries(SETTINGS.flatMap((name) => text(name) ? [[name, text(name)]] : []));
     setBusy(true);
     setTrouble("");
     try {
-      onAdded(await providers.addAgent({ name: text("name"), command: text("command"), args: text("args").split(/\s+/).filter(Boolean), ...(keyVariable && { keyVariable }) }));
+      await save({
+        name: text("name"), command: text("command"), args: argumentsList.map(({ value }) => value), environment,
+        ...(keyVariable && { keyVariable }), ...(directory && { directory }), ...(accent && { accent }),
+      });
     } catch (error) {
       setTrouble(troubleOf(error));
       setBusy(false);
@@ -23,17 +38,119 @@ export function AgentForm({ onAdded }: { onAdded: (provider: string) => void }) 
   };
   return (
     <form className="setting-card agent-form" onSubmit={(event) => void onSubmit(event)}>
-      <p>
-        Add any coding agent that speaks the Agent Client Protocol (ACP). You can find agents in the{" "}
-        <a href="https://agentclientprotocol.com/get-started/agents" target="_blank" rel="noreferrer noopener">ACP list</a>.
-        It runs in a sandbox that can&apos;t see your files, but it can use the internet. Only add an agent you trust.
-      </p>
-      <Field label="Name" name="name" placeholder="My agent" maxLength={60} required pattern=".*\S.*" />
-      <Field label="npm package with its version, or full path of a program" name="command" placeholder="my-agent@1.2.3" spellCheck={false} required />
-      <Field label="Arguments, separated by spaces (optional)" name="args" placeholder="--acp" spellCheck={false} />
-      <Field label="Environment variable for its API key (optional)" name="keyVariable" placeholder="MY_AGENT_API_KEY" spellCheck={false} />
+      <p><strong>Custom command</strong> · This computer</p>
+      <p>Only use a trusted ACP agent. It runs in a Linux sandbox with internet access and can read its program folder and its own account.</p>
+      <Field label="Name" name="name" defaultValue={initial?.name} placeholder="My agent" maxLength={60} required pattern=".*\S.*" />
+      <Field label="npm package with its version, or full path of a program" name="command" value={command}
+        onChange={(event) => setCommand(event.target.value)} placeholder="my-agent@1.2.3" maxLength={500} spellCheck={false} required />
+      <p>Enter one argument per field. Spaces and quotes stay as typed. Keep keys and passwords out of these fields.</p>
+      {argumentsList.map(({ value, id }, index) => (
+        <div key={id} className="agent-argument">
+          <Field label={`Argument ${index + 1}`} value={value} maxLength={1000} spellCheck={false}
+            onChange={(event) => setArguments(argumentsList.map((item) => item.id === id ? { id, value: event.target.value } : item))} />
+          <button className="pill is-quiet" type="button" aria-label={`Remove argument ${index + 1}`}
+            onClick={() => setArguments(argumentsList.filter((arg) => arg.id !== id))}>Remove</button>
+        </div>
+      ))}
+      <button type="button" className="pill is-quiet" disabled={argumentsList.length >= 50}
+        onClick={() => setArguments([...argumentsList, { id: next.current++, value: "" }])}>Add argument</button>
+      <Field label="Accent color (optional)" name="accent" defaultValue={initial?.accent} placeholder="#246aff" pattern="#[0-9a-fA-F]{6}" maxLength={7} />
+      <details>
+        <summary>Advanced settings</summary>
+        <Field label="Working folder inside the sandbox" name="directory" defaultValue={initial?.directory} placeholder="work" pattern="[a-zA-Z0-9_\-]+" maxLength={64} />
+        <p>Each session gets an empty folder. No files on this computer are shared.</p>
+        <Field label="Environment variable for the account API key" name="keyVariable" defaultValue={initial?.keyVariable} placeholder="MY_AGENT_API_KEY" spellCheck={false} />
+        <p>Enter only the variable name. Add the key through Accounts after setup. The agent receives that key when it runs.</p>
+        <p>Optional environment settings are saved as plain text. Use only non-sensitive values.</p>
+        {SETTINGS.map((name) => <Field key={name} label={name} name={name} defaultValue={initial?.environment?.[name]} maxLength={128} spellCheck={false} />)}
+      </details>
+      {(local || editing || initial) && <label className="agent-consent">
+        <input type="checkbox" required /> I trust this program and allow it to run on this computer when Skydocked checks providers or starts a chat.
+      </label>}
       {trouble && <p className="provider-problem" role="alert">{trouble}</p>}
-      <div className="account-actions"><button className="pill is-solid" disabled={busy}>{busy ? "Adding…" : "Add agent"}</button></div>
+      <div className="account-actions"><button className="pill is-solid" disabled={busy}>{busy ? "Saving…" : editing ? "Save changes" : "Add agent"}</button></div>
     </form>
+  );
+}
+
+export function AgentForm({ onAdded, agents }: { onAdded: (provider: string) => void; agents: readonly CliStatus[] }) {
+  const [query, setQuery] = useState("");
+  const [source, setSource] = useState<readonly NewAgent[]>([]);
+  const [selected, setSelected] = useState<NewAgent>();
+  const [error, setError] = useState("");
+  const matches = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase());
+  const installed = agents.filter((cli) => cli.agent && !cli.agent.isCustom && matches(cli.name));
+  const offered = source.filter(({ name, command }) => matches(`${name} ${command}`));
+  async function add(file: File) {
+    setError("");
+    try {
+      if (file.size > 2_000_000) throw new Error("Choose a JSON file smaller than 2 MB.");
+      const entries = readRegistry(JSON.parse(await file.text()));
+      if (!entries.length) throw new Error("Choose an ACP registry with versioned npm packages and no environment overrides.");
+      setSource(entries);
+    } catch (problem) {
+      setSource([]);
+      setError(`Could not read this registry. ${troubleOf(problem)}`);
+    }
+  }
+  return (
+    <div className="agent-setup">
+      <details className="setting-card agent-form">
+        <summary>Search the ACP registry</summary>
+        <Field label="Search agents" type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <Field label="Add registry source (JSON file)" type="file" accept=".json,application/json" onChange={({ target }) => {
+          const file = target.files?.[0];
+          if (file) void add(file);
+        }} />
+        <p>Choose from the bundled list or load a registry file for this visit. Review imported packages and arguments before adding them.</p>
+        {error && <p role="alert" className="provider-problem">{error}</p>}
+        <p role="status">{(installed.length + offered.length).toLocaleString()} matches</p>
+        {installed.map(({ name, provider }) => <button type="button" className="account-summary" key={provider} onClick={() => onAdded(provider)}>{name}</button>)}
+        {offered.slice(0, 50).map((agent, index) => (
+          <button key={index} type="button" className="account-summary" onClick={() => setSelected(agent)}>Review {agent.name} · {agent.command}</button>
+        ))}
+        {offered.length > 50 && <p>Showing the first 50 imported results. Narrow your search to see more.</p>}
+      </details>
+      {selected && <p>Reviewing {selected.command} <button className="link-button" onClick={() => setSelected(undefined)}>Clear selection</button></p>}
+      <CommandForm key={selected ? JSON.stringify(selected) : "manual"} initial={selected} save={async (config) => onAdded(await providers.addAgent(config))} />
+    </div>
+  );
+}
+
+export function AgentControls({ provider, config }: { provider: string; config: AgentConfiguration }) {
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  async function act(action: AgentAction) {
+    setError("");
+    setMessage("");
+    setBusy(true);
+    try {
+      const result = await providers.manageAgent(provider, action);
+      if (action.action === "test") setMessage(`ACP connected. ${result.models} models. ${result.images ? "Accepts images." : "Text only."}`);
+    } catch (problem) {
+      setError(troubleOf(problem));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="account-help agent-setup">
+      <p>{config.accent && <i className="account-dot" aria-hidden="true" style={{ backgroundColor: config.accent }} />} This computer · {config.disabled ? "Disabled" : "Enabled"}</p>
+      <div className="account-actions">
+        <button type="button" className="pill is-quiet" disabled={busy} onClick={() => setEditing(!editing)}>{editing ? "Cancel edit" : "Edit agent"}</button>
+        <button type="button" className="pill is-quiet" disabled={busy || editing}
+          onClick={() => void act({ action: config.disabled ? "enable" : "disable" })}>{config.disabled ? "Enable agent" : "Disable agent"}</button>
+        <button type="button" className="pill is-quiet" disabled={busy || editing || config.disabled} onClick={() => void act({ action: "test" })}>Test connection</button>
+      </div>
+      <p role="status">{busy ? "Checking…" : message}</p>
+      {error && <p role="alert" className="provider-problem">{error}</p>}
+      {editing && <CommandForm initial={config} editing save={async (next) => {
+        await providers.manageAgent(provider, { action: "edit", config: next });
+        setEditing(false);
+        setMessage("Agent updated.");
+      }} />}
+    </div>
   );
 }

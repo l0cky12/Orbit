@@ -317,11 +317,22 @@ export function createSampleProviders(first = sampleOverview): SampleProviders {
       if (run?.state !== "pending") throw new Error("There is no install to cancel");
       return patchInstall(provider, { ...run, state: "cancelled" });
     },
-    async addAgent({ name, command }) {
+    async addAgent(config) {
+      const { name, command } = config;
       const id = `my-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
       const added = agent(id, `acp-${id}`, name, "You added this agent", null);
-      overview = { ...overview, cli: [...overview.cli, { ...added, install: { command: `npm install ${command}`, run: null }, agent: { ...added.agent!, isCustom: true } }] };
+      overview = { ...overview, cli: [...overview.cli, { ...added, install: { command: `npm install ${command}`, run: null }, agent: { ...added.agent!, isCustom: true, configuration: { ...config, disabled: false } } }] };
       return { provider: added.provider };
+    },
+    async manageAgent(provider, action) {
+      const { agent } = statusOf(provider);
+      if (!agent?.configuration) throw new Error("Choose one of your own agents.");
+      if (action.action === "test") throw new Error("The demo cannot run commands. Test this agent in the desktop app.");
+      const configuration = action.action === "edit"
+        ? { ...action.config, disabled: agent.configuration.disabled }
+        : { ...agent.configuration, disabled: action.action === "disable" };
+      patch(provider, { name: configuration.name, agent: { ...agent, configuration } });
+      return {};
     },
     async removeAgent(provider) {
       overview = { ...overview, cli: overview.cli.filter((each) => each.provider !== provider) };

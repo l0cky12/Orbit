@@ -825,6 +825,11 @@ impl Client {
         understood(self.call(reqwest::Method::POST, "/v1/providers/agents", Some(agent)).await?)
     }
 
+    pub async fn manage_agent(&self, provider: &str, action: Value) -> Result<crate::providers::AgentResult, ApiError> {
+        let path = path_of(&["providers", "agents", provider]);
+        understood(self.call_within(OVERVIEW_WITHIN, reqwest::Method::POST, &path, Some(action)).await?)
+    }
+
     pub async fn remove_agent(&self, provider: &str) -> Result<(), ApiError> {
         self.call(reqwest::Method::DELETE, &path_of(&["providers", "agents", provider]), None).await.map(drop)
     }

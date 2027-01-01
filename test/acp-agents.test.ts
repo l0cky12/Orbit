@@ -134,6 +134,40 @@ describe.runIf(process.platform === 'linux').concurrent('an agent of the user', 
     expect((await other.agent()).problem).toContain('version 7');
   });
 
+  it('edits a local agent in place, tests it, and blocks disabled execution across restarts', async ({ expect }) => {
+    const { api, provider, agent, home, kill } = await start({});
+    const control = (body: object) => api.call('POST', `/v1/providers/agents/${provider}`, body);
+    const config = {
+      name: 'Personal ACP', command: program({ tells: [] }),
+      args: ['one two', '', '$(echo ignored)'], accent: '#246aff', directory: 'sample', environment: { ACP_REGION: 'uk' },
+    };
+    await control({ action: 'edit', config });
+    expect(await agent()).toMatchObject({ provider, configuration: { ...config, disabled: false } });
+    expect(await control({ action: 'test' })).toMatchObject({ models: 2, images: false });
+    const reply = await turn(api, provider);
+    expect(reply.end).toMatchObject({ status: 'completed' });
+    expect(reply.all).toContain('one two');
+    expect(reply.all).toContain('$(echo ignored)');
+    expect(reply.all).toContain('ACP_REGION');
+    await control({ action: 'disable' });
+    expect(await agent()).toMatchObject({ configuration: { disabled: true }, models: [], path: null });
+    await expect(control({ action: 'test' })).rejects.toThrow(/disabled/);
+    expect((await turn(api, provider)).end).toMatchObject({ status: 'failed' });
+    await kill();
+    const resumed = await spawnDaemon(home);
+    await expect(resumed.api.call('POST', `/v1/providers/agents/${provider}`, { action: 'test' })).rejects.toThrow(/disabled/);
+    await resumed.api.call('POST', `/v1/providers/agents/${provider}`, { action: 'enable' });
+    expect((await turn(resumed.api, provider)).end).toMatchObject({ status: 'completed' });
+  });
+
+  it('does not transfer a saved account to a changed executable or argument list', async ({ expect }) => {
+    const { api, provider, change, agent } = await start({ needs: 'key' }, { keyVariable: 'STUB_KEY' });
+    await change({ action: 'add', value: KEY });
+    const config = { name: 'Changed', command: program({}), keyVariable: 'STUB_KEY' };
+    await expect(api.call('POST', `/v1/providers/agents/${provider}`, { action: 'edit', config })).rejects.toThrow(/account/i);
+    expect(await agent()).toMatchObject({ name: 'My Agent', usesApiKey: true });
+  });
+
   it('can be removed, and must be a program or a package with a version', async ({ expect }) => {
     const { api, provider, overview } = await start({});
     await api.call('DELETE', `/v1/providers/agents/${provider}`);

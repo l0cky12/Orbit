@@ -46,7 +46,7 @@ import { Observation, propose } from './computer-use.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
 import { AppChange, Permissions } from './permissions.js';
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
-import { NewAgent } from './acp/catalog.js';
+import { AgentAction, NewAgent } from './acp/catalog.js';
 import { AccountAction } from './provider-accounts.js';
 import { SetUpLocalAi, type LocalAiRefusal } from './local-ai/setup.js';
 import { findCliTool, type Providers } from './providers.js';
@@ -599,7 +599,8 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
     ['GET', '/v1/providers', async ({ url }) => {
       const found = await providers.overview({ configuredOnly: url.searchParams.get('configured') === '1' });
       // An agent writes a part of its own entry.
-      const overview = { ...found, agents: secrets.redactDeep(found.agents) };
+      const visibleAgents = home ? found.agents.map(({ configuration: _config, ...agent }) => agent) : found.agents;
+      const overview = { ...found, agents: secrets.redactDeep(visibleAgents) };
       if (!privateHomeCli) return ok(isPrivateHome ? { ...overview, privateHomeCli } : overview);
       const cli = overview.cli.flatMap((item) => {
         const method = remoteMethod(item.provider);
@@ -632,6 +633,14 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
       async (request) => {
         const input = await request.body(NewAgent);
         return ok({ provider: await orRefuse(Promise.resolve().then(() => providers.agents.add(input))) }, 201);
+      },
+    ],
+    [
+      'POST', '/v1/providers/agents/:provider',
+      async (request) => {
+        const agent = agentKind(request);
+        if (home || !agent) throw new HttpError(404, 'there is no such local agent');
+        return ok(await orRefuse(providers.agents.manage(agent, await request.body(AgentAction))));
       },
     ],
     [

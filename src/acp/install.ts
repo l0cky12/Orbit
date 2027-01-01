@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, closeSync, realpathSync, rmSync, chmodSync } from 'node:fs';
+import { existsSync, statSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, closeSync, realpathSync, rmSync, chmodSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import type { CliRunner } from '../cli-runner.js';
@@ -34,6 +34,7 @@ export function programOf(home: string, own: string[], agent: Agent): Program | 
   if (program) {
     if (!existsSync(program.path)) return null;
     const file = realpathSync(program.path);
+    if (!statSync(file).isFile()) throw new Error('Choose a regular file for the agent program.');
     return { folder: folderOf(file, own), file, isScript: isScript(file), args: program.args, env };
   }
   const root = folderFor(home, agent);

@@ -447,6 +447,8 @@ export const shell = {
   installStatus: (provider: Cli) => invoke<Install | null>("install_status", { provider }),
   cancelInstall: (provider: Cli) => invoke<Install | null>("cancel_install", { provider }),
   addAgent: (agent: NewAgent) => invoke<{ provider: string }>("add_agent", { agent }),
+  manageAgent: (provider: string, action: import("../core/providers/types").AgentAction) =>
+    invoke<import("../core/providers/types").AgentResult>("manage_agent", { provider, action }),
   removeAgent: (provider: string) => invoke<void>("remove_agent", { provider }),
   saveProviderKey: (provider: string, value: string) => invoke<ApiProvider>("save_provider_key", { provider, value }),
   deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),

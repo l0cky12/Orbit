@@ -135,6 +135,32 @@ struct AgentAbout {
     website: Option<String>,
     is_custom: bool,
     key_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    configuration: Option<AgentConfiguration>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentConfiguration {
+    name: String,
+    command: String,
+    args: Vec<String>,
+    disabled: bool,
+    environment: std::collections::BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    directory: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    accent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    key_variable: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct AgentResult {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    models: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    images: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
