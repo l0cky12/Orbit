@@ -93,9 +93,13 @@ export function preferenceSync(device: Device) {
     if (!await device.persist(PREFERENCE_CHECKPOINT, text)) throw "storage";
     durable = text;
   }
-  async function refresh(choice?: Choice) {
+  async function refresh(choice?: Choice, background = false) {
     const { account, comparison } = status.get();
-    if (!account || running) return;
+    if (!account) return;
+    if (running) {
+      if (!background && status.get().phase === "current") status.set({ phase: "syncing" });
+      return;
+    }
     const epoch = generation;
     running = true;
     let dirty = false;
@@ -128,7 +132,7 @@ export function preferenceSync(device: Device) {
       let base = switched ? null : previous?.snapshot ?? null;
       const attempt = switched ? undefined : previous?.attempt;
       dirty = !!attempt || (!!base && !same(base.appearance, device.read()));
-      if (choice || status.get().phase !== "current" || dirty) status.set({ phase: "syncing" });
+      if (!background || status.get().phase !== "current" || dirty) status.set({ phase: "syncing" });
       const remote = parseSnapshot(await device.api.sync(account.session));
       if (generation !== epoch) return;
       const local = device.read();
@@ -212,5 +216,5 @@ export function preferenceSync(device: Device) {
       throw error;
     }
   }
-  return { status, connect, refresh: () => refresh(), resolve: (choice: Choice) => refresh(choice), disconnect };
+  return { status, connect, poll: () => refresh(undefined, true), refresh: () => refresh(), resolve: (choice: Choice) => refresh(choice), disconnect };
 }

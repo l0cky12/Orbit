@@ -181,7 +181,7 @@ try {
       if (id === 'vault') await a.page.getByRole('button', { name: 'Add item' }).waitFor();
       if (id === 'boxes') await a.page.getByText('Nothing attached', { exact: true }).waitFor();
       if (id === 'skills') await a.page.getByText('Loading your skills.').waitFor({ state: 'hidden' });
-      if (id === 'vault' && state === 'connected') await a.page.locator('[data-entry="Training login"]').waitFor();
+      if (id === 'vault' && state !== 'local') await a.page.locator('[data-entry="Training login"]').waitFor();
       assert.doesNotMatch(await a.shoot(state + '-' + id), /No such Home endpoint|not_found/);
     }
   };
@@ -229,27 +229,61 @@ try {
   await a.page.getByText('Sync now', { exact: true }).click();
   await a.page.getByText('Changes waiting to sync', { exact: true }).waitFor();
   await a.shoot('pending');
-  await a.tab('boxes');
-  await a.shoot('offline-boxes');
+  await tour('offline');
+  await b.tab('general');
+  const spelling = '[data-toggle=spelling]';
+  await b.page.locator(spelling).click();
+  await b.account();
+  await b.page.getByText('Sync now', { exact: true }).click();
+  await b.page.getByText('Changes waiting to sync', { exact: true }).waitFor();
+  await b.shoot('pending');
   const settings = JSON.parse(readFileSync(join(home.home, 'home-account.json'), 'utf8'));
   settings.port = Number(new URL(server).port);
   writeFileSync(join(home.home, 'home-account.json'), JSON.stringify(settings));
   await home.boot();
   await a.account();
-  for (const device of [a,b]) {
+  for (const device of [a, b, a]) {
     await device.page.getByText('Sync now', { exact: true }).click();
     await device.page.getByText('Up to date', { exact: true }).waitFor();
+  }
+  for (const device of [a, b]) {
     await device.tab('general');
-    assert.equal(await device.page.locator(toggle).getAttribute('aria-checked'), 'false');
+    for (const control of [toggle, spelling]) {
+      assert.equal(await device.page.locator(control).getAttribute('aria-checked'), 'false', control);
+    }
+    const docs = await device.page.evaluate(() => window.bridge('load_documents', {}));
+    const saved = JSON.parse(docs['home-preferences']);
+    assert.equal(saved.attempt, undefined);
+    assert.equal(saved.snapshot.appearance.wordWrap, false);
+    assert.equal(saved.snapshot.appearance.spelling, false);
     await device.shoot('reconciled');
   }
+  await home.shutDown();
+  const accountFile = join(home.home, 'home-account.json');
+  const expired = JSON.parse(readFileSync(accountFile, 'utf8'));
+  for (const id of Object.keys(expired.devices)) expired.devices[id] = Date.now() - 1;
+  writeFileSync(accountFile, JSON.stringify(expired));
+  await home.boot();
   await a.account();
-  await a.page.getByRole('button', { name: 'Disconnect', exact: true }).click();
-  await a.page.locator('[name=email]').waitFor();
+  await a.page.getByText('Sync now', { exact: true }).click();
+  await a.page.getByText('Sign-in expired.', { exact: false }).waitFor();
+  await a.shoot('expired');
+  await tour('expired');
+  const disconnect = async () => {
+    await a.account();
+    await a.page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await a.page.locator('[name=email]').waitFor();
+  };
+  await disconnect();
+  await tour('disconnected');
+  await a.enroll();
+  await tour('reconnected');
+  await disconnect();
   await a.restart();
   await a.tab('general');
   assert.equal(await a.page.locator(toggle).getAttribute('aria-checked'), 'false');
   await a.shoot('restarted');
+  await tour('restarted');
   await a.finish();
   await b.finish();
 } finally {

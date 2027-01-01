@@ -229,3 +229,17 @@ test("retrying a mixed merge does not send a stale copy of a peer's edit", async
   assert.deepEqual(state.local, { ...initial, theme: "dark", accent: "Pink" });
   assert.deepEqual(server.appearance, state.local);
 });
+
+test("a manual sync waits for the new response even if the last result was current", async () => {
+  const server = { revision: 1, appearance: initial };
+  const { api, start } = device(server);
+  const sync = start();
+  await sync.connect();
+  const reply = Promise.withResolvers();
+  api.sync = () => reply.promise;
+  const check = sync.refresh();
+  assert.equal(sync.status.get().phase, "syncing");
+  reply.resolve(server);
+  await check;
+  assert.equal(sync.status.get().phase, "current");
+});

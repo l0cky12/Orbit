@@ -423,7 +423,7 @@ export async function start() {
     void preferences.connect();
     const update = () => {
       const { phase } = preferences.status.get();
-      if (phase === "current" || phase === "pending" || phase === "offline") void preferences.refresh();
+      if (phase === "current" || phase === "pending" || phase === "offline") void preferences.poll();
     };
     let poll: ReturnType<typeof setInterval> | undefined;
     preferences.status.subscribe(() => {
