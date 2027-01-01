@@ -19,6 +19,7 @@ test("each Vault action calls its agentd route and sends no token of its own", a
     return Response.json({ bundle: "sealed", entries: [], presets: [] });
   });
   await client.overview();
+  await client.setLocked(true);
   await client.add("api_key", { name: "A_KEY", value: SECRET });
   await client.update("a/b", { value: SECRET });
   await client.remove("one");
@@ -30,6 +31,7 @@ test("each Vault action calls its agentd route and sends no token of its own", a
   await client.restore("sealed", "a passphrase");
   assert.deepEqual(calls, [
     ["GET", "/v1/vault", undefined],
+    ["PUT", "/v1/vault/lock", { locked: true }],
     ["POST", "/v1/vault/entries", { category: "api_key", name: "A_KEY", value: SECRET }],
     ["PATCH", "/v1/vault/entries/a%2Fb", { value: SECRET }],
     ["DELETE", "/v1/vault/entries/one", undefined],
@@ -59,6 +61,9 @@ test("the simulated Vault has an entry in every tab, and keeps no secret of a ne
   assert.deepEqual([(await titled(client, "Shop")).username, (await titled(client, "Shop")).hasTotp], ["bo", false]);
   assert.equal((await titled(client, "Card ending in 4444")).last4, "4444");
   assert.doesNotMatch(JSON.stringify(await client.overview()), new RegExp(`${SECRET}|5555`));
+  await client.setLocked(true);
+  assert.deepEqual(await client.overview(), { locked: true, entries: [], presets: [] });
+  await client.setLocked(false);
   await client.remove((await titled(client, "Shop")).id);
   assert.equal(await titled(client, "Shop"), undefined);
 });

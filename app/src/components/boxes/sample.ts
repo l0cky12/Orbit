@@ -1,4 +1,4 @@
-import type { Box, BoxHost, NewHost, Placement, Target } from "../../core/boxes/types";
+import type { Box, BoxHost, NewHost, Placement, ReviewedTarget, Target } from "../../core/boxes/types";
 import type { BoxesClient } from "./client";
 import { same } from "./placement";
 import { hasFailed } from "./words";
@@ -14,6 +14,7 @@ export function sampleClient({ setupMs = SETUP_MS } = {}): BoxesClient {
   const hosts = new Map<string, Omit<BoxHost, "boxes">>();
   /* A host keeps its computers when it is detached, so they are kept by its address. */
   const inventory = new Map<string, readonly Box[]>();
+  let generation = 0;
   let placement: Placement = { defaultBox: null, assignments: [], privateBoxes: [] };
 
   const hostNamed = (name: string) => {
@@ -41,6 +42,12 @@ export function sampleClient({ setupMs = SETUP_MS } = {}): BoxesClient {
       saveAt(address, fails ? { ...plain, state: "unhealthy", detail: "The image is not on this host. Delete this computer, correct the image path and try again." } : { ...plain, state: "running" });
     }, setupMs);
   };
+  const checked = (reviewed: ReviewedTarget | null) => {
+    if (!reviewed) return null;
+    const { host, box, instanceId } = reviewed;
+    if (boxNamed(host, box).instanceId !== instanceId) throw new Error("This computer changed. Review the assignment again.");
+    return { host, box };
+  };
   const ownerOf = (target: Target) => placement.privateBoxes.find((entry) => same(entry.target, target))?.bot;
   const refuseInUse = (isAffected: (target: Target) => boolean) => {
     if (placement.defaultBox && isAffected(placement.defaultBox)) throw new Error("choose another default computer first");
@@ -62,13 +69,13 @@ export function sampleClient({ setupMs = SETUP_MS } = {}): BoxesClient {
       { platform: "vb", address: "local", available: true, detail: "VirtualBox 7.2" },
     ],
     placement: async () => placement,
-    async setDefault(target) {
-      if (target) boxNamed(target.host, target.box);
+    async setDefault(reviewed) {
+      const target = checked(reviewed);
       if (target && ownerOf(target)) throw new Error("a private computer cannot be the default");
       placement = { ...placement, defaultBox: target };
     },
-    async assign(bot, target) {
-      if (target) boxNamed(target.host, target.box);
+    async assign(bot, reviewed) {
+      const target = checked(reviewed);
       const owner = target && ownerOf(target);
       if (owner && owner !== bot) throw new Error("this computer is private to another bot");
       setAssignment(bot, target);
@@ -95,13 +102,14 @@ export function sampleClient({ setupMs = SETUP_MS } = {}): BoxesClient {
     async provision(host, name, bot, isPrivate) {
       if (boxesOn(host).some((box) => box.name === name)) throw new Error(`there is already a computer named ${name}`);
       const target = { host, box: name };
-      boot(host, { name, state: "starting", ...(isPrivate && bot && { privateBot: bot }) }, "Starting the desktop.");
+      boot(host, { name, instanceId: String(++generation), state: "starting", ...(isPrivate && bot && { privateBot: bot }) }, "Starting the desktop.");
       if (bot) setAssignment(bot, target);
       if (bot && isPrivate) placement = { ...placement, privateBoxes: [...placement.privateBoxes, { bot, target }] };
     },
     start: async (host, name) => boot(host, boxNamed(host, name), "Starting the desktop."),
     stop: async (host, name) => save(host, { ...boxNamed(host, name), state: "stopped" }),
-    async destroy(host, name) {
+    async destroy(host, name, instanceId) {
+      if (boxNamed(host, name).instanceId !== instanceId) throw new Error("This computer changed. Check it before deleting it.");
       const gone = { host, box: name };
       if (!hasFailed(boxNamed(host, name))) refuseInUse((target) => same(target, gone));
       inventory.set(hostNamed(host).address, boxesOn(host).filter((box) => box.name !== name));

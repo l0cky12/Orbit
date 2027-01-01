@@ -14,7 +14,7 @@ use crate::{
     Shell,
     accounts::{Accounts, Current, Opened},
     agentd::{self, ApiError, Decision, Link, Message},
-    boxes::{BoxConnection, BoxHost, Detection, Placement, Target},
+    boxes::{BoxConnection, BoxHost, Detection, Placement, ReviewedTarget},
     browser::{BrowserAction, BrowserView, SiteLogins},
     byo_boxes::{Cloud, CloudBoxConnection},
     cloud::CloudView,
@@ -66,6 +66,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         act_on_cloud,
         act_on_skill_packs,
         add_agent,
+        manage_agent,
         add_connector,
         add_dictionary_words,
         add_memory,
@@ -152,6 +153,11 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         google_overview,
         hide_quick_chat,
         home_login,
+        home_sync_status,
+        home_sync,
+        home_history,
+        home_disconnect,
+        home_repair_sync,
         home_move_follow_ups,
         home_logout,
         home_profile,
@@ -288,6 +294,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         home_capabilities,
         home_vault,
         vault_overview,
+        set_vault_lock,
         voice_preflight,
         voice_sample,
         voice_status,
@@ -323,9 +330,39 @@ async fn home_login(
     email: String,
     password: String,
     r#move: bool,
+    remote: Option<bool>,
     bots: Vec<ProfileBot>,
 ) -> Result<(), String> {
-    current.login(&server, &email, &password, r#move, bots).await
+    if r#move || remote.unwrap_or(false) {
+        current.login_remote(&server, &email, &password, r#move, bots).await
+    } else {
+        current.login(&server, &email, &password).await
+    }
+}
+
+#[tauri::command]
+fn home_sync_status(current: Current) -> Result<Value, String> {
+    current.sync_status()
+}
+
+#[tauri::command]
+async fn home_sync(current: Current, session: String, snapshot: Option<crate::home::Snapshot>) -> Result<crate::home::Snapshot, String> {
+    current.sync(&session, snapshot).await
+}
+
+#[tauri::command]
+async fn home_history(current: Current, session: String, change: Option<crate::home::History>) -> Result<crate::home::History, String> {
+    current.history(&session, change).await
+}
+
+#[tauri::command]
+async fn home_repair_sync(current: Current) -> Result<(), String> {
+    current.repair_sync().await
+}
+
+#[tauri::command]
+async fn home_disconnect(current: Current, session: String) -> Result<(), String> {
+    current.disconnect_sync(&session).await
 }
 
 #[tauri::command]
@@ -670,6 +707,7 @@ client_commands! {
     provider_account(provider: String, action: Value) -> Answer<AccountAnswer> => provider_account(&provider, action);
     provider_overview(configured_only: bool) -> Answer<Overview> => providers(configured_only);
     add_agent(agent: Value) -> Answer<NewAgent> => add_agent(agent);
+    manage_agent(provider: String, action: Value) -> Answer<crate::providers::AgentResult> => manage_agent(&provider, action);
     remove_agent(provider: String) -> Answer => remove_agent(&provider);
     save_provider_key(provider: String, value: String) -> Answer<ApiProvider> => save_key(&provider, &value);
     delete_provider_key(provider: String) -> Answer<ApiProvider> => delete_key(&provider);
@@ -690,13 +728,13 @@ client_commands! {
     check_box_host(host: Value) -> Answer<Option<String>> => check_box_host(host);
     discover_box_hosts() -> Answer<Vec<Detection>> => discover_box_hosts();
     box_placement() -> Answer<Placement> => box_placement();
-    set_default_box(target: Option<Target>) -> Answer => set_default_box(target);
-    assign_box(bot: String, target: Option<Target>) -> Answer => assign_box(&bot, target);
+    set_default_box(target: Option<ReviewedTarget>) -> Answer => set_default_box(target);
+    assign_box(bot: String, target: Option<ReviewedTarget>) -> Answer => assign_box(&bot, target);
     connect_bot_screen(bot: String) -> Answer<BoxConnection> => connect_bot_screen(&bot);
     provision_box(host: String, name: String, bot: Option<String>, is_private: bool) -> Answer => provision_box(&host, &name, bot.as_deref(), is_private);
     start_box(host: String, name: String) -> Answer => start_box(&host, &name);
     stop_box(host: String, name: String) -> Answer => stop_box(&host, &name);
-    destroy_box(host: String, name: String) -> Answer => destroy_box(&host, &name);
+    destroy_box(host: String, name: String, instance_id: String) -> Answer => destroy_box(&host, &name, &instance_id);
     connect_box(host: String, name: String) -> Answer<BoxConnection> => connect_box(&host, &name);
     cloud_view() -> Answer<CloudView> => cloud();
 }
@@ -753,6 +791,7 @@ client_commands! {
     home_capabilities() -> Answer<Value> => call(reqwest::Method::GET, "/v1/home/capabilities", None);
     home_vault(input: Value) -> Answer<Value> => home_vault(input);
     vault_overview() -> Answer<VaultOverview> => vault();
+    set_vault_lock(locked: bool) -> Answer => set_vault_lock(locked);
     add_vault_entry(entry: Value) -> Answer => add_vault_entry(entry);
     update_vault_entry(id: String, change: Value) -> Answer => update_vault_entry(&id, change);
     delete_vault_entry(id: String) -> Answer => delete_vault_entry(&id);
@@ -1336,6 +1375,66 @@ mod home_commands {
         test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder},
         webview::InvokeRequest,
     };
+
+    /// Playwright drives the built page through the real command handlers. Only
+    /// the webview transport is replaced. See scripts/verify/home-parity.mjs.
+    #[test]
+    #[ignore = "run by the two-device browser harness"]
+    fn parity_device() {
+        use std::io::BufRead;
+
+        let local = std::path::PathBuf::from(std::env::var_os("SKYDOCKED_PARITY_DEVICE").unwrap());
+        let root = local.join("desktop");
+        std::fs::create_dir_all(&root).unwrap();
+        let accounts = Accounts::open(root, local, None).unwrap();
+        accounts.current().documents.save("onboarding_completed", r#"{"version":1,"value":true}"#).unwrap();
+        let app = mock_builder()
+            .manage(accounts)
+            .invoke_handler(tauri::generate_handler![
+                home_status,
+                home_login,
+                home_sync_status,
+                home_sync,
+                home_history,
+                home_disconnect,
+                load_documents,
+                save_document,
+                box_overview,
+                box_placement,
+                byo_clouds,
+                vault_overview,
+                add_vault_entry,
+                set_vault_lock,
+                list_memories,
+                get_permissions,
+                provider_overview,
+                provider_account,
+                weekly_usage,
+                usage_limits,
+                list_skills,
+                list_pulled_skills,
+                refresh_pulled_skills,
+                act_on_skill_packs,
+            ])
+            .build(tauri::generate_context!())
+            .unwrap();
+        let window = WebviewWindowBuilder::<MockRuntime, _>::new(&app, "main", Default::default()).build().unwrap();
+        for line in std::io::stdin().lock().lines() {
+            let (cmd, args): (String, Value) = serde_json::from_str(&line.unwrap()).unwrap();
+            let request = InvokeRequest {
+                cmd,
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" }.parse().unwrap(),
+                body: InvokeBody::Json(args),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.to_owned(),
+            };
+            let result = get_ipc_response(&window, request).map(|answer| answer.deserialize::<Value>().unwrap());
+            println!("reply {}", serde_json::to_string(&result).unwrap());
+        }
+        tauri::async_runtime::block_on(app.state::<Accounts>().finish());
+    }
 
     #[test]
     fn main_can_submit_the_move_flag_and_other_windows_cannot_sign_in() {

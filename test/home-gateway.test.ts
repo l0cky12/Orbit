@@ -47,6 +47,11 @@ it.for(process.platform === 'linux' ? ['local', 'managed'] : ['local'])('allows 
   // Skydocked Cloud asks this before it restarts a Home to update it.
   expect(await (await fetch(url + '/v1/working')).json()).toEqual({ working: false });
   expect((await fetch(url + '/v1/working', { method: 'POST' })).status).toBe(404);
+  // A managed workspace grant cannot stand in for sync enrollment.
+  for (const path of ['/v1/home/sync', '/v1/home/sync/history']) {
+    expect((await fetch(url + path)).status).toBe(404);
+    expect((await fetch(url + path, { method: 'PUT', body: '{}' })).status).toBe(404);
+  }
   expect((await add('codex-cli')).status).toBe(404);
   expect((await add('ollama')).status).toBe(404);
   const response = await add('openai');
@@ -332,7 +337,7 @@ it('saves an API key for every key provider on an opted-in private Home', async 
   const home = makeHome({ providers: kinds.map((kind) => ({ kind, baseURL })) });
   await initHome(home.path, email, password, 0);
   vi.stubEnv('SKYDOCKED_PRIVATE_HOME_CLI', '1');
-  const { daemon } = await startInProcess(home).finally(() => vi.unstubAllEnvs());
+  const { daemon } = await startInProcess(home, undefined, { cliFolders: [] }).finally(() => vi.unstubAllEnvs());
   const url = daemon.homeUrl!;
   const { token } = await signIn(url);
   const add = (provider: string) => fetch(`${url}/v1/providers/${provider}/accounts`, {
@@ -344,6 +349,14 @@ it('saves an API key for every key provider on an opted-in private Home', async 
   const { accounts } = await (await call(url, token, '/v1/providers?configured=0')).json() as { accounts: { provider: string; label: string }[] };
   expect(accounts).toContainEqual(expect.objectContaining({ provider: 'openrouter', label: 'API key' }));
   expect((await add('ollama')).status).toBe(404);
+  const override = await fetch(`${url}/v1/providers/openai/accounts`, {
+    method: 'POST', headers: auth(token), body: JSON.stringify({ action: 'add', endpoint: baseURL }),
+  });
+  expect(override.status).toBe(403);
+  const check = await fetch(`${url}/v1/providers/openai/accounts`, {
+    method: 'POST', headers: auth(token), body: JSON.stringify({ action: 'check', id: 'primary' }),
+  });
+  expect(check.status).toBe(403);
 });
 
 it('says that the owner of a private Home has not opted in, and refuses every account change', async ({ expect }) => {

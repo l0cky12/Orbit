@@ -221,7 +221,7 @@ export function commandTools({ config, workspace, secrets, isLocal, commandProxy
         program: z.string().min(1).describe('A program on PATH, or a path relative to the working directory'),
         args: z.array(z.string()).default([]),
         cwd: path.default('.'),
-        env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string()).default({}).describe('Extra environment variables. Pass secrets here.'),
+        env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string()).default({}).describe('Extra environment variables. Do not include credentials.'),
         timeoutMs: z.number().int().positive().max(config.commandTimeoutMs).default(config.commandTimeoutMs),
       }),
       access: 'needs_approval',

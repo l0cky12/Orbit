@@ -17,13 +17,16 @@ interface Shown {
 }
 const shown = createStore<Shown>({ overview: null, trouble: null });
 
-access.subscribe(() => {
-  if (!access.get().session) {
-    for (const dialog of overlays.get().dialogs) {
-      if (dialog.className?.split(" ").some((name) => ["dialog-vault", "vault-view", "vault-delete"].includes(name))) removeDialog(dialog.id);
-    }
-    if (overlays.get().menus.some((menu) => menu.className === "vault-menu")) closeMenus();
+function closeVaultDialogs() {
+  for (const dialog of overlays.get().dialogs) {
+    if (dialog.className?.split(" ").some((name) => ["dialog-vault", "vault-view", "vault-delete"].includes(name))) removeDialog(dialog.id);
   }
+  if (overlays.get().menus.some((menu) => menu.className === "vault-menu")) closeMenus();
+}
+
+access.subscribe(() => {
+  if (mode.kind !== "home") return;
+  if (!access.get().session) closeVaultDialogs();
   newest = Promise.resolve();
   shown.set({ overview: null, trouble: null });
 });
@@ -37,8 +40,10 @@ async function refresh(): Promise<void> {
   if (mode.kind === "home" && !visible) return;
   const asked = vault.overview();
   newest = asked;
-  const answer = await asked.then((overview) => ({ overview, trouble: null }), (error: unknown) => ({ trouble: readable(error) }));
-  if (asked === newest) shown.set(answer);
+  const answer = await asked.then((overview) => ({ overview, trouble: null }), (error: unknown) => ({ overview: null, trouble: readable(error) }));
+  if (asked !== newest) return;
+  if (answer.overview?.locked) closeVaultDialogs();
+  shown.set(answer);
 }
 
 export async function change<T>(run: Promise<T>): Promise<T> {

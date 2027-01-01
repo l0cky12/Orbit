@@ -95,14 +95,13 @@ describe.concurrent('approval gate', () => {
     expect(await session.results()).toEqual([{ status, output: expect.stringContaining(output) }]);
   });
 
-  it('asks before a normally safe tool uses a saved secret', async ({ expect }) => {
+  it('denies a saved secret as a path even for normally safe tools', async ({ expect }) => {
     const home = makeHome({}, { DEMO: 'demo-secret-value' });
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
     writeFileSync(home.file('demo-secret-value'), 'found it');
-    expect(await session.send(call('read_file', { path: '{{secret:DEMO}}' }))).toMatchObject({ status: 'waiting_approval', approvals: [{ tool: 'read_file' }] });
-    await session.decideNext('approve');
-    expect(await session.results()).toEqual([{ status: 'ok', output: 'found it' }]);
+    expect((await session.send(call('read_file', { path: '{{secret:DEMO}}' }))).approvals).toEqual([]);
+    expect(await session.results()).toMatchObject([{ status: 'denied' }]);
   });
 
   it.for([
@@ -149,12 +148,13 @@ describe.concurrent('approval gate', () => {
     expect(await session.results()).toMatchObject([{ status: 'denied' }]);
   });
 
-  it('asks before a command with network access uses a secret', async ({ expect }) => {
+  it('denies network commands that reference a saved secret', async ({ expect }) => {
     const home = makeHome({}, { DEMO: 'demo-secret-value' });
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
     const view = await session.send(call('run_command_with_network', { program: 'echo', args: ['{{secret:DEMO}}'] }));
-    expect(view.approvals).toMatchObject([{ tool: 'run_command_with_network' }]);
+    expect(view.approvals).toEqual([]);
+    expect(await session.results()).toMatchObject([{ status: 'denied' }]);
     expect((await session.events()).filter((event) => event.kind === 'tool_started')).toEqual([]);
   });
 

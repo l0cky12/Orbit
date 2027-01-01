@@ -25,6 +25,7 @@ export interface Install {
 }
 
 export interface ListedModel {
+  readonly rates?: { readonly input: number; readonly output: number };
   readonly id: string;
   readonly name: string;
   readonly efforts: readonly Effort[];
@@ -52,8 +53,6 @@ export interface CliStatus {
   /** Null when an older agentd answers, which cannot install. */
   readonly install: { readonly command: string; readonly run: Install | null } | null;
   /** What agentd says about a program that speaks the Agent Client Protocol. */
-  readonly disabled?: boolean;
-  readonly configuration?: AgentSettings;
   readonly agent?: {
     readonly brand: string;
     readonly description: string;
@@ -61,21 +60,23 @@ export interface CliStatus {
     readonly isCustom: boolean;
     /** The key that it takes, such as "Kilo API key". Null when it only has a sign-in. */
     readonly keyName: string | null;
+    readonly configuration?: AgentConfiguration;
   };
 }
 
-export type NewAgent = AgentSettings | { readonly provider: string; readonly action: "test" | "enable" | "disable" };
-
-export interface AgentSettings {
-  readonly provider?: string;
-  readonly folder?: string;
-  readonly accent?: string;
-  readonly env?: { readonly LANG?: string; readonly NO_COLOR?: "1" };
+export interface NewAgent {
   readonly name: string;
   readonly command: string;
   readonly args: readonly string[];
   readonly keyVariable?: string;
+  readonly directory?: string;
+  readonly environment?: Readonly<Record<string, string>>;
+  readonly accent?: string;
 }
+
+export type AgentConfiguration = NewAgent & { readonly disabled: boolean };
+export type AgentAction = { action: "enable" | "disable" | "test" } | { action: "edit"; config: NewAgent };
+export type AgentResult = { models: number; images: boolean } | Record<string, never>;
 
 export interface KeyStatus {
   readonly name: string;
@@ -97,6 +98,7 @@ export interface ApiProvider {
 }
 
 export interface ProviderAccount {
+  readonly endpoint?: string;
   readonly provider: string;
   readonly id: string;
   readonly label: string;
@@ -108,9 +110,9 @@ export interface ProviderAccount {
 }
 
 export type AccountAction =
-  | { action: "add"; label?: string; method?: LoginMethod; value?: string }
+  | { action: "add"; label?: string; method?: LoginMethod; value?: string; endpoint?: string; verify?: true }
   | { action: "rename"; id: string; label: string }
-  | { action: "default" | "remove" | "status" | "cancel"; id: string }
+  | { action: "check" | "default" | "remove" | "status" | "cancel"; id: string }
   /** Uses the computer's own sign-in or key again, after it was removed. */
   | { action: "restore" }
   | { action: "login"; id: string; method: LoginMethod }
@@ -118,6 +120,7 @@ export type AccountAction =
   | { action: "replace"; id: string; value: string };
 
 export interface AccountAnswer {
+  readonly models?: readonly ListedModel[];
   readonly id: string;
   readonly login: Login | null;
 }
@@ -174,6 +177,7 @@ export interface ProviderService {
   installStatus(provider: Cli): Promise<Install | null>;
   cancelInstall(provider: Cli): Promise<Install | null>;
   addAgent(agent: NewAgent): Promise<{ readonly provider: string }>;
+  manageAgent(provider: string, action: AgentAction): Promise<AgentResult>;
   removeAgent(provider: string): Promise<void>;
   saveProviderKey(provider: string, value: string): Promise<ApiProvider>;
   deleteProviderKey(provider: string): Promise<ApiProvider>;

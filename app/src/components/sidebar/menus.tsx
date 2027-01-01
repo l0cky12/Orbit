@@ -7,7 +7,7 @@ import { copyText } from "../../ui/actions";
 import { canStep, moveTo, sectionNames, sectionOf, step, stepSection, UNGROUPED } from "../../ui/arrange";
 import { build } from "../../ui/build";
 import { openMenu, toast, type Anchor, type MenuEntry } from "../../ui/overlay-state";
-import { botComputers, core, mode, view } from "../../ui/session";
+import { botComputers, core, mode, preferences, view } from "../../ui/session";
 import { bringBack } from "../../native/app-settings";
 import { THEMES, type Theme } from "../../ui/state";
 import { openUpdates } from "../dialogs/updates";
@@ -161,7 +161,7 @@ export function openAccountMenu(anchor: Anchor) {
       "-",
       { label: "Theme", icon: "moon", sub: THEMES.map(themeEntry) },
       build.desktopSettings
-        ? { label: mode.kind === "home" ? "Skydocked Home settings" : "Sign in to Skydocked Home", icon: "globe", run: () => openSettings("account", HOME) }
+        ? { label: mode.kind === "home" || preferences.status.get().account ? "Skydocked Home settings" : "Sign in to Skydocked Home", icon: "globe", run: () => openSettings("account", HOME) }
         : { label: "Sign out", icon: "close", run: () => toast("There is no account to sign out of. This profile is fictional.") },
     ],
     { side: "above", width: 212 },

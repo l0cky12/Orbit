@@ -91,31 +91,16 @@ export const Entry = z.object({
 });
 export type Entry = z.infer<typeof Entry>;
 
-export type NamedValue = { name: string; value: () => string; isSecret: boolean };
-
-const given = (values: (NamedValue & { has?: boolean })[]): NamedValue[] => values.filter(({ has }) => has !== false);
-
-/** What a Bot can write in `{{secret:NAME}}`. */
-export function valuesOf({ handle, fields }: Entry, codeOf: (totp: Totp) => string): NamedValue[] {
+/** Field identifiers are metadata. Enumerating them never computes a 2FA code or reads a password. */
+export function fieldNames({ handle, fields }: Entry): string[] {
   switch (fields.category) {
     case 'form':
-      return fields.fields.map(({ name, value, secret }) => ({ name, value: () => value, isSecret: secret }));
+      return fields.fields.map(({ name }) => name);
     case 'api_key':
-      return [{ name: handle, value: () => fields.value, isSecret: true }];
-    case 'login': {
-      const { totp } = fields;
-      return given([
-        { name: `${handle}_USERNAME`, value: () => fields.username, isSecret: false, has: fields.username !== '' },
-        { name: `${handle}_PASSWORD`, value: () => fields.password, isSecret: true },
-        { name: `${handle}_TOTP`, value: () => (totp ? codeOf(totp) : ''), isSecret: true, has: totp !== null },
-      ]);
-    }
+      return [handle];
     case 'card':
-      return given([
-        { name: `${handle}_NUMBER`, value: () => fields.number, isSecret: true },
-        { name: `${handle}_EXPIRY`, value: () => fields.expiry, isSecret: true },
-        { name: `${handle}_ZIP`, value: () => fields.billingZip, isSecret: true, has: fields.billingZip !== '' },
-      ]);
+      return [`${handle}_NUMBER`, `${handle}_EXPIRY`, ...(fields.billingZip ? [`${handle}_ZIP`] : [])];
+    case 'login':
     case 'contact':
       return [];
   }
@@ -196,7 +181,7 @@ function secretsIn({ handle, fields }: Entry): Hidden[] {
     case 'api_key':
       return [[handle, fields.value]];
     case 'login':
-      return [[`${handle}_PASSWORD`, fields.password], ...(fields.totp ? [[`${handle}_TOTP_KEY`, fields.totp.secret] satisfies Hidden] : [])];
+      return [['LOGIN_PASSWORD', fields.password], ...(fields.totp ? [['LOGIN_TOTP_KEY', fields.totp.secret] satisfies Hidden] : [])];
     case 'card':
       return ['', ' ', '-'].map((gap): Hidden => [`${handle}_NUMBER`, fields.number.replace(/(\d{4})(?=\d)/g, `$1${gap}`)]);
     case 'contact':
@@ -245,6 +230,24 @@ function shownFields(fields: Fields) {
   }
 }
 
-/** The only form of an entry that leaves the Vault. It names each field, so a new secret field stays out until someone adds it here. */
+/** The owner view of an entry. It names each field, so a new secret field stays out until someone adds it here. */
 export const viewOf = (entry: Entry) => ({ id: entry.id, updatedAt: entry.updatedAt, lastUsed: entry.lastUsed, isWeak: isWeak(entry), ...shownFields(entry.fields) });
 export type EntryView = ReturnType<typeof viewOf>;
+
+const Hostname = z.hostname();
+
+function loginHostname(text: string): string | undefined {
+  const absolute = /^https?:\/\//i.test(text);
+  if (!absolute && !/^[\w.-]+(:\d+)?([/?#]|$)/.test(text)) return undefined;
+  const url = URL.parse(absolute ? text : `https://${text}`);
+  if (!url || !url.hostname.includes('.') || !Hostname.safeParse(url.hostname).success) return undefined;
+  return url.hostname;
+}
+
+// Imported titles and stable handles can retain a previous username or URL even after the owner edits the login.
+export function botViewOf(entry: Entry) {
+  const view = shownFields(entry.fields);
+  if (view.category === 'login') return { category: 'login' as const, hostname: loginHostname(view.url) };
+  return view;
+}
+export type BotEntryView = ReturnType<typeof botViewOf>;

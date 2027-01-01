@@ -93,8 +93,8 @@ describe.skipIf(!image || !repository)('a new VM', () => {
         return box.state !== 'starting' && box;
       }, 55 * 60_000);
     };
-    await provider.provision('research', 'bot-ada');
-    expect(await settled()).toEqual({ name: 'research', state: 'running', privateBot: 'bot-ada' });
+    const { instanceId } = await provider.provision('research', 'bot-ada');
+    expect(await settled()).toEqual({ name: 'research', instanceId, state: 'running', privateBot: 'bot-ada' });
 
     const write = async (tool: string, input: unknown) => {
       const { url, token, port } = await provider.runtime('research', 'bot-ada');

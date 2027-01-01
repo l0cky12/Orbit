@@ -39,6 +39,7 @@ export interface KeyPreset {
   readonly keysPage: string;
 }
 export interface VaultOverview {
+  readonly locked?: boolean;
   readonly entries: readonly VaultEntry[];
   readonly presets: readonly KeyPreset[];
 }
@@ -73,6 +74,7 @@ export type VaultFields = Readonly<Record<string, string | Address | null>>;
 
 export interface VaultClient {
   overview(): Promise<VaultOverview>;
+  setLocked(locked: boolean): Promise<void>;
   add(category: VaultCategory, fields: VaultFields): Promise<void>;
   update(id: string, change: VaultFields): Promise<void>;
   remove(id: string): Promise<void>;

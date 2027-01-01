@@ -50,6 +50,7 @@ export interface LoginDetails {
   server: string;
   email: string;
   password: string;
+  remote?: boolean;
   move: boolean;
   bots: readonly ProfileBot[];
 }

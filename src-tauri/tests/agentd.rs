@@ -1080,3 +1080,66 @@ async fn a_fake_daemon_that_takes_the_port_of_a_connected_one_gets_nothing() {
     assert!(matches!(key, Err(ApiError::Unreachable(_))), "{key:?}");
     assert!(matches!(stream, Err(ApiError::Unreachable(_))), "{stream:?}");
 }
+
+#[cfg(target_os = "linux")]
+mod stand_in;
+
+/// The gateway answers only enrollment and sync. The real local daemon must continue to start the ACP process.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn custom_acp_stays_local_across_home_enrollment_and_restart() {
+    use skydocked_desktop::{home::Connection, providers::Selection};
+
+    let gateway = stand_in::Daemon::answering(|line| match line {
+        "POST /v1/home/sync/login" => (200, json!({"account":{"id":"a1","email":"me@example.test"},"token":"os_device"})),
+        "GET /v1/home/account" => (200, json!({"account":{"id":"a1","email":"me@example.test"}})),
+        "GET /v1/home/sync" => (200, json!({"revision":0,"appearance":null})),
+        "DELETE /v1/home/session" => (200, json!({"ok":true})),
+        _ => (404, json!({})),
+    })
+    .await;
+    let Link::Connected(endpoint) = gateway.client.link().borrow().clone() else { panic!("gateway offline") };
+    let home = home();
+    let program = home.path().join("program");
+    fs::create_dir(&program).unwrap();
+    fs::write(program.join("agent.mjs"), include_str!("../../test/stub-acp.mjs")).unwrap();
+    fs::write(program.join("script.json"), "{}").unwrap();
+    let launch = async || {
+        let connection = Arc::new(Connection::open(home.path().to_owned(), home.path().join("agentd")).unwrap());
+        let (quit, quitting) = watch::channel(false);
+        let supervisor = tokio::spawn(connection.clone().supervise(Some(daemon()), quitting));
+        let client = connection.client.clone();
+        let mut shell = Shell { link: client.link(), client, quit, supervisor };
+        shell.connected().await;
+        (connection, shell)
+    };
+    async fn ask(shell: &Shell, bot: &'static str, selection: &Selection) {
+        let mut chat = shell.follow(bot);
+        let hello = Message { selection: Some(selection), ..message("turn-1", "hello") };
+        shell.client.send(bot, bot, &hello).await.unwrap();
+        assert_eq!(chat.until("turn_ended").await["status"], "completed");
+        assert!(json!(chat.events).to_string().contains("heard hello on large"));
+    }
+    let (connection, shell) = launch().await;
+    let config = json!({"name":"Personal","command":program.join("agent.mjs"),"directory":"isolated"});
+    let added = json!(shell.client.add_agent(config).await.unwrap());
+    let selection: Selection = serde_json::from_value(json!({"provider":added["provider"], "model":"large"})).unwrap();
+    ask(&shell, "before", &selection).await;
+    connection.login(&endpoint.url, "me@example.test", "sample").await.unwrap();
+    let enrollment = connection.sync_status().unwrap();
+    let session = enrollment["session"].as_str().unwrap();
+    connection.sync(session, None).await.unwrap();
+    let test = shell.client.manage_agent(&selection.provider, json!({"action":"test"})).await.unwrap();
+    assert_eq!(json!(test)["models"], 2);
+    ask(&shell, "during", &selection).await;
+    shell.quit().await;
+    drop(connection);
+
+    let (connection, shell) = launch().await;
+    assert_eq!(connection.sync_status().unwrap(), enrollment);
+    ask(&shell, "restarted", &selection).await;
+    connection.disconnect_sync(session).await.unwrap();
+    ask(&shell, "after", &selection).await;
+    shell.quit().await;
+    assert!(gateway.asked().iter().all(|(line, _)| line.contains("/v1/home/")));
+}

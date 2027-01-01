@@ -23,6 +23,7 @@ describe.skipIf(!address)('Bots on real computers', { timeout: 180_000 }, () => 
   const docker = (...command: string[]) => execFileSync('docker', ['--host', address ?? '', ...command], { encoding: 'utf8' }).trim();
   const inBox = ({ box }: Target, ...command: string[]) => docker('exec', `skydocked-box-${box}`, ...command);
   const boxes = async () => (await api.call<{ hosts: HostView[] }>('GET', '/v1/boxes')).hosts[0]?.boxes ?? [];
+  const reviewed = async (target: Target) => ({ ...target, instanceId: (await boxes()).find(({ name }) => name === target.box)?.instanceId });
   const isRunning = ({ box }: Target) =>
     until(`${box} to run`, async () => {
       const found = (await boxes()).find(({ name }) => name === box);
@@ -49,7 +50,7 @@ describe.skipIf(!address)('Bots on real computers', { timeout: 180_000 }, () => 
     await api.call('POST', '/v1/boxes/hosts/here/provision', { name: shared.box, bot: null, isPrivate: false });
     await api.call('POST', '/v1/boxes/hosts/here/provision', { name: own.box, bot: 'bot-cy', isPrivate: true });
     await Promise.all([isRunning(shared), isRunning(own)]);
-    for (const name of ['ada', 'ben']) await api.call('PUT', `/v1/boxes/placement/bots/bot-${name}`, { target: shared });
+    for (const name of ['ada', 'ben']) await api.call('PUT', `/v1/boxes/placement/bots/bot-${name}`, { target: await reviewed(shared) });
   }, SET_UP_WITHIN_MS);
 
   afterAll(async () => {
@@ -86,8 +87,8 @@ describe.skipIf(!address)('Bots on real computers', { timeout: 180_000 }, () => 
   });
 
   it('refuses the private computer of another Bot', async () => {
-    await expect(api.call('PUT', '/v1/boxes/placement/bots/bot-dee', { target: own })).rejects.toThrow('private');
-    await expect(api.call('PUT', '/v1/boxes/placement/default', { target: own })).rejects.toThrow('private');
+    await expect(api.call('PUT', '/v1/boxes/placement/bots/bot-dee', { target: await reviewed(own) })).rejects.toThrow('private');
+    await expect(api.call('PUT', '/v1/boxes/placement/default', { target: await reviewed(own) })).rejects.toThrow('private');
   });
 
   it('does not run on this computer while the computer of the Bot is off, and has its files again after', async () => {
@@ -102,9 +103,11 @@ describe.skipIf(!address)('Bots on real computers', { timeout: 180_000 }, () => 
   });
 
   it('keeps a computer that a Bot uses, and deletes it after the Bot moved', async () => {
-    await expect(api.call('DELETE', `/v1/boxes/hosts/here/boxes/${own.box}`)).rejects.toThrow('a Bot uses');
+    const ownBox = (await boxes()).find(({ name }) => name === own.box);
+    const remove = `/v1/boxes/hosts/here/boxes/${own.box}/instances/${ownBox?.instanceId}`;
+    await expect(api.call('DELETE', remove)).rejects.toThrow('a Bot uses');
     await api.call('PUT', '/v1/boxes/placement/bots/bot-cy', { target: null });
-    await api.call('DELETE', `/v1/boxes/hosts/here/boxes/${own.box}`);
+    await api.call('DELETE', remove);
     expect((await boxes()).map(({ name }) => name)).toEqual([shared.box]);
     expect(docker('volume', 'ls', '-q', '--filter', `label=orbit.box=${own.box}`)).toBe('');
   });

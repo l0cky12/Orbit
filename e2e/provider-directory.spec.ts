@@ -12,6 +12,9 @@ test("adds named accounts from the searchable provider directory", async ({ page
     await expect(settings.locator(`.provider[data-provider="${brand}"]`)).toBeVisible();
   }
   await settings.locator('.provider[data-provider="openai"] button').press("Enter");
+  const setup = settings.getByRole("form", { name: "Add account" });
+  await expect(setup.getByLabel("Account name")).toBeFocused();
+  await setup.getByRole("button", { name: "Cancel" }).click();
   const api = settings.locator('.account-detail[data-provider="openai"]');
   for (const name of ["Work", "Personal"]) {
     await api.getByRole("button", { name: "Add API key" }).click();

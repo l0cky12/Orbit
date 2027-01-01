@@ -84,6 +84,7 @@ export function browserTools({ browser: found, logins, attachments, config, secr
         .refine(({ username, password }) => username ?? password, 'give username, password, or both'),
       access: 'needs_approval',
       isLocal,
+      card: 'always',
       approvalReason: 'signs in to this site with the login that you saved for it',
       run: async ({ site: asked, username, password }, context) => {
         const login = await logins.find(LoginSite.parse(asked));

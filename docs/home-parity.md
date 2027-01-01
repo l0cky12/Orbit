@@ -1,4 +1,6 @@
-# Home migration checks
+# Remote workspace migration checks
+
+This matrix describes explicit remote workspace deployments. See [desktop parity and sync](local-first.md) for ordinary sign-in, which keeps execution on the device.
 
 At desktop and daemon revision `8bc221ac`, opening Boxes on an authenticated private Home returned HTTP 404 and “No such Home endpoint.” for GET requests to `/v1/boxes`, `/v1/boxes/placement` and `/v1/byo-boxes`. Vault and Permissions produced the same reply at `/v1/vault` and `/v1/permissions`. The browser ran the built desktop UI with a simulated native bridge and a disposable private daemon. Direct local routes were registered. The Home gateway rejected the requests before reaching those handlers.
 
@@ -31,11 +33,11 @@ The local implementation still ships. Home added individual operations over time
 
 ## Operation ownership and limits
 
-The signed-in desktop calls the authenticated Home API. The gateway computes support from the deployment and operator flags and checks every request independently. The desktop treats missing capability information as unavailable. Existing provider overviews retain their account policy for compatibility with older versions. The route inventory check requires an explicit local-only or forwarded decision for every infrastructure operation.
+The remote workspace desktop calls the authenticated Home API. The gateway computes support from the deployment and operator flags and checks every request independently. The desktop treats missing capability information as unavailable. Existing provider overviews retain their account policy for compatibility with older versions. The route inventory check requires an explicit local-only or forwarded decision for every infrastructure operation.
 
 The account daemon owns workspace records and provider sessions. Each private server has one owner. Managed requests require the controller's account and box grant. Client-side checks cannot authorize a route. Local paths, sockets and SSH always refer to the execution host. See [upgrade and opt-ins](skydocked-home.md#settings-and-execution-on-home), [provider matrix](home-providers.md), [ACP](home-acp.md), [infrastructure matrix](home-boxes.md), [security boundaries](../SECURITY.md#home-vault) and [decision log](home-decisions.tsv).
 
-The changes do not copy local credentials to Home. Existing accounts stay on the machine that created them. The Home store uses a separate passphrase. Local automatic secret substitution remains outside the Home guarantee. Custom registries use a local JSON snapshot. Arbitrary remote executable paths, automatic credential injection from Vault and local private-network forwarding remain restricted. Verify any interrupted provisioning on the provider before retrying. The in-process reservation cannot deduplicate requests after host or daemon failure.
+The changes do not copy local credentials to Home. Existing accounts stay on the machine that created them. The Home store uses a separate passphrase. The local Vault refuses generic tool substitution. See [device access](vault-parity.md). Custom registries use a local JSON snapshot. Arbitrary remote executable paths, automatic credential injection from Vault and local private-network forwarding remain restricted. Verify any interrupted provisioning on the provider before retrying. The in-process reservation cannot deduplicate requests after host or daemon failure.
 
 ## Reproduce
 

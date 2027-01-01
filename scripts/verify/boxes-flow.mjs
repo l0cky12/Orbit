@@ -108,6 +108,20 @@ async function useTab(tab, { agent, step, folder, address, openDesktop }) {
     await isIn('running');
     await shoot('4-running');
   });
+  if (!realHost) await step('replacing the computer during Bot selection requires a new choice', async () => {
+    await click(`[data-assign="${box}"]`);
+    await says('.box-form', 'Review change');
+    const path = '/v1/boxes/hosts/homelab/boxes';
+    const previous = (await hosts())[0].boxes.find(({ name }) => name === box);
+    await agent.http('DELETE', `${path}/${box}/instances/${previous.instanceId}`);
+    const { box: replacement } = await agent.http('POST', path, { name: box });
+    assert.notEqual(replacement.instanceId, previous.instanceId);
+    await says('.box-form', 'select it again');
+    await shows('.box-form [type="submit"]:disabled');
+    assert.deepEqual((await placement()).assignments, []);
+    await click('.box-form button.box-text');
+    await isIn('running');
+  });
   await step('a new default computer names the Bots that move to it', async () => {
     await click(`[data-default="${box}"]`);
     await says('.box-form', 'Bots that follow the default');
@@ -149,6 +163,22 @@ async function useTab(tab, { agent, step, folder, address, openDesktop }) {
     await submit('Stop using it');
     await hides(`[data-computer="${box}"] [data-bot]`);
     assert.equal((await placement()).defaultBox, null);
+  });
+  if (!realHost) await step('a new private reservation interrupts a second setup with a recovery action', async () => {
+    await click('[data-action="roster"]');
+    await click(`.box-group [data-bot="${bot}"]`);
+    await click('.box-option [value="private"]');
+    await shows('.box-form [name="name"]');
+    const name = `${box}-peer`;
+    await agent.http('POST', '/v1/boxes/hosts/homelab/provision', { name, bot, isPrivate: true });
+    await says('.box-form', 'already has a private computer');
+    await shows('.box-form [type="submit"]:disabled');
+    await click('[data-action="review-reservation"]');
+    await isIn('running', name);
+    await agent.http('PUT', `/v1/boxes/placement/bots/${bot}`, { target: null });
+    const peer = (await hosts())[0].boxes.find((item) => item.name === name);
+    await agent.http('DELETE', `/v1/boxes/hosts/homelab/boxes/${name}/instances/${peer.instanceId}`);
+    await hides(`[data-box="${name}"]`);
   });
   await step('a Bot gets a private computer from its own page', async () => {
     await click('[data-action="roster"]');

@@ -88,3 +88,16 @@
   .picker-reasoning .account-select { display: flex; align-items: center; padding-block: 6px; }
   .picker-reasoning:has(.account-select) { max-height: 152px; }
 }
+
+.account-toolbar .pill { gap: 5px; }
+.provider-setup { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px var(--inset); }
+.providers .provider-setup > h3 { padding: 0; font-size: var(--label-size); color: var(--text); }
+.provider-setup label { display: grid; gap: 6px; min-width: 0; font-size: var(--label-size); }
+.provider-setup select { text-overflow: ellipsis; }
+.provider-setup select:focus-visible { outline: 2px solid var(--accent); }
+.provider-setup small, .model-rates, .provider-pricing { display: block; font-size: var(--small-size); color: var(--text-soft); overflow-wrap: anywhere; }
+.provider-pricing { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 4px 14px; }
+.provider-pricing a { text-decoration: underline; text-underline-offset: 3px; }
+.add-named-account { margin: 0 4px 12px; }
+.picker-models > .account-select { display: flex; align-items: center; gap: 8px; margin: 4px 10px; font-size: 12px; white-space: nowrap; }
+.picker-models > .account-select select { height: 30px; padding-inline: 6px; }

@@ -1,5 +1,5 @@
 import { object, oneOf, text } from "../../lib/parse";
-import { EFFORTS, type ApiProvider, type Cli, type CliStatus, type Effort, type ModelChoice, type Overview, type Selection } from "./types";
+import { EFFORTS, type ApiProvider, type Cli, type CliStatus, type Effort, type ListedModel, type ModelChoice, type Overview, type Selection } from "./types";
 
 /** The product that people look for. Several ways to reach it, such as a sign-in and an API key, share it. */
 export interface Brand {
@@ -11,7 +11,7 @@ export type BrandId = "openai" | "anthropic" | "gemini" | "xai" | "openrouter" |
 
 /** The brands that come first, in this order. agentd names all others. */
 export const brands: readonly (Brand & { readonly id: BrandId; readonly aliases: string })[] = [
-  { id: "openai", name: "OpenAI", cli: "codex-cli", aliases: "chatgpt gpt codex" },
+  { id: "openai", name: "OpenAI", cli: "codex-cli", aliases: "codex chatgpt gpt" },
   { id: "anthropic", name: "Anthropic", cli: "claude-cli", aliases: "claude" },
   { id: "gemini", name: "Gemini", aliases: "google" },
   { id: "xai", name: "xAI", cli: "grok-cli", aliases: "grok" },
@@ -69,6 +69,7 @@ export const shortNameOf = (name: string) => name.replace(/^.*\/|^[^:]+: /, "");
 
 /** One row of the picker. agentd uses its configured model when it gets no selection. */
 export interface Model {
+  readonly rates?: ListedModel["rates"];
   readonly key: string;
   readonly provider: string;
   readonly name: string;
@@ -91,11 +92,12 @@ export interface Current {
 
 export const keyOf = (provider: string, model: string) => `${provider}:${model}`;
 
-const listedBy = ({ provider, models }: CliStatus | ApiProvider) =>
+export const listedBy = ({ provider, models }: CliStatus | ApiProvider) =>
   models.map((model): Model => ({
     key: keyOf(provider, model.id),
     provider,
     name: model.name,
+    ...(model.rates && { rates: model.rates }),
     efforts: EFFORTS.filter((effort) => model.efforts.includes(effort)),
     defaultEffort: model.defaultEffort ?? (model.efforts.includes("medium") ? "medium" : null),
     selection: { provider, model: model.id },
@@ -122,7 +124,10 @@ export function modelsOf(overview: Overview): readonly Model[] {
     name: configured.model ?? "Default model",
     efforts: configured.effort ? [configured.effort] : [],
     defaultEffort: configured.effort,
-    selection: null,
+    // A failed model lookup must not turn an explicit account pin into the daemon default.
+    selection: configured.model && accountsOf(overview, configured.provider).length
+      ? { provider: configured.provider, model: configured.model }
+      : null,
     isConfigured: true,
   };
   return [ready, ...listed];

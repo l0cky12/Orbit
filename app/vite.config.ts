@@ -6,6 +6,9 @@ import { viteSingleFile } from "vite-plugin-singlefile";
 const licences = ["fonts/Inter-OFL.txt", "fonts/BricolageGrotesque-OFL.txt", "providers/LICENSE", "marketplace/docker-LICENSE.txt"].map((file) =>
   readFileSync(new URL(`src/assets/${file}`, import.meta.url), "utf8").trim());
 
+for (const library of ["age-encryption", "@scure/base", "@noble/ciphers", "@noble/hashes", "@noble/curves", "@noble/post-quantum"]) {
+  licences.push(readFileSync(new URL(`node_modules/${library}/LICENSE`, import.meta.url), "utf8").trim());
+}
 licences.push(readFileSync(new URL("node_modules/pdfjs-dist/LICENSE", import.meta.url), "utf8").trim());
 
 const keepLicences: Plugin = {

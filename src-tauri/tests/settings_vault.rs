@@ -54,6 +54,7 @@ async fn each_action_asks_its_own_route() {
     .await;
     let client = &daemon.client;
     let key = json!({ "category": "api_key", "name": "A_KEY", "value": "dummy-value" });
+    client.set_vault_lock(true).await.unwrap();
     client.add_vault_entry(key.clone()).await.unwrap();
     client.update_vault_entry("one", json!({ "value": "dummy-other" })).await.unwrap();
     client.delete_vault_entry("one").await.unwrap();
@@ -64,6 +65,7 @@ async fn each_action_asks_its_own_route() {
     assert_eq!(client.back_up_vault("a passphrase").await.unwrap(), "sealed");
     assert_eq!(serde_json::to_value(client.restore_vault("sealed", "a passphrase").await.unwrap()).unwrap(), saved);
     let asked = [
+        ("PUT /v1/vault/lock", json!({ "locked": true })),
         ("POST /v1/vault/entries", key),
         ("PATCH /v1/vault/entries/one", json!({ "value": "dummy-other" })),
         ("DELETE /v1/vault/entries/one", Value::Null),

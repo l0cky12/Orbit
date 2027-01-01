@@ -12,7 +12,7 @@ const confirmDelete = ({ id, title }: VaultEntry) =>
   ask({
     className: "dialog-small vault-delete",
     title: `Delete ${title}?`,
-    text: mode.kind === "home" ? "This removes the item from Home on every device. You’ll need a backup to restore it." : "Your Bots can no longer use it. You can't undo this, unless you have a backup.",
+    text: mode.kind === "home" ? "This removes the item from Home on every device. You’ll need a backup to restore it." : "You can recover this item only if you have a backup.",
     confirm: "Delete",
     danger: true,
     onSubmit: () => void change(vault.remove(id)).then(() => toast(`Deleted ${title}`), (error: unknown) => toast(readable(error))),
