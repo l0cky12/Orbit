@@ -4,6 +4,7 @@ A box is a small Debian 13 desktop that Skydocked makes for your Bots. It has it
 Bots can share one box, or a Bot can have a private one. Without a box, a Bot works on this PC.
 
 You manage boxes in **Settings > Boxes**, in the desktop app. [Reference](reference.md#boxes) lists the routes, and [Architecture](architecture.md#boxes) explains how a box is isolated.
+See [Host compatibility and recovery](boxes-parity.md) for prerequisites and what stays on each device when you use Home.
 
 ## Add a host
 
@@ -44,7 +45,7 @@ Bots in one box share its files and programs. Each has its own screen and its ow
 
 These things do not move with a Bot:
 
-- Its conversations, memory, approvals and secrets stay on this PC, so this PC must be awake. When a Bot signs in with a saved login, or a call that you approved uses a secret, only that value goes to the box.
+- This PC runs the Bot and manages its approvals, so it must be awake. If you approve a **Website Login**, the selected box receives that login for the browser. Only use a box and administrator you trust. See [Vault access](vault-parity.md).
 - Its files stay where they are. In a new box it starts without the files it had. Files that you send in the chat are copied to the box, and files that a Bot makes in a box do not appear in the Library.
 
 An approval names the box where the action runs. If you move the Bot before you answer, Skydocked does not run the action. When a box is off, its Bots get an error. Their work never moves to this PC by itself.
