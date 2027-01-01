@@ -50,17 +50,29 @@ export function Roster({ flow, edit }: { flow: Flow; edit: (id: string) => void 
   );
 }
 
+function useReviewedTarget(data: Directory, target: Target | null) {
+  const [reviewed] = useState(() => data.review(target));
+  return same(target, reviewed) && data.canAssign(reviewed) ? reviewed : undefined;
+}
+
+function ReviewAgain() {
+  return <Tip callout>Skydocked can’t verify this computer. Go back and select it again. If the problem continues, update Skydocked on the server.</Tip>;
+}
+
 export function ChangeDefault({ flow, target }: { flow: Flow; target: Target | null }) {
   const { data } = flow;
+  const reviewed = useReviewedTarget(data, target);
   const followers = data.bots.filter((bot) => !data.assigned(bot.id));
   const save = async () => {
-    await change((boxes) => boxes.setDefault(target));
+    if (reviewed === undefined) return;
+    await change((boxes) => boxes.setDefault(reviewed));
     flow.home(target ? `${target.box} is now the default computer.` : `Bots that follow the default now work directly on ${data.here}.`, target?.host);
   };
   return (
     <Step flow={flow} submit={save} confirm={target ? "Change default" : "Stop using it"} busyLabel="Changing the default"
-      disabled={!!target && !data.shared.some((item) => same(item, target))}>
+      disabled={reviewed === undefined || (!!target && !data.shared.some((item) => same(item, target)))}>
       <Heading title={target ? "Change default computer?" : "Stop using a default computer?"} />
+      {reviewed === undefined && <ReviewAgain />}
       <div className="box-panel">
         <Fact label="Default now">{data.labelOf(data.defaultBox)}</Fact>
         <Fact label="New default">{data.labelOf(target)}</Fact>
@@ -77,17 +89,20 @@ export function ChangeDefault({ flow, target }: { flow: Flow; target: Target | n
 
 function ReviewAssignment({ flow, bot, target }: { flow: Flow; bot: Bot; target: Target | null }) {
   const { data } = flow;
+  const reviewed = useReviewedTarget(data, target);
   const now = data.current(bot.id);
   const next = target ?? data.defaultBox;
   const owner = target ? data.owner(target) : undefined;
   const moves = !same(now, next);
   const save = async () => {
-    await change((boxes) => boxes.assign(bot.id, target));
+    if (reviewed === undefined) return;
+    await change((boxes) => boxes.assign(bot.id, reviewed));
     flow.home(`${bot.name} now ${onto(data, next)}.`, next?.host);
   };
   return (
-    <Step flow={flow} backLabel="Back" submit={save} confirm="Save assignment" busyLabel="Saving the assignment" disabled={!!owner && owner !== bot.id}>
+    <Step flow={flow} backLabel="Back" submit={save} confirm="Save assignment" busyLabel="Saving the assignment" disabled={reviewed === undefined || (!!owner && owner !== bot.id)}>
       <Heading title={moves ? "Change computer?" : "Change assignment?"} note={bot.name} lead={<Avatar bot={bot} size="44px" />} />
+      {reviewed === undefined && <ReviewAgain />}
       <div className="box-panel">
         <Fact label="Computer now">{data.labelOf(now)}</Fact>
         <Fact label="New computer">{data.labelOf(next)}</Fact>

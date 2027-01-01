@@ -7,7 +7,7 @@ import { writePrivateJson } from '../config.js';
 import { errorMessage } from '../logger.js';
 import type { DockerHost } from './docker-host.js';
 import { DockerHostProvider } from './docker-provider.js';
-import { withMissingBoxes } from './placement.js';
+import { withMissingBoxes, type Reservations } from './placement.js';
 import type { BoxProvider } from './provider.js';
 import { BotKey, BoxError, BoxName, type Box, type BoxConnection, type BoxRuntime, type BoxSpec, type HostHealth, type Platform } from './types.js';
 import { dockerIn, FAILED_MARK, forgetKeys, makeKeys, userData, type Guest } from './vm-guest.js';
@@ -78,7 +78,7 @@ type Options = {
   home: string;
   driver: () => Promise<VmDriver>;
   machines: MachineFile;
-  placements?: () => ReadonlyMap<string, string | undefined>;
+  placements?: () => Reservations;
   repository: string;
   dockerAt?: (home: string, id: string, guest: Guest) => DockerHost;
   pollMs?: number;

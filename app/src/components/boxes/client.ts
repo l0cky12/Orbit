@@ -1,4 +1,4 @@
-import type { BoxConnection, BoxHost, Detection, NewHost, Placement, Target } from "../../core/boxes/types";
+import type { BoxConnection, BoxHost, Detection, NewHost, Placement, ReviewedTarget } from "../../core/boxes/types";
 import { selectClient, shell } from "../../native/bridge";
 import { agentdClient } from "./agentd";
 import { sampleClient } from "./sample";
@@ -8,9 +8,9 @@ export interface BoxesClient {
   discovery(): Promise<readonly Detection[]>;
   placement(): Promise<Placement>;
   /** Without a target, Bots that follow the default work directly on this PC. */
-  setDefault(target: Target | null): Promise<void>;
+  setDefault(target: ReviewedTarget | null): Promise<void>;
   /** Without a target, the Bot follows the default. */
-  assign(bot: string, target: Target | null): Promise<void>;
+  assign(bot: string, target: ReviewedTarget | null): Promise<void>;
   screen(bot: string): Promise<BoxConnection>;
   /** Reaches the host and saves nothing. Resolves to the fingerprint of a certificate that the user has to trust first. */
   check(host: NewHost): Promise<string | null>;

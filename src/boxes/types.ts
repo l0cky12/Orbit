@@ -9,6 +9,8 @@ export type BoxSpec = z.infer<typeof BoxSpec>;
 export const BotKey = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/, 'must be a Bot id');
 export const Target = z.strictObject({ host: BoxName, box: BoxName });
 export type Target = z.infer<typeof Target>;
+export const ReviewedTarget = Target.extend({ instanceId: z.string().min(1) });
+export type ReviewedTarget = z.infer<typeof ReviewedTarget>;
 export const Assignment = z.strictObject({ bot: BotKey, target: Target });
 export const Placement = z.strictObject({
   defaultBox: Target.nullable(),

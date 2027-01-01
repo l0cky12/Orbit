@@ -14,7 +14,7 @@ use crate::{
     Shell,
     accounts::{Accounts, Current, Opened},
     agentd::{self, ApiError, Decision, Link, Message},
-    boxes::{BoxConnection, BoxHost, Detection, Placement, Target},
+    boxes::{BoxConnection, BoxHost, Detection, Placement, ReviewedTarget},
     browser::{BrowserAction, BrowserView, SiteLogins},
     byo_boxes::{Cloud, CloudBoxConnection},
     cloud::CloudView,
@@ -728,8 +728,8 @@ client_commands! {
     check_box_host(host: Value) -> Answer<Option<String>> => check_box_host(host);
     discover_box_hosts() -> Answer<Vec<Detection>> => discover_box_hosts();
     box_placement() -> Answer<Placement> => box_placement();
-    set_default_box(target: Option<Target>) -> Answer => set_default_box(target);
-    assign_box(bot: String, target: Option<Target>) -> Answer => assign_box(&bot, target);
+    set_default_box(target: Option<ReviewedTarget>) -> Answer => set_default_box(target);
+    assign_box(bot: String, target: Option<ReviewedTarget>) -> Answer => assign_box(&bot, target);
     connect_bot_screen(bot: String) -> Answer<BoxConnection> => connect_bot_screen(&bot);
     provision_box(host: String, name: String, bot: Option<String>, is_private: bool) -> Answer => provision_box(&host, &name, bot.as_deref(), is_private);
     start_box(host: String, name: String) -> Answer => start_box(&host, &name);

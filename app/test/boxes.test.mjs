@@ -27,9 +27,10 @@ test("each action calls its agentd route and sends no token of its own", async (
   await client.attach({ name: "homelab", address: "ssh://skydocked@homelab" });
   await client.provision("homelab", "research", null, false);
   await client.provision("homelab", "ledger", "ada", true);
-  await client.setDefault(research);
+  const reviewed = { ...research, instanceId: "a19c" };
+  await client.setDefault(reviewed);
   await client.setDefault(null);
-  await client.assign("ada", research);
+  await client.assign("ada", reviewed);
   await client.assign("ada", null);
   await client.screen("ada");
   await client.start("homelab", "research");
@@ -45,9 +46,9 @@ test("each action calls its agentd route and sends no token of its own", async (
     ["POST", "/v1/boxes/hosts", { name: "homelab", address: "ssh://skydocked@homelab" }],
     ["POST", "/v1/boxes/hosts/homelab/provision", { name: "research", bot: null, isPrivate: false }],
     ["POST", "/v1/boxes/hosts/homelab/provision", { name: "ledger", bot: "ada", isPrivate: true }],
-    ["PUT", "/v1/boxes/placement/default", { target: research }],
+    ["PUT", "/v1/boxes/placement/default", { target: reviewed }],
     ["PUT", "/v1/boxes/placement/default", { target: null }],
-    ["PUT", "/v1/boxes/placement/bots/ada", { target: research }],
+    ["PUT", "/v1/boxes/placement/bots/ada", { target: reviewed }],
     ["PUT", "/v1/boxes/placement/bots/ada", { target: null }],
     ["POST", "/v1/boxes/placement/bots/ada/screen", {}],
     ["POST", "/v1/boxes/hosts/homelab/boxes/research/start", {}],
@@ -108,6 +109,24 @@ test("a simulated computer starts, stops and goes away", async () => {
   assert.equal(await state(), undefined);
 });
 
+test("reviews keep the selected instance when polling finds a replacement", async () => {
+  const client = sampleClient({ setupMs: 0 });
+  await client.attach({ name: "homelab", address: "ssh://skydocked@homelab" });
+  await client.provision("homelab", "research", null, false);
+  const current = async () => directory(await client.overview(), await client.placement(), []);
+  const reviewed = (await current()).review(research);
+  assert.equal(reviewed.instanceId, await listedId(client, "research"));
+  await client.destroy("homelab", "research", reviewed.instanceId);
+  await client.provision("homelab", "research", null, false);
+  assert.equal((await current()).canAssign(reviewed), false);
+  await assert.rejects(client.assign("ada", reviewed), /changed/);
+  await assert.rejects(client.setDefault(reviewed), /changed/);
+  assert.deepEqual(await client.placement(), { defaultBox: null, assignments: [], privateBoxes: [] });
+  const legacy = directory([lab], await client.placement(), []);
+  assert.equal(legacy.review(research), undefined);
+  assert.equal(legacy.canAssign(null), true);
+});
+
 test("a confirmation stays bound to the displayed computer while the inventory changes", async () => {
   const client = sampleClient({ setupMs: 0 });
   await client.attach({ name: "lab", address: "ssh://skydocked@homelab" });
@@ -127,9 +146,10 @@ test("the simulation refuses what agentd refuses", async () => {
   await client.provision("homelab", "ledger", "ada", true);
   const ledger = { host: "homelab", box: "ledger" };
   assert.deepEqual((await client.placement()).assignments, [{ bot: "ada", target: ledger }]);
-  await assert.rejects(client.assign("grace", ledger), /private/);
-  await assert.rejects(client.setDefault(ledger), /private/);
-  await client.setDefault(research);
+  const privateBox = { ...ledger, instanceId: await listedId(client, "ledger") };
+  await assert.rejects(client.assign("grace", privateBox), /private/);
+  await assert.rejects(client.setDefault(privateBox), /private/);
+  await client.setDefault({ ...research, instanceId: await listedId(client, "research") });
   await assert.rejects(client.destroy("homelab", "research", await listedId(client, "research")), /default/);
   await client.setDefault(null);
   await client.destroy("homelab", "research", await listedId(client, "research"));

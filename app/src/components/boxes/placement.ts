@@ -1,4 +1,4 @@
-import type { BoxHost, Placement, Platform, Target } from "../../core/boxes/types";
+import type { BoxHost, Placement, Platform, ReviewedTarget, Target } from "../../core/boxes/types";
 import type { Bot } from "../../core/types";
 import { canCreate, hasFailed } from "./words";
 
@@ -47,6 +47,13 @@ export function directory(hosts: readonly BoxHost[], placement: Placement, roste
   const current = (id: string) => assigned(id) ?? defaultBox;
   const owner = (target: Target) => privateBoxes.find((entry) => same(entry.target, target))?.bot ?? places.find((place) => same(place.target, target))?.box.privateBot;
   const reserved = (id: string) => privateBoxes.find((item) => item.bot === id)?.target ?? places.find(({ target }) => owner(target) === id)?.target;
+  const review = (target: Target | null): ReviewedTarget | null | undefined => {
+    if (!target) return null;
+    const box = places.find((place) => same(place.target, target))?.box;
+    return box?.instanceId && !hasFailed(box) ? { ...target, instanceId: box.instanceId } : undefined;
+  };
+  const canAssign = (selected: ReviewedTarget | null | undefined) =>
+    selected === null || (!!selected && review(selected)?.instanceId === selected.instanceId);
   const canProvision = ({ host, name, bot, isPrivate }: ComputerRequest) => {
     const latest = hosts.find((item) => item.name === host.name);
     if (!latest || !canCreate(latest) || latest.address !== host.address || platformOf(latest) !== platformOf(host)) return false;
@@ -59,7 +66,7 @@ export function directory(hosts: readonly BoxHost[], placement: Placement, roste
   /** The computers that agentd refuses to delete, because Bots depend on them. */
   const inUse = (target: Target) => same(target, defaultBox) || bots.some(({ id }) => same(assigned(id), target));
 
-  return { inHome, machine, here, hosts, bots, local, defaultBox, placeOf, labelOf, assigned, current, owner, reserved, members, shared, inUse, canProvision };
+  return { inHome, machine, here, hosts, bots, local, defaultBox, placeOf, labelOf, assigned, current, owner, reserved, members, shared, inUse, review, canAssign, canProvision };
 }
 
 export type Directory = ReturnType<typeof directory>;

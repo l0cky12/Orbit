@@ -18,7 +18,7 @@ import { LoginSite, SaveLogin, type SiteLogins } from './browser/logins.js';
 import { PersonAction } from './browser/person.js';
 import { discover } from './boxes/discovery.js';
 import type { BoxHosts } from './boxes/hosts.js';
-import { BotKey, BoxError, BoxName, BoxSpec, NewHost, Provision, Target, type BoxProblem } from './boxes/types.js';
+import { BotKey, BoxError, BoxName, BoxSpec, NewHost, Provision, ReviewedTarget, type BoxProblem } from './boxes/types.js';
 import { cardsIn, InvalidAnswer, Settlement } from './cards/question/card.js';
 import { settleCard } from './cards/question/settle.js';
 import type { AgentInstallRefusal } from './acp/agents.js';
@@ -94,7 +94,7 @@ const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).defaul
 const SubmitCode = z.strictObject({ code: z.string().regex(/^[\x21-\x7e]{1,4000}$/, 'must be one line without spaces') });
 const SaveKey = z.strictObject({ value: ApiKeyValue });
 const SaveCloudToken = z.strictObject({ value: CloudToken });
-const ChooseBox = z.strictObject({ target: Target.nullable() });
+const ChooseBox = z.strictObject({ target: ReviewedTarget.nullable() });
 const Attempt = z.strictObject({ attempt: z.string().min(1).max(100).optional() });
 const StartConnectorLogin = Attempt.extend({ callbackPort: CallbackPort.optional() });
 const FinishLogin = z.strictObject({ callbackUrl: z.url({ protocol: /^https?$/ }).max(8_000) });

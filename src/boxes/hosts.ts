@@ -13,7 +13,7 @@ import { isSameTarget, PlacementFile } from './placement.js';
 import type { BoxProvider } from './provider.js';
 import { serverVm } from './server-vm.js';
 import { unknownCertificate } from './server-vm-tls.js';
-import { BoxError, BoxHost, type Box, type BoxConnection, type BoxProblem, type BoxRuntime, type BoxSpec, type HostHealth, type NewHost, type Placement, type Provision, type Target } from './types.js';
+import { BoxError, BoxHost, type Box, type BoxConnection, type BoxProblem, type BoxRuntime, type BoxSpec, type HostHealth, type NewHost, type Placement, type Provision, type ReviewedTarget, type Target } from './types.js';
 import { MachineFile, VmHostProvider, type VmDriver } from './vm-provider.js';
 
 const HostsFile = z.strictObject({ hosts: z.array(BoxHost) });
@@ -186,7 +186,7 @@ export class BoxHosts {
 
   async #destroy(target: Target, expectedInstanceId: string): Promise<void> {
     await this.provider(target.host).destroyBox(target.box, (box) => {
-      if (expectedInstanceId !== (box?.instanceId ?? 'missing')) {
+      if (expectedInstanceId !== (box?.instanceId ?? this.#placement.on(target.host).get(target.box)?.missingId)) {
         throw new BoxError('in_use', `${target.box} changed since you selected it. Refresh the list and check the computer before deleting it.`);
       }
       if (box && !box.lost) this.#refuseUsed((used) => isSameTarget(used, target));
@@ -198,20 +198,26 @@ export class BoxHosts {
     return this.#placement.current;
   }
 
-  async setDefault(target: Target | null): Promise<void> {
-    if (!target) return this.#placement.setDefault(null);
+  async #assignReviewed({ instanceId, ...target }: ReviewedTarget, save: (target: Target, box: Box) => void): Promise<void> {
     await this.#reserve(target, { kind: 'assign' }, async () => {
       const box = await this.provider(target.host).status(target.box);
+      if (box.instanceId !== instanceId) throw new BoxError('in_use', `${target.box} changed since you selected it. Refresh the list and review the assignment again.`);
+      save(target, box);
+    });
+  }
+
+  async setDefault(reviewed: ReviewedTarget | null): Promise<void> {
+    if (!reviewed) return this.#placement.setDefault(null);
+    await this.#assignReviewed(reviewed, (target, box) => {
       if (box.privateBot !== undefined) throw new BoxError('host_denied', `${target.box} is private to one Bot, so it cannot be the default computer`);
       this.#placement.setDefault(target, box.instanceId);
     });
   }
 
-  async assign(bot: string, target: Target | null): Promise<void> {
+  async assign(bot: string, reviewed: ReviewedTarget | null): Promise<void> {
     this.#refuseUnknown(bot);
-    if (!target) return this.#placement.assign(bot, null);
-    await this.#reserve(target, { kind: 'assign' }, async () => {
-      const box = await this.provider(target.host).status(target.box);
+    if (!reviewed) return this.#placement.assign(bot, null);
+    await this.#assignReviewed(reviewed, (target, box) => {
       if (box.privateBot !== undefined && box.privateBot !== bot) throw new BoxError('host_denied', `${target.box} is private to another Bot`);
       this.#placement.assign(bot, target, false, box.instanceId);
     });
@@ -308,7 +314,7 @@ export class BoxHosts {
     }
     const parsed = parseHostAddress(address);
     if (!parsed) throw new Error(`${address} is not the address of a Docker host`);
-    return new DockerHostProvider(new DockerHost(parsed, home), source, placements, (box) => this.#placement.instanceOf({ host: name, box }));
+    return new DockerHostProvider(new DockerHost(parsed, home), source, placements);
   }
 
   get #path(): string {

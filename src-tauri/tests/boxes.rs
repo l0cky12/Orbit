@@ -72,12 +72,12 @@ async fn discovery_and_placement_arrive_as_agentd_sent_them() {
 async fn placement_changes_name_the_bot_and_send_null_for_no_computer() {
     let daemon = Daemon::answering(|_| (200, json!({}))).await;
     let client = &daemon.client;
-    let target = || serde_json::from_value(json!({ "host": "homelab", "box": "research" })).unwrap();
+    let target = || serde_json::from_value(json!({ "host": "homelab", "box": "research", "instanceId": "a19c" })).unwrap();
     client.set_default_box(Some(target())).await.unwrap();
     client.set_default_box(None).await.unwrap();
     client.assign_box("ada", Some(target())).await.unwrap();
     client.assign_box("ada", None).await.unwrap();
-    let research = json!({ "target": { "host": "homelab", "box": "research" } });
+    let research = json!({ "target": { "host": "homelab", "box": "research", "instanceId": "a19c" } });
     let expected = [
         ("PUT /v1/boxes/placement/default", research.clone()),
         ("PUT /v1/boxes/placement/default", json!({ "target": null })),

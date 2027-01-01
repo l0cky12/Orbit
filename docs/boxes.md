@@ -35,6 +35,8 @@ Skydocked creates everything and shows what it is doing. Only TrueNAS and vCente
 
 When you assign a Bot or set a default, Skydocked saves the Docker container ID on this device. For a new computer still in setup, it saves an identifier that Docker keeps on the container. A replacement with the same name cannot take over that assignment. Move the Bots and clear the default before assigning a shared replacement. For a private computer, ask the host administrator to restore the original or back up and remove the replacement before clearing the reservation.
 
+The app checks the computer you reviewed again before saving the assignment. If it changed, go back and select it again. Update the app and server together before changing assignments or releasing a missing computer.
+
 Older assignments without an identifier still use their existing name and owner checks. Verify the computer on its host, then select it again to save the identifier. Back up your local profile before upgrading. Earlier versions cannot read the additional identifiers in `box-placement.json`.
 
 ## Choose where a Bot works

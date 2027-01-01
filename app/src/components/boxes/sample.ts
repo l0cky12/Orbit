@@ -1,4 +1,4 @@
-import type { Box, BoxHost, NewHost, Placement, Target } from "../../core/boxes/types";
+import type { Box, BoxHost, NewHost, Placement, ReviewedTarget, Target } from "../../core/boxes/types";
 import type { BoxesClient } from "./client";
 import { same } from "./placement";
 import { hasFailed } from "./words";
@@ -42,6 +42,12 @@ export function sampleClient({ setupMs = SETUP_MS } = {}): BoxesClient {
       saveAt(address, fails ? { ...plain, state: "unhealthy", detail: "The image is not on this host. Delete this computer, correct the image path and try again." } : { ...plain, state: "running" });
     }, setupMs);
   };
+  const checked = (reviewed: ReviewedTarget | null) => {
+    if (!reviewed) return null;
+    const { host, box, instanceId } = reviewed;
+    if (boxNamed(host, box).instanceId !== instanceId) throw new Error("This computer changed. Review the assignment again.");
+    return { host, box };
+  };
   const ownerOf = (target: Target) => placement.privateBoxes.find((entry) => same(entry.target, target))?.bot;
   const refuseInUse = (isAffected: (target: Target) => boolean) => {
     if (placement.defaultBox && isAffected(placement.defaultBox)) throw new Error("choose another default computer first");
@@ -63,13 +69,13 @@ export function sampleClient({ setupMs = SETUP_MS } = {}): BoxesClient {
       { platform: "vb", address: "local", available: true, detail: "VirtualBox 7.2" },
     ],
     placement: async () => placement,
-    async setDefault(target) {
-      if (target) boxNamed(target.host, target.box);
+    async setDefault(reviewed) {
+      const target = checked(reviewed);
       if (target && ownerOf(target)) throw new Error("a private computer cannot be the default");
       placement = { ...placement, defaultBox: target };
     },
-    async assign(bot, target) {
-      if (target) boxNamed(target.host, target.box);
+    async assign(bot, reviewed) {
+      const target = checked(reviewed);
       const owner = target && ownerOf(target);
       if (owner && owner !== bot) throw new Error("this computer is private to another bot");
       setAssignment(bot, target);

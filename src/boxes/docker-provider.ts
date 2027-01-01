@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { errorMessage } from '../logger.js';
 import { DockerHost, messageOf, type EngineAnswer } from './docker-host.js';
-import { withMissingBoxes } from './placement.js';
+import { withMissingBoxes, type Reservations } from './placement.js';
 import type { BoxProvider } from './provider.js';
 import { SECCOMP_PROFILE } from './seccomp.js';
 import { desktopLink } from './ticket.js';
@@ -111,18 +111,16 @@ export class DockerHostProvider implements BoxProvider {
   readonly #host: DockerHost;
   readonly #tunnels = new Map<number, Tunnel>();
   readonly #source: ImageSource | undefined;
-  readonly #placements: () => ReadonlyMap<string, string | undefined>;
-  readonly #assignedInstance: (name: string) => string | undefined;
+  readonly #placements: () => Reservations;
   readonly #setups = new Map<string, Setup>();
   readonly #creating = new Set<string>();
   #imageWork: ImageWork | null = null;
   #isClosed = false;
 
-  constructor(host: DockerHost, source?: ImageSource, placements: () => ReadonlyMap<string, string | undefined> = () => new Map(), assignedInstance: (name: string) => string | undefined = () => undefined) {
+  constructor(host: DockerHost, source?: ImageSource, placements: () => Reservations = () => new Map()) {
     this.#host = host;
     this.#source = source;
     this.#placements = placements;
-    this.#assignedInstance = assignedInstance;
   }
 
   async health(): Promise<HostHealth> {
@@ -135,9 +133,10 @@ export class DockerHostProvider implements BoxProvider {
     const placements = this.#placements();
     const made = rows.map((row): Box => {
       const name = row.Labels['orbit.box'];
-      const privateBot = placements.get(name);
+      const reservation = placements.get(name);
+      const privateBot = reservation?.owner;
       if (privateBot && privateBot !== row.Labels['orbit.owner']) return { name, instanceId: row.Id, state: 'unhealthy', privateBot, conflict: true, detail: ownerConflict };
-      if (this.#replaced(row)) return { ...boxOf(row), state: 'unhealthy', conflict: true, detail: replaced };
+      if (this.#replaced(row, reservation?.instanceId)) return { ...boxOf(row), state: 'unhealthy', conflict: true, detail: replaced };
       return this.#view(row);
     });
     const pending = [...this.#setups.values()].map(({ box }) => box).filter(({ name }) => made.every((box) => box.name !== name));
@@ -424,8 +423,7 @@ export class DockerHostProvider implements BoxProvider {
       throw new BoxError('engine_failed', `boxes could reach each other on the Docker network ${NETWORK}. Remove it with "docker network rm ${NETWORK}", then try again.`);
   }
 
-  #replaced(row: Row): boolean {
-    const assigned = this.#assignedInstance(row.Labels['orbit.box']);
+  #replaced(row: Row, assigned: string | undefined): boolean {
     if (!assigned) return false;
     return assigned.startsWith('setup-') ? assigned !== row.Labels['skydocked.setup'] : assigned !== row.Id;
   }
@@ -434,9 +432,10 @@ export class DockerHostProvider implements BoxProvider {
   async #rows(name?: string): Promise<Row[]> {
     const rows = parsed(z.array(Row), await this.#call('GET', `/containers/json?all=true&filters=${ownedBy(name)}`));
     // Check the whole response before a targeted action can inspect, change or delete any container.
-    const owner = name === undefined ? undefined : this.#placements().get(name);
+    const reservation = name === undefined ? undefined : this.#placements().get(name);
+    const owner = reservation?.owner;
     if (owner && rows.some((row) => row.Labels['orbit.owner'] !== owner)) throw new BoxError('host_denied', ownerConflict);
-    if (name !== undefined && rows.some((row) => this.#replaced(row))) throw new BoxError('in_use', replaced);
+    if (reservation && rows.some((row) => this.#replaced(row, reservation.instanceId))) throw new BoxError('in_use', replaced);
     return rows;
   }
 

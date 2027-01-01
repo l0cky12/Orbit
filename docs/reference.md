@@ -241,15 +241,15 @@ There is no `tcp://` address, because an open Docker port gives control of the h
 | `DELETE /v1/boxes/hosts/:host` | Forgets a host. Its containers keep running. Refused while a Bot uses it, or while Skydocked has VMs on it. |
 | `POST /v1/boxes/hosts/:host/provision` | Begins to set up a box from `{name, bot, isPrivate}`, with its image or VM, and answers at once. `bot` can be `null`. |
 | `GET /v1/boxes/placement` | Returns the default box, the box of each Bot, and the private boxes |
-| `PUT /v1/boxes/placement/default` | Sets the default from `{target}`, which is `{host, box}` or `null` for this computer |
-| `PUT /v1/boxes/placement/bots/:bot` | Gives a Bot a box from `{target}`. `null` makes it follow the default. |
+| `PUT /v1/boxes/placement/default` | Sets the default from `{target}`. Send `{host, box, instanceId}` from the reviewed computer or `null` for this computer. |
+| `PUT /v1/boxes/placement/bots/:bot` | Gives a Bot a box from `{target}`. Send the reviewed `{host, box, instanceId}` or `null` to follow the default. |
 | `POST /v1/boxes/placement/bots/:bot/screen` | Returns `desktopUrl` for the screen of one Bot |
 | `POST /v1/boxes/hosts/:host/boxes` | Creates and starts a box from `{name}` |
 | `GET /v1/boxes/hosts/:host/boxes/:box` | Reads one box |
 | `POST /v1/boxes/hosts/:host/boxes/:box/start` | Starts a box |
 | `POST /v1/boxes/hosts/:host/boxes/:box/stop` | Stops a box and keeps its files |
 | `POST /v1/boxes/hosts/:host/boxes/:box/connect` | Returns `desktopUrl`, and the address and token for a phone |
-| `DELETE /v1/boxes/hosts/:host/boxes/:box/instances/:instance` | Deletes the instance selected from `GET /v1/boxes`. Use the listed `instanceId` from the confirmation, including `missing` for a missing reservation. A changed instance returns 409. Refresh and confirm again. |
+| `DELETE /v1/boxes/hosts/:host/boxes/:box/instances/:instance` | Deletes the instance selected from `GET /v1/boxes`. Use the listed `instanceId` from the confirmation, even when releasing a missing reservation. A changed instance returns 409. Refresh and confirm again. |
 | `DELETE /v1/boxes/hosts/:host/boxes/:box` | Older clients receive 409. Update the client and server before deleting a box. |
 
 The state of a box is `starting`, `running`, `unhealthy`, or `stopped`. `detail` says what a setup is doing, or why it failed. `lost` is `true` for a box that never worked or whose VM is gone, and only such a box can be deleted while a Bot uses it. Names have up to 32 lowercase letters, digits, and hyphens.

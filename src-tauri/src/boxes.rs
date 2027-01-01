@@ -116,6 +116,14 @@ pub struct Target {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+pub struct ReviewedTarget {
+    #[serde(flatten)]
+    target: Target,
+    #[serde(rename = "instanceId")]
+    instance_id: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 struct Assignment {
     bot: String,
     target: Target,
@@ -174,11 +182,11 @@ impl Client {
         Ok(understood::<Placed>(self.call_within(OVERVIEW_WITHIN, Method::GET, "/v1/boxes/placement", None).await?)?.placement)
     }
 
-    pub async fn set_default_box(&self, target: Option<Target>) -> Result<(), ApiError> {
+    pub async fn set_default_box(&self, target: Option<ReviewedTarget>) -> Result<(), ApiError> {
         self.call_within(CHANGE_WITHIN, Method::PUT, "/v1/boxes/placement/default", Some(json!({ "target": target }))).await.map(drop)
     }
 
-    pub async fn assign_box(&self, bot: &str, target: Option<Target>) -> Result<(), ApiError> {
+    pub async fn assign_box(&self, bot: &str, target: Option<ReviewedTarget>) -> Result<(), ApiError> {
         let path = path_of(&["boxes", "placement", "bots", bot]);
         self.call_within(CHANGE_WITHIN, Method::PUT, &path, Some(json!({ "target": target }))).await.map(drop)
     }

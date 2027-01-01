@@ -1,7 +1,7 @@
 export type BoxState = "starting" | "running" | "unhealthy" | "stopped";
 export interface Box {
   readonly name: string;
-  /** Older servers cannot safely delete a computer by name. */
+  /** Older servers cannot safely assign or delete a computer by name. */
   readonly instanceId?: string;
   readonly conflict?: boolean;
   readonly state: BoxState;
@@ -41,6 +41,10 @@ export interface BoxConnection {
 export interface Target {
   readonly host: string;
   readonly box: string;
+}
+
+export interface ReviewedTarget extends Target {
+  readonly instanceId: string;
 }
 
 interface Assignment {

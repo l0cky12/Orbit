@@ -1,20 +1,21 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { writePrivateJson } from '../config.js';
 import { errorMessage } from '../logger.js';
-import { Placement, Target, type Box } from './types.js';
+import { Placement, ReviewedTarget, type Box, type Target } from './types.js';
 
 export const isSameTarget = (one: Target | null, other: Target | null) => one?.host === other?.host && one?.box === other?.box;
-const Binding = Target.extend({ instanceId: z.string().min(1) });
-const Saved = Placement.extend({ instances: z.array(Binding).optional() });
+export type Reservations = ReadonlyMap<string, { owner: string | undefined; instanceId: string | undefined; missingId: string }>;
+const Saved = Placement.extend({ instances: z.array(ReviewedTarget).optional() });
 const EMPTY: Placement = { defaultBox: null, assignments: [], privateBoxes: [] };
 
 /** A restart between setup or deletion and saving placement leaves a reservation to release explicitly. */
-export function withMissingBoxes(boxes: Box[], placements: ReadonlyMap<string, string | undefined>, detail: string): Box[] {
+export function withMissingBoxes(boxes: Box[], placements: Reservations, detail: string): Box[] {
   const seen = new Set(boxes.map(({ name }) => name));
-  for (const [name, privateBot] of placements) {
-    if (!seen.has(name)) boxes.push({ name, instanceId: 'missing', state: 'unhealthy', lost: true, ...(privateBot && { privateBot }), detail });
+  for (const [name, { owner: privateBot, missingId }] of placements) {
+    if (!seen.has(name)) boxes.push({ name, instanceId: missingId, state: 'unhealthy', lost: true, ...(privateBot && { privateBot }), detail });
   }
   return boxes.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -23,7 +24,9 @@ export function withMissingBoxes(boxes: Box[], placements: ReadonlyMap<string, s
 export class PlacementFile {
   readonly #path: string;
   #current: Placement;
-  #instances: z.infer<typeof Binding>[] = [];
+  #instances: ReviewedTarget[] = [];
+  // Older files have no instance pin. Their release confirmations expire on restart.
+  readonly #legacy = randomUUID();
 
   constructor(home: string) {
     this.#path = join(home, 'box-placement.json');
@@ -36,10 +39,6 @@ export class PlacementFile {
 
   targetOf(bot: string): Target | null {
     return this.#current.assignments.find((each) => each.bot === bot)?.target ?? this.#current.defaultBox;
-  }
-
-  instanceOf(target: Target): string | undefined {
-    return this.#instances.find((entry) => isSameTarget(entry, target))?.instanceId;
   }
 
   setDefault(defaultBox: Target | null, instanceId?: string): void {
@@ -57,13 +56,17 @@ export class PlacementFile {
   }
 
   /** A private reservation survives moving its Bot to another computer. */
-  on(host: string): Map<string, string | undefined> {
+  on(host: string): Reservations {
     const { defaultBox, assignments, privateBoxes } = this.#current;
     const owners = new Map<string, string | undefined>();
     if (defaultBox?.host === host) owners.set(defaultBox.box, undefined);
     for (const { target } of assignments) if (target.host === host) owners.set(target.box, undefined);
     for (const { target, bot } of privateBoxes) if (target.host === host) owners.set(target.box, bot);
-    return owners;
+    const pins = new Map(this.#instances.filter((entry) => entry.host === host).map(({ box, instanceId }) => [box, instanceId]));
+    return new Map([...owners].map(([box, owner]) => {
+      const instanceId = pins.get(box);
+      return [box, { owner, instanceId, missingId: `missing-${instanceId ?? this.#legacy}` }];
+    }));
   }
 
   /** Forgets what pointed at computers that are gone. */
