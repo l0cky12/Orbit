@@ -3,6 +3,7 @@
 Start with [Launch and Doctor](../SKILL.md). Use a fresh demo context for each
 path. Marlow has the sample chat. Sprocket has a pending approval.
 
+- [Local work and Home sync](home-parity.md) covers the native boundary, two profiles, offline work and restart.
 - [Chat](chat.md) covers sending a message and receiving a reply.
 - [Approvals](approvals.md) covers decisions, keyboard use and reloads.
 - [Permissions](permissions.md) covers review mode, rules, approval history and cloud controls.

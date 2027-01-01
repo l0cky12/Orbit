@@ -12,6 +12,13 @@ on:
       - sidecar/computer_use/**
       - app/src/core/voice/downloads.json
       - app/test/voice-shell.json
+      - app/src/native/preference-sync.ts
+      - app/src/native/home-history.ts
+      - app/src/ui/session.ts
+      - app/src/components/dialogs/home-settings.tsx
+      - app/src/components/dialogs/history-transfer.tsx
+      - scripts/verify/home-parity.mjs
+      - src/home/**
       - .github/workflows/desktop.yml
   push:
     branches: [main]
@@ -58,7 +65,7 @@ jobs:
         run: |
           npm --prefix e2e ci
           cd e2e && npx playwright install ffmpeg && cd ..
-          node scripts/verify/home-parity.mjs
+          npm run verify:home-parity
         env:
           SKYDOCKED_CHROMIUM: /usr/bin/google-chrome-stable
       - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.cargo.outputs.cache-hit != 'true' }}

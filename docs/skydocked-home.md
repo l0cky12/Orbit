@@ -1,6 +1,16 @@
 # Skydocked Home
 
-Skydocked Home keeps one working copy of your Bots on a private Skydocked Cloud box. Your desktop can be off when your laptop signs in. A scheduled routine can run while both are off. When you reopen the desktop, you get the laptop's saved work.
+## Keep working on this computer
+
+Use Skydocked without signing in, or open **Settings → Account → Skydocked Home**. Use a trusted server that supports sync. Leave both workspace options unchecked. Signing in synchronizes theme, accent, density, spell check and line wrapping. If settings differ, compare them before choosing. Disconnecting keeps your local work. See [ownership and recovery](local-first.md).
+
+To carry a chat to another device, open it, choose **Check for a copy** and enter a separate strong passphrase twice. On the second computer, check for a copy and import it with the same passphrase. Imported copies are read-only and remain on the computer after disconnect. Remove the encrypted copy from Home after checking the import. Each account holds one copy at a time. Use file export for larger chats. No live conversations, Bots, credentials or scheduled jobs are automatically replicated.
+
+## Existing remote workspaces
+
+The rest of this guide covers the earlier remote workspace. Choose **Open an existing remote workspace instead** to use it. This pauses local services and requires a working connection. Existing remote installations keep this selection on upgrade. Sign out to return to local operation. A prior move keeps its original local copy retired.
+
+In this mode Skydocked Home keeps one working copy of your Bots on a private Skydocked Cloud box. Your desktop can be off when your laptop signs in. A scheduled routine can run while both are off. When you reopen the desktop, you get the laptop's saved work.
 
 Local Skydocked still works without an account. To use Home, your operator must deploy Skydocked Cloud and the matching box image. Your plan needs one available box. The repository includes a [test setup](#try-the-round-trip-without-a-cloud-account) that needs no subscription.
 
@@ -11,7 +21,7 @@ Local Skydocked still works without an account. To use Home, your operator must 
 3. In Settings > Account, choose “Sign in to Skydocked Home” and enter the same email and password. Check “Move this installation to an empty Skydocked Home”. Choose “Sign in and move”. Skydocked stays open and changes to the account. The first sign-in can take a few minutes to provision the box. Retry if Skydocked says it is starting.
 4. Check your Bots, a known conversation and the routine history. In Settings > Providers, add a key for the model you want to run on the box, or [sign in to a subscription](#providers-on-a-private-home) if your operator allows it. Your computer's model logins and keys stay local. Review any scheduled work that needs a provider, local file or connected service before relying on it.
 5. Wait for “Bots saved to Skydocked Home” in Settings > Account. Check for unsent messages too. Quit the desktop and turn it off.
-6. On the laptop, open Skydocked Home, sign in and leave the move box unchecked. Open the same chat and send a reply. Wait for the reply, change a Bot, wait for the save confirmation and quit Skydocked. Reopen the first computer and check both changes.
+6. On the laptop, open Skydocked Home, select **Open an existing remote workspace instead**, leave the move box unchecked and sign in. Open the same chat and send a reply. Wait for the reply, change a Bot, wait for the save confirmation and quit Skydocked. Reopen the first computer and check both changes.
 
 You can sign in on a new device before the move. Reading an empty account leaves it empty. Once you create work in it, Skydocked refuses to replace it. There is no automatic merge of two existing installations.
 

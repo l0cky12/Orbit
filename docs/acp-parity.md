@@ -32,4 +32,4 @@ Local programs, edits and imported commands require a trust confirmation. A trus
 | `app/.agents/skills/verify/run acp` | Simulated browser workflow. Verifies review, explicit consent, ordered inputs, edit, disable, enable and removal. The demo refuses command execution. |
 | `cargo test --manifest-path src-tauri/Cargo.toml --locked --test agentd custom_acp_stays_local` | Integration verified on Linux after building agentd. The real native client and daemon complete ACP turns before enrollment, during sync, after restarting and after disconnect. The Home endpoint and ACP model are test fixtures. |
 
-Live third-party authentication, remote package downloads and a commercial model response remain unverified.
+The opt-in `scripts/verify/acp-opencode.sh` downloads a pinned OpenCode package and checks its digest. The real OpenCode ACP process talks to a simulated inference service on an isolated loopback network. One conversation retained its history through enrollment and disconnect in two runs. Live third-party authentication and a commercial model response remain unverified.
