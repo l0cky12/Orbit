@@ -82,6 +82,31 @@ Each run of the **Package** workflow has a `skydocked-arch` artifact with the Ar
 
 The script prints the folder of the test profile, and the command that opens the same profile again.
 
+### Deploy your own changes
+
+`scripts/deploy.sh` updates an app that you started with `skydocked-test-build.sh`, and the Skydocked Home container that it uses. Both get the last commit of your clone.
+
+1. Create `~/.config/skydocked-deploy.conf`. `APP_ROOT` is the folder that has `reopen.sh`. The server needs Docker with buildx, and an SSH user that can use `sudo` without a password.
+
+	```sh
+	APP_ROOT=/home/you/skydocked-test.AbCd1234
+	HOME_SSH=you@server
+	HOME_CONTAINER=name-of-the-container
+	```
+
+2. Commit your changes, then deploy them.
+
+	```sh
+	scripts/deploy.sh
+	```
+
+The script builds both parts first, and changes nothing when a build fails. Home is offline while the script saves its data and starts the new version. Skydocked then closes and opens again. When a Bot is working, the script stops before it changes anything.
+
+If a new version does not start, the script puts the old one back. To go back later, use the old versions that it keeps:
+
+- The old app and a copy of its data are in `previous` in `APP_ROOT`. The copy has no downloaded models.
+- The old Home is a stopped container with `-before-` in its name. Its data is in `/var/lib/skydocked-updates` on the server. Delete old versions when you no longer need them.
+
 ### Install from the AUR
 
 An AUR package is planned for v1.0 and does not exist yet. An AUR package with a similar name is not from this project. This page will name the package when it is published.

@@ -84,6 +84,7 @@ function allowed(method: string, target: string, access: ReturnType<typeof capab
     if (access.boxes && matches(BOXES, method, parts)) return true;
     if (access.byoBoxes && matches(BYO, method, parts)) return true;
     if (path === '/v1/home/vault') return method === 'POST';
+    if (path === '/v1/reminders/claim') return method === 'POST';
     if (path === '/v1/usage-limits' || path === '/v1/permissions') return method === 'GET' || method === 'PUT';
     if (access.apiKeys && (method === 'PUT' || method === 'DELETE')) {
       if (group === 'speech-providers' && parts.length === 3 && parts[2] === 'key') return true;
