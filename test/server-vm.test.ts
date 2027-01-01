@@ -204,7 +204,7 @@ async function fakeTrueNas(): Promise<Fake & { vms: Map<number, NasVm>; datasets
       case 'interface.websocket_local_ip': return fake.localIp;
       case 'vm.virtualization_details': return { supported: true, error: null };
       case 'vm.query': return [...vms.values()].filter(({ name }) => matches(name, [first?.[0]]));
-      case 'pool.dataset.query': return [...datasets].filter(([id]) => matches(id, first)).map(([id, { type, comments }]) => ({ id, type, mountpoint: `/mnt/${id}`, comments: { value: comments } }));
+      case 'pool.dataset.query': return [...datasets].filter(([id]) => matches(id, first)).map(([id, { type, comments }]) => ({ id, type, mountpoint: `/mnt/${id}`, comments: null, user_properties: { comments: { value: comments } } }));
       case 'pool.dataset.create': return (datasets.set(first.name, { type: first.type, comments: first.comments }), { mountpoint: `/mnt/${first.name}` });
       case 'pool.dataset.delete':
         for (const name of datasets.keys()) if (name === first || name.startsWith(`${first}/`)) datasets.delete(name);

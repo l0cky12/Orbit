@@ -21,11 +21,14 @@ const Reply = z.object({
   result: z.unknown().optional(),
   error: z.object({ code: z.number(), data: z.object({ error: z.number().nullish() }).nullish() }).optional(),
 });
+const Comment = z.object({ value: z.string().nullish() }).nullish();
 const Datasets = z.array(z.object({
   id: z.string(),
   type: z.string(),
   mountpoint: z.string().nullish(),
-  comments: z.object({ value: z.string().nullish() }).nullish(),
+  comments: Comment,
+  /* TrueNAS 25.10.3 returns the comment here, and leaves the other one empty. */
+  user_properties: z.object({ comments: Comment }).nullish(),
 }));
 const Vm = z.object({
   id: z.number().int(),
@@ -193,7 +196,7 @@ export async function truenas(server: Server, settings: Record<string, string>, 
       const [dataset] = await datasets([['id', '=', datasetOf(id)]]);
       const [vm] = vms;
       if (vm && vm.description !== markerOf(id)) conflict();
-      if (dataset && dataset.comments?.value !== markerOf(id)) conflict();
+      if (dataset && (dataset.comments?.value ?? dataset.user_properties?.comments?.value) !== markerOf(id)) conflict();
       if (!vm) return dataset && { ...unfinished, remove: () => removeDataset(id) };
       return {
         state: STATES[vm.status.state] ?? 'unhealthy',
