@@ -33,6 +33,13 @@ const NOT_SETTINGS = new Set([
   'dialogs/voice-settings.tsx: Needs the desktop app',
 ]);
 
+/** Names that the code chooses between. The catalog has those that are settings. */
+const CHOSEN = new Set([
+  'cloud-subscription/CloudPage.tsx: account.standing === "ended" ? "Your plan has ended" : "Choose a plan"',
+  'cloud-subscription/CloudPage.tsx: planOf(account)?.name ?? "Your plan"',
+  'dialogs/voice-models.tsx: name ?? "No model chosen"',
+]);
+
 /** Notes that say nothing about the setting. */
 const EMPTY_NOTES = new Set(['Takes effect in the desktop build', 'Not available yet']);
 
@@ -64,6 +71,24 @@ function textOf(attribute) {
   return expression && ts.isIdentifier(expression) ? constant(expression.text, attribute) : null;
 }
 
+/** An expression that picks a fixed name, such as `on ? "Stop" : "Start"`. The name of a Bot or a model is not one. */
+function choice(expression) {
+  const isFixed = (node) => ts.isStringLiteralLike(node);
+  const picks = ts.isConditionalExpression(expression) ? isFixed(expression.whenTrue) || isFixed(expression.whenFalse)
+    : ts.isBinaryExpression(expression) && isFixed(expression.right);
+  return picks && expression.getText();
+}
+
+/** The title of the section around a row, when the same component has it. */
+function sectionAround(row) {
+  for (let node = row.parent; node; node = node.parent) {
+    if (!ts.isJsxElement(node) || node.openingElement.tagName.getText() !== 'Section') continue;
+    const title = node.openingElement.attributes.properties.find((each) => each.name?.getText() === 'title');
+    return title ? textOf(title) ?? undefined : undefined;
+  }
+  return undefined;
+}
+
 /** Each section and row with a fixed name. Takes a source so that a test can plant one. */
 function settingsIn(file, source) {
   return [...nodesIn(source)].filter((node) => ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)).flatMap((node) => {
@@ -74,7 +99,9 @@ function settingsIn(file, source) {
     if (!named) return [];
     const label = textOf(named);
     const note = attributes.get('note');
-    return label === null ? [] : [{ file, isRow, label, note: note && textOf(note) }];
+    const chosen = label === null && choice(named.initializer.expression);
+    if (chosen) return [{ file, isRow, chosen }];
+    return label === null ? [] : [{ file, isRow, label, under: isRow ? sectionAround(node) : undefined, note: note && textOf(note) }];
   });
 }
 
@@ -103,14 +130,15 @@ const groups = literal([...nodesIn(sourceOf(join(components, 'dialogs/settings-s
   .find((node) => ts.isVariableDeclaration(node) && node.name.getText() === 'GROUPS').initializer);
 const catalog = groups.flatMap(({ path, rows = [], note }) => [
   ...(path.length ? [{ label: path.at(-1), note, isRow: false }] : []),
-  ...rows.map((row) => ({ ...row, isRow: true })),
+  ...rows.map((row) => ({ ...row, isRow: true, under: path.at(-1) })),
 ]);
 
 /** What search misses or words in another way. */
-function problemsWith({ file, label, note, isRow }) {
+function problemsWith({ file, label, note, isRow, under, chosen }) {
+  if (chosen) return CHOSEN.has(`${file}: ${chosen}`) ? [] : [`${file}: add each name of ${chosen} to settings-search.ts, and this line to CHOSEN.`];
   if (NOT_SETTINGS.has(`${file}: ${label}`)) return [];
-  const entries = catalog.filter((entry) => entry.label === label && entry.isRow === isRow);
-  if (!entries.length) return [`${file}: "${label}" is missing from app/src/components/dialogs/settings-search.ts, so search cannot find it.`];
+  const entries = catalog.filter((entry) => entry.label === label && entry.isRow === isRow && (under === undefined || entry.under === under));
+  if (!entries.length) return [`${file}: "${label}"${under ? ` in "${under}"` : ''} is missing from app/src/components/dialogs/settings-search.ts, so search cannot find it.`];
   return note && !EMPTY_NOTES.has(note) && !entries.some((entry) => entry.note === note) ? [`${file}: the note of "${label}" differs in settings-search.ts. The page says: ${note}`] : [];
 }
 
@@ -129,15 +157,17 @@ test('each entry of search is in the code of Settings', () => {
   assert.deepEqual(catalog.filter(({ note }) => note && !code.includes(note)).map(({ label }) => label), []);
 });
 
-test('the list of exceptions has no stale lines', () => {
-  const used = new Set(found.map(({ file, label }) => `${file}: ${label}`));
-  assert.deepEqual([...NOT_SETTINGS].filter((line) => !used.has(line)), []);
+test('the lists of exceptions have no stale lines', () => {
+  const used = new Set(found.map(({ file, label, chosen }) => `${file}: ${label ?? chosen}`));
+  assert.deepEqual([...NOT_SETTINGS, ...CHOSEN].filter((line) => !used.has(line)), []);
 });
 
 test('a setting that search does not know fails', () => {
-  const planted = ts.createSourceFile('new.tsx', 'const a = <Section title="Appearance"><Row label="Planted" /><PickRow label="Density" note="Other words" /></Section>;', ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const planted = ts.createSourceFile('new.tsx', 'const a = <Section title="Appearance"><Row label="Planted" /><PickRow label="Density" note="Other words" /><Row label="Play a sound" /><Row label={on ? "One" : "Two"} /></Section>;', ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const problems = settingsIn('new.tsx', planted).flatMap(problemsWith);
-  assert.equal(problems.length, 2);
-  assert.match(problems[0], /"Planted" is missing/);
+  assert.equal(problems.length, 4);
+  assert.match(problems[0], /"Planted" in "Appearance" is missing/);
   assert.match(problems[1], /the note of "Density" differs/);
+  assert.match(problems[2], /"Play a sound" in "Appearance" is missing/);
+  assert.match(problems[3], /add each name of on \? "One" : "Two"/);
 });

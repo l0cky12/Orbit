@@ -124,6 +124,7 @@
 .settings-results small { color: var(--text-soft); font-size: var(--label-size); line-height: 16px; }
 .settings-results .settings-reason { display: -webkit-box; margin-top: 2px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .settings-results mark { background: none; color: var(--text); font-weight: var(--weight-medium); }
+.settings-page :is(h2, h3, summary) { scroll-margin-top: 16px; }
 .settings-page [data-found] { border-radius: 9px; outline: 2px solid var(--accent); outline-offset: 2px; }
 .settings-nav button[data-page] { display: flex; align-items: center; gap: 10.6px; height: 36px; padding: 0 10px; border-radius: 9px; transition: background var(--time-hover); }
 .settings-nav button[data-page]:hover { background: var(--row-hover); }
@@ -307,6 +308,7 @@ button.memory-source:hover { text-decoration: underline; }
   .settings-count:not(:empty) { padding-top: 8px; }
   /* The page keeps its scroll position behind the results. */
   .settings-side[data-searching] { position: absolute; inset: 0; z-index: 1; }
+  .dialog-settings .dialog-close { z-index: 2; }
   .settings-side[data-searching] + .settings-page { visibility: hidden; }
   .settings-side .settings-nav { flex: none; padding-top: 9px; }
   .settings-nav { flex-direction: row; width: auto; margin-right: 50px; padding: 13px 0 9px 13px; overflow-x: auto; scrollbar-width: none; border-right: 0; }

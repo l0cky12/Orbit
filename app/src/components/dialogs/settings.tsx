@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ComponentType } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 import { defaultBot } from "../../core/default-bot";
 import type { IconName } from "../../lib/icon-paths";
 import { closeDialog, openDialog } from "../../ui/overlay-state";
@@ -216,6 +216,11 @@ export const settingsPlaces: readonly { page: SettingsPage; find?: string; label
 function Settings({ first, find }: { first: SettingsPage; find?: string | undefined }) {
   const [shown, setShown] = useState<{ id: SettingsPage; find?: string | undefined; visit: number; target?: Target }>({ id: first, find, visit: 0 });
   const nav = useRef<HTMLElement>(null);
+  /* In a narrow window the pages are a strip, which a search removes for a moment. */
+  const keepNav = useCallback((node: HTMLElement | null) => {
+    nav.current = node;
+    node?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, []);
   const page = useRef<HTMLDivElement>(null);
   const go = (id: SettingsPage, place?: string) => {
     setShown({ id, find: place, visit: shown.visit });
@@ -228,7 +233,7 @@ function Settings({ first, find }: { first: SettingsPage; find?: string | undefi
   return (
     <>
       <SettingsSearch pages={settingsPages} onPick={jump}>
-        <nav className="settings-nav" aria-label="Settings" ref={nav}>
+        <nav className="settings-nav" aria-label="Settings" ref={keepNav}>
           {settingsPages.map(({ id, label, icon }) => (
             <button
               key={id}

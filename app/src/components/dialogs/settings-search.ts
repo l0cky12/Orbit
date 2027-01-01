@@ -255,7 +255,8 @@ const GROUPS: readonly Group[] = [
     ],
   },
 
-  { page: "boxes", path: ["Your hosts"], words: "add host server docker proxmox ssh computers attach" },
+  // An empty `find` opens the page anew, so that this also leaves a form such as Add host.
+  { page: "boxes", find: "", path: ["Your hosts"], words: "add host server docker proxmox ssh computers attach" },
   {
     page: "boxes", find: "BYO Cloud", path: ["BYO Cloud"], when: (facts) => !facts.home || facts.homeClouds,
     at: '[data-action="byo-cloud"], section[aria-label="BYO Cloud"]', words: "bring your own fly.io hetzner api token",

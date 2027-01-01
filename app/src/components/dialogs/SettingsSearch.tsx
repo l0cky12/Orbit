@@ -16,19 +16,22 @@ import { staged } from "./updates";
 
 const noSuggestions = createStore({ settings: null });
 
-function useFacts(): Facts {
+/** Asks for the permissions only once somebody searches, because the other facts are known without a request. */
+function useFacts(searching: boolean): Facts {
   const status = useDesktopStatus();
   const access = useHomeCapabilities();
   const suggestions = useStore<{ readonly settings: unknown }, boolean>(routineSuggestions?.store ?? noSuggestions, ({ settings }) => settings !== null);
   const cleanup = useView((v) => (v.prefs.cleanup ?? firstCleanup).on);
   const [permissions, setPermissions] = useState({ cloudNetwork: false, reviewer: false });
   useEffect(() => {
+    if (!searching) return;
     let active = true;
-    void readPermissions().then(({ cloud, mode: review }) => {
+    // Without an answer, search leaves out the settings that depend on it.
+    readPermissions().then(({ cloud, mode: review }) => {
       if (active) setPermissions({ cloudNetwork: Boolean(cloud), reviewer: review === "auto" });
-    }, () => {});
+    }).catch(() => {});
     return () => { active = false; };
-  }, []);
+  }, [searching]);
   return {
     desktop: build.desktopSettings,
     home: mode.kind === "home",
@@ -57,10 +60,9 @@ export function SettingsSearch({ pages, onPick, children }: SearchProps) {
   const list = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState("");
-  const facts = useFacts();
-  const places = placesIn(pages, facts);
-  const found = findSettings(query, places);
   const searching = query.trim() !== "";
+  const facts = useFacts(searching);
+  const found = searching ? findSettings(query, placesIn(pages, facts)) : [];
   const index = Math.max(0, found.findIndex(({ key }) => key === active));
   const type = (text: string) => {
     setQuery(text);
@@ -73,14 +75,20 @@ export function SettingsSearch({ pages, onPick, children }: SearchProps) {
     type("");
     onPick(target);
   };
+  const clear = () => {
+    type("");
+    input.current?.focus();
+  };
+  const onEscape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || event.nativeEvent.isComposing || (!query && event.target !== input.current)) return;
+    // WebKit consumes Escape even when a search field is empty.
+    event.preventDefault();
+    if (query) clear();
+    else if (!event.repeat) closeDialog();
+  };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return;
-    if (event.key === "Escape") {
-      // WebKit consumes Escape even when a search field is empty.
-      event.preventDefault();
-      if (query) type("");
-      else if (!event.repeat) closeDialog();
-    } else if (found.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+    if (found.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
       setActive(found.at((index + (event.key === "ArrowDown" ? 1 : -1)) % found.length)!.key);
     } else if (found.length && event.key === "Enter" && !event.repeat) {
@@ -89,7 +97,7 @@ export function SettingsSearch({ pages, onPick, children }: SearchProps) {
     }
   };
   return (
-    <div className="settings-side" data-searching={searching || undefined}>
+    <div className="settings-side" data-searching={searching || undefined} onKeyDown={onEscape}>
       <label className="library-search settings-search">
         <Icon name="search" size={15} />
         <input
@@ -99,12 +107,12 @@ export function SettingsSearch({ pages, onPick, children }: SearchProps) {
           value={query} onChange={({ target }) => type(target.value)} onKeyDown={onKeyDown}
         />
         {query && (
-          <button type="button" aria-label="Clear search" onClick={() => { type(""); input.current?.focus(); }}><Icon name="close" size={14} /></button>
+          <button type="button" aria-label="Clear search" onClick={clear}><Icon name="close" size={14} /></button>
         )}
       </label>
       <p className="settings-count" role="status">{searching && (found.length ? countOf(found.length) : "No settings found")}</p>
       {!searching ? children : found.length ? (
-        <div ref={list} className="settings-results scrolls" id={id} role="listbox" aria-label="Settings found" onMouseDown={(event) => event.preventDefault()}>
+        <div ref={list} className="settings-results scrolls" id={id} role="listbox" tabIndex={-1} aria-label="Settings found" onMouseDown={(event) => event.preventDefault()}>
           {found.map((each, at) => {
             const reason = reasonFor(each, query);
             return (
@@ -129,6 +137,8 @@ export function SettingsSearch({ pages, onPick, children }: SearchProps) {
 
 const WAIT_MS = 3000;
 const HOLD_MS = 2000;
+/** How long a page that has just opened may take the focus for itself. Later, the focus moves only because somebody moved it. */
+const SETTLE_MS = 500;
 const CHECK_MS = 50;
 const HEADINGS = "h2, h3, summary";
 const ROW_LABELS = ".setting-row b";
@@ -150,7 +160,7 @@ function goTo(element: HTMLElement): HTMLElement {
   const box = row ?? (element.matches(":disabled") ? element.parentElement! : element);
   const control = box.matches(CONTROLS) ? box : row?.querySelector<HTMLElement>(`:is(${CONTROLS}):not(:disabled, [tabindex="-1"])`);
   if (!control) box.tabIndex = -1;
-  box.scrollIntoView({ block: row ? "center" : "nearest" });
+  box.scrollIntoView({ block: row ? "center" : "start" });
   (control ?? box).focus({ preventScroll: true });
   box.dataset.found = "";
   return box;
@@ -162,10 +172,10 @@ function isInView(box: HTMLElement, page: HTMLElement) {
   return top < view.bottom && bottom > view.top;
 }
 
-const INPUTS = ["keydown", "pointerdown", "wheel", "touchstart"] as const;
+const INPUTS = ["click", "keydown", "pointerdown", "wheel", "touchstart"] as const;
 
 /**
- * Goes to the setting when the page shows it, and takes the section if the setting never comes.
+ * Goes to the setting, or to its section until the page shows the setting.
  * A page that still loads can move or replace the setting, or take the focus, so this holds it for a moment or until the user does something.
  */
 export function useReveal(page: RefObject<HTMLDivElement | null>, target: Target | undefined) {
@@ -179,11 +189,14 @@ export function useReveal(page: RefObject<HTMLDivElement | null>, target: Target
       return;
     }
     let box: HTMLElement | undefined;
+    let isBest = false;
+    let found = 0;
     let end = performance.now() + WAIT_MS;
-    const hold = (element: HTMLElement | undefined) => {
-      if (!element || (box?.contains(element) && box.contains(document.activeElement) && isInView(box, root))) return;
-      if (!box) end = performance.now() + HOLD_MS;
-      else delete box.dataset.found;
+    const hold = (element: HTMLElement) => {
+      const { activeElement } = document;
+      const hasFocus = box?.contains(activeElement) || (activeElement !== document.body && performance.now() > found + SETTLE_MS);
+      if (box?.isConnected && box.contains(element) && hasFocus && isInView(box, root)) return;
+      delete box?.dataset.found;
       box = goTo(element);
     };
     const stop = () => {
@@ -197,10 +210,17 @@ export function useReveal(page: RefObject<HTMLDivElement | null>, target: Target
       else stop();
     };
     const check = () => {
-      const isLate = performance.now() > end;
-      if (!isLate) return hold(lookFor(root, best) ?? (box && others.map((other) => lookFor(root, other)).find(Boolean)));
-      if (box) return stop();
-      hold(others.map((other) => lookFor(root, other)).find(Boolean) ?? root);
+      if (performance.now() > end) {
+        if (!box) root.focus({ preventScroll: true });
+        return stop();
+      }
+      const wanted = lookFor(root, best);
+      const element = wanted ?? others.map((other) => lookFor(root, other)).find(Boolean);
+      if (!element) return;
+      if (!box || (wanted && !isBest)) found = performance.now();
+      if (wanted && !isBest) end = found + HOLD_MS;
+      isBest ||= Boolean(wanted);
+      hold(element);
     };
     const timer = setInterval(check, CHECK_MS);
     for (const name of INPUTS) document.addEventListener(name, onInput, { capture: true, passive: false });

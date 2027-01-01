@@ -677,7 +677,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Theme and accent | Settings | `node tools/visual/saving.mjs "theme, accent, panes and the chosen tab survive a reload"` |
 | Pick an accent from swatches, readable in light and dark | Settings | `node tools/visual/saving.mjs "arrow keys move through the accent swatches" "text on every accent is readable in light and dark"` |
 | Compact or Cozy chat density | Settings | `node tools/visual/saving.mjs "Cozy is the first density" "the desktop app keeps density and accent" "settings saved before density existed"` |
-| Find a page, a section or a setting | **Search settings** in Settings | `npm --prefix e2e test -- settings-search.spec.ts`, `node --test app/test/settings-search.test.mjs`, `node --test scripts/lint/settings-search.test.mjs` |
+| Find a page, a section or a setting | **Search settings** in Settings | `npm --prefix e2e test -- settings-search.spec.ts`, `node --test app/test/settings-search.test.mjs` |
 | Other settings | Settings, Ctrl , | `node tools/visual/saving.mjs "every switch in Settings keeps its new position"` |
 | Open Skydocked at login, in the desktop app | Settings | `node tools/visual/saving.mjs "Open at login shows the entry of the desktop" "Open at login keeps its position and says why"` |
 | Get a notification for a reply, an approval, a failure or a routine run, and click it to open that chat or run | Settings, Notifications | `npm run verify:live -- routines-app` for the runs, and app/test/notifications.test.mjs for the notifications |

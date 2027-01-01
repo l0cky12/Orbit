@@ -134,16 +134,16 @@ for (const build of Object.keys(BUILDS) as Build[]) {
       if (path === "Settings page") {
         await expect(currentPage(page)).toHaveText(label);
       } else {
-        // The page waits up to 3 seconds for a setting before it takes the section.
-        const mark = settings.locator("[data-found]");
-        const shown = await mark.waitFor({ timeout: 2500 }).then(() => mark.textContent(), () => null);
-        // Pages take the focus or move while they load, so this looks again after they settle.
-        if (path.startsWith("Boxes") || path.startsWith("Account") || path.startsWith("Voice")) await page.waitForTimeout(300);
-        const isThere = shown?.includes(label) || (await mark.getAttribute("aria-label", { timeout: 200 }).catch(() => null)) === label;
-        if (!isThere || !(await mark.evaluate((node) => {
-          const box = node.getBoundingClientRect();
-          return box.height > 0 && box.top < innerHeight && box.bottom > 0 && node.contains(document.activeElement);
-        }).catch(() => false))) lost.push(`${name}: ${shown}`);
+        // Pages take the focus, move or load their rows at first, so this looks for the place where it ends.
+        if (/^(Boxes|Account|Voice)/.test(path)) await page.waitForTimeout(300);
+        const arrived = await page.waitForFunction((wanted) => {
+          const mark = document.querySelector("[data-found]");
+          if (!mark?.textContent?.includes(wanted) && mark?.getAttribute("aria-label") !== wanted) return false;
+          const box = mark.getBoundingClientRect();
+          const view = mark.closest(".settings-page")!.getBoundingClientRect();
+          return box.height > 0 && box.top < view.bottom - 20 && box.bottom > view.top && mark.contains(document.activeElement);
+        }, label, { timeout: 2500 }).then(() => true, () => false);
+        if (!arrived) lost.push(`${name}: ${await settings.locator("[data-found]").textContent({ timeout: 100 }).catch(() => "nothing")}`);
       }
       const rows = await settings.locator(".settings-page").evaluate((root) => {
         const names = [...root.querySelectorAll("h3, summary, .setting-row b")]
@@ -170,4 +170,70 @@ test("holding Enter does not press the control that the result leads to", async 
   await expect(wrap).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Enter");
   await expect(wrap).toHaveAttribute("aria-checked", "false");
+});
+
+test("in a narrow window Close works during a search, and the current page stays in view after it", async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 800 });
+  const { settings, search } = await open(page);
+  await search.fill("vault");
+  await search.press("Enter");
+  await expect(currentPage(page)).toHaveText("Vault");
+  await expect(currentPage(page)).toBeInViewport();
+  await search.fill("zebra");
+  await search.press("Escape");
+  await expect(currentPage(page)).toBeInViewport();
+  await search.fill("zebra");
+  await settings.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(settings).toHaveCount(0);
+});
+
+test("a section opens at the top, with its settings below it", async ({ page }) => {
+  const { settings, search } = await open(page, "desktop");
+  await search.fill("diagnostics");
+  await search.press("Enter");
+  await expect(settings.getByText("Debug mode", { exact: true })).toBeInViewport();
+});
+
+test("a search follows the settings that the page shows now", async ({ page }) => {
+  const { settings, search, options } = await open(page);
+  await search.fill("reviewer model");
+  await expect(options.first()).toContainText("Reviewer model");
+  await search.press("Enter");
+  await expect(settings.getByRole("button", { name: /^Reviewer model/ })).toBeFocused();
+  await settings.getByRole("button", { name: /^Review mode/ }).click();
+  await page.getByRole("menuitemradio", { name: "Run everything" }).or(page.getByRole("menuitem", { name: "Run everything" })).click();
+  await expect(settings.getByRole("button", { name: /^Reviewer model/ })).toHaveCount(0);
+  await search.fill("reviewer model");
+  await expect(settings.getByText("No settings found")).toBeVisible();
+});
+
+test("a click without a pointer keeps the focus in the menu that it opens", async ({ page }) => {
+  const { settings, search } = await open(page);
+  await search.fill("theme");
+  await search.press("Enter");
+  const theme = settings.getByRole("button", { name: /^Theme/ });
+  await expect(theme).toBeFocused();
+  await theme.evaluate((node) => (node as HTMLElement).click());
+  await expect(page.locator(".menu")).toBeVisible();
+  await page.waitForTimeout(700);
+  await expect(page.locator(".menu")).toBeFocused();
+});
+
+test("Your hosts leaves the form for a new host", async ({ page }) => {
+  const { settings, search } = await open(page);
+  await settings.locator('[data-page="boxes"]').click();
+  await settings.locator('[data-action="add-host"]').click();
+  await search.fill("your hosts");
+  await search.press("Enter");
+  await expect(settings.getByRole("heading", { name: "Your hosts" })).toBeFocused();
+});
+
+test("Escape from the clear button clears the search first", async ({ page }) => {
+  const { settings, search } = await open(page);
+  await search.fill("theme");
+  await page.keyboard.press("Tab");
+  await expect(settings.getByRole("button", { name: "Clear search" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
 });
