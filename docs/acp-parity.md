@@ -14,7 +14,7 @@ Open **Settings → Providers → Add your own agent**. Search the bundled list,
 
 The example is synthetic. Files are limited to 2 MB and 5,000 entries. The importer ignores unsupported entries, including binaries, floating versions and environment overrides. Importing only fills out the form after **Review**. Check the source, package and each argument. The package manager runs with lifecycle scripts disabled. Installation requires the separate install action. A pinned version provides no guarantee of publisher identity or package safety.
 
-Local programs, edits and imported commands require a trust confirmation. A trusted program may start during provider discovery. **Test connection** opens an ACP v1 session and reports the number of model choices and image support. A successful handshake does not establish paid access. Disable an idle agent to stop discovery and new runs. To change a command that already has an account, add a separate agent or explicitly remove the old account first. A package change gets its own installation directory so the old package's dependencies cannot satisfy a new installation. Existing installations keep their original directory until changed.
+Local programs, edits and imported commands require a trust confirmation. A trusted program may start during provider discovery. **Test connection** opens an ACP v1 session and reports the number of model choices and image support. A successful handshake does not establish paid access. Disable an idle agent to stop discovery and new runs. To change a command that already has an account, add a separate agent or explicitly remove the old account first. A package change gets its own installation directory so the old package's dependencies cannot satisfy a new installation. Existing installations keep their original directory until changed. The daemon reads the previous catalog’s `folder` field as `directory` and retains its environment preferences, account identifier and disabled state.
 
 ## Boundaries
 
@@ -27,9 +27,10 @@ Local programs, edits and imported commands require a trust confirmation. A trus
 
 | Check | Result and scope |
 | --- | --- |
-| `npm test -- test/acp-agents.test.ts` | Integration verified. 27 tests, including a real local daemon and sandbox with a scripted ACP process. Covers argument boundaries, account isolation, disabled state across restart and stale package rejection. |
+| `npm test -- test/acp-agents.test.ts` | Integration verified. 34 tests, including a real local daemon and sandbox with a scripted ACP process. Covers argument boundaries, account isolation, disabled state across restart and stale package rejection. |
 | `node --test app/test/acp-registry.test.mjs` | Parser verified with synthetic registry entries. |
-| `app/.agents/skills/verify/run acp` | Simulated browser workflow. Verifies review, explicit consent, ordered inputs, edit, disable, enable and removal. The demo refuses command execution. |
+| `app/.agents/skills/verify/run acp` and `app/.agents/skills/verify/run acp-agent` | Three simulated browser tests cover a 1,000-entry registry, keyboard focus, consent, ordered inputs, edit, disable, enable, removal and legacy private Home installation restrictions. The demo refuses command execution. |
+| [Pi browser verification](home-acp.md#reproduce-the-integration-check) | Integration verified. Pi and agentd completed a chat turn, restarted and completed another turn in the same conversation. The desktop bridge and loopback model were simulated. |
 | `cargo test --manifest-path src-tauri/Cargo.toml --locked --test agentd custom_acp_stays_local` | Integration verified on Linux after building agentd. The real native client and daemon complete ACP turns before enrollment, during sync, after restarting and after disconnect. The Home endpoint and ACP model are test fixtures. |
 
 The opt-in `scripts/verify/acp-opencode.sh` downloads a pinned OpenCode package and checks its digest. The real OpenCode ACP process talks to a simulated inference service on an isolated loopback network. One conversation retained its history through enrollment and disconnect in two runs. Live third-party authentication and a commercial model response remain unverified.
