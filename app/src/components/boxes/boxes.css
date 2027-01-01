@@ -127,6 +127,14 @@
 .box-fingerprint { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--panel-border); font-size: var(--label-size); }
 .box-fingerprint span { color: var(--text-soft); }
 .box-fingerprint code { font-size: var(--small-size); line-height: 1.6; overflow-wrap: anywhere; user-select: all; }
+.box-network p { margin: 6px 0 0; color: var(--text-soft); font-size: var(--label-size); line-height: 19px; }
+.box-network code { font: 12px/17px var(--font-mono); overflow-wrap: anywhere; user-select: all; }
+.box-network .box-advanced { margin-top: 12px; }
+.box-steps { margin: 12px 0 0; padding-left: 20px; font-size: var(--label-size); }
+.box-platforms .box-steps > li { display: list-item; min-height: 0; padding: 0; list-style: decimal; }
+.box-steps > li + li { margin-top: 12px; }
+.box-steps .box-line { gap: 8px; margin-top: 5px; }
+.box-steps code { padding: 7px 10px; border-radius: 8px; background: var(--field); }
 .box-panel > .box-machine { padding-bottom: 10px; }
 .box-actions { justify-content: space-between; margin-top: 18px; }
 .box-actions .box-text { color: var(--text-soft); }

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { desktop } from "./home-desktop.mjs";
 import { suite } from "./checks.mjs";
 
@@ -320,12 +322,46 @@ check("Home Boxes identifies the server and keeps loopback desktop links on it",
   await t.see(".box-form", "enter an SSH address reachable from Home");
 }, { query: "theme=dark" });
 
+const picture = async (t, name) => {
+  if (!process.env.SKYDOCKED_SHOTS) return;
+  mkdirSync(process.env.SKYDOCKED_SHOTS, { recursive: true });
+  writeFileSync(join(process.env.SKYDOCKED_SHOTS, `${name}.png`), await t.screenshot());
+};
+const sshKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExampleExam skydocked-home";
+const pve = { name: "a-host-with-the-longest-name-yet", address: "https://proxmox-production.datacenter.home.arpa:8006", platform: "pve", boxes: [] };
+const ready = { ...pve, status: { state: "ready", engine: "Proxmox VE", hasImage: true } };
+const unreachable = { ...pve, status: { state: "error", kind: "host_unreachable", message: "No computer connects Home to your network. Start the connector on a computer there, then try again." } };
+
+for (const [state, connected, hosts, says] of [
+  ["new", false, [], "Connect Home to your network"],
+  ["connected", true, [ready], "Home is connected to your network"],
+  ["offline", false, [unreachable], "Home lost the connection to your network"],
+]) {
+  for (const width of [1280, 420]) {
+    check(`a managed Home shows its network: ${state} at ${width}`, async (t) => {
+      await launch(t, true, { capabilities: { deployment: "managed", boxes: true, byoBoxes: true }, hosts, network: { connected, sshKey } });
+      await openSettings(t, "boxes");
+      await t.see(".box-network", says);
+      assert.equal(await t.evaluate("document.querySelector('.boxes-page').innerText.includes('Detected on')"), false);
+      assert.equal(await t.evaluate("[...document.querySelectorAll('.box-steps')].some((el) => el.checkVisibility())"), state === "new");
+      await t.evaluate("document.querySelectorAll('.box-network details').forEach((el) => (el.open = true))");
+      assert.ok(await t.evaluate("document.querySelector('.settings-page').scrollWidth <= document.querySelector('.settings-page').clientWidth"));
+      await picture(t, `network-${state}-${width}`);
+      if (hosts.length) {
+        await t.click(`[data-host="${pve.name}"]`);
+        await t.see(".box-details", state === "offline" ? "Start the connector" : "Ready to provision");
+        await picture(t, `host-${state}-${width}`);
+      }
+    }, { query: "theme=dark", width, height: 860 });
+  }
+}
+
 for (const deployment of ["managed", "private"]) {
   check(`Home Boxes skips unavailable operations on ${deployment} Home`, async (t) => {
     const managed = deployment === "managed";
     await launch(t, true, { capabilities: { deployment, boxes: false, byoBoxes: managed } });
     await openSettings(t, "boxes");
-    await t.see(".boxes-page", managed ? "Managed Home cannot manage" : "Host management is off");
+    await t.see(".boxes-page", managed ? "Your Skydocked Home needs an update" : "Host management is off");
     if (managed) await t.until("calls.some(c => c.command === 'byo_clouds')");
     assert.equal(await t.evaluate("calls.some(c => ['box_overview', 'box_placement', 'discover_box_hosts'].includes(c.command))"), false);
     assert.equal(await t.evaluate("calls.some(c => c.command === 'byo_clouds')"), managed);

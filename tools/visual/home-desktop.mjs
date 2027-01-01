@@ -22,6 +22,7 @@ export function desktop(options) {
     },
     home_capabilities: () => options.capabilities,
     box_overview: () => options.hosts ?? [],
+    box_network: () => options.network ?? null,
     discover_box_hosts: () => [],
     box_placement: () => ({ defaultBox: null, assignments: [], privateBoxes: [] }),
     byo_clouds: () => [],

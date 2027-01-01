@@ -143,6 +143,19 @@ impl Placement {
     }
 }
 
+/// The connector in the network of the owner, when Home runs in the cloud.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoxNetwork {
+    connected: bool,
+    ssh_key: String,
+}
+
+#[derive(Deserialize)]
+struct Networked {
+    network: Option<BoxNetwork>,
+}
+
 #[derive(Deserialize)]
 struct Discovered {
     detected: Vec<Detection>,
@@ -172,6 +185,10 @@ struct Connected {
 impl Client {
     pub async fn box_hosts(&self) -> Result<Vec<BoxHost>, ApiError> {
         Ok(understood::<Overview>(self.call_within(OVERVIEW_WITHIN, Method::GET, "/v1/boxes", None).await?)?.hosts)
+    }
+
+    pub async fn box_network(&self) -> Result<Option<BoxNetwork>, ApiError> {
+        Ok(understood::<Networked>(self.call_within(OVERVIEW_WITHIN, Method::GET, "/v1/boxes/network", None).await?)?.network)
     }
 
     pub async fn discover_box_hosts(&self) -> Result<Vec<Detection>, ApiError> {

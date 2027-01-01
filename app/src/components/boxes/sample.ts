@@ -68,6 +68,7 @@ export function sampleClient({ setupMs = SETUP_MS } = {}): BoxesClient {
       { platform: "docker", address: "unix:///var/run/docker.sock", available: true, detail: "Docker 29.0.0" },
       { platform: "vb", address: "local", available: true, detail: "VirtualBox 7.2" },
     ],
+    network: async () => null,
     placement: async () => placement,
     async setDefault(reviewed) {
       const target = checked(reviewed);

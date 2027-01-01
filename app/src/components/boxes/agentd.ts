@@ -1,4 +1,4 @@
-import type { BoxConnection, BoxHost, Detection, Placement } from "../../core/boxes/types";
+import type { BoxConnection, BoxHost, BoxNetwork, Detection, Placement } from "../../core/boxes/types";
 import { agentdCall } from "../../native/agentd-call";
 import type { BoxesClient } from "./client";
 
@@ -10,6 +10,7 @@ export function agentdClient(send?: typeof fetch): BoxesClient {
   return {
     overview: async () => (await call<{ hosts: BoxHost[] }>("GET", "")).hosts,
     discovery: async () => (await call<{ detected: Detection[] }>("GET", "/discovery")).detected,
+    network: async () => (await call<{ network: BoxNetwork | null }>("GET", "/network")).network,
     placement: async () => (await call<{ placement: Placement }>("GET", "/placement")).placement,
     setDefault: (target) => call("PUT", "/placement/default", { target }),
     assign: (bot, target) => call("PUT", botAt(bot), { target }),
