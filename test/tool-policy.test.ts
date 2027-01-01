@@ -32,7 +32,7 @@ describe.concurrent('tool rules', () => {
 
     const session = await Session.create(api);
     expect((await session.send(call('read_file', { path: 'a.txt' }))).approvals).toEqual([]);
-    expect((await session.send(call('write_file', { path: 'b.txt', content: 'x' }))).approvals).toMatchObject([{ tool: 'write_file', reason: 'I could not verify this action.' }]);
+    expect((await session.send(call('write_file', { path: 'b.txt', content: 'x' }))).approvals).toMatchObject([{ tool: 'write_file', reason: expect.stringContaining('I could not verify this action.') }]);
     expect(await history(api)).toEqual([]);
   });
 
@@ -56,10 +56,10 @@ describe.concurrent('tool rules', () => {
     writeFileSync(home.file('a.txt'), 'hello');
     await api.call('PUT', '/v1/permissions', { ...defaults, certs: [], askFirst: ['Ask before reading a.txt'] });
     const session = await Session.create(api);
-    expect((await session.send(call('read_file', { path: 'a.txt' }))).approvals).toMatchObject([{ tool: 'read_file', reason: 'I could not verify this action.' }]);
+    expect((await session.send(call('read_file', { path: 'a.txt' }))).approvals).toMatchObject([{ tool: 'read_file', reason: expect.stringContaining('I could not verify this action.') }]);
     await session.decideNext('approve', 'fine');
     expect(await session.results()).toEqual([{ status: 'ok', output: 'hello' }]);
-    expect(await history(api)).toMatchObject([{ tool: 'read_file', decision: 'approve', decidedBy: 'user', reason: 'I could not verify this action.', note: 'fine' }]);
+    expect(await history(api)).toMatchObject([{ tool: 'read_file', decision: 'approve', decidedBy: 'user', reason: expect.stringContaining('I could not verify this action.'), note: 'fine' }]);
   });
 
   it('deny never runs a tool, tells the model so, and the history says a rule denied it', async ({ expect }) => {
@@ -250,7 +250,7 @@ describe.concurrent('tool rules', () => {
     await session.send(call('write_file', { path: 'b.txt', content: 'x' }));
     await session.decideNext('deny', '=HYPERLINK("x"), said demo-secret-value\nno');
     const [entry] = await history(api);
-    expect(entry).toMatchObject({ tool: 'write_file', decision: 'deny', decidedBy: 'user', reason: 'I could not verify this action.' });
+    expect(entry).toMatchObject({ tool: 'write_file', decision: 'deny', decidedBy: 'user', reason: expect.stringContaining('I could not verify this action.') });
     expect(entry?.note).not.toContain('demo-secret-value');
 
     const csv = await fetchCsv(daemon);
@@ -258,7 +258,7 @@ describe.concurrent('tool rules', () => {
     expect(csv.text).not.toContain('demo-secret-value');
     const [header, row] = csv.text.split('\r\n');
     expect(header).toBe('at,sessionId,callId,tool,decision,decidedBy,reason,note');
-    expect(row).toBe(`${entry?.at},${session.id},${entry?.callId},write_file,deny,user,I could not verify this action.,"'${entry?.note.replaceAll('"', '""')}"`);
+    expect(row).toBe(`${entry?.at},${session.id},${entry?.callId},write_file,deny,user,writes a file. I could not verify this action.,"'${entry?.note.replaceAll('"', '""')}"`);
     expect(entry?.note).toContain('[redacted:DEMO]');
   });
 });

@@ -1,3 +1,4 @@
+import { ordinary } from './review-fixture.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -74,7 +75,7 @@ function reviewReads(): Provider {
   return { complete: async (request, signal) => {
     const reply = await fake.complete(request, signal);
     if (request.allowTools || !request.messages[0]?.content.some(block => block.type === 'text' && block.text.includes('"action":{"name":"mcp__notes__read_note"')) || remaining-- <= 0) return reply;
-    return { ...reply, content: [{ type: 'text', text: JSON.stringify({ match: 'none', risk: 'ordinary', reason: 'unknown' }) }] };
+    return { ...reply, content: [{ type: 'text', text: JSON.stringify(ordinary) }] };
   } };
 }
 
@@ -862,7 +863,7 @@ describe.concurrent('signing in with OAuth', () => {
     await patch(api, 'notes', { safe: { read_note: true } });
     const session = await Session.create(api);
     const waiting = await session.send(call('mcp__notes__read_note', {}));
-    expect(waiting.approvals).toMatchObject([{ reason: 'I could not verify this action.' }]);
+    expect(waiting.approvals).toMatchObject([{ reason: expect.stringContaining('I could not verify this action.') }]);
     let release = () => {};
     mock.refreshGate = new Promise((resolve) => (release = resolve));
     mock.expireAccessToken();

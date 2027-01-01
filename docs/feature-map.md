@@ -78,7 +78,7 @@ See [local-first desktop parity](local-first.md), [remote deployment parity](hom
 | Set private reminders from chat or Meet notes, track completion and prepare for an event | `POST /v1/sessions/:id/reminders`, `POST /v1/reminders/claim` | `npx vitest run test/reminders.test.ts`, `node --test app/test/reminders.test.mjs` |
 | An event without guests is saved without a question when the time is free | `mcp__orbit-calendar__create_event` | `npx vitest run test/google.test.ts -t "is saved without a question when the time is free"` |
 | Auto-review judges a routine by its saved instructions | `POST /v1/routines` | `npx vitest run test/unattended-approvals.test.ts -t "shows the reviewer the saved prompt of a routine"` |
-| Deleting, paying, sharing and publishing always ask in Auto-review | `GET /v1/approvals` | `npx vitest run test/unattended-approvals.test.ts -t "asks before a tool that deletes, pays, shares or publishes"` |
+| Auto-review stops payments and checks deletion, sharing and publishing even with a broad rule | `GET /v1/approvals` | `npx vitest run test/unattended-approvals.test.ts -t "checks the actual effect even for an apparently safe tool"` |
 | A routine proposes a Bot, and the user decides | `create_bot` | `npx vitest run test/unattended-approvals.test.ts -t "lets a routine propose a bot but never create one alone"` |
 | Deny a call with a note | `agentctl deny`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Two clients approve, the call runs once | `POST /v1/sessions/:id/approvals/:callId` | `npx vitest run test/approval-gate.test.ts -t "runs a call once when two clients approve it at the same time"` |

@@ -1,3 +1,4 @@
+import { ordinary } from './review-fixture.js';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -122,7 +123,7 @@ describe.concurrent('weekly limits', () => {
   });
 
   it('switches in the middle of a turn, so one long run cannot go past the limit', async ({ expect }) => {
-    const paid = await paidServer(() => ({ call: { name: 'skill_list', input: {} } }));
+    const paid = await paidServer(asked => isReview(asked) ? { text: JSON.stringify(ordinary) } : { call: { name: 'skill_list', input: {} } });
     const local = await ollama();
     const { api } = await startInProcess(homeWith(paid, local), null);
     await enlist(api, 'Pip');
@@ -131,8 +132,8 @@ describe.concurrent('weekly limits', () => {
     await limit(api, 'routine', routine.id, 300);
     const run = await api.call<RoutineRun>('POST', `/v1/routines/${routine.id}/run`);
     const session = new Session(api, run.sessionId);
-    expect((await session.settled()).lastTurn).toMatchObject({ status: 'completed' });
-    expect(paid.requests).toHaveLength(3);
+    expect((await session.approveAll()).lastTurn).toMatchObject({ status: 'completed' });
+    expect(paid.requests.filter(request => !isReview(request))).toHaveLength(3);
     expect(repliesOf(await session.events())).toEqual(['openai', 'openai', 'openai', 'ollama']);
     // The local model gets the results that the hosted one asked for.
     expect(local.requests[0]!.messages.map(({ role }) => role)).toEqual(['system', 'user', 'assistant', 'tool', 'assistant', 'tool', 'assistant', 'tool']);
@@ -146,6 +147,7 @@ describe.concurrent('weekly limits', () => {
     await useLocal(api);
     await limit(api, 'bot', 'bot-pip', 100);
     await Pip!.send('research this');
+    await Pip!.approveAll();
     await turnWith(Pip!, 'The background worker "Dig"');
     const [worker] = await workersOf(api, Pip!);
     expect(repliesOf(await new Session(api, worker!.sessionId).events())).toEqual(['ollama']);
@@ -227,6 +229,7 @@ describe.concurrent('weekly limits', () => {
     const share = { call: { name: 'memory_write', input: { fact: 'Lives in Taos', share: true, category: 'user_profile', source: { kind: 'said', quote: 'I live in Taos' } } } };
     const isCheck = (asked: Asked) => !asked.tools?.length;
     const answer: Rule = (asked) => {
+      if (isReview(asked)) return { text: JSON.stringify(ordinary) };
       if (isCheck(asked)) return { text: JSON.stringify({ topic: 'none', told: false, official: false, reason: 'fine' }) };
       return lastWords(asked).endsWith('I live in Taos') ? share : { text: 'noted' };
     };
@@ -386,8 +389,8 @@ describe.concurrent('weekly limits', () => {
 
   it('keeps parallel chats within one running call each', async ({ expect }) => {
     const paid = await paidServer(() => ({ call: { name: 'skill_list', input: {} } }));
-    const local = await ollama();
-    const { api } = await startInProcess(homeWith(paid, local), null);
+    const local = await ollama(asked => ({ text: isReview(asked) ? JSON.stringify(ordinary) : 'local' }));
+    const { api } = await startInProcess(homeWith(paid, local, { approvalReviewer: { provider: 'ollama', model: 'small:4b' } }), null);
     const { Pip } = await enlist(api, 'Pip');
     await useLocal(api);
     await limit(api, 'bot', 'bot-pip', 500);

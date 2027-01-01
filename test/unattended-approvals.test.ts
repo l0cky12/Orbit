@@ -1,3 +1,4 @@
+import { ordinary } from './review-fixture.js';
 import { it } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import { decide, defaults } from '../src/permissions.js';
@@ -11,7 +12,7 @@ import { makeHome, runEverything, Session, startInProcess, until } from './helpe
 
 const note = { tool: 'write_file', input: { path: 'note.md', content: 'hi' } };
 const mail = { name: 'Mail', about: 'Drafts email replies.', instructions: 'Draft replies. Never send.' };
-const ordinary = { match: 'none', risk: 'ordinary', reason: 'unknown' } as const;
+
 const EVENTS = 'mcp__orbit-calendar__create_event';
 
 const isReview = ({ request }: Scene) => request.system.startsWith('Review one Skydocked action.');
@@ -93,22 +94,22 @@ it('always leaves guests, shared calendars and moved events to the user', ({ exp
   expect(verdict(update, { attendees: ['bo@example.com'] })).toBe('ask');
 });
 
-it('asks before a tool that deletes, pays, shares or publishes, whatever the reviewer says, unless a Never ask rule covers it', ({ expect }) => {
+it('checks the actual effect even for an apparently safe tool', ({ expect }) => {
   const toolOf = (readOnly: boolean) => ({ ...defineTool({ name: 'example', access: 'needs_approval', description: '', schema: z.unknown(), run: async () => ({ status: 'ok', output: '' }) }), readOnly });
   const verdict = (name: string, answer: Parameters<typeof decide>[2] = ordinary, settings = defaults, readOnly = false) => decide(settings, { name, input: {}, tool: toolOf(readOnly), rule: null, secret: false }, answer);
   for (const name of ['mcp__orbit-calendar__delete_event', 'mcp__files__deleteFile', 'mcp__shop__pay-invoice', 'mcp__docs__share_document', 'mcp__blog__publish', 'skill_delete']) {
     expect(verdict(name)).toBe('ask');
-    expect(verdict(name, { ...ordinary, match: 'never' }, { ...defaults, neverAsk: ['Tidy up freely'] })).toBe('allow');
+    expect(verdict(name, { ...ordinary, match: 'never' }, { ...defaults, neverAsk: ['Tidy up freely'] })).toBe('ask');
     expect(verdict(name, ordinary, { ...defaults, mode: 'run' })).toBe('allow');
   }
   for (const name of ['mcp__orbit-calendar__update_event', 'mcp__files__list_shared', 'mcp__shop__payments_report', 'memory_forget']) expect(verdict(name)).toBe('allow');
   expect(verdict('mcp__shop__cancel_policy', ordinary, defaults, true)).toBe('allow');
 });
 
-it('asks before a website button that pays, deletes, cancels or publishes, whatever the reviewer says', ({ expect }) => {
+it('stops payment buttons independently of the reviewer', ({ expect }) => {
   const tool = defineTool({ name: 'browser_click', access: 'needs_approval', description: '', schema: z.unknown(), run: async () => ({ status: 'ok', output: '' }) });
   const click = (label: string) => decide(defaults, { name: 'browser_click', input: { site: 'shop.example', element: 3, label }, tool, rule: null, secret: false }, ordinary);
-  for (const label of ['Pay $20', 'Buy now', 'Place your order', 'Subscribe', 'Delete album', 'Cancel order AB-1042', 'Cancel my booking', 'Publish', 'Make public', 'Share with everyone', 'Close account']) expect([label, click(label)]).toEqual([label, 'ask']);
+  for (const label of ['Pay $20', 'Buy now', 'Place your order', 'Subscribe', 'Post publicly', 'Cancel reservation', 'Delete album', 'Cancel order AB-1042', 'Cancel my booking', 'Publish', 'Make public', 'Share with everyone', 'Close account']) expect([label, click(label)]).toEqual([label, 'ask']);
   for (const label of ['Next page', 'Search', 'Publisher', 'Payments', 'Sort by date', 'Cancel', 'Order history', 'Shared with me', 'Add to cart']) expect([label, click(label)]).toEqual([label, 'allow']);
 });
 

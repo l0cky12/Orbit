@@ -32,6 +32,7 @@ export type Tool = {
   access: 'safe' | 'needs_approval';
   owner?: object;
   readOnly?: boolean;
+  hints?: { description: string; annotations?: unknown };
   approvalReason: string;
   /** Shows a card in every mode: for each call, or once the conversation holds text from outside. */
   card?: 'always' | 'after_outside_text';
@@ -71,6 +72,7 @@ export function defineTool<Schema extends z.ZodType>(definition: {
   const { schema } = definition;
   const { $schema: _, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
   return {
+    hints: { description: definition.description },
     spec: { name: definition.name, description: definition.description, inputSchema },
     boxSpec: { name: definition.name, description: definition.boxDescription ?? definition.description, inputSchema },
     isOffered: definition.isOffered ?? true,
@@ -159,6 +161,11 @@ export class ToolRegistry {
     const builtIn = this.#builtIn.get(name);
     const tool = isInBox && builtIn ? { ...builtIn, check: builtIn.validate } : this.find(name);
     return gateFor(origin, { tool, rule: this.ruleFor(name) }, builtIn?.spec.name);
+  }
+
+  async discover(name: string) {
+    const server = /^mcp__([A-Za-z0-9-]+)__/.exec(name)?.[1];
+    if (server && !this.find(name)?.hints) await this.#mcp.list(server);
   }
 
   async specs(): Promise<ToolSpec[]> {

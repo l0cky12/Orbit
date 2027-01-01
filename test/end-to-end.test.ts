@@ -24,8 +24,8 @@ it('runs the whole product through agentctl', async ({ expect }) => {
     call('remember', { fact: 'the shopping list is in notes/list.txt' }),
     call('mcp__everything__echo', { message: 'from mcp' }),
   ];
-  expect(await cli('send', session, steps.join('\n'))).toContain('[needs approval] I could not verify this action.');
-  expect(await approveNext()).toContain('[needs approval] I could not verify this action.');
+  expect(await cli('send', session, steps.join('\n'))).toContain('[needs approval] writes a file. I could not verify this action.');
+  expect(await approveNext()).toContain('[needs approval] runs a program. I could not verify this action.');
   const read = await approveNext();
   expect(read).toContain('2 notes/list.txt');
   expect(read).toContain('[ok] milk\neggs');

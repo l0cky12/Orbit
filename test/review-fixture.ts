@@ -1,0 +1,1 @@
+export const ordinary = { requested: true, reversible: true, impact: 'ordinary', audience: 'self', authority: 'none', ruleIndex: null, summary: 'Update the workspace.', match: 'none', risk: 'ordinary', reason: 'unknown' } as const;
