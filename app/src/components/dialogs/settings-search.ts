@@ -285,7 +285,7 @@ const GROUPS: readonly Group[] = [
     page: "permissions", path: ["Rules"], at: '.permissions section[aria-label="Rules"]', words: "exceptions",
     rows: [
       { label: "Ask first", note: "Wait for my approval.", words: "confirm" },
-      { label: "Never ask", note: "Run without asking.", words: "always allow" },
+      { label: "Never ask", note: "Pre-approve only what the rule covers.", words: "always allow" },
       { label: "Never allow", note: "Block these actions.", words: "deny forbid blocked" },
     ],
   },
