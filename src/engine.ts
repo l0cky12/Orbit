@@ -868,6 +868,7 @@ export class Engine {
   }
 
   async #recordReply(sessionId: string, events: AgentEvent[], turn: Turn, received: ModelReply, provider: string, signal: AbortSignal, providerAccount?: string): Promise<EventBody[]> {
+    signal.throwIfAborted();
     const { turnId } = turn;
     const reply = { ...received, content: withUniqueCallIds(events, turn.origin.kind === 'task'
       ? received.content.map(block => isToolUse(block) ? { ...block, id: 'call_' + randomUUID().replaceAll('-', '') } : block)
@@ -1227,6 +1228,11 @@ export class Engine {
     const problem = this.#restrictedProblem(origin);
     if (problem) return finishCall(turnId, call, 'denied', problem);
     const { computer = null } = call;
+    // After a restart, restore the definition before comparing it with the reviewed call.
+    if (call.review && call.tool.startsWith('mcp__') && this.#gate(call.tool, call.input, turn, call.review).stale) {
+      await this.#tools.discover(call.tool);
+      signal.throwIfAborted();
+    }
     const { tool, rule, denial, pending } = this.#gate(call.tool, call.input, turn, call.review, computer !== null, call.sharing);
     if (rule === 'deny') return call.started ? finishCall(turnId, call, 'interrupted', INTERRUPTED) : finishCall(turnId, call, 'denied', denial ?? deniedByRule(call.tool));
     if (call.tool === PROPOSE_RULE && (!turn.byUser || turn.isRemote || !this.#requestedRule(sessionId, turnId, turn.request, call.input) || call.approval?.decision !== 'approve' || !call.approvalReason)) {

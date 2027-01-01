@@ -11,6 +11,7 @@ import { call, finished, makeHome, onFileFinished, runCli, Session, startCli, st
 class MixedTools extends FakeProvider {
   override async complete(request: ModelRequest, signal: AbortSignal) {
     const reply = await super.complete(request, signal);
+    if (!request.allowTools) return reply;
     if (request.messages.length > 1) return { ...reply, content: [{ type: 'text' as const, text: 'done' }] };
     const read = { type: 'tool_use' as const, id: 'read', name: 'read_file', input: { path: 'input.txt' } };
     const write = (id: string) => ({ type: 'tool_use' as const, id, name: 'write_file', input: { path: id + '.txt', content: id } });
@@ -29,12 +30,12 @@ const firstNotice = (id: string) => [
   '> go',
   '[call read] read_file {"path":"input.txt"}',
   '[call first] write_file {"path":"first.txt","content":"first"}',
-  `[needs approval] I could not verify this action. Run: agentctl approve ${id} first\n`,
+  `[needs approval] writes a file. I could not verify this action. Run: agentctl approve ${id} first\n`,
 ].join('\n');
 
 const waitingOutput = (id: string) => firstNotice(id) + [
   '[call second] write_file {"path":"second.txt","content":"second"}',
-  `[needs approval] I could not verify this action. Run: agentctl approve ${id} second`,
+  `[needs approval] writes a file. I could not verify this action. Run: agentctl approve ${id} second`,
   '[ok] input',
   '',
 ].join('\n');

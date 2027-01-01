@@ -1,3 +1,4 @@
+import { ordinary } from './review-fixture.js';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -148,7 +149,7 @@ describe('Google data and the AI provider in use', () => {
   });
 
   it('recalls a fact from a Gmail chat in an unrelated chat', async ({ expect }) => {
-    const { connect, session, readGmail, ask } = await rig({ responders: [asks('memory_recall', {}), said('Recalled.')] });
+    const { connect, session, readGmail, ask } = await rig({ responders: [asks('memory_recall', {}), said(JSON.stringify(ordinary)), said('Recalled.')] });
     await connect();
     const source = await session();
     await readGmail(source);

@@ -7,7 +7,7 @@ import { EventLog, type AgentEvent, type EventBody } from '../src/events.js';
 import { Secrets } from '../src/secrets.js';
 import { appendLine, call, DaemonExit, makeHome, mcpArgs, mcpProcesses, processesNaming, Session, shell, sleepTwice, spawnDaemon, uniqueNap, until, withLookup, type DaemonProcess, type Home } from './helpers.js';
 
-const APPENDS_IN_ONE_TURN = 22;
+const APPENDS_IN_ONE_TURN = 23;
 const windows = process.platform === 'win32';
 const PROMPT = [
   shell(appendLine('effects.log', 'effect')),
