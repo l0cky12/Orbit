@@ -16,7 +16,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 ### Skydocked Home
 
-See [deployment parity](home-parity.md), [provider accounts](home-providers.md), [custom agents](home-acp.md) and [host requirements](home-boxes.md).
+See [local-first desktop parity](local-first.md), [remote deployment parity](home-parity.md), [provider accounts](home-providers.md), [custom agents](home-acp.md) and [host requirements](home-boxes.md).
 
 | Feature | Reached through | Check |
 |---|---|---|

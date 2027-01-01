@@ -33,6 +33,9 @@ See [VM host setup](vm-hosts.md) for permissions and image preparation. For SSH,
 - If placement cannot be saved, the previous assignment stays in effect. The daemon starts no image download, container creation, key generation or VM creation for the rejected request. It removes the new VM recovery record if the placement write fails. Correct the local storage problem before retrying. A second disk failure or a crash between file replacements can leave a recovery record without a VM. Check the host before removing that entry.
 - VM setup can resume installation on a running VM. A failed or missing machine can require manual cleanup and a fresh setup. Confirm its identity and back up any data first.
 
+- If the Docker owner label no longer matches a private reservation, inspect the host with an administrator. Move the conflicting replacement off that name first. Access and deletion stay blocked during the conflict.
+- If VM removal succeeded but placement failed to save, refresh the host and verify the VM is gone. Retry **Delete** on the missing entry to clear the assignment. A concurrent change to that target must finish first.
+
 ## Evidence
 
 The Linux native test in `src-tauri/tests/boxes_sync.rs` uses the real desktop connection and built daemon against a disposable Docker socket and a simulated Home server. It checks and attaches a host locally, provisions and stops a Box while enrolled, restarts the daemon and client, receives an expired session, lists both clouds, starts and connects to the same Box, disconnects sync, deletes the Box and detaches the host. It checks that the gateway receives only Home requests.

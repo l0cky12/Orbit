@@ -2,7 +2,7 @@
 
 ## Keep working on this computer
 
-Use Skydocked without signing in, or open **Settings → Account → Skydocked Home**. Use a trusted server that supports sync. Leave both workspace options unchecked. Signing in synchronizes theme, accent, density, spell check and line wrapping. If settings differ, compare them before choosing. Disconnecting keeps your local work. See [ownership and recovery](local-first.md).
+Use Skydocked without signing in, or open **Settings → Account → Skydocked Home**. Use a trusted server that supports sync. Leave both workspace options unchecked. On an empty account, review your settings and choose **Upload settings**. Skydocked then synchronizes theme, accent, density, spell check and line wrapping. If settings differ, compare them before choosing. Disconnecting keeps your local work. See [ownership and recovery](local-first.md).
 
 To carry a chat to another device, open it, choose **Check for a copy** and enter a separate strong passphrase twice. On the second computer, check for a copy and import it with the same passphrase. Imported copies are read-only and remain on the computer after disconnect. Remove the encrypted copy from Home after checking the import. Each account holds one copy at a time. Use file export for larger chats. No live conversations, Bots, credentials or scheduled jobs are automatically replicated.
 
