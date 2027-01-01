@@ -99,7 +99,8 @@ async function useTab(tab, { agent, step, folder, remote }) {
     await agent.http('POST', '/v1/connectors', { preset: 'vercel', cli: true });
     await shows('[data-connector="vercel"]');
     await tab.click('[data-connector="vercel"]');
-    await says('.connector-page', 'Connected, ');
+    await says('.connector-page', 'Connected');
+    await shows('.connector-page .app-permissions:not([open])');
     await shoot('1-vercel-connected');
   });
   await step('a connector whose program signed out asks for a sign-in, and Reconnect brings it back', async () => {
@@ -110,7 +111,8 @@ async function useTab(tab, { agent, step, folder, remote }) {
     await shoot('1-vercel-needs-sign-in');
     setProgram(agent, 'vercel', 'signedIn');
     await tab.click('[data-action="reconnect"]');
-    await says('.connector-page', 'Connected, ');
+    await says('.connector-page', 'Connected');
+    await shows('.connector-page .app-permissions:not([open])');
     await tab.key('Escape');
     await hides('.connector-page');
   });
@@ -162,7 +164,9 @@ async function useTab(tab, { agent, step, folder, remote }) {
   const session = await agent.cli('new', 'tickets');
   const [read, close] = ['read_ticket', 'close_ticket'].map((tool) => call(`mcp__tickets__${tool}`, {}));
   await step('Auto-review checks a connector read even with a saved safe flag', async () => {
-    await says('.connector-page', 'Read only');
+    await tab.click('.connector-page .app-permissions > summary');
+    await says('.permission-group:has([aria-label="Read ticket"]) .permission-heading button', 'Reads');
+    await shows('[aria-label="Read ticket"] input[value="default"]:checked');
     await hides('[data-tool="read_ticket"]');
     await shoot('5-server-connected');
     await agent.http('PATCH', '/v1/connectors/tickets', { safe: { read_ticket: true } });
@@ -170,7 +174,8 @@ async function useTab(tab, { agent, step, folder, remote }) {
     assert.match(await agent.cli('approve', ...(await agent.nextApproval())), /\[ok\] the ticket is open/);
   });
   await step('a connector write waits when the reviewer cannot decide', async () => {
-    await says('.connector-page', 'Can make changes');
+    await says('.permission-group:has([aria-label="Close ticket"]) .permission-heading button', 'Writes & mixed');
+    await shows('[aria-label="Close ticket"] input[value="default"]:checked');
     await agent.cli('send', session, close);
     await agent.cli('deny', ...(await agent.nextApproval()));
     assert.equal((await agent.results(session)).at(-1).status, 'denied');

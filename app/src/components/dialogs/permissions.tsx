@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { useHomeCapabilities } from "../../ui/home-capabilities";
 import { fileTime } from "../../core/export";
-import { isSimulated, selectClient, shell, troubleOf, type HistoryFormat, type PermissionSettings } from "../../native/bridge";
+import { isSimulated, troubleOf, type HistoryFormat, type PermissionSettings } from "../../native/bridge";
 import { saveFile } from "../../ui/actions";
 import { toast } from "../../ui/overlay-state";
 import { Switch } from "../Switch";
@@ -10,15 +10,9 @@ import { Icon } from "../Icon";
 import { brandOf, enabledOf, keyOf, modelsOf, shortNameOf } from "../../core/providers/catalog";
 import { providers, useDisabledModels, useProviders } from "../../ui/models";
 import { PickRow, Row, Section, type Choice } from "./setting-rows";
-import { agentdRules, sampleRules, type RulesClient } from "./tool-rules";
+import { client } from "./rules-client";
 
 const PermissionCertificates = lazy(() => import("./permission-certificates"));
-
-const client = selectClient<RulesClient>(
-  { list: shell.listToolRules, set: shell.setToolRule, exportHistory: shell.exportApprovals, getPermissions: shell.getPermissions, setPermissions: shell.setPermissions },
-  sampleRules,
-  agentdRules,
-);
 
 export const readPermissions = () => client.getPermissions();
 

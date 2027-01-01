@@ -545,11 +545,12 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/calls` | | `{calls}`, the running calls, each with its `sessionId` and `startedAt` |
 | `GET /v1/permissions` | | Returns permissions and cloud route status. `botBlocks` maps Bot IDs to blocked connector names. The read-only `inheritedReviewer` shows the configured model when `reviewer` is omitted. |
 | `PUT /v1/permissions` | Send only `{"botId":"bot-pip","blocked":{"notes":true}}` to change app blocks. Use `false` to remove a block. | Changes only the named connections for that Bot. All accounts on a connection share the block. |
+| `PUT /v1/permissions` | Send `{"actions":[{"name":"mcp__notes__read_note","readOnly":true,"previous":null}],"rule":"allow"}` using the names, read-only flags and current rules from `GET /v1/tools`. | Sets the listed app actions to `allow`, `deny` or `null` (default) together. HTTP 409 means refresh before editing. |
 | `PUT /v1/permissions` | For general settings, send the full GET result. This leaves `botBlocks` unchanged. `mode` is `auto` or `run`. `askFirst`, `neverAsk` and `neverAllow` each accept up to 100 rules of 1 to 1,000 characters. `reviewer` accepts `{provider, model}`, `null` for the chat model, or omission to inherit `approvalReviewer`. Without either, the chat model reviews, and Sonnet of the same account reviews for a Bot on Claude Haiku. | Returns saved settings. Old `computer` and `groups` choices retain only denials. Keep `routeThroughComputer` and `certs` when editing rules. |
 | `GET /v1/usage-limits` | | `{since, limits, model, models, problem}`. Each limit has its `kind` (`bot` or `routine`), `id`, weekly `tokens` and the tokens `used` since Monday. `models` lists the Ollama models on this computer that can take over. See [Weekly limits](#weekly-limits). |
 | `PUT /v1/usage-limits` | `{kind, id, tokens}`, or `{model}`. Use `null` to remove a limit, or to stop at a limit instead of going on. | The same view after the change |
 | `PUT /v1/tools/:name/rule` | Only `{"rule":"deny"}` is accepted. | Older allow and ask requests return HTTP 400. |
-| `DELETE /v1/tools/:name/rule` | | Clears the saved tool block. |
+| `DELETE /v1/tools/:name/rule` | | Clears the saved tool rule. |
 | `GET /v1/approvals/history?format=json` | Use `format=csv` for a spreadsheet. | Returns decisions by people and rules. |
 | `GET /v1/approvals` | | `{approvals}` |
 | `GET /v1/sessions/:id/question-cards` | | `{cards}` |

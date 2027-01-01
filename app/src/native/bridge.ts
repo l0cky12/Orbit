@@ -264,6 +264,10 @@ export interface PermissionSettings {
   routeActive: boolean;
   cloud: boolean;
 }
+export interface AppToolChange {
+  actions: { name: string; readOnly: boolean; previous: ToolRuleChoice | null }[];
+  rule: "allow" | "deny" | null;
+}
 export interface ToolRule {
   readonly readOnly?: boolean;
   readonly name: string;
@@ -461,7 +465,7 @@ export const shell = {
   deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),
 
   getPermissions: () => invoke<PermissionSettings>("get_permissions"),
-  setPermissions: (permissions: PermissionSettings | { botId: string; blocked: Record<string, boolean> }) => invoke<PermissionSettings>("set_permissions", { permissions }),
+  setPermissions: (permissions: PermissionSettings | AppToolChange | { botId: string; blocked: Record<string, boolean> }) => invoke<PermissionSettings>("set_permissions", { permissions }),
   listToolRules: () => invoke<ToolRule[]>("list_tool_rules"),
   setToolRule: (name: string, rule: ToolRuleChoice | null) => invoke<void>("set_tool_rule", { name, rule }),
   exportApprovals: (format: HistoryFormat) => invoke<string>("export_approvals", { format }),

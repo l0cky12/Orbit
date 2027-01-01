@@ -54,7 +54,7 @@ test("existing Workspace connections can still be managed", async ({ page }) => 
   const detail = details(page, "Calendar");
   await expect(detail.locator(".google-tile svg")).toBeVisible();
   await expect(detail.getByText("google-calendar", { exact: true })).toBeVisible();
-  await detail.getByRole("button", { name: "Manage" }).click();
+  await expect(detail.getByRole("button", { name: "Disconnect" })).toBeVisible();
   await expect(page.locator(".connector-page")).toBeVisible();
 });
 
@@ -488,9 +488,8 @@ test("GitHub shows capabilities before setup and reflects a new connection", asy
   await expect(detail.getByText("Pull requests", { exact: true })).toBeVisible();
   await expect(page.locator(".connector-page")).toHaveCount(0);
   await detail.getByRole("button", { name: "Connect" }).click();
-  await expect(page.locator(".connector-page")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(detail.getByRole("button", { name: "Manage" })).toBeVisible();
+  await expect(page.locator(".dialog-connector")).toHaveCount(0);
+  await expect(detail.locator(".connector-page")).toBeVisible();
   await expect(detail.getByRole("link", { name: "github.com" })).toBeVisible();
   await detail.getByRole("button", { name: "Uninstall" }).click();
   const confirm = page.getByRole("dialog", { name: "Uninstall GitHub?" });
@@ -515,7 +514,8 @@ test("Slack uninstall removes all workspaces and preserves Obsidian", async ({ p
   }
   await expect(slack.locator("[data-slack-workspace]")).toHaveCount(2);
   await expect(slack.getByText("Tool permissions")).toHaveCount(0);
-  await expect(slack.getByText("Channel history", { exact: true })).toBeVisible();
+  await slack.locator(".app-permissions > summary").click();
+  await expect(slack.getByRole("radiogroup", { name: "Post message" })).toBeVisible();
   await slack.getByRole("button", { name: "Uninstall" }).click();
   const confirm = page.getByRole("dialog", { name: "Uninstall Slack?" }).and(page.locator("dialog[open]"));
   await expect(confirm.getByText(/every Slack workspace connection/)).toBeVisible();
@@ -549,6 +549,8 @@ test("a custom connector at a web address needs only a name and a URL", async ({
   await add.click();
   await closed(page);
   await expect(page.locator(".connector-page")).toContainText("Connected, 3 tools");
+  await page.locator(".app-permissions > summary").click();
+  await expect(page.getByRole("radiogroup", { name: "Create item" })).toBeVisible();
 });
 
 test("custom connector uninstall keeps other custom servers connected", async ({ page }) => {
@@ -680,7 +682,7 @@ for (const name of ["Canva", "Vercel"]) test(`${name} opens sign-in once and kee
   await expect(page.locator('a[href*="/account/settings/tokens"]')).toHaveCount(0);
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page.getByRole("link", { name: "Open the sign-in page" })).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  await expect(page.locator(".dialog-connector")).toHaveCount(0);
   await page.getByRole("button", { name: "Back to apps" }).click();
   await expect(row).toHaveCount(1);
   expect(opened).toHaveLength(1);
@@ -719,4 +721,98 @@ test("Docker shows all eleven skills, installs in one click and can be removed",
   await page.getByRole("dialog", { name: "Uninstall Docker?" }).getByRole("button", { name: "Uninstall" }).click();
   await closed(page);
   await expect(dialog.locator('[data-pack="docker"]')).toBeVisible();
+});
+
+test("app permissions confirm grants, keep groups independent and fit narrow screens", async ({ page }, info) => {
+  const apps = await marketplace(page);
+  await apps.getByRole("button", { name: "Connect Gmail", exact: true }).click();
+  await apps.getByRole("button", { name: "Manage Gmail" }).click();
+  const gmail = details(page, "Gmail");
+  const panel = gmail.locator(".app-permissions");
+  const header = panel.locator(":scope > summary");
+  const send = panel.getByRole("radiogroup", { name: "Send message" });
+  await expect(send).toBeHidden();
+  await header.click();
+  await expect(send.getByLabel("Default")).toBeChecked();
+  await send.getByLabel("Always allow").click();
+  const confirm = page.getByRole("dialog", { name: /Always allow for/ });
+  await expect(confirm.getByText("send_message")).toBeVisible();
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(send.getByLabel("Default")).toBeChecked();
+  await send.getByLabel("Always allow").click();
+  await confirm.getByRole("button", { name: "Always allow" }).click();
+  await expect(send.getByLabel("Always allow")).toBeChecked();
+  await panel.getByLabel("Set all Reads permissions").selectOption("deny");
+  const deny = page.getByRole("dialog", { name: "Never allow for 2 actions?" });
+  await expect(deny.getByRole("listitem")).toHaveCount(2);
+  await deny.getByRole("button", { name: "Never allow" }).click();
+  await expect(panel.getByLabel("Never allow").and(page.locator(":checked"))).toHaveCount(2);
+  await header.click();
+  await expect(header).toContainText("1 always allowed");
+  await header.click();
+  await expect(send.getByLabel("Always allow")).toBeChecked();
+  await expect(panel.getByRole("radiogroup", { name: "Create draft" }).getByLabel("Default")).toBeChecked();
+  await header.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("permissions.png") });
+  await page.setViewportSize({ width: 320, height: 740 });
+  await send.scrollIntoViewIfNeeded();
+  await expect.poll(() => panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.screenshot({ path: info.outputPath("narrow.png") });
+  await send.getByLabel("Default").click();
+  await expect(send.getByLabel("Default")).toBeChecked();
+});
+
+test("Cloudflare exposes its own actions in one inline detail page", async ({ page }) => {
+  const apps = await marketplace(page, "light");
+  await apps.getByRole("combobox").fill("Cloudflare");
+  await apps.getByRole("option", { name: "Cloudflare" }).click();
+  const detail = details(page, "Cloudflare");
+  await detail.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(detail.locator(".app-permissions")).toBeVisible();
+  await expect(page.locator(".dialog-connector[open]")).toHaveCount(0);
+  await detail.locator(".app-permissions > summary").click();
+  await expect(detail.getByText(/within the scope of your Cloudflare sign-in/)).toBeVisible();
+  const mixed = detail.locator(".permission-group").filter({ hasText: "Writes & mixed" });
+  await expect(mixed.getByRole("radiogroup", { name: "Execute" })).toBeVisible();
+  await expect(detail.getByRole("radiogroup", { name: "Send message" })).toHaveCount(0);
+  await mixed.getByRole("button", { name: /Writes/ }).click();
+  await expect(mixed.getByRole("radiogroup")).toBeHidden();
+});
+
+test("a stale app permission is reported and reloaded without changing other servers", async ({ page }) => {
+  const { preset, connector } = await browserApp("Canva");
+  const action = { name: "mcp__canva__export", available: true, readOnly: false, rule: null, description: "Export a design" };
+  const writes: unknown[] = [];
+  await page.route("**/v1/**", route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/v1/google") return route.fulfill({ json: { configured: true, services: [], login: null } });
+    if (path === "/v1/slack") return route.fulfill({ json: { workspaces: [] } });
+    if (path === "/v1/connectors") return route.fulfill({ json: { presets: [preset], connectors: [{ ...connector, status: "connected" }] } });
+    if (path === "/v1/tools") return route.fulfill({ json: { tools: [
+      { ...action, rule: writes.length ? "deny" : null },
+      { ...action, name: "mcp__canva-extra__delete" },
+      { ...action, name: "mcp__canva__archive", available: false },
+    ] } });
+    if (path === "/v1/permissions" && request.method() === "PUT") {
+      writes.push(request.postDataJSON());
+      return route.fulfill({ status: 409, json: { error: "The action changed." } });
+    }
+    if (path === "/v1/permissions") return route.fulfill({ json: { groups: {}, mode: "auto" } });
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto("/?demo&agentd");
+  await expect(page.locator("#composer-input")).toBeVisible();
+  await page.keyboard.press("Control+Shift+m");
+  await page.getByRole("button", { name: "Manage Canva" }).click();
+  const panel = details(page, "Canva").locator(".app-permissions");
+  await panel.locator(":scope > summary").click();
+  await expect(panel.getByRole("radiogroup")).toHaveCount(1);
+  await panel.getByLabel("Never allow").click();
+  await expect(panel.getByRole("alert")).toContainText("The action changed.");
+  await expect(panel.getByLabel("Default")).toBeChecked();
+  await expect(panel.getByLabel("Always allow")).toBeDisabled();
+  await panel.getByRole("button", { name: "Reload" }).click();
+  await expect(panel.getByLabel("Never allow")).toBeChecked();
+  expect(writes).toEqual([{ actions: [{ name: action.name, readOnly: false, previous: null }], rule: "deny" }]);
 });

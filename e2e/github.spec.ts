@@ -185,10 +185,14 @@ test("GitHub keeps its catalog description and moves controls behind Manage", as
   expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   const manage = row.getByRole("button", { name: "Manage GitHub" });
   await manage.click();
-  await dialog.getByRole("switch", { name: "Use github" }).click();
-  await expect(dialog.getByText("Turned off")).toBeVisible();
-  await page.keyboard.press("Escape");
+  const detail = apps.getByRole("region", { name: "GitHub", exact: true });
   await expect(dialog).toBeHidden();
+  await expect(detail.locator(".app-permissions > summary")).toBeVisible();
+  await detail.getByRole("switch", { name: "Use github" }).click();
+  await expect(detail.getByText("Turned off")).toBeVisible();
+  await expect(detail.locator(".app-permissions")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(detail).toBeHidden();
   await expect(row.locator("small")).toHaveText(description);
   await expect(manage).toBeVisible();
   await expect(row.getByRole("switch")).toHaveCount(0);

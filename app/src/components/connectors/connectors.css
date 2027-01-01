@@ -56,3 +56,10 @@
 .connector-badge[data-account-state="connected"]::before { background: var(--bot-green); }
 .connector-badge[data-account-state="error"] { color: var(--danger); }
 .connector-badge[data-account-state="error"]::before { background: var(--danger); }
+.app-connection { margin-bottom: 22px; }
+.app-connection .connector-page { overflow: visible; padding: 0; }
+.app-connection .connector-page h3 { margin-bottom: 0; }
+.connector-accounts .connector-more { width: 100%; height: 38px; }
+@media (min-width: 700px) {
+  .connector-accounts .setting-row > span:first-child { flex-basis: 28%; }
+}

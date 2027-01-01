@@ -1,3 +1,4 @@
+import { sharedSampleRules } from "../../dialogs/tool-rules";
 import type { GoogleAccount, GoogleOverview, GoogleService, GoogleServiceId } from "../../../core/google/types";
 import type { GoogleClient } from "./client";
 
@@ -74,10 +75,12 @@ export function sampleGoogle({ signInMs = SIGN_IN_MS }: { signInMs?: number } = 
     async uninstall(service) {
       if (state.login?.service === service) state = { ...state, login: null };
       setAccounts(service, () => []);
+      sharedSampleRules().clearGrants(`orbit-${service}`);
       return state;
     },
     async remove(service, account) {
       setAccounts(service, (accounts) => accounts.filter(({ id }) => id !== account));
+      if (!state.services.find(item => item.id === service)?.accounts.length) sharedSampleRules().clearGrants(`orbit-${service}`);
     },
   };
 }

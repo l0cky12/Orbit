@@ -986,6 +986,31 @@ describe.concurrent('approval', () => {
     expect(await free.results()).toEqual([{ status: 'ok', output: 'read_note ran' }]);
   });
 
+  it('retires a grant when the app reports mixed access or is uninstalled, keeping saved blocks', async ({ expect }) => {
+    const mock = await MockHttpMcp.start();
+    const { api } = await startInProcess(makeHome());
+    const connection = { name: 'notes', server: { type: 'http', url: mock.url } };
+    await add(api, connection);
+    const name = 'mcp__notes__read_note';
+    const allow = () => api.call('PUT', '/v1/permissions', { actions: [{ name, readOnly: true, previous: null }], rule: 'allow' });
+    const rules = async () => (await api.call<{ tools: { name: string; rule: string | null; readOnly: boolean }[] }>('GET', '/v1/tools')).tools;
+    await allow();
+    const original = mock.tools;
+    mock.tools = withoutHint(original, 'as read-only and as a write');
+    expect((await rules()).filter(tool => tool.name === name)).toMatchObject([{ rule: null, readOnly: false }]);
+    mock.tools = original;
+    await allow();
+    await add(api, connection);
+    expect((await rules()).find(tool => tool.name === name)?.rule).toBeNull();
+    await allow();
+    await api.call('PUT', '/v1/tools/mcp__notes__write_note/rule', { rule: 'deny' });
+    await api.call('DELETE', '/v1/connectors/notes');
+    await add(api, connection);
+    const after = await rules();
+    expect(after.find(tool => tool.name === name)?.rule).toBeNull();
+    expect(after.find(tool => tool.name === 'mcp__notes__write_note')?.rule).toBe('deny');
+  });
+
   it('refuses to mark a tool safe when its server does not list it as read-only', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     await add(api, { name: 'notes', server: stdio() });

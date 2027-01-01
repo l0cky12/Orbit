@@ -42,6 +42,11 @@ type Permit = { tool: string; connection: Connection | null; refusal: string | n
 
 export type ListedTool = { name: string; description: string; readOnly: boolean; annotations?: unknown };
 
+export function readOnlyNames(tools: ListedTool[]): Set<string> {
+  const writes = new Set(tools.filter((tool) => !tool.readOnly).map((tool) => tool.name));
+  return new Set(tools.map((tool) => tool.name).filter((name) => !writes.has(name)));
+}
+
 export type McpServer = {
   owner?: object;
   timeoutMs: number;
@@ -117,14 +122,16 @@ export class McpServers {
   readonly #config: Config;
   readonly #secrets: Secrets;
   readonly #log: Logger;
+  readonly #onListing: ((server: string, tools: Map<string, boolean>) => void) | undefined;
   readonly #wasApproved: (call: ToolContext) => boolean;
   readonly #entries = new Map<string, Entry>();
 
-  constructor(deps: { config: Config; secrets: Secrets; log: Logger; wasApproved(call: ToolContext): boolean }) {
+  constructor(deps: { config: Config; secrets: Secrets; log: Logger; onListing?(server: string, tools: Map<string, boolean>): void; wasApproved(call: ToolContext): boolean }) {
     this.#config = deps.config;
     this.#secrets = deps.secrets;
     this.#log = deps.log;
     this.#wasApproved = deps.wasApproved;
+    this.#onListing = deps.onListing;
     for (const [name, server] of Object.entries(deps.config.mcpServers)) this.put(name, this.#fromConfig(name, server));
   }
 
@@ -325,7 +332,11 @@ export class McpServers {
       connection.wasListed = true;
       if (!signal.aborted) {
         entry.hints = new Map(listing.listed.map(({ name, description, annotations }) => [name, { description, annotations }]));
-        entry.reads = new Set(listing.listed.filter((tool) => tool.readOnly).map((tool) => tool.name));
+        const reads = readOnlyNames(listing.listed);
+        entry.reads = reads;
+        if (this.#entries.get(entry.name) === entry) {
+          this.#onListing?.(entry.name, new Map(listing.listed.map(({ name }) => [`mcp__${entry.name}__${name}`, reads.has(name)])));
+        }
         entry.server.listed?.(listing.listed.map(({ name, description, readOnly }) => ({ name, description, readOnly })));
       }
       return listing;

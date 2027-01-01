@@ -187,6 +187,7 @@ export function decide(settings: Permissions, action: Action, answer?: Verdict):
   if (settings.mode === 'run') return 'allow';
   if (action.outside) return !secret && tool.access === 'safe' ? null : 'ask';
   if (invitesGuests(name, action.input) || (action.scheduled && name === 'run_command_with_network')) return 'ask';
+  if (rule === 'allow' && server && !secret && !action.readOutside && !action.scheduled) return 'allow';
   if (!answer) return 'review';
   return outcome ?? 'ask';
 }
