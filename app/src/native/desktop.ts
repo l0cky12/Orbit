@@ -6,7 +6,7 @@ import { runRoutineSuggestions } from "../components/routines/suggestions/scope"
 import { openRoutines } from "../components/routines/Routines";
 import { movedKey } from "../lib/storage";
 import { createStore, useStore } from "../lib/store";
-import { cancelDictation, focusComposer, returnToDefaultBot, selectBot } from "../ui/actions";
+import { cancelDictation, focusComposer, reopenBot, selectBot } from "../ui/actions";
 import { hangUp } from "../ui/call";
 import { closeDialog, closeOverlays, toast, topDialog } from "../ui/overlay-state";
 import { core, currentBot, home, mode, native, onNews, view } from "../ui/session";
@@ -134,7 +134,7 @@ function leaveChat() {
   closeOverlays();
   closePage();
   closeArtifact();
-  flushSync(returnToDefaultBot);
+  flushSync(reopenBot);
   view.set({ reading: null });
   focusComposer();
 }

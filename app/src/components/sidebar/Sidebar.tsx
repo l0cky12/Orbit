@@ -44,17 +44,12 @@ function Pin({ bot, selected }: EntryProps) {
       data-action="select-bot"
       data-bot={bot.id}
       title={bot.name}
-      aria-label={bot.primary ? `${bot.name}, Default bot` : bot.name}
+      aria-label={bot.name}
       aria-current={selected || undefined}
       onClick={() => selectBot(bot.id)}
     >
       <span className="pin-face">
         <Avatar bot={bot} size="var(--pin-size)" state={mood} track />
-        {bot.primary && (
-          <span className="badge-primary" title="Default bot">
-            <Icon name="star" size={11} />
-          </span>
-        )}
       </span>
       <span className="pin-name">{bot.name}</span>
     </button>

@@ -30,7 +30,6 @@
   { "query": "billing", "top": "Account › Skydocked Cloud" },
   { "query": "sign out", "top": "Account › Skydocked Home", "build": "home" },
   { "query": "start over", "top": "Account › Start over", "build": "desktop" },
-  { "query": "default bot", "top": "Bot › Default bot" },
   { "query": "weekly limit", "top": "Usage › Weekly limits" },
   { "query": "saved facts", "top": "Memory › Saved facts" },
   { "query": "find duplicates", "top": "Memory › Saved facts › Find duplicates" },

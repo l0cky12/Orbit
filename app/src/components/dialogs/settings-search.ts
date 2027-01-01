@@ -53,7 +53,6 @@ const PAGE_WORDS: Readonly<Record<SettingsPage, string>> = {
   voice: "speech dictation talk audio",
   account: "profile email sign in login",
   usage: "tokens cost spending quota",
-  bots: "bots agents",
   memory: "remember facts knowledge",
   skills: "abilities packs categories",
   boxes: "computers servers hosts docker proxmox virtual machine container",
@@ -246,12 +245,6 @@ const GROUPS: readonly Group[] = [
       { label: "Limit a Bot or a routine", words: "add cap budget" },
     ],
   },
-
-  {
-    page: "bots", path: [],
-    rows: [{ label: "Default bot", note: "Skydocked opens on this bot and keeps it at the top of the sidebar", words: "primary main startup" }],
-  },
-  { page: "bots", path: ["Roster"], words: "list all bots" },
 
   { page: "memory", path: ["What your Bots share with each other"], words: "sharing rules privacy" },
   {

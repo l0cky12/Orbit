@@ -203,21 +203,37 @@ test("the model decides whether the Bot has a reasoning level", async ({ page })
   const settings = await openSettings(page);
   const model = settings.locator('[data-setting="model"]');
   const reasoning = settings.locator('[data-setting="reasoning"]');
-  await expect(model).toContainText("Default model");
-  await expect(reasoning).toBeDisabled();
+  // Without a model of its own, the Bot shows the one that its chat uses.
+  const answering = (await page.locator('.composer [data-action="model-picker"]').innerText()).split("\n")[0]!;
+  await expect(model).toContainText(answering);
   await model.click();
-  await page.locator('[data-model]:not([data-model=""])').first().click();
+  const choices = page.locator("[data-model]");
+  await expect(page.locator('[data-model][aria-pressed="true"]')).toContainText(answering);
+  await expect(page.getByRole("dialog", { name: "Model" })).not.toContainText("Default model");
+  const other = page.locator('[data-model][aria-pressed="false"]').first();
+  const name = await other.locator("b").innerText();
+  expect(await choices.count()).toBeGreaterThan(1);
+  await other.click();
   await expect(model).toBeFocused();
-  await expect(model).not.toContainText("Default model");
+  await expect(model).toContainText(name);
   await reasoning.click();
   await page.getByRole("menuitemradio", { name: "High", exact: true }).click();
   await expect(reasoning).toContainText("High");
   await page.reload();
   await gearOf(page).click();
   await expect(reasoning).toContainText("High");
-  await model.click();
-  await page.locator('[data-model=""]').click();
-  await expect(reasoning).toBeDisabled();
+  await expect(model).toContainText(name);
+});
+
+test("a reasoning level keeps the model that already answers", async ({ page }) => {
+  const settings = await openSettings(page);
+  const model = settings.locator('[data-setting="model"]');
+  const before = await model.innerText();
+  await expect(settings.locator('[data-setting="reasoning"]')).toContainText("Medium"); // What the chat uses.
+  await settings.locator('[data-setting="reasoning"]').click();
+  await page.getByRole("menuitemradio", { name: "High", exact: true }).click();
+  await expect(settings.locator('[data-setting="reasoning"]')).toContainText("High");
+  expect(await model.innerText()).toBe(before);
 });
 
 test("the other settings open from the page and Google Meet is not one of them", async ({ page }) => {

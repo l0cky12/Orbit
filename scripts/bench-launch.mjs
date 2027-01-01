@@ -89,7 +89,7 @@ async function makeProfile({ name }) {
         const session = (byBot[id] = `synthetic-session-${bot}`);
         bots.push({
           id, name: bot === 0 ? 'Chief of Staff' : `Test Bot ${bot}`, shape: 'crest', color: 'blue', preview: '', about: '', routines: [], tasks: [],
-          suggestions: [], computer: { state: 'asleep' }, voice: { name: '', speed: 1 }, language: 'Auto-detect', ...(bot === 0 && { primary: true }),
+          suggestions: [], computer: { state: 'asleep' }, voice: { name: '', speed: 1 }, language: 'Auto-detect', ...(bot === 0 && { pinned: true }),
         });
         const add = (body, minute) => insert.run(session, body.kind, JSON.stringify(body), new Date(Date.UTC(2026, 10, 1, 0, minute)).toISOString());
         add({ kind: 'session_created', title: 'Synthetic chat', origin: { kind: 'chat' } }, 0);

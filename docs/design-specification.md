@@ -141,7 +141,7 @@ The font file and its license are in `prototype/assets/fonts/`.
 | Chat | 15px / 22px | -0.004em | Messages, question titles |
 | UI | 14px / 20px | -0.005em | Bot names, options, menu rows, composer |
 | Label | 13px / 19.5px | 0.004em | Cards, tabs, previews, the Share button |
-| Small | 12px / 16px | -0.012em | Time labels, the label under the primary Bot |
+| Small | 12px / 16px | -0.012em | Time labels, the label under a pinned Bot |
 | Title | 18px / 24px | -0.025em | The Bot name in the right pane, dialog titles |
 
 Sizes and tracking are fitted.

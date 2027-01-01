@@ -182,7 +182,6 @@ Routines do not run on a schedule. **Run now** in the Routines window plays a si
 - Code inside the label of a link is shown. The prototype shows a digit in its place.
 - Find marks "İ" when you search for "i", and marks the right letters after it.
 - A running task folds on the first click and stays folded.
-- **Move to section** is off for the primary Bot, and its submenu does not open.
 - Shortcuts do nothing until Skydocked has opened.
 - A notice appears when saved data cannot be read, or when a change cannot be saved.
 - A notice stays on screen when the dialog under it closes.

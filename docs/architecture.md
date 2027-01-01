@@ -335,10 +335,11 @@ The example is in Lua when the user has a `hyprland.lua`, and in the older synta
 
 The tray icon uses the StatusNotifier interface through the `ksni` library, so it needs no appindicator library. The `.deb` still depends on `libayatana-appindicator3-1`, and the AppImage contains it. The Tauri CLI adds it, because it reads the `tray-icon` feature of the Windows dependencies on Linux too.
 Closing the main window keeps Skydocked in the tray, and quits when no bar shows the tray.
-Either way, Skydocked opens again on the default Bot, without the Page, file preview, room, Settings or other dialog that was open. Drafts stay.
+Either way, Skydocked opens again on the last Bot, without the Page, file preview, room, Settings or other dialog that was open. Drafts stay.
 The hidden window resets as it hides. A notification or a link that opens it can then choose another Bot.
 The setup wizard and a move to Skydocked Home stay open.
-The default Bot is the one with `primary`. Without one, it is the Chief of Staff, then the first Bot. **Settings > Bot** changes it, and a remote workspace shares it between devices.
+When the last Bot is gone or archived, it opens on the first Bot of the sidebar, where the pinned ones come first. That Bot also shows the routines that have no Bot. Nobody can archive or delete the last Bot in sight.
+Older versions marked one Bot as `primary`. `core/saved.ts` turns that mark into a pin. The settings that the app sends to `agentd` keep an empty `primaryBot`, because an older `agentd` refuses them without it.
 Notifications use the Freedesktop interface, with one notification for each Bot.
 
 ### Point & Chat
