@@ -80,7 +80,11 @@ async fn a_local_box_survives_sync_sign_in_restart_and_expired_home_auth() {
     client.start_box("home-lab", "demo").await.unwrap();
     client.connect_box("home-lab", "demo").await.unwrap();
     reopened.disconnect_sync(session).await.unwrap();
-    client.destroy_box("home-lab", "demo").await.unwrap();
+    let hosts = json!(client.box_hosts().await.unwrap());
+    let id = hosts[0]["boxes"][0]["instanceId"].as_str().unwrap();
+    assert!(client.destroy_box("home-lab", "demo", "missing").await.is_err());
+    assert_eq!(json!(client.box_hosts().await.unwrap())[0]["boxes"][0]["instanceId"], id);
+    client.destroy_box("home-lab", "demo", id).await.unwrap();
     client.detach_box_host("home-lab").await.unwrap();
     assert!(client.box_hosts().await.unwrap().is_empty());
     assert!(gateway.asked().iter().all(|(line, _)| line.contains("/v1/home/")));

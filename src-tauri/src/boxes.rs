@@ -67,6 +67,8 @@ enum HostStatus {
 #[serde(rename_all = "camelCase")]
 struct SkydockedBox {
     name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    instance_id: Option<String>,
     state: BoxState,
     #[serde(skip_serializing_if = "Option::is_none")]
     private_bot: Option<String>,
@@ -213,8 +215,9 @@ impl Client {
         self.ask_box(host, name, "stop").await.map(drop)
     }
 
-    pub async fn destroy_box(&self, host: &str, name: &str) -> Result<(), ApiError> {
-        gone(self.call_within(CHANGE_WITHIN, Method::DELETE, &path_of(&["boxes", "hosts", host, "boxes", name]), None).await)
+    pub async fn destroy_box(&self, host: &str, name: &str, instance_id: &str) -> Result<(), ApiError> {
+        let path = path_of(&["boxes", "hosts", host, "boxes", name, "instances", instance_id]);
+        self.call_within(CHANGE_WITHIN, Method::DELETE, &path, None).await.map(drop)
     }
 
     pub async fn connect_box(&self, host: &str, name: &str) -> Result<BoxConnection, ApiError> {

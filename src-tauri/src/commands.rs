@@ -734,7 +734,7 @@ client_commands! {
     provision_box(host: String, name: String, bot: Option<String>, is_private: bool) -> Answer => provision_box(&host, &name, bot.as_deref(), is_private);
     start_box(host: String, name: String) -> Answer => start_box(&host, &name);
     stop_box(host: String, name: String) -> Answer => stop_box(&host, &name);
-    destroy_box(host: String, name: String) -> Answer => destroy_box(&host, &name);
+    destroy_box(host: String, name: String, instance_id: String) -> Answer => destroy_box(&host, &name, &instance_id);
     connect_box(host: String, name: String) -> Answer<BoxConnection> => connect_box(&host, &name);
     cloud_view() -> Answer<CloudView> => cloud();
 }
