@@ -6,6 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { startDaemon, type Daemon } from '../src/daemon.js';
 import type { AgentEvent } from '../src/events.js';
+import { initHome } from '../src/home/account.js';
 import { reviewerPrompt } from '../src/permissions.js';
 import { Secrets } from '../src/secrets.js';
 import type { CallUpdate, ReportView } from '../src/voice-calls/calls.js';
@@ -56,8 +57,9 @@ it('reads the same voice updates across every split in a stream', async () => {
 });
 
 /** Listens to a call the way the desktop app does. */
-function listen(daemon: Daemon, callId: string, after = 0) {
+function listen(daemon: Pick<Daemon, 'url' | 'token'>, callId: string, after = 0) {
   const received: Update[] = [];
+  let connected = false;
   let failure: unknown;
   const failed = (error: unknown) => { failure = error; };
   const updates = () => {
@@ -70,11 +72,20 @@ function listen(daemon: Daemon, callId: string, after = 0) {
       response.resume();
       return;
     }
+    connected = true;
     void readUpdates(response.setEncoding('utf8'), received).catch(failed);
   });
   request.on('error', failed);
   const said = () => updates().flatMap((update) => (update.kind === 'say' ? [update.text] : [])).join('');
-  return { get updates() { return updates(); }, said, hangUp: () => request.destroy() };
+  return {
+    connected() {
+      if (failure) throw failure;
+      return connected;
+    },
+    get updates() { return updates(); },
+    said,
+    hangUp: () => request.destroy(),
+  };
 }
 
 async function begin(api: ApiClient, chat: Session, more: Record<string, unknown> = {}) {
@@ -117,6 +128,31 @@ const typed = async (api: ApiClient, chat: Session, text: string) => {
 };
 
 describe('voice calls', () => {
+  it('streams replies and reports through Home when the caller hangs up and calls again', async () => {
+    const home = makeHome();
+    const credentials = { email: 'owner@example.net', password: 'a test password for home' };
+    await initHome(home.path, credentials.email, credentials.password, 0);
+    const { daemon } = await startInProcess(home, new Cast(async () => 'Hello there.'));
+    const url = daemon.homeUrl!;
+    const { token } = await ApiClient.at(url, '').call<{ token: string }>('POST', '/v1/home/login', credentials);
+    const api = ApiClient.at(url, token);
+    const chat = await Session.create(api);
+    for (const greeting of ['Hello', 'Hello again']) {
+      const call = await begin(api, chat);
+      const ear = listen({ url, token }, call.callId);
+      try {
+        await until('Home to open the call stream', ear.connected);
+        await call.say(greeting);
+        await call.done(ear);
+        expect(ear.said()).toBe('Hello there.');
+        await call.end();
+        await call.written();
+      } finally {
+        ear.hangUp();
+      }
+    }
+  });
+
   it('answers a call and hangs up while the same Bot is still working on a typed request', async () => {
     const calendar = gate();
     const cast = new Cast(async (scene) => {
