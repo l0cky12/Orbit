@@ -124,7 +124,10 @@ export function modelsOf(overview: Overview): readonly Model[] {
     name: configured.model ?? "Default model",
     efforts: configured.effort ? [configured.effort] : [],
     defaultEffort: configured.effort,
-    selection: null,
+    // A failed model lookup must not turn an explicit account pin into the daemon default.
+    selection: configured.model && accountsOf(overview, configured.provider).length
+      ? { provider: configured.provider, model: configured.model }
+      : null,
     isConfigured: true,
   };
   return [ready, ...listed];

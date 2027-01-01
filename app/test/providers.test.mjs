@@ -329,6 +329,25 @@ test("a CLI that Skydocked cannot use after the install gets no sign-in", async 
   assert.equal(providers.get().trouble, null);
 });
 
+test("a failed model list still lets a user pin the configured model to the sole account before changing defaults", async () => {
+  const { configured } = sampleOverview;
+  const api = sampleOverview.api.find(({ provider }) => provider === configured.provider);
+  const sample = createSampleProviders({ configured, cli: [], api: [{ ...api, models: [], modelsProblem: "Server offline" }] });
+  const providers = createProviders(sample, troubleOf);
+  await providers.load();
+  const overview = providers.get().overview;
+  assert.deepEqual(overview.accounts.map(({ id }) => id), ["primary"]);
+  const [model] = modelsOf(overview);
+  assert.equal(choose(model, null), null);
+  const pinned = choose(model, null, "primary");
+  assert.deepEqual(pinned, { ...configured, name: configured.model, account: "primary" });
+  const id = await providers.account(configured.provider, { action: "add", label: "Work", value: "sample-only" });
+  await providers.account(configured.provider, { action: "default", id });
+  assert.equal(providers.get().overview.accounts.find((account) => account.isDefault).id, id);
+  const saved = parseView(JSON.parse(JSON.stringify({ ...firstView, prefs: { ...firstView.prefs, model: pinned } })));
+  assert.deepEqual(selectionOf(saved.prefs.model), { ...configured, account: "primary" });
+});
+
 test("named accounts preserve the configured model and pin across a default change and reload", async () => {
   const sample = createSampleProviders();
   const providers = createProviders(sample, troubleOf);
