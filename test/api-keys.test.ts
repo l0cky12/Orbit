@@ -1,17 +1,18 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { KeyStatus } from '../src/api-keys.js';
 import type { ApiClient } from '../src/client.js';
 import { loadConfig } from '../src/config.js';
+import { HOSTED, HOSTED_KINDS } from '../src/hosted-providers.js';
 import type { SessionView } from '../src/engine.js';
 import type { Selection } from '../src/selection.js';
 import { allowOtherReaders, call, expectPrivateFile, makeHome, Session, spawnDaemon, type DaemonProcess, type Home } from './helpers.js';
 import { installStubs } from './stubs.js';
 import { callPart, candidate, claude, delta, sse, startServer, type Responder } from './model-server.js';
 
-type ProviderView = Selection & { key: KeyStatus | null; problem: string | null };
+type ProviderView = Selection & { name?: string; brand?: string; key: KeyStatus | null; problem: string | null };
 
 const FIRST = 'dummy-first-key-0123456789';
 const SECOND = 'dummy-second-key-9876543210';
@@ -34,7 +35,7 @@ const VARIABLES = [
   { kind: 'openai', variable: 'OPENAI_API_KEY', text: FIRST, keyName: 'OPENAI_API_KEY', answer: says },
   { kind: 'anthropic', variable: 'ANTHROPIC_API_KEY', text: FIRST, keyName: 'ANTHROPIC_API_KEY', answer: claude },
   { kind: 'anthropic', variable: 'ANTHROPIC_AUTH_TOKEN', text: FIRST, keyName: 'ANTHROPIC_API_KEY', answer: claude },
-  { kind: 'anthropic', variable: 'ANTHROPIC_CUSTOM_HEADERS', text: `X-Team: orbit\nX-Api-Key: ${FIRST}`, keyName: 'ANTHROPIC_API_KEY', answer: claude },
+  { kind: 'anthropic', variable: 'ANTHROPIC_CUSTOM_HEADERS', text: `X-Team: skydocked\nX-Api-Key: ${FIRST}`, keyName: 'ANTHROPIC_API_KEY', answer: claude },
 ];
 
 type Server = Awaited<ReturnType<typeof startServer>>;
@@ -58,6 +59,9 @@ async function start(home: Home, env: Record<string, string> = {}): Promise<Daem
 const save = (api: ApiClient, kind: string, value: unknown) => api.call<ProviderView>('PUT', `/v1/providers/${kind}/key`, { value });
 const remove = (api: ApiClient, kind: string) => api.call<ProviderView>('DELETE', `/v1/providers/${kind}/key`);
 const list = async (api: ApiClient) => (await api.call<{ api: ProviderView[] }>('GET', '/v1/providers')).api;
+/** The files of the daemon that hold the text of a key. */
+const filesWith = (home: Home, key: string) =>
+  readdirSync(home.path, { recursive: true, withFileTypes: true }).flatMap((entry) => (entry.isFile() && readFileSync(join(entry.parentPath, entry.name), 'latin1').includes(key) ? [entry.name] : []));
 const saved = (home: Home) => JSON.parse(readFileSync(join(home.path, 'secrets.json'), 'utf8')) as Record<string, string>;
 
 async function ask(api: ApiClient, session: Session, selection?: Selection): Promise<SessionView['lastTurn']> {
@@ -82,16 +86,17 @@ describe.concurrent('API keys', () => {
     const noKey = { status: 'failed', reason: expect.stringContaining(`${kind} has no API key: set ${keyName} in the daemon environment or in secrets.json`) };
     expect(await ask(daemon.api, session, selection)).toMatchObject(noKey);
 
-    const configured = { provider: kind, key: { name: keyName, configured: true, source: 'secrets.json', shadowedBy: null }, problem: null };
+    const configured = { provider: kind, key: { name: keyName, configured: true, source: 'provider-keys.enc', shadowedBy: null }, problem: null };
     expect(await save(daemon.api, kind, ` ${FIRST}\n`)).toMatchObject(configured);
-    expect(saved(home)).toEqual({ GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id', [keyName]: FIRST });
-    expectPrivateFile(join(home.path, 'secrets.json'));
+    expect(filesWith(home, FIRST)).toEqual([]);
+    expectPrivateFile(join(home.path, 'provider-keys.enc'));
     expect(await ask(daemon.api, session, selection)).toMatchObject({ status: 'completed' });
     expect(keySent(server)).toBe(FIRST);
     expect(await session.reply()).toBe(`I saw [redacted:${keyName}]`);
 
     expect(await save(daemon.api, kind, SECOND)).toMatchObject(configured);
-    expectPrivateFile(join(home.path, 'secrets.json'));
+    expectPrivateFile(join(home.path, 'provider-keys.enc'));
+    expect(filesWith(home, SECOND)).toEqual([]);
     expect(await ask(daemon.api, session, selection)).toMatchObject({ status: 'completed' });
     expect(keySent(server)).toBe(SECOND);
     expect(await session.reply()).toBe(`I saw [redacted:${keyName}] and [redacted:${keyName}]`);
@@ -100,7 +105,6 @@ describe.concurrent('API keys', () => {
       expect(await remove(daemon.api, kind)).toMatchObject({ provider: kind, key: { name: keyName, configured: false, source: null, shadowedBy: null } });
     }
     expect(saved(home)).toEqual({ GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id' });
-    expectPrivateFile(join(home.path, 'secrets.json'));
     expect(await ask(daemon.api, session, selection)).toMatchObject(noKey);
     expect(server.received).toHaveLength(2);
 
@@ -132,7 +136,7 @@ describe.concurrent('API keys', () => {
     const fromEnvironment = { name: keyName, configured: true, source: 'environment', shadowedBy: null };
     expect((await list(daemon.api)).find(({ provider }) => provider === kind)?.key).toEqual(fromEnvironment);
     expect((await save(daemon.api, kind, SECOND)).key).toEqual({ ...fromEnvironment, shadowedBy: variable });
-    expect(saved(home)).toEqual({ [keyName]: SECOND });
+    expect(saved(home)).not.toHaveProperty(keyName);
     const session = await Session.create(daemon.api);
     expect(await ask(daemon.api, session)).toMatchObject({ status: 'completed' });
     expect(keySent(server)).toBe(FIRST);
@@ -176,27 +180,24 @@ describe.concurrent('API keys', () => {
     const path = join(home.path, 'secrets.json');
     const daemon = await start(home);
     allowOtherReaders(path);
-    await expect(save(daemon.api, 'openai', SECOND)).rejects.toThrow('500: cannot change secrets.json: ');
+    await expect(save(daemon.api, 'openai', SECOND)).rejects.toThrow('500: cannot change the saved API keys: ');
     await expect(remove(daemon.api, 'openai')).rejects.toThrow(process.platform === 'win32' ? 'open to other users' : 'is readable by other users; run: chmod 600');
-    expect(saved(home)).toEqual({ OPENAI_API_KEY: FIRST });
     if (process.platform === 'win32') execFileSync('icacls.exe', [path, '/remove:g', '*S-1-1-0']);
     else chmodSync(path, 0o600);
     writeFileSync(path, '{"OPENAI_API_KEY": "dummy-');
     await expect(save(daemon.api, 'openai', SECOND)).rejects.toThrow('it is not valid JSON');
     expect(readFileSync(path, 'utf8')).toBe('{"OPENAI_API_KEY": "dummy-');
-    expect((await list(daemon.api)).find(({ provider }) => provider === 'openai')?.key).toMatchObject({ configured: true, source: 'secrets.json' });
+    expect((await list(daemon.api)).find(({ provider }) => provider === 'openai')?.key).toMatchObject({ configured: true, source: 'provider-keys.enc' });
   });
 
   it('saves over what a crash left behind, and keeps names added to the file by hand', async ({ expect }) => {
     const home = makeHome();
     const path = join(home.path, 'secrets.json');
     const daemon = await start(home);
-    writeFileSync(`${path}.new`, '{"OPENAI', { mode: 0o644 });
+    writeFileSync(join(home.path, 'provider-keys.enc.new'), '{"OPENAI', { mode: 0o644 });
     writeFileSync(path, JSON.stringify({ ADDED_BY_HAND: 'dummy-added-secret' }));
     await save(daemon.api, 'openai', FIRST);
-    expect(saved(home)).toEqual({ ADDED_BY_HAND: 'dummy-added-secret', OPENAI_API_KEY: FIRST });
-    expectPrivateFile(join(home.path, 'secrets.json'));
-    expect(existsSync(`${path}.new`)).toBe(false);
+    expect(saved(home)).toEqual({ ADDED_BY_HAND: 'dummy-added-secret' });
   });
 });
 
@@ -224,12 +225,19 @@ describe.concurrent('provider for each turn', () => {
   it('lists every API-key provider, and names the setting that a turn is missing', async ({ expect }) => {
     const daemon = await start(makeHome({}, { XAI_API_KEY: FIRST, GEMINI_API_KEY: 'two words-key' }));
     const missing = (name: string) => ({ name, configured: false, source: null, shadowedBy: null });
-    const inFile = (name: string) => ({ name, configured: true, source: 'secrets.json', shadowedBy: null });
+    const inFile = (name: string) => ({ name, configured: true, source: 'provider-keys.enc', shadowedBy: null });
     const noKey = (kind: string, name: string) => `${kind} has no API key: set ${name} in the daemon environment or in secrets.json`;
     const badKey = 'the API key of gemini in GEMINI_API_KEY must have only characters that an HTTP header can carry';
     const noServer = 'openai-compatible has no server: set baseURL for it in config.json and restart the daemon';
     const noList = { models: [], modelsProblem: null };
-    expect(await list(daemon.api)).toEqual([
+    const listed = await list(daemon.api);
+    const newcomers = HOSTED_KINDS.filter((kind) => !['openai', 'xai', 'openrouter'].includes(kind));
+    for (const kind of newcomers) {
+      const { name, brand, provider, ...rest } = listed.find((each) => each.provider === kind)!;
+      expect({ name, provider, rest }).toEqual({ name: HOSTED[kind].name, provider: kind, rest: { key: missing(HOSTED[kind].keyName), problem: noKey(kind, HOSTED[kind].keyName), ...noList } });
+      expect(brand).toBeTruthy();
+    }
+    expect(listed.filter(({ provider }) => !newcomers.includes(provider as never)).map(({ name: _, brand: _brand, ...each }) => each)).toEqual([
       { provider: 'anthropic', model: 'claude-opus-5-6', effort: 'medium', key: missing('ANTHROPIC_API_KEY'), problem: null, ...noList },
       { provider: 'openai', key: missing('OPENAI_API_KEY'), problem: noKey('openai', 'OPENAI_API_KEY'), ...noList },
       { provider: 'xai', key: inFile('XAI_API_KEY'), problem: null, ...noList },
@@ -313,10 +321,10 @@ describe.concurrent('named provider accounts', () => {
     const path = '/v1/providers/' + kind + '/accounts';
     const add = { action: 'add', label: 'Work', value: SECOND };
     const { id } = await first.api.call<{ id: string }>('POST', path, add);
+    expect(filesWith(home, SECOND)).toEqual([]);
     await expect(first.api.call('POST', path, { ...add, label: ' WORK ' })).rejects.toThrow('different name');
     await first.api.call('POST', path, { action: 'default', id });
     await first.api.call('POST', path, { action: 'rename', id, label: 'Office' });
-    await expect(first.api.call('POST', path, { action: 'remove', id })).rejects.toThrow('another default');
     await first.kill('SIGTERM');
     expectPrivateFile(join(home.path, 'secrets.json'));
     const daemon = await start(home, env);

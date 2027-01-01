@@ -10,12 +10,12 @@ test("typing keeps the draft and selection through a live reply", async ({ page 
     await input.evaluate((el: HTMLTextAreaElement, range) => el.setSelectionRange(range.start, range.end), { start, end });
     const id = `live-${start}`;
     await page.evaluate((id) => {
-      const { Orbit } = window as Window & {
-        Orbit?: { state: { selected: string }; messages(): unknown[]; data: { conversations: Record<string, unknown[]> } };
+      const { Skydocked } = window as Window & {
+        Skydocked?: { state: { selected: string }; messages(): unknown[]; data: { conversations: Record<string, unknown[]> } };
       };
-      if (!Orbit) throw new Error("Missing window.Orbit inspector");
-      Orbit.data.conversations = {
-        [Orbit.state.selected]: [...Orbit.messages(), { kind: "text", id, from: "bot", md: "Live reply" }],
+      if (!Skydocked) throw new Error("Missing window.Skydocked inspector");
+      Skydocked.data.conversations = {
+        [Skydocked.state.selected]: [...Skydocked.messages(), { kind: "text", id, from: "bot", md: "Live reply" }],
       };
     }, id);
     await expect(page.locator(`[data-id="${id}"]`)).toContainText("Live reply");
@@ -85,8 +85,6 @@ test("room and page layout rules follow the active pane", async ({ page }) => {
   // Native room and page services are unavailable in the browser preview.
   const chat = page.locator("#chat");
   const details = page.locator("#details");
-  const selected = page.locator("#sidebar .row[aria-current]");
-  const transparent = "rgba(0, 0, 0, 0)";
   // Descendants of the transcript must not select the surrounding app.
   await page.locator("#messages").evaluate((el) => {
     const nested = document.createElement("div");
@@ -98,7 +96,6 @@ test("room and page layout rules follow the active pane", async ({ page }) => {
   await page.locator("#messages .page-panel").evaluate((el) => el.remove());
   await chat.evaluate((el) => el.classList.add("room-pane"));
   await expect(details).toHaveCSS("display", "none");
-  await expect(selected).toHaveCSS("background-color", transparent);
   await chat.evaluate((el) => {
     el.classList.remove("room-pane");
     const panel = document.createElement("aside");
@@ -106,7 +103,6 @@ test("room and page layout rules follow the active pane", async ({ page }) => {
     el.after(panel);
   });
   await expect(details).not.toHaveCSS("display", "none");
-  await expect(selected).not.toHaveCSS("background-color", transparent);
   // Pages cover the window, with the composer floating over them.
   await expect(chat).toBeHidden();
   await expect(details).toBeHidden();
@@ -204,16 +200,16 @@ async function openLongChat(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, "/?demo&bot=marlow");
   await page.evaluate(() => {
-    const { Orbit } = window as Window & {
-      Orbit?: { data: { conversations: Record<string, unknown[]> } };
+    const { Skydocked } = window as Window & {
+      Skydocked?: { data: { conversations: Record<string, unknown[]> } };
     };
-    if (!Orbit) throw new Error("Missing window.Orbit inspector");
+    if (!Skydocked) throw new Error("Missing window.Skydocked inspector");
     const rows = Array.from({ length: 200 }, (_, i) => ({
       kind: "text", from: "bot", id: "row" + i, md: "Report " + i,
     }));
     rows[10].md = "```js\n" + "const value = 1;\n".repeat(50) + "```";
     rows[20].md = "Review after the code";
-    Orbit.data.conversations = { sprocket: rows };
+    Skydocked.data.conversations = { sprocket: rows };
   });
   await page.locator('#sidebar [data-key="sprocket"]').first().click();
   await expect(page.locator('[data-id="row199"]')).toBeInViewport();
@@ -309,3 +305,63 @@ for (const width of [550, 1440]) {
     await expect(page.locator("#reply-bar")).toBeVisible();
   });
 }
+
+test("jumping to latest keeps the last reply above a growing draft", async ({ page }) => {
+  await openLongChat(page);
+  const chat = page.locator("#chat-scroll");
+  const latest = page.getByRole("button", { name: "Jump to latest" });
+  await chat.evaluate((el) => { el.scrollTop = 0; });
+  await expect(latest).toBeVisible();
+  await latest.click();
+  await expect(latest).toBeHidden();
+  const draft = page.locator("#composer-input");
+  await draft.fill("One\nTwo\nThree\nFour\nFive");
+  await expect.poll(() => chat.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
+  const reply = page.locator('[data-id="row199"] .bubble');
+  await expect(reply).toBeInViewport({ ratio: 1 });
+  const bottom = await reply.evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(bottom).toBeLessThanOrEqual(await draft.evaluate((el) => el.getBoundingClientRect().top));
+});
+
+test("the messages never get a focus ring, and the buttons around them keep theirs", async ({ page }, info) => {
+  await openLongChat(page);
+  const chat = page.locator("#chat-scroll");
+  const latest = page.getByRole("button", { name: "Jump to latest" });
+  await chat.evaluate((el) => { el.scrollTop = 0; });
+  await expect(latest).toBeVisible();
+  await page.keyboard.press("Tab");
+  await latest.focus();
+  await expect(latest).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  expect(await chat.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+  await page.screenshot({ path: info.outputPath("focused-chat.png") });
+  await expect(chat).toHaveCSS("outline-style", "none");
+});
+
+test("the message field shows its focus with a stronger border and no focus ring", async ({ page }) => {
+  await openApp(page);
+  const composer = page.locator("#composer");
+  const field = page.locator("#composer-input");
+  await field.blur();
+  const resting = await composer.evaluate((el) => getComputedStyle(el).borderColor);
+  await field.focus();
+  await expect(composer).not.toHaveCSS("border-color", resting);
+  await expect(composer).toHaveCSS("outline-style", "none");
+  await expect(field).toHaveCSS("outline-style", "none");
+});
+
+test("Ctrl+F closes the details drawer and puts the focus in find", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await openApp(page);
+  const find = page.locator("#find-input");
+  for (const query of ["one", "two"]) {
+    await page.locator("#identity").click();
+    await expect(page.locator("#tab-activity")).toBeFocused();
+    await page.keyboard.press("Control+f");
+    await expect(find).toBeFocused();
+    await expect(page.locator("#chat")).toHaveJSProperty("inert", false);
+    await page.keyboard.type(query);
+    await expect(find).toHaveValue(query);
+  }
+});

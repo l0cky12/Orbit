@@ -31,7 +31,7 @@ describe('a Slack trigger', () => {
 
   it('runs once for an event that Slack sends again, and for a mention that is also a message', async ({ expect }) => {
     const { api, slack, routine } = await withTrigger('Sort this out', { events: ['message', 'app_mention'] });
-    const event = message('<@U0ORBIT> hello');
+    const event = message('<@U0SKYDOCKED> hello');
     await slack.emit(event);
     await slack.emit({ ...event, type: 'app_mention' });
     await slack.emit(event);
@@ -144,8 +144,13 @@ describe('a Slack trigger', () => {
 
   it('starts no more runs in an hour than the limit', async ({ expect }) => {
     const { api, slack, routine } = await withTrigger();
-    for (let index = 0; index < MAX_RUNS_PER_HOUR + 2; index++) await slack.emit(message(`event ${index}`));
+    const emit = async (count: number) => {
+      for (let index = 0; index < count; index++) await slack.emit(message(`event ${index}`));
+    };
+    // Only 20 events can wait, so a quick burst of all of them would drop the last ones.
+    await emit(MAX_RUNS_PER_HOUR);
     await finished(api, routine.id, MAX_RUNS_PER_HOUR);
+    await emit(2);
     await until('the rest to wait', async () => (await recentOf(api))[0]?.state === 'waiting');
     expect(await runsOf(api, routine.id)).toHaveLength(MAX_RUNS_PER_HOUR);
   });

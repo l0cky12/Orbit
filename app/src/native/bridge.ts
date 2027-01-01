@@ -1,5 +1,5 @@
 import type { LocalSpeech, VoicePack } from "../core/voice/local-speech";
-import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { Channel, invoke as send, isTauri, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { BoxConnection, BoxHost, Detection, NewHost, Placement, Target } from "../core/boxes/types";
@@ -15,15 +15,17 @@ import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
 import type { ReminderAction, Reminder, ReadSource, Choices } from "../core/reminders";
 import type { RecordingAction, WantedRecording } from "../core/recordings";
-import type { Memory, NewMemory } from "../core/memories/types";
+import type { Memory, NewMemory, Trace } from "../core/memories/types";
 import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
-import type { AccountAction, AccountAnswer, ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
+import type { LocalAi, LocalAiRun } from "../core/local-ai";
+import type { AccountAction, AccountAnswer, ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, NewAgent, OverviewAnswer, Selection } from "../core/providers/types";
 import type { Settlement } from "../core/question-card";
 import type { Market, MarketService, PackChange } from "../core/skills/packs";
 import type { AccessChange, PulledSkills, Skill, SkillList, SkillReview, SkillText } from "../core/skills/types";
 import type { EventLog, EventSchedule, TestResult } from "../core/triggers/types";
 import type { RoutineHealth, RoutineRun } from "../core/types";
 import type { UsageCall } from "../core/usage";
+import type { LimitChange, UsageLimits } from "../core/usage-limits";
 import type { ImportPreview, KeyTest, LoginCode, Saved, VaultCategory, VaultFields, VaultOverview } from "../core/vault";
 import type { CleanupSetup, SpokenText } from "../core/voice/cleanup";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
@@ -33,10 +35,14 @@ import type { HostedSpeech } from "../core/voice/read-aloud";
 import type { Hardware } from "../core/voice/recommend";
 import type { Listed } from "../core/voice/voices";
 import { params } from "../ui/params";
+import { forAccount, logged } from "./log";
 import type { AgentEvent } from "./events";
 import type { HomeStatus, LoginDetails, Profile, ProfileBot } from "./home";
 import type { TeamAction } from "./roster";
 import type { OfferRef, RoutineReadAccess, Suggested, SuggestionDraft, SuggestionSettings, SuggestionTurn } from "./routine-offer";
+
+const invoke = <T>(command: string, input?: InvokeArgs, headers?: Record<string, string>): Promise<T> =>
+  logged(command, send<T>(command, input, forAccount(headers)));
 
 /** The offline demo is the browser preview inside the desktop window, so it never reaches agentd or the saved conversations. */
 export const isDemo = isTauri() && params.demo;
@@ -212,7 +218,7 @@ export interface UpdateProgress {
   readonly total: number | null;
 }
 
-export type UpdateTrouble = "unconfigured" | "unpublished" | "offline" | "signature" | "changed" | "failed";
+export type UpdateTrouble = "unconfigured" | "unpublished" | "offline" | "signature" | "busy" | "changed" | "failed";
 
 export interface UpdateProblem {
   readonly kind: UpdateTrouble;
@@ -361,7 +367,7 @@ export const shell = {
     invoke<{ messages: MoveFollowUp[] }>("home_move_follow_ups", { cancel: { position, revision } }),
   homeLogin: (details: LoginDetails) => invoke<void>("home_login", { ...details }),
   homeLogout: () => invoke<void>("home_logout", {}),
-  homeRestart: () => invoke<void>("home_restart", {}),
+  homeSwitch: () => invoke<void>("home_switch", {}),
   generateAvatar: (prompt: string) => invoke<{ image: string }>("generate_avatar", { prompt }),
   homeProfile: () => invoke<Profile>("home_profile", {}),
   homeRevision: () => invoke<number>("home_revision", {}),
@@ -426,15 +432,22 @@ export const shell = {
   testTrigger: (schedule: EventSchedule, routineId?: string) => invoke<TestResult[]>("test_trigger", { schedule, routineId }),
 
   weeklyUsage: (start: string, end: string) => invoke<{ calls: UsageCall[] }>("weekly_usage", { start, end }),
+  usageLimits: () => invoke<UsageLimits>("usage_limits"),
+  changeUsageLimits: (change: LimitChange) => invoke<UsageLimits>("change_usage_limits", { change }),
   providerAccount: (provider: string, action: AccountAction) => invoke<AccountAnswer>("provider_account", { provider, action }),
-  providerOverview: (configuredOnly = false) => invoke<Overview>("provider_overview", { configuredOnly }),
+  providerOverview: (configuredOnly = false) => invoke<OverviewAnswer>("provider_overview", { configuredOnly }),
   loginStatus: (provider: Cli) => invoke<Login | null>("login_status", { provider }),
   startLogin: (provider: Cli, method: LoginMethod) => invoke<Login | null>("start_login", { provider, method }),
   submitLoginCode: (provider: Cli, code: string) => invoke<Login | null>("submit_login_code", { provider, code }),
   cancelLogin: (provider: Cli) => invoke<Login | null>("cancel_login", { provider }),
+  localAi: () => invoke<LocalAi>("local_ai"),
+  setUpLocalAi: (cloud: boolean) => invoke<LocalAiRun>("set_up_local_ai", { cloud }),
+  cancelLocalAi: () => invoke<LocalAiRun>("cancel_local_ai"),
   startInstall: (provider: Cli) => invoke<Install | null>("start_install", { provider }),
   installStatus: (provider: Cli) => invoke<Install | null>("install_status", { provider }),
   cancelInstall: (provider: Cli) => invoke<Install | null>("cancel_install", { provider }),
+  addAgent: (agent: NewAgent) => invoke<{ provider: string }>("add_agent", { agent }),
+  removeAgent: (provider: string) => invoke<void>("remove_agent", { provider }),
   saveProviderKey: (provider: string, value: string) => invoke<ApiProvider>("save_provider_key", { provider, value }),
   deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),
 
@@ -448,6 +461,9 @@ export const shell = {
   submitBugReport: (report: BugReport) => invoke<Submission>("submit_bug_report", { report }),
   bugReportStatus: (number: number) => invoke<IssueState>("bug_report_status", { number }),
   collectDiagnostics: () => invoke<string>("collect_diagnostics"),
+  problemReport: () => invoke<string>("problem_report"),
+  debugLogging: () => invoke<boolean>("debug_logging"),
+  setDebugLogging: (on: boolean) => invoke<void>("set_debug_logging", { on }),
 
   installedVersion: () => invoke<string>("installed_version"),
   checkForUpdate: (channel: ReleaseChannel) => invoke<UpdateOffer | null>("check_for_update", { channel }),
@@ -458,7 +474,10 @@ export const shell = {
     invoke<void>("install_update", { channel, version, progress: channelTo(onProgress) }),
 
   listMemories: (query: string) => invoke<Memory[]>("list_memories", { query }),
-  addMemory: (memory: NewMemory) => invoke<Memory>("add_memory", { memory }),
+  addMemory: (memory: NewMemory, isImport = false) => invoke<Memory>("add_memory", { memory, isImport }),
+  traceMemories: () => invoke<Trace | null>("trace_memories"),
+  makeMemoryPrivate: (memoryId: number) => invoke<void>("make_memory_private", { memoryId }),
+  undoShare: (botId: string, callId: string) => invoke<Memory>("undo_share", { botId, callId }),
   deleteMemory: (memoryId: number) => invoke<void>("delete_memory", { memoryId }),
 
   listDictionary: () => invoke<string[]>("list_dictionary"),
@@ -501,14 +520,15 @@ export const shell = {
   discardDraftCard: (id: string, revision: number) => invoke<DraftCard>("discard_draft_card", { id, revision }),
 
   listLibraryFiles: () => invoke<LibraryFiles>("list_library_files"),
+  libraryDocument: (path: string) => invoke<ArrayBuffer>("library_document", { path }),
   libraryVideoThumbnail: (path: string) => invoke<{ data: string | null; duration: number | null }>("library_video_thumbnail", { path }),
   previewLibraryFile: (path: string) => invoke<FilePreview>("preview_library_file", { path }),
   saveLibraryFile: (path: string) => invoke<string>("save_library_file", { path }),
   saveAttachment: (name: string, data: Uint8Array, picker?: PickerUpload) =>
-    invoke<string>("save_attachment", data, { headers: {
+    invoke<string>("save_attachment", data, {
       "x-attachment-name": encodeURIComponent(name),
       ...(picker && { "x-picker": JSON.stringify({ index: picker.pickedIndex, batch: picker.pickedBatch }) }),
-    } }),
+    }),
   deleteLibraryFile: (path: string) => invoke<void>("delete_library_file", { path }),
 
   previewLink: (url: string) => invoke<PreviewAnswer>("preview_link", { url }),
@@ -565,6 +585,7 @@ export const shell = {
 
   googleOverview: () => invoke<GoogleOverview>("google_overview"),
   startGoogleLogin: (service: GoogleServiceId, attempt: string, account?: string) => invoke<GoogleOverview>("start_google_login", { service, attempt, account }),
+  finishGoogleLogin: (callbackUrl: string) => invoke<GoogleOverview>("finish_google_login", { callbackUrl }),
   cancelGoogleLogin: (attempt?: string) => invoke<GoogleOverview>("cancel_google_login", { attempt }),
   renameGoogleAccount: (account: string, nickname: string) => invoke<GoogleOverview>("rename_google_account", { account, nickname }),
   setGoogleDefault: (service: GoogleServiceId, account: string) => invoke<GoogleOverview>("set_google_default", { service, account }),
@@ -634,7 +655,13 @@ export const shell = {
 
   capturedRegion: () => invoke<Region | null>("captured_region"),
   capturedPicture: () => invoke<ArrayBuffer>("captured_picture"),
-  startComputerUse: (draft: string, selection: Selection) => invoke<string>("start_computer_use", { draft, selection }),
+  startComputerUse: (draft: string, selection: Selection, directDesktop: boolean, color: string,
+    chat?: { botId: string; sessionId: string; requestId: string; resume?: string; target?: string; browser?: { name?: string; url?: string } },
+    onStep: (step: string) => void = () => {}) =>
+    invoke<string>("start_computer_use", { draft, selection, directDesktop, color, ...(chat && { chat: { ...chat, steps: channelTo(onStep) } }) }),
+  stopComputerUse: () => invoke<void>("stop_computer_use"),
+  /** Answers with the name of the browser that got the new tab. */
+  openUserBrowser: (page: { name?: string; url: string }) => invoke<string>("open_user_browser", { page }),
   showPointAndChat: () => invoke<void>("show_point_and_chat"),
   askAboutScreen: (question: { question: string; image: { mediaType: string; data: string }; selection?: Selection }) =>
     invoke<unknown>("ask_about_screen", { question }),

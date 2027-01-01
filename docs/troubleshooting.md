@@ -13,19 +13,27 @@ Find your problem in this list:
 - [Quick Chat on Wayland](#quick-chat-on-wayland)
 - [The window is blank or flickers](#the-window-is-blank-or-flickers)
 
-## Read the log of agentd
+## Read the log
 
-Most problems leave a line in the log of `agentd`. Where the log is depends on what started `agentd`:
+Skydocked keeps a log on your computer, and sends it nowhere. It says which step of a request, a call, a meeting or a routine failed, and why.
 
-| Started by | Log |
-|---|---|
-| Skydocked | `~/.local/share/io.github.l0cky12.Orbit/agentd.log`. Each start of `agentd` empties it. |
-| The systemd user service | `journalctl --user -u agentd` |
-| You, in a terminal | The output in that terminal |
+- `agentctl logs` prints the newest entries, and `agentctl logs --follow` keeps printing new ones. `agentctl doctor` checks the setup and prints a fix for each problem.
+- **Save report** in **Report a bug** saves the log in one file. See [Report a problem](#report-a-problem).
+- The files are in `~/.agentd/logs`. If `agentd` runs as a systemd user service, `journalctl --user -u agentd` has its lines too.
 
-`agentctl logs` prints the log of `agentd` with secrets hidden, and `agentctl logs --follow` keeps printing new entries. `agentctl doctor` checks the setup and prints a fix for each problem.
+The lines of one attempt have the same `attempt` id. `step` says how far it got, and `error`, `type`, `code` and `at` say why it failed.
 
-`agentd` removes the secrets that it knows from the log. Read the lines before you share them, because they can still contain private text, such as folder names.
+The log has no messages, captions, names, email addresses, meeting links, file contents or passwords. Skydocked keeps only the technical words of an error and writes `…` for all others.
+
+It takes up to 25 MB, and Skydocked removes entries after 30 days.
+
+### Log more details
+
+1. Open **Settings**, **General**.
+2. Under **Diagnostics**, turn on **Debug mode**. You don’t need to restart Skydocked.
+3. Do what failed again, then save a report.
+
+Debug mode adds each request, retry and wait. It takes up to 25 MB more and stays on until you turn it off. It leaves out the same private text.
 
 ## Bots cannot run commands on Ubuntu
 
@@ -161,6 +169,8 @@ If the **Browser** tab says that no page is open, the page was not used for ten 
 
 If the Vault cannot show or save a website login, the keyring of your desktop is locked or not running. Unlock it, then open the Vault again.
 
+If Skydocked says that the saved API keys are locked, unlock the keyring in the same way, then try again. If it says that the keychain no longer has their key, move the file that it names away, and add the API keys again.
+
 If only addresses on your own computer or network fail, this is intended. Bots can open only sites on the public internet.
 
 ## Skydocked does not connect to agentd
@@ -169,17 +179,17 @@ Open the settings with **Ctrl+,** and look at **General**, **About this build**,
 
 | Reason | What to do |
 |---|---|
-| "agentd is not running and was not found on this computer" | Install a package that contains `agentd`, or set `ORBIT_AGENTD` to its full path before you start Skydocked. |
+| "agentd is not running and was not found on this computer" | Install a package that contains `agentd`, or set `SKYDOCKED_AGENTD` to its full path before you start Skydocked. |
 | "Unrecognized key", or a line that names `config.json` | Correct `~/.agentd/config.json`. `agentd` does not start with an unknown key or with JSON that is not valid. |
 | A line that says that `secrets.json` or `token` "is readable by other users" | Run the `chmod 600` command from the message. |
 | "another daemon is already running with home" | Another `agentd` uses the same folder. Quit the other Skydocked, or stop the service with `systemctl --user stop agentd`. |
 | "address already in use" | Another program, or the `agentd` of another user, has the port. Set another `port` in `~/.agentd/config.json`, for example `{"port": 7718}`. |
-| "no agentd of this user listens on port" | Skydocked did not send its token, because no `agentd` of your user has that port. If `agentd` does not start again within a minute, [read its log](#read-the-log-of-agentd). |
+| "no agentd of this user listens on port" | Skydocked did not send its token, because no `agentd` of your user has that port. If `agentd` does not start again within a minute, [read its log](#read-the-log). |
 | "database is locked" | Another program has kept `~/.agentd/agentd.sqlite` locked for more than five seconds. Close programs that have the file open, such as a database browser or a backup tool. |
 | "could not upgrade the database" | The database is as it was before. The end of the message is the cause, for example a full disk. Correct it, and `agentd` tries again at its next start. |
 | "could not confirm the upgrade" | Saving the upgrade failed, so the database can be at the old or the new version. The end of the message is the cause. For a disk error, check the disk and its free space. Then start `agentd` again. If data is missing, [restore the backup](#restore-the-database-from-a-backup) that the message names. |
 | "but this agentd knows only version" | A newer `agentd` has used the database. Install that version or a later one. |
-| Another reason | [Read the log of agentd](#read-the-log-of-agentd). |
+| Another reason | [Read the log](#read-the-log). |
 
 Skydocked tries again by itself. It waits longer after each failure, up to one minute.
 
@@ -215,7 +225,7 @@ Skydocked draws its window with GTK 3, which does not support the Wayland protoc
 
 Use a whole number as the scale of that monitor, such as 1 or 2. On Hyprland, **General** in the settings shows the scale of each monitor.
 
-Tiled windows and fractional scaling are not tested on a real Hyprland session yet.
+Tiled windows are tested in Hyprland 0.57.2 at the scales 1.25 and 1.5.
 
 ## The tray icon is missing
 
@@ -227,14 +237,28 @@ Skydocked shows its icon through the StatusNotifier interface, so your bar or de
 
 The tray changes what the close button does. With a tray, Skydocked hides the window and keeps running. Without a tray, Skydocked quits, and it stops the `agentd` that it started. Routines then stop too, unless [agentd runs as a service](install.md#choose-how-agentd-runs).
 
-The icon is tested in the Xfce panel. It is not tested in a Hyprland bar yet.
+The icon is tested in the Xfce panel. The icon and its menu are tested in Waybar on Hyprland. The bar that comes with Sway shows the icon but no menu.
+
+## Skydocked stays on another workspace
+
+On Hyprland, a click on a notification or on **Open Skydocked** in the tray menu may not take you to the Skydocked window. Skydocked asks for the focus, but Hyprland ignores that request unless you allow it.
+
+To allow it for Skydocked only, add this rule to `hyprland.lua`:
+
+```lua
+hl.window_rule({
+  name = "skydocked-focus",
+  match = { title = "^(Skydocked)$" },
+  focus_on_activate = true,
+})
+```
 
 ## Skydocked does not open at login
 
-**General**, **Open at login** in the settings writes the file `~/.config/autostart/io.github.l0cky12.Orbit.desktop`, or the same file under `$XDG_CONFIG_HOME` if you set it. Your desktop reads that file when you log in.
+**General**, **Open at login** in the settings writes the file `~/.config/autostart/com.skydocked.Desktop.desktop`, or the same file under `$XDG_CONFIG_HOME` if you set it. Your desktop reads that file when you log in.
 
 - After a login, Skydocked starts in the tray and opens no window. If there is no tray after 10 to 15 seconds, the window opens minimized. A compositor that cannot minimize windows, such as Sway, shows it as a normal window.
-- On Hyprland and other compositors without a desktop environment, nothing may read the autostart folder. Start Skydocked from the configuration of the compositor instead, with the command `orbit --at-login`.
+- On Hyprland and other compositors without a desktop environment, nothing may read the autostart folder. Start Skydocked from the configuration of the compositor instead, with the command `skydocked --at-login`.
 - If you move the AppImage or replace it with a new version, start it once yourself. Skydocked then writes the new location into the file.
 
 ## Quick Chat on Wayland
@@ -242,7 +266,7 @@ The icon is tested in the Xfce panel. It is not tested in a Hyprland bar yet.
 **The shortcut does nothing.** Skydocked asks the desktop portal for a global shortcut. Some desktops have no portal for shortcuts, and some refuse a program without an installed desktop file. The note under **General**, **Keyboard shortcut** has the reason. Bind a key to this command in the settings of your desktop instead:
 
 ```sh
-orbit --quick-chat
+skydocked --quick-chat
 ```
 
 **The window opens in the wrong place.** A Wayland program cannot choose the position of its window. On Hyprland, **General** in the settings has an example that you can copy. Skydocked never changes your Hyprland configuration. With a `hyprland.lua` file, the example has the key and a window rule. With the older `hyprland.conf` syntax, it has only the key, so write a rule yourself that makes the window with the title `Skydocked Quick Chat` floating and pinned.
@@ -256,12 +280,22 @@ On Hyprland, the main window has no title bar. That is intended.
 Some NVIDIA drivers have problems with the way that WebKitGTK shares graphics memory. Start Skydocked with that turned off:
 
 ```sh
-WEBKIT_DISABLE_DMABUF_RENDERER=1 orbit
+WEBKIT_DISABLE_DMABUF_RENDERER=1 skydocked
 ```
 
 ## Report a problem
 
-For security problems, follow the [security policy](../SECURITY.md). Anyone can read a public issue, including earlier versions after an edit.
+### Save a report on this computer
+
+1. Open **Settings**, **General**, **Report a bug**. It is in **About Skydocked** too.
+2. Describe what you did and what happened.
+3. Open **Read it first** to check the file, then choose **Save report**.
+
+The file has your description, facts about this computer and the newest part of the [log](#read-the-log). Skydocked sends it nowhere. Give it to the person or the agent who helps you.
+
+### Post a public issue
+
+For security problems, follow the [security policy](../SECURITY.md). Anyone can read a public issue, including earlier versions after an edit. It never includes the log.
 
 1. Open the account menu and choose **More**, **About Skydocked**, then **Report a bug**.
 2. Describe what you did and what happened. Remove personal details, passwords and keys.
@@ -272,4 +306,4 @@ Open **My reports** in **About Skydocked** to see your last 20 issue numbers for
 
 If Skydocked cannot confirm delivery, leave the description and diagnostics unchanged. Wait a minute and try again. Skydocked checks for the original issue. You can close and reopen the dialog to retry while Skydocked is running. **Discard report** or quitting Skydocked clears the failed attempt. Use **Find this report** before starting over, since a new report can create a duplicate.
 
-If you see **Copy report**, this build has no [reporting service](../infra/report-worker/README.md). Copy the text, choose **Open GitHub**, sign in and paste it into a new issue. If Skydocked will not open, use the [GitHub bug report form](https://github.com/l0cky12/Orbit/issues/new?template=bug_report.yml).
+If you see **Copy report**, this build has no [reporting service](../infra/report-worker/README.md). Copy the text, choose **Open GitHub**, sign in and paste it into a new issue. If Skydocked will not open, use the [GitHub bug report form](https://github.com/l0cky12/Skydocked/issues/new?template=bug_report.yml).

@@ -113,7 +113,8 @@ export class SpeechProviders {
     this.#fetch = request;
   }
 
-  overview(): SpeechProviderView[] {
+  async overview(): Promise<SpeechProviderView[]> {
+    await this.#keys.ready();
     return SpeechProviderId.options.map((id) => this.view(id));
   }
 
@@ -122,10 +123,9 @@ export class SpeechProviders {
     return { id, name, model, key: this.#keys.status(ownerOf(id)) };
   }
 
-  changeKey(id: SpeechProviderId, value: string | null): void {
+  async changeKey(id: SpeechProviderId, value: string | null): Promise<void> {
     const { apiKeyName } = SERVICES[id];
-    if (value === null) this.#keys.remove(apiKeyName);
-    else this.#keys.save(apiKeyName, value);
+    await (value === null ? this.#keys.remove(apiKeyName) : this.#keys.save(apiKeyName, value));
   }
 
   speak(providers: Providers, asked: z.infer<typeof SpeechRequest>, signal: AbortSignal): Promise<Buffer> {
@@ -169,9 +169,9 @@ export class SpeechProviders {
     const { value: key } = this.#keyFor(provider);
     const wav = new Blob([Buffer.from(sound, 'base64')], { type: 'audio/wav' });
     const late = AbortSignal.timeout(ANSWERS_WITHIN_MS);
-    const lost = () => {
+    const lost = (error: unknown) => {
       signal.throwIfAborted();
-      throw new Error(late.aborted ? `${name} did not answer in time` : `${name} cannot be reached. Check the internet connection.`);
+      throw new Error(late.aborted ? `${name} did not answer in time` : `${name} cannot be reached. Check the internet connection.`, { cause: error });
     };
     const response = await this.#fetch(url, { method: 'POST', headers: headers(key), body: body(wav), redirect: 'manual', signal: AbortSignal.any([signal, late]) }).catch(lost);
     const text = await response.text().catch(lost);

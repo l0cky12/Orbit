@@ -1,10 +1,10 @@
 mod stand_in;
 
-use orbit_desktop::{
+use serde_json::{from_value, json};
+use skydocked_desktop::{
     agentd::ApiError,
     voice_calls::{NewCall, Turn},
 };
-use serde_json::{from_value, json};
 use stand_in::Daemon;
 
 #[tokio::test]

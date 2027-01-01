@@ -16,7 +16,10 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-use super::{Answer, child, complaint, no_recorder, on_path, plain, sound::{BYTES_PER_SECOND, rms}};
+use super::{
+    Answer, child, complaint, no_recorder, on_path, plain,
+    sound::{BYTES_PER_SECOND, rms},
+};
 
 #[cfg(unix)]
 use super::programs::Group;
@@ -357,7 +360,7 @@ impl Echo {
         let program = on_path(search, "pw-cli")?;
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let source = format!("orbit-call-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let source = format!("skydocked-call-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
         let microphone = serde_json::to_string(microphone).ok()?;
         // The monitor is the playback reference. The module lives inside pw-cli and disappears with it.
         let module = format!(

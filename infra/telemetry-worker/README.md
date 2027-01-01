@@ -35,7 +35,7 @@ Send one report as `application/json`, up to 16 KiB.
 	"error_class": "TypeError",
 	"stack": [
 		{ "function": "readConfig", "file": "config.ts", "line": 42 },
-		{ "function": "orbit::agent::{{closure}}", "file": "agent.rs", "line": 7 }
+		{ "function": "skydocked::agent::{{closure}}", "file": "agent.rs", "line": 7 }
 	]
 }
 ```

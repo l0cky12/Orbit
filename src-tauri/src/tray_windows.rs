@@ -99,7 +99,11 @@ pub async fn run(
                 let settings = desktop.clone();
                 icon = Some(
                     TrayIconBuilder::new()
-                        .icon(if crate::NIGHTLY { tauri::include_image!("icons/nightly/tray.png") } else { tauri::include_image!("icons/tray.png") })
+                        .icon(if crate::NIGHTLY {
+                            tauri::include_image!("icons/nightly/tray.png")
+                        } else {
+                            tauri::include_image!("icons/tray.png")
+                        })
                         .tooltip(tip)
                         .menu(&menu)
                         .show_menu_on_left_click(false)
@@ -124,7 +128,7 @@ pub async fn run(
             Ok(())
         };
         if let Err(error) = update() {
-            eprintln!("orbit: cannot update tray: {error}");
+            crate::journal::error("the tray could not be updated", &error);
         }
         let changed = tokio::select! {
             changed = desktop.changed() => changed,

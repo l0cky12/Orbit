@@ -2,8 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { BoxImage, BoxSource } from './boxes/byo-image.js';
+import { HOSTED, HOSTED_KINDS } from './hosted-providers.js';
 import { ModelName } from './selection.js';
 import { windowsPrivateStorage } from './windows-storage.js';
 
@@ -38,8 +40,8 @@ const subscription = { model: ModelName.optional(), effort: z.enum(['low', 'medi
 
 function realProviders<Model extends z.ZodType, Address extends z.ZodType>(model: Model, address: Address) {
   const compatible = { model, effort: z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).optional() };
-  const hosted = <const Kind extends string>(kind: Kind, baseURL: string, apiKeyName: string) =>
-    z.strictObject({ kind: z.literal(kind), ...compatible, baseURL: ApiBase.default(baseURL), apiKeyName: KeyName.default(apiKeyName) });
+  const hosted = HOSTED_KINDS.map((kind) =>
+    z.strictObject({ kind: z.literal(kind), ...compatible, baseURL: ApiBase.default(HOSTED[kind].baseURL), apiKeyName: KeyName.default(HOSTED[kind].keyName) }));
   return [
     z.strictObject({
       kind: z.literal('anthropic'),
@@ -47,9 +49,7 @@ function realProviders<Model extends z.ZodType, Address extends z.ZodType>(model
       effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('medium'),
       baseURL: ApiBase.optional(),
     }),
-    hosted('openai', 'https://api.openai.com/v1', 'OPENAI_API_KEY'),
-    hosted('xai', 'https://api.x.ai/v1', 'XAI_API_KEY'),
-    hosted('openrouter', 'https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY'),
+    ...hosted,
     z.strictObject({ kind: z.literal('ollama'), ...compatible, baseURL: ApiBase.default('http://127.0.0.1:11434/v1'), apiKeyName: KeyName.optional() }),
     z.strictObject({ kind: z.literal('openai-compatible'), ...compatible, baseURL: address, apiKeyName: KeyName.optional() }),
     z.strictObject({
@@ -130,7 +130,7 @@ export function isInside(root: string, path: string): boolean {
 }
 
 /** The path that `path` has, or will have once it is created, with every symbolic link that exists followed. */
-function realPath(path: string): string {
+export function realPath(path: string): string {
   if (existsSync(path)) return realpathSync(path);
   const parent = dirname(path);
   return parent === path ? path : join(realPath(parent), basename(path));
@@ -158,6 +158,9 @@ export function readConfigFile(home: string): Config {
   return config;
 }
 
+/** Whether config.json leaves the provider to Skydocked. */
+export const isStockProvider = (config: ProviderConfig) => isDeepStrictEqual(config, ConfigFile.parse({}).provider);
+
 export function loadConfig(home: string): Config {
   mkdirSync(home, { recursive: true, mode: 0o700 });
   if (process.platform === 'win32') windowsPrivateStorage([home], { action: 'secure' });
@@ -177,6 +180,7 @@ export function assertPrivate(path: string) {
   if ((statSync(path).mode & 0o077) !== 0) throw new Error(`${path} is readable by other users; run: chmod 600 ${path}`);
 }
 
+export const KEYS_FILE = 'provider-keys.enc';
 export const ACCOUNTS_KEY = 'provider-accounts';
 export const CONNECTORS_KEY = 'mcp-connectors';
 

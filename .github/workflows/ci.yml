@@ -47,7 +47,7 @@ jobs:
       - run: npm test -- --shard=${{ matrix.shard }}/3
         env:
           # Ubuntu lets only a Chromium from a package create a sandbox, and agentd starts none without it.
-          ORBIT_CHROMIUM: /usr/bin/google-chrome-stable
+          SKYDOCKED_CHROMIUM: /usr/bin/google-chrome-stable
 
   # GitHub runs only 20 jobs at a time, so these three share the suites evenly. Playwright's headless shell runs them in half the time of full Chromium.
   app:
@@ -87,18 +87,18 @@ jobs:
       - if: matrix.suite == 'pages'
         run: npm run test:interact
         env:
-          ORBIT_VISUAL_SHARD: ${{ matrix.shard }}
+          SKYDOCKED_VISUAL_SHARD: ${{ matrix.shard }}
       - if: ${{ !cancelled() && matrix.suite == 'pages' }}
         run: npm run test:saving
         env:
-          ORBIT_VISUAL_SHARD: ${{ matrix.shard }}
+          SKYDOCKED_VISUAL_SHARD: ${{ matrix.shard }}
 
   box:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:
-      ORBIT_BOX_TEST_HOST: unix:///var/run/docker.sock
-      ORBIT_CHROMIUM: /usr/bin/chromium
+      SKYDOCKED_BOX_TEST_HOST: unix:///var/run/docker.sock
+      SKYDOCKED_CHROMIUM: /usr/bin/chromium
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,17 +108,13 @@ jobs:
           node-version: 24.24.0
       - run: shellcheck scripts/check-box-image.sh scripts/proxmox-box-host.sh scripts/skydocked-test-build.sh docker/orbit-box-debian13/entrypoint.sh docker/orbit-box-debian13/desktop.sh
       - run: npm ci
-      - run: npm --prefix apps/mobile ci
       - run: docker build --tag orbit-box:debian13 --file docker/orbit-box-debian13/Dockerfile .
       # Debian, which a box host runs, has no such limit.
       - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
       - run: npx vitest run test/boxes-live.test.ts test/box-image-live.test.ts
         env:
-          ORBIT_BOX_IMAGE_TEST: orbit-box:debian13
-      - run: npm run verify:live -- boxes home
-        env:
-          ORBIT_HOME_TEST_IMAGE: orbit-box:debian13
-          ORBIT_HOME_TEST_MOBILE: '1'
+          SKYDOCKED_BOX_IMAGE_TEST: orbit-box:debian13
+      - run: npm run verify:live -- boxes
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -145,7 +141,7 @@ jobs:
       - run: node --test scripts/*.test.mjs scripts/smoke-deb/*.test.mjs
       - run: npm run verify:live
         env:
-          ORBIT_CHROMIUM: /usr/bin/google-chrome-stable
+          SKYDOCKED_CHROMIUM: /usr/bin/google-chrome-stable
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

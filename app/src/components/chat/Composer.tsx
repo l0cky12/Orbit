@@ -1,5 +1,7 @@
-import { useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
+import { cancelDesktopMode, decision, desktopChat, leaveDesktopChat, offerDesktop, stopDesktop } from "../../ui/desktop-chat";
 import type { Bot } from "../../core/types";
+import { QUESTIONS } from "../../core/interview";
 import { cloudNameOf } from "../../core/voice/config";
 import { cx } from "../../lib/cx";
 import { useStore } from "../../lib/store";
@@ -8,6 +10,7 @@ import { dictationLevels } from "../../native/dictation";
 import {
   cancelDictation, finishDictation, focusComposer, startDictation, startVoiceChat, writeMessage,
 } from "../../ui/actions";
+import { useQuestion } from "../../ui/interview";
 import { pendingClarification, useItems, useView, view } from "../../ui/session";
 import { cancelSetup, submitRoutine } from "../routines/RoutineSetup";
 import { Icon } from "../Icon";
@@ -41,6 +44,9 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
   const wordWrap = useView((v) => v.prefs.wordWrap);
   const files = usePending(bot.id);
   const setup = useView(v => v.routineSetups?.[bot.id]);
+  const armed = useStore(desktopChat, state => state.armed === bot.id);
+  useEffect(() => () => leaveDesktopChat(bot.id), [bot.id]);
+  useEffect(() => { if (setup) cancelDesktopMode(bot.id); }, [setup, bot.id]);
   const followUps = useChatFollowUps(bot, draft);
   const showSend = mode === "idle" && (alwaysShowSend || draft.trim().length > 0 || files.length > 0);
   const canSend = !followUps.isRetry || !followUps.busy;
@@ -54,10 +60,15 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
     if (!alwaysShowSend && event.currentTarget.querySelector(".send-button:focus-visible")) focusComposer();
     // The answer to a typed message shows in the chat, which an open call would hide.
     foldCall();
+    if (armed) {
+      if (!setup) offerDesktop(bot, draft);
+      return;
+    }
     if (followUps.isRetry) void followUps.change("enqueue");
     else if (setup && !setup.request) submitRoutine(bot, setup, draft);
     else {
       if (setup?.saved && draft.trim()) cancelSetup(bot.id);
+      if (!setup?.request && offerDesktop(bot, draft)) return;
       sendWithFiles(bot.id, draft);
     }
   };
@@ -68,7 +79,12 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
         {setup.edit ? "Edit routine" : "Create routine"}
         <button type="button" onClick={() => cancelSetup(bot.id)}>Cancel</button>
       </div>}
+      {armed && <div className="setup-mode" role="status">
+        <span>Computer Use · Full desktop</span>
+        <button type="button" onClick={() => { cancelDesktopMode(bot.id); focusComposer(); }}>Cancel</button>
+      </div>}
       <PendingFiles botId={bot.id} files={files} />
+      <DesktopDecision botId={bot.id} />
       {mode === "idle" && <ChatFollowUpList {...followUps} />}
       {mode === "idle" && followUps.problem && <small className="chat-follow-up-problem" role="alert">{followUps.problem}</small>}
       <form
@@ -79,7 +95,7 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
         onPaste={(event) => onPasteFiles(bot.id, event)}
       >
         <Writing
-          dictating={mode === "dictate"} bot={bot} draft={draft} spelling={spelling} wordWrap={wordWrap}
+          armed={armed} dictating={mode === "dictate"} bot={bot} draft={draft} spelling={spelling} wordWrap={wordWrap}
           canSend={canSend}
         />
         {mode === "dictate" ? <DictationControls /> : <MessageControls canSend={canSend} showSend={showSend} />}
@@ -88,15 +104,36 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
   );
 }
 
-function Writing({ bot, draft, spelling, wordWrap, dictating, canSend }: {
-  dictating: boolean; bot: Bot; draft: string; spelling: boolean; wordWrap: boolean; canSend: boolean;
+function DesktopDecision({ botId }: { botId: string }) {
+  const request = useStore(desktopChat, state => state.request);
+  useEffect(() => () => {
+    if (desktopChat.get().request?.botId === botId) decision?.cancel();
+  }, [botId]);
+  if (!request || request.botId !== botId) return null;
+  const { phase, selection, step, route: { program, browser } } = request;
+  const page = browser && (browser.url === undefined ? "the open tab" : browser.url === "about:blank" ? "a new tab" : new URL(browser.url).host);
+  const where = program ?? (browser ? `${page} in ${browser.name ?? "your browser"}` : "your desktop");
+  return <div className="chat-follow-ups" role="status">
+    {phase === "driver" ? <>
+      <p>This build cannot invoke $cua-driver. No action was taken.</p>
+      <button type="button" className="pill is-quiet" onClick={() => void decision?.run()}>Use native Computer Use instead</button>
+    </> : <p>{phase === "running" ? `${selection?.model} is working in ${where}. Press Esc to stop.` : `Starting Computer Use in ${where}…`}</p>}
+    {step && <p className="desktop-step" title={step}>{step}</p>}
+    <button type="button" className="pill is-bare" onClick={() => { stopDesktop(); focusComposer(); }}>{phase === "running" ? "Stop" : "Cancel"}</button>
+  </div>;
+}
+
+function Writing({ armed, bot, draft, spelling, wordWrap, dictating, canSend }: {
+  armed: boolean; dictating: boolean; bot: Bot; draft: string; spelling: boolean; wordWrap: boolean; canSend: boolean;
 }) {
   const items = useItems(bot.id);
   const asked = pendingClarification(items) || items.some((item) => item.kind === "question" && item.state === "open");
+  const question = useQuestion(bot.id);
+  const hint = question === null ? undefined : QUESTIONS[question]?.hint;
   const slash = useSlashMenu(bot.id, draft);
   const onKeyDown = (event: KeyboardEvent) => {
     if (dictating) return;
-    slash.onKeyDown(event);
+    if (!armed) slash.onKeyDown(event);
     if (event.defaultPrevented || event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     if (view.get().prefs.modifierSend && !event.ctrlKey) return;
     event.preventDefault();
@@ -121,16 +158,16 @@ function Writing({ bot, draft, spelling, wordWrap, dictating, canSend }: {
         spellCheck={spelling}
         wrap={wordWrap ? "soft" : "off"}
         aria-label="Message"
-        placeholder={asked ? "Type your answer, or talk about something else" : `Message ${bot.name}`}
+        placeholder={armed ? "What should Computer Use do?" : hint ?? (asked ? "Type your answer, or talk about something else" : `Message ${bot.name}`)}
         value={draft}
         onChange={({ target }) => {
           writeMessage(bot.id, target.value);
-          slash.track(target);
+          if (!armed) slash.track(target);
         }}
         onKeyDown={onKeyDown}
         {...slash.field}
       />
-      {!dictating && slash.menu && <SlashMenu {...slash.menu} />}
+      {!armed && !dictating && slash.menu && <SlashMenu {...slash.menu} />}
       <PickerTrigger />
     </>
   );

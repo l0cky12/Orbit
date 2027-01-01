@@ -101,7 +101,7 @@ for (const method of ["cli", "token"] as const) {
 
 test("GitHub App opens the broker once and shows personal and organization repository access", async ({ page, context }, info) => {
   const url = "https://oauth.example.com/oauth/github/start?app_state=sample";
-  const setupUrl = "https://github.com/apps/orbit-example/installations/new";
+  const setupUrl = "https://github.com/apps/skydocked-example/installations/new";
   const preset = { id: "github", label: "GitHub", githubApp: true, description: "Repositories", setupUrl, fields: [], cli: null };
   const auth = { type: "oauth", signedIn: false };
   const connector = {

@@ -13,7 +13,7 @@ const answers = {
     entry = on;
   },
 };
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 globalThis.isTauri = true;
 globalThis.window = globalThis;
 globalThis.requestAnimationFrame = (run) => setTimeout(run);

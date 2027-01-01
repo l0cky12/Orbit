@@ -11,7 +11,7 @@ use tokio::{
 };
 
 use super::{
-    speech::{CLOSE_FRAMES, EARLY_FRAMES, PAUSE_FRAMES},
+    speech::{CLOSE_FRAMES, EARLY_FRAMES, Frame, PAUSE_FRAMES, TAIL_FRAMES},
     *,
 };
 use crate::{
@@ -22,7 +22,7 @@ use crate::{
 
 const LIMIT: Duration = Duration::from_secs(4);
 const GAP: Duration = Duration::from_millis(120);
-const RECORDER: &str = "head -c 768 /dev/zero; exec cat \"$0.pcm\"";
+const RECORDER: &str = "head -c 1024 /dev/zero; exec cat \"$0.pcm\"";
 const TEXT: &str = "two words";
 
 struct Computer {
@@ -37,7 +37,9 @@ impl Computer {
         let (_, startup) = watch::channel(Link::Connecting);
         let client = Arc::new(Client::new(startup, Sessions::open(path.join("sessions.json")).unwrap()));
         let catalog: Catalog = serde_json::from_value(json!({"host":"","runtimes":{},"models":{}})).unwrap();
-        let voice = Voice::new(path.to_owned(), catalog, vec![path.to_owned()], client);
+        let mut voice = Voice::new(path.to_owned(), catalog, vec![path.to_owned()], client);
+        // These tests count frames, so their voice is a tone. The sounds of real voices are tested with the detector.
+        voice.ear = || Box::new(|frame| f32::from(rms(frame) > 0.02 && !is_hiss(frame)));
         let computer = Self { home, voice };
         computer.program("parec", RECORDER);
         computer.program("whisper-cli", transcriber);
@@ -77,6 +79,11 @@ impl Computer {
         .await
         .unwrap();
     }
+}
+
+fn is_hiss(frame: &Frame) -> bool {
+    let samples = frame.as_chunks::<2>().0;
+    samples.windows(2).all(|pair| i16::from_le_bytes(pair[0]) == -i16::from_le_bytes(pair[1]))
 }
 
 fn voice_frames(frames: usize) -> Vec<u8> {
@@ -155,8 +162,8 @@ async fn an_early_text_waits_for_the_end_of_the_sentence_and_is_dropped_when_spe
     quiet(&mut events).await;
     write(&mut pcm, &voice_frames(10)).await;
     write(&mut pcm, &vec![0; FRAME_BYTES * PAUSE_FRAMES]).await;
-    // The frame that the recorder opens with, both parts, the pause between them, five quiet frames and the header.
-    let bytes = FRAME_BYTES * (1 + 10 + (PAUSE_FRAMES - 1) + 10 + 5) + 44;
+    // The frame that the recorder opens with, both parts, the pause between them, the quiet frames of the tail and the header.
+    let bytes = FRAME_BYTES * (1 + 10 + (PAUSE_FRAMES - 1) + 10 + TAIL_FRAMES) + 44;
     assert_eq!(next(&mut events).await, CallEvent::Transcript { text: format!("{bytes} bytes"), goes_on: false });
     quiet(&mut events).await;
     assert_eq!(fs::read_to_string(computer.path("whisper-cli.runs")).unwrap().lines().count(), 2);
@@ -167,7 +174,8 @@ async fn an_early_text_waits_for_the_end_of_the_sentence_and_is_dropped_when_spe
 async fn a_sentence_that_goes_on_after_its_text_is_recognized_again_as_a_whole() {
     let computer = Computer::new(r#"printf '%s bytes\n' "$(wc -c)""#);
     let (mut pcm, mut events) = computer.call().await;
-    let heard = |frames: usize, goes_on| CallEvent::Transcript { text: format!("{} bytes", FRAME_BYTES * (frames + 5) + 44), goes_on };
+    let heard =
+        |frames: usize, goes_on| CallEvent::Transcript { text: format!("{} bytes", FRAME_BYTES * (frames + TAIL_FRAMES) + 44), goes_on };
     let gap = PAUSE_FRAMES + 5;
     write(&mut pcm, &voice_frames(10)).await;
     write(&mut pcm, &vec![0; FRAME_BYTES * gap]).await;
@@ -181,8 +189,8 @@ async fn a_sentence_that_goes_on_after_its_text_is_recognized_again_as_a_whole()
     write(&mut pcm, &voice_frames(10)).await;
     write(&mut pcm, &vec![0; FRAME_BYTES * PAUSE_FRAMES]).await;
     assert_eq!(next(&mut events).await, CallEvent::Speech);
-    // The recording before a new sentence holds up to six earlier frames, two of them voiced.
-    assert_eq!(next(&mut events).await, heard(4 + 10, false));
+    // The recording before a new sentence holds up to ten earlier frames, two of them voiced.
+    assert_eq!(next(&mut events).await, heard(8 + 10, false));
     computer.voice.stop_call(17).await;
 }
 
@@ -314,7 +322,7 @@ async fn stop_while_the_recorder_is_opening_cancels_start() {
 async fn continuous_speech_ends_at_the_duration_limit_and_listening_continues() {
     let computer = Computer::new(r#"printf '%s bytes\n' "$(wc -c)""#);
     let (mut pcm, mut events) = computer.call().await;
-    let utterance = voice_frames(1002);
+    let utterance = voice_frames(752);
     write(&mut pcm, &utterance).await;
     assert_eq!(next(&mut events).await, CallEvent::Speech);
     let mut heard = [next(&mut events).await, next(&mut events).await];

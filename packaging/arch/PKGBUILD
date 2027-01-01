@@ -1,12 +1,15 @@
-pkgname=orbit-desktop
+pkgname=skydocked
 pkgver=0.2.0
 pkgrel=1
 pkgdesc='Desktop app for personal AI Bots, with the agentd daemon'
 arch=('x86_64')
 url='https://github.com/l0cky12/grok-bot-clone'
 license=('LicenseRef-none')
+provides=("orbit-desktop=$pkgver")
+conflicts=('orbit-desktop')
+replaces=('orbit-desktop')
 # Chrome for Bots needs alsa-lib and nss, and arrives packed with xz.
-depends=('alsa-lib' 'bubblewrap' 'ca-certificates' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'nss' 'python-gobject' 'python-pillow' 'python-xlib' 'webkit2gtk-4.1' 'xdg-utils' 'xz')
+depends=('alsa-lib' 'bubblewrap' 'ca-certificates' 'gcc-libs' 'glibc' 'gst-plugin-pipewire' 'gst-plugins-base' 'gtk-layer-shell' 'gtk3' 'hicolor-icon-theme' 'nss' 'python-cairo' 'python-gobject' 'python-pillow' 'python-xlib' 'webkit2gtk-4.1' 'xdg-utils' 'xz')
 optdepends=('ffmpeg: Library video thumbnails and durations')
 makedepends=('cargo' 'git' 'go' 'python')
 # Rust's linker cannot read the GCC LTO objects that aws-lc-sys would build.
@@ -16,14 +19,14 @@ options=('!debug' '!lto')
 _nodever=24.24.0
 _node=node-v$_nodever-linux-x64
 _repo=${startdir%/packaging/arch}
-source=("orbit::git+file://$_repo#commit=$(git -C "$_repo" rev-parse HEAD)"
+source=("skydocked::git+file://$_repo#commit=$(git -C "$_repo" rev-parse HEAD)"
         "https://nodejs.org/dist/v$_nodever/$_node.tar.xz")
 sha256sums=('SKIP'
             'e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17')
 
 prepare() {
   export PATH="$srcdir/$_node/bin:$PATH"
-  cd orbit
+  cd skydocked
   npm ci --ignore-scripts
   npm --prefix app ci --ignore-scripts
   cargo fetch --locked --manifest-path src-tauri/Cargo.toml
@@ -33,8 +36,8 @@ prepare() {
 build() {
   export PATH="$srcdir/$_node/bin:$PATH"
   export CARGO_TARGET_DIR="$srcdir/target"
-  cd orbit
-  npm run build
+  cd skydocked
+  SKYDOCKED_REQUIRE_GOOGLE_CLIENT=1 npm run build
   GOPATH="$srcdir/go" npm run build:tailnet
   npm --prefix app run tauri -- build --no-bundle -- --locked
   npm prune --omit=dev --ignore-scripts
@@ -42,20 +45,25 @@ build() {
 }
 
 package() {
-  local lib="$pkgdir/usr/lib/orbit" id=io.github.l0cky12.Orbit
-  install -Dm755 target/release/orbit -t "$pkgdir/usr/bin"
+  local lib="$pkgdir/usr/lib/skydocked" id=com.skydocked.Desktop
+  install -Dm755 target/release/skydocked -t "$pkgdir/usr/bin"
   install -Dm755 "$_node/bin/node" -t "$lib"
   install -Dm644 "$_node/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/node"
 
-  cd orbit
+  cd skydocked
+  install -Dm644 src-tauri/src/voice/call/silero/LICENSE "$pkgdir/usr/share/licenses/$pkgname/silero-vad"
   cp -r --no-preserve=ownership dist node_modules package.json "$lib"
   local sqlite="$lib/node_modules/better-sqlite3"
   rm -r "$sqlite"/{build,deps,src}
   install -Dm755 node_modules/better-sqlite3/build/Release/better_sqlite3.node -t "$sqlite/build/Release"
 
   install -Dm755 packaging/bin/{agentd,agentctl} -t "$pkgdir/usr/bin"
+  # Shortcuts, scripts and services from before the rename still use the old name.
+  ln -s skydocked "$pkgdir/usr/bin/orbit"
+  ln -s skydocked "$pkgdir/usr/lib/orbit"
   install -Dm644 packaging/agentd.service -t "$pkgdir/usr/lib/systemd/user"
-  install -Dm644 "packaging/$id.desktop" -t "$pkgdir/usr/share/applications"
+  # The old desktop file keeps pinned icons, link settings and shortcuts of older versions working.
+  install -Dm644 "packaging/$id.desktop" packaging/io.github.l0cky12.Orbit.desktop -t "$pkgdir/usr/share/applications"
   install -Dm644 src-tauri/icons/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/$id.png"
   install -Dm644 src-tauri/icons/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
 }

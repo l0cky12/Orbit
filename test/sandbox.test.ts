@@ -48,7 +48,7 @@ afterEach(() => void vi.unstubAllEnvs());
 const succeeded = { kind: 'exited', code: 0 };
 
 describe.runIf(LINUX)('the network of a command', () => {
-  const socketName = `orbit-network-${process.pid}-`.padEnd(ABSTRACT_NAME_LENGTH, 'x');
+  const socketName = `skydocked-network-${process.pid}-`.padEnd(ABSTRACT_NAME_LENGTH, 'x');
   const reachAbstract = `import socket; s = socket.socket(socket.AF_UNIX); s.connect("\\0${socketName}"); print(s.recv(99).decode())`;
   const interfaces = (devices: string) => devices.split('\n').slice(2).flatMap((line) => line.split(':')[0]?.trim() || []);
 

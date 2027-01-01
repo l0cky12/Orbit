@@ -32,7 +32,7 @@ test("chat creation survives startup, slow saves, concurrent edits and replay", 
     emit({ kind: "opening", lastSeq: 0 });
   };
   answers.save_document = async ({ key, text }) => {
-    if (key !== "orbit") return;
+    if (key !== "skydocked") return;
     await saving;
     saved = JSON.parse(text).value;
   };

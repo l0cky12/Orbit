@@ -1,4 +1,5 @@
-import { brandOf } from "./providers/catalog";
+import { nameOf } from "./providers/catalog";
+import type { Overview } from "./providers/types";
 
 export interface UsageCall {
   at: string;
@@ -34,12 +35,12 @@ const cliNames: Record<string, string> = {
   "claude-cli": "Claude CLI", "codex-cli": "Codex CLI", "grok-cli": "Grok CLI", "opencode-cli": "OpenCode CLI",
 };
 
-export function providerName(id: string | null) {
+export function providerName(id: string | null, overview?: Overview | null) {
   if (!id) return "Unknown provider";
-  return Object.hasOwn(cliNames, id) ? cliNames[id]! : brandOf(id)?.name ?? id;
+  return Object.hasOwn(cliNames, id) ? cliNames[id]! : nameOf(id, overview) ?? id;
 }
 
-function identify(call: UsageCall, by: Grouping, bots: ReadonlyMap<string, string>) {
+function identify(call: UsageCall, by: Grouping, bots: ReadonlyMap<string, string>, overview?: Overview | null) {
   const { source, botId, routineId, routineName, provider, model } = call;
   switch (by) {
     case "source":
@@ -55,14 +56,14 @@ function identify(call: UsageCall, by: Grouping, bots: ReadonlyMap<string, strin
       if (routineName === null) return { key: "deleted", name: "Deleted routines" };
       return { key: "routine:" + routineId, name: routineName.trim() || "Unnamed routine" };
     case "provider":
-      return { key: JSON.stringify(provider), name: providerName(provider), provider };
+      return { key: JSON.stringify(provider), name: providerName(provider, overview), provider };
     case "model":
       return { key: JSON.stringify([provider, model]), name: model || "Unknown model", provider };
   }
 }
 
 export function breakdown(
-  calls: readonly UsageCall[], week: Week, bots: ReadonlyMap<string, string>, by: Grouping, filter?: string | null,
+  calls: readonly UsageCall[], week: Week, bots: ReadonlyMap<string, string>, by: Grouping, filter?: string | null, overview?: Overview | null,
 ) {
   const groups = new Map<string, UsageGroup>();
   const daily = week.days.map(() => 0);
@@ -81,7 +82,7 @@ export function breakdown(
       continue;
     }
     estimated ||= call.estimated;
-    const identity = identify(call, by, bots);
+    const identity = identify(call, by, bots, overview);
     const group = groups.get(identity.key) ?? { ...identity, tokens: 0, daily: week.days.map(() => 0) };
     group.tokens += tokens;
     group.daily[day]! += tokens;
@@ -100,7 +101,7 @@ export function breakdown(
     names.add(name);
   }
   for (const row of rows) {
-    if (by === "model" && filter === undefined) row.name += " · " + providerName(row.provider ?? null);
+    if (by === "model" && filter === undefined) row.name += " · " + providerName(row.provider ?? null, overview);
     else if (duplicates.has(row.name)) row.name += " · " + row.key.slice(-6);
   }
   return { total, daily, groups: rows, estimated, missing };

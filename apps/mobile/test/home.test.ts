@@ -118,7 +118,7 @@ test('a keychain failure revokes the unused device session', async () => {
 });
 
 test('drafts and model choices survive restarts and stay separate across accounts, servers and relay', async () => {
-  const vault = memoryVault({ 'orbit.unsent': JSON.stringify({ s1: draft }), 'orbit.choice': JSON.stringify({ provider: 'relay' }) });
+  const vault = memoryVault({ 'skydocked.unsent': JSON.stringify({ s1: draft }), 'skydocked.choice': JSON.stringify({ provider: 'relay' }) });
   let identity = session;
   const { fetch } = fakeFetch(({ method }) => json(method === 'DELETE' ? { ok: true } : identity));
   const first = createConnection({ vault, fetch, randomBytes });
@@ -144,7 +144,7 @@ test('drafts and model choices survive restarts and stay separate across account
 
   for (const host of [server, 'https://another.example.com']) {
     const stale = memoryVault({ ...beforeLogout });
-    delete stale.saved['orbit.connection'];
+    delete stale.saved['skydocked.connection'];
     const clean = createConnection({ vault: stale, fetch, randomBytes });
     if (host !== server) identity = session;
     await clean.signIn(host, identity.account.email, 'pw');

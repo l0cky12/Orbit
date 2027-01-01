@@ -3,7 +3,6 @@
 .room-face > .avatar:first-child { top: 0; left: 0; }
 .room-face > .avatar:not(:first-child) { right: 0; bottom: 0; }
 .room-face > .icon { position: absolute; inset: 0; margin: auto; color: var(--text-soft); }
-.app:has(> .room-pane) .row[aria-current]:not(.room-row, :hover) { background: none; }
 
 .app:has(> .room-pane) .details { display: none; }
 .room-identity { margin: 0; font-weight: inherit; cursor: default; }

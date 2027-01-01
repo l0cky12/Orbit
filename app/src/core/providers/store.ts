@@ -1,6 +1,6 @@
 import { createStore } from "../../lib/store";
 import { isUsable } from "./catalog";
-import type { AccountAction, ApiProvider, Cli, CliStatus, Install, Login, LoginMethod, Overview, ProviderService } from "./types";
+import type { AccountAction, ApiProvider, Cli, CliStatus, Install, Login, LoginMethod, NewAgent, Overview, OverviewAnswer, ProviderService } from "./types";
 
 interface Providers {
   readonly overview: Overview | null;
@@ -8,6 +8,8 @@ interface Providers {
   readonly configured: Overview | null;
   readonly checkedAt?: number;
   readonly checking: boolean;
+  /** The last check that ended has failed, so the overview is from before it. */
+  readonly isStale: boolean;
   readonly trouble: string | null;
 }
 
@@ -36,8 +38,17 @@ const withKey = (overview: Overview, changed: ApiProvider): Overview => ({
   api: (overview.api ?? []).map((each) => (each.provider === changed.provider ? changed : each)),
 });
 
+/** An agent is a program with an account like the others, so the app shows them together. */
+const inOne = ({ agents, ...overview }: OverviewAnswer): Overview => ({
+  ...overview,
+  ...(agents && {
+    takesAgents: true,
+    cli: [...overview.cli, ...agents.map(({ brand, description, website, isCustom, keyName, ...cli }) => ({ ...cli, agent: { brand, description, website, isCustom, keyName } }))],
+  }),
+});
+
 export function createProviders(service: ProviderService, troubleOf: (error: unknown) => string) {
-  const store = createStore<Providers>({ overview: null, configured: null, checking: false, trouble: null });
+  const store = createStore<Providers>({ overview: null, configured: null, checking: false, isStale: false, trouble: null });
   let loading: Promise<void> | null = null;
   let loadingConfigured: Promise<void> | null = null;
   /* An overview takes seconds, so a sign-in or a key can change after agentd answered. What was seen since the request began wins. */
@@ -60,11 +71,11 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
     changes = [];
     store.set({ checking: true, trouble: null });
     try {
-      const answer = await service.providerOverview();
+      const answer = inOne(await service.providerOverview());
       show(changes.reduce((overview, change) => change(overview), answer));
-      store.set({ checking: false, trouble: null, checkedAt: Date.now() });
+      store.set({ checking: false, isStale: false, trouble: null, checkedAt: Date.now() });
     } catch (error) {
-      store.set({ checking: false, trouble: troubleOf(error) });
+      store.set({ checking: false, isStale: true, trouble: troubleOf(error) });
     }
   }
 
@@ -107,6 +118,7 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
     const method = cli?.methods[0];
     if (!cli || !isUsable(cli) || !method || cli.signedIn || cli.login?.state === "pending") return;
     try {
+      if (cli.agent) return void await account(provider, { action: "add", method });
       settle(provider, await service.startLogin(provider, method));
     } catch (error) {
       store.set({ trouble: troubleOf(error) });
@@ -115,7 +127,8 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
 
   const settleKey = (changed: ApiProvider) => {
     keep((overview) => withKey(overview, changed));
-    if (store.get().overview?.accounts?.some((each) => each.provider === changed.provider && each.id === "primary" && !each.isDefault)) void reload();
+    // A key makes an account or takes it away, and only agentd knows which one is the default then.
+    if (store.get().overview?.accounts) void reload();
   };
 
   async function account(provider: string, action: AccountAction) {
@@ -124,12 +137,14 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
     if (action.action === "status" && before?.login !== store.get().overview?.accounts?.find((each) => each.id === id)?.login) return id;
     if (action.action === "add") {
       // Show the sign-in immediately, without waiting for a fresh probe of every CLI.
-      const added = { id, provider, label: action.label, login, key: null, isDefault: false };
+      const added = { id, provider, label: action.label ?? "New account", login, key: null, isDefault: false, isNew: login !== null };
       keep((overview) => overview.accounts && !overview.accounts.some((each) => each.id === id)
         ? { ...overview, accounts: [...overview.accounts, added] }
         : overview);
-    } else if (action.action === "remove") {
-      keep((overview) => overview.accounts ? { ...overview, accounts: overview.accounts.filter((each) => each.id !== id) } : overview);
+      if (!login) await reload();
+    } else if (action.action === "remove" || (login?.state === "cancelled" && before?.isNew)) {
+      keep((overview) => overview.accounts ? { ...overview, accounts: overview.accounts.filter((each) => each.provider !== provider || each.id !== id) } : overview);
+      if (action.action === "remove") await reload();
     } else if (action.action === "rename") {
       const { label } = action;
       keep((overview) => overview.accounts ? {
@@ -139,7 +154,7 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
       keep((overview) => overview.accounts ? {
         ...overview, accounts: overview.accounts.map((each) => each.provider === provider && each.id === id ? { ...each, login } : each),
       } : overview);
-      if (login.state === "completed" && before?.isDefault) void reload();
+      if (login.state === "completed" && (before?.isDefault || before?.isNew)) void reload();
     } else await reload();
     return id;
   }
@@ -163,6 +178,15 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
   return {
     ...store,
     load,
+    async addAgent(agent: NewAgent) {
+      const { provider } = await service.addAgent(agent);
+      await reload();
+      return provider;
+    },
+    async removeAgent(provider: string) {
+      await service.removeAgent(provider);
+      await reload();
+    },
     loadConfigured,
     account,
     start: async (provider: Cli, method: LoginMethod) => settle(provider, await service.startLogin(provider, method)),
@@ -176,7 +200,7 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
       try {
         const { overview } = store.get();
         await Promise.all([...waitingLogins(overview).map(checkLogin), ...waitingInstalls(overview).map(checkInstall), ...waitingAccounts(overview).map(({ id, provider }) => account(provider, { action: "status", id }))]);
-        store.set({ trouble: null });
+        if (!store.get().isStale) store.set({ trouble: null });
       } catch (error) {
         store.set({ trouble: troubleOf(error) });
       }

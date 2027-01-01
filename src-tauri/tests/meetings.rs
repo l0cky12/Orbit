@@ -8,8 +8,8 @@ use std::{
     time::Duration,
 };
 
-use orbit_desktop::meetings::RecordingAction;
 use serde_json::json;
+use skydocked_desktop::meetings::RecordingAction;
 use stand_in::Daemon;
 use tokio::time::{sleep, timeout};
 

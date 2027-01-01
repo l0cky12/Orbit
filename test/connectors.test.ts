@@ -1198,9 +1198,10 @@ describe.concurrent('secrets', () => {
     await add(api, { name: 'notes', server: stdio() });
 
     await api.call('PUT', '/v1/providers/openai/key', { value: providerKey });
-    expect(names()).toEqual(['GOOGLE_OAUTH_CLIENT_ID', 'OPENAI_API_KEY', 'mcp-connectors']);
+    expect(names()).toEqual(['GOOGLE_OAUTH_CLIENT_ID', 'mcp-connectors']);
     await patch(api, 'notes', { safe: { read_note: true } });
-    expect(saved(home)).toContain(providerKey);
+    const { api: providers } = await api.call<{ api: { provider: string; key: { configured: boolean } | null }[] }>('GET', '/v1/providers');
+    expect(providers.find(({ provider }) => provider === 'openai')?.key).toMatchObject({ configured: true });
     await api.call('DELETE', '/v1/providers/openai/key');
     expect(names()).toEqual(['GOOGLE_OAUTH_CLIENT_ID', 'mcp-connectors']);
     await daemon.stop();
@@ -1342,11 +1343,11 @@ describe('presets', () => {
   const builtIn = (id: string, values: Record<string, string>) => presets.find((preset) => preset.id === id)?.build(values);
 
   it('lists setup fields and browser presets with categories', async ({ expect }) => {
-    vi.stubEnv('ORBIT_GITHUB_CLIENT_ID', 'orbit-test');
+    vi.stubEnv('SKYDOCKED_GITHUB_CLIENT_ID', 'skydocked-test');
     onTestFinished(() => { vi.unstubAllEnvs(); });
     const { api } = await startInProcess(makeHome());
     const listed = (await overview(api)).presets;
-    expect(JSON.stringify(listed)).not.toContain('orbit-test');
+    expect(JSON.stringify(listed)).not.toContain('skydocked-test');
     expect(listed.find(({ id }) => id === 'github')).toMatchObject({ cli: null, fields: [], setupUrl: 'https://github.com/login/device' });
     const special = ['github', 'google-workspace', 'tailscale'];
     expect(listed.filter(({ id }) => special.includes(id)).map(({ id, fields }) => [id, fields.filter((field) => field.secret).map((field) => field.name)])).toEqual([
@@ -1357,7 +1358,7 @@ describe('presets', () => {
     expect(listed.find(({ id }) => id === 'vercel')).toMatchObject({ fields: [], cli: null, setupUrl: 'https://vercel.com/docs/agent-resources/vercel-mcp' });
     expect(new Set(listed.map(({ id }) => id)).size).toBe(listed.length);
     expect(listed).toContainEqual(expect.objectContaining({ id: 'linear', category: 'Productivity', fields: [], cli: null }));
-    expect(listed.map(({ id }) => id)).toEqual(expect.arrayContaining(['canva', 'paypal', 'scholar-gateway', 'webflow']));
+    expect(listed.map(({ id }) => id)).toEqual(expect.arrayContaining(['canva', 'gitlab', 'paypal', 'scholar-gateway', 'webflow']));
     for (const { id, fields, cli, category } of listed.filter(({ id }) => !special.includes(id))) {
       expect(fields).toEqual([]);
       expect(cli).toBeNull();

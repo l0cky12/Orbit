@@ -24,7 +24,9 @@ type Row = {
 };
 type Options = {
   db: Db; owner: string; secrets: Secrets; sources: Pick<Sources, 'check' | 'binding' | 'choices'>; meetings: Pick<Recordings, 'read'> | null;
-  owns(bot: string, session: string): boolean; active(): boolean; failed(): void;
+  owns(bot: string, session: string): boolean; active(): boolean; failed(error: unknown): void;
+  /** Hears of a source that could not be read and of a reminder that is due. */
+  unavailable?(error: unknown): void; due?(kind: Plan['kind']): void;
 };
 const stale = () => new HttpError(409, 'This reminder or conversation changed. Review it again.');
 const habit = (session: string, plan: Plan) => digest('remind', session, plan.timezone, plan.label.toLowerCase());
@@ -259,8 +261,9 @@ export class Reminders {
             state.due = dueTime(plan);
           }
         }
-      } catch {
+      } catch (error) {
         if (signal.aborted) return;
+        this.options.unavailable?.(error);
         now = at ?? Date.now();
         state.notice = 'unavailable';
         state.next = this.options.sources.binding(plan.link)?.key === plan.link.binding ? now + 30 * MINUTE : null;
@@ -271,6 +274,7 @@ export class Reminders {
     }
     if (!this.options.active() || signal.aborted || !this.#valid(row.bot, row.session, plan)) return;
     reevaluate(state, now);
+    if (state.notice && !state.closed) this.options.due?.(plan.kind);
     if (state.closed === 'stopped') this.#db.prepare('DELETE FROM reminders WHERE id=? AND version=?').run(row.id, row.version);
     else this.#update(row, state, now, moved || state.closed ? 'clear' : 'keep');
   }
@@ -293,7 +297,7 @@ export class Reminders {
     for (const row of [...local, ...remote]) {
       if (this.#abort.signal.aborted || !this.options.active()) return;
       const work = this.#wake(row, this.#abort.signal, at).catch(error => {
-        if (!(error instanceof HttpError)) this.options.failed();
+        if (!(error instanceof HttpError)) this.options.failed(error);
       }).finally(() => this.#running.delete(row.id));
       this.#running.set(row.id, work);
     }

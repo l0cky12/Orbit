@@ -8,7 +8,7 @@ import { chromium } from "playwright";
 const [baselinePath, candidatePath, mode = "raw"] = process.argv.slice(2);
 assert.ok(baselinePath && candidatePath && ["raw", "count", "behavior", "slow", "profile"].includes(mode),
   "Usage: node e2e/stream-preview-bench.mjs BASELINE.html CANDIDATE.html [raw|count|behavior|slow|profile]");
-if (mode === "profile") assert.ok(process.env.ORBIT_PROFILE_DIR, "Set ORBIT_PROFILE_DIR for CPU profiles");
+if (mode === "profile") assert.ok(process.env.SKYDOCKED_PROFILE_DIR, "Set SKYDOCKED_PROFILE_DIR for CPU profiles");
 const bundles = {
   baseline: await readFile(baselinePath),
   candidate: await readFile(candidatePath),
@@ -210,7 +210,7 @@ async function checkEvidence(page) {
   await page.locator(`#messages a.link-card[href="${b}"]`).waitFor({ state: "attached" });
   await assertRendered([b], [a, b]);
 
-  await page.locator('#sidebar [data-action="create-bot"]:visible').first().click();
+  await page.keyboard.press("Control+n");
   await page.locator('dialog[open] input[name="name"]').fill("Second chat");
   await page.locator('dialog[open] [type="submit"]').click();
   const second = await page.locator('#sidebar [data-bot]').filter({ hasText: "Second chat" }).first().getAttribute("data-bot");
@@ -293,7 +293,7 @@ async function sample(build, oldReplies, round) {
       if (cdp) {
         const { profile } = await cdp.send("Profiler.stop");
         await cdp.detach();
-        await writeFile(join(process.env.ORBIT_PROFILE_DIR, `${build}-${temperature}.cpuprofile`), JSON.stringify(profile));
+        await writeFile(join(process.env.SKYDOCKED_PROFILE_DIR, `${build}-${temperature}.cpuprofile`), JSON.stringify(profile));
       }
       assert.deepEqual(failures, []);
       console.log(JSON.stringify({ build, round, oldReplies, temperature, ...result, errors: 0 }));

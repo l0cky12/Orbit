@@ -801,6 +801,11 @@ test("writing statuses follow the request regardless of the note-taking app", ()
   assert.equal(label("Look in Obsidian for the brief"), "Looking into this…");
 });
 
+test("says in the chat that a local model goes on after a weekly limit", () => {
+  const chat = addEvents(emptyChat, [started(1, "Hi"), { seq: 2, at: at(0), turnId: "turn-1", kind: "limit_reached", limit: { kind: "bot", tokens: 100 }, model: "qwen3:8b" }]);
+  assert.deepEqual(chat.items.at(-1), { id: "limit2", kind: "note", label: "This Bot reached its weekly limit. qwen3:8b on this computer goes on." });
+});
+
 test("a blocked action stays visible in chat with a local explanation", () => {
   const pending = addEvents(emptyChat, [started(1, "Write a note"), { seq: 2, at: at(0), turnId: "turn-1", kind: "review_started" }]);
   assert.equal(pending.status.label, "Checking…");
@@ -839,14 +844,15 @@ test("an approved calendar change blocked by the final check shows a failure not
 
 test("drafts replace replayed snapshots and settle independently of concurrent chat and Stop", () => {
   const draft = (turnId, text) => ({ seq: 2, at: at(0), kind: "assistant_draft", turnId, text });
-  const a = draft("turn-1", "Hel");
-  const b = draft("turn-2", "Still thinking");
+  const long = "This is the answer. ".repeat(13);
+  const a = draft("turn-1", `${long}Hel`);
+  const b = draft("turn-2", `${long}Still thinking`);
   const replies = chat => chat.items.filter(item => item.from === "bot").map(item => item.md);
   const paused = addEvents(emptyChat, [started(1, "one"), started(2, "two"), a, b]);
-  assert.deepEqual(replies(paused), ["Hel", "Still thinking"]);
-  const resumed = addEvents(paused, [a, draft("turn-1", "Hello"), b]);
-  assert.deepEqual(replies(resumed), ["Hello", "Still thinking"]);
+  assert.deepEqual(replies(paused), [a.text, b.text]);
+  const resumed = addEvents(paused, [a, draft("turn-1", `${long}Hello`), b]);
+  assert.deepEqual(replies(resumed), [`${long}Hello`, b.text]);
   const saved = addEvents(resumed, [{ ...said(3, "Hello!"), turnId: "turn-1" }, { ...ended(4), turnId: "turn-1" }]);
-  assert.deepEqual(replies(saved), ["Hello!", "Still thinking"]);
+  assert.deepEqual(replies(saved), ["Hello!", b.text]);
   assert.deepEqual(replies(addEvents(saved, [{ ...ended(5, "cancelled"), turnId: "turn-2" }, a, b])), ["Hello!"]);
 });

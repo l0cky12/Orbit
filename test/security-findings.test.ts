@@ -78,7 +78,7 @@ async function redirectedConnector(target: (own: string) => string) {
 describe('closed findings', () => {
   /* Windows has no abstract sockets. windows-sandbox.test.ts covers its named pipes and the picture of the screen. */
   it.runIf(!WINDOWS)('H1: a sandboxed command cannot reach an abstract socket of the desktop session', async ({ expect }) => {
-    const name = `orbit-audit-${process.pid}-`.padEnd(ABSTRACT_NAME_LENGTH, 'x');
+    const name = `skydocked-audit-${process.pid}-`.padEnd(ABSTRACT_NAME_LENGTH, 'x');
     await listening(createSocketServer((socket) => socket.end('reached the host')), `\0${name}`);
     const script = `import socket; s = socket.socket(socket.AF_UNIX); s.connect("\\0${name}"); print(s.recv(99).decode())`;
     expect((await promisify(execFile)('python3', ['-c', script])).stdout).toBe('reached the host\n');

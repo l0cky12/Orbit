@@ -30,8 +30,8 @@ const packaged = new URL('./github-app.json', import.meta.url);
 const defaults = existsSync(packaged) ? z.object({ broker: z.string(), slug: z.string() }).parse(JSON.parse(readFileSync(packaged, 'utf8'))) : null;
 
 export function githubApp(): App | null {
-  const broker = process.env['ORBIT_GITHUB_BROKER']?.trim().replace(/\/$/, '');
-  const slug = process.env['ORBIT_GITHUB_APP_SLUG']?.trim();
+  const broker = (process.env['SKYDOCKED_GITHUB_BROKER'] ?? process.env['ORBIT_GITHUB_BROKER'])?.trim().replace(/\/$/, '');
+  const slug = (process.env['SKYDOCKED_GITHUB_APP_SLUG'] ?? process.env['ORBIT_GITHUB_APP_SLUG'])?.trim();
   if (!broker && !slug) return defaults;
   const url = broker && URL.parse(broker);
   if (!url || !broker || url.protocol !== 'https:' || url.origin !== broker || !slug || !/^[a-z0-9-]+$/.test(slug)) return null;
@@ -44,7 +44,7 @@ const authorized = (token: string): FetchLike => (url, init) => fetch(url, withH
 
 async function read(path: string, send: FetchLike, signal: AbortSignal): Promise<unknown> {
   const response = await send('https://api.github.com' + path, withTimeLimit({
-    headers: { accept: 'application/vnd.github+json', 'user-agent': 'orbit-agentd' },
+    headers: { accept: 'application/vnd.github+json', 'user-agent': 'skydocked-agentd' },
     signal, redirect: 'error',
   }, 15_000));
   if (!response.ok) {
@@ -95,8 +95,8 @@ export async function beginGitHub(app: App, redirect: string, signal: AbortSigna
       try {
         const { plaintext } = await compactDecrypt(sealed, keys.privateKey, { keyManagementAlgorithms: ['ECDH-ES'], contentEncryptionAlgorithms: ['A256GCM'] });
         payload = z.object({ provider: z.literal('github'), token: z.unknown() }).parse(JSON.parse(new TextDecoder().decode(plaintext))).token;
-      } catch {
-        throw new Error('GitHub sign-in could not be verified. Start again.');
+      } catch (error) {
+        throw new Error('GitHub sign-in could not be verified. Start again.', { cause: error });
       }
       const session = grant(payload);
       const token = session.tokens.access_token;

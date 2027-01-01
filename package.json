@@ -12,7 +12,11 @@
     "agentctl": "dist/cli.js"
   },
   "scripts": {
+    "eval:memory": "npm run build && node scripts/memory-sharing/evaluate.mjs",
+    "check:memory": "node scripts/memory-sharing/check-links.mjs",
     "eval:permissions": "node scripts/auto-review/evaluate.mjs",
+    "eval:chat-routing": "npm run build && node scripts/chat-routing/evaluate.mjs",
+    "eval:chat-topics": "npm run build && node scripts/chat-topics/evaluate.mjs scripts/chat-topics/cases.json",
     "build": "tsc -p tsconfig.build.json && node scripts/package-gmail.mjs && node scripts/package-github.mjs",
     "build:tailnet": "cd sidecar/tailnet && CGO_ENABLED=0 go build -trimpath -ldflags=\"-s -w\" -o ../../dist/orbit-tailnet .",
     "test:tailnet": "cd sidecar/tailnet && go vet ./... && go test ./...",
@@ -21,6 +25,7 @@
     "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile artifacts/typecheck.tsbuildinfo",
     "test": "vitest run",
     "lint": "eslint . --cache --cache-strategy content --cache-location artifacts/eslint.cache --max-warnings 0 --suppressions-location scripts/lint/suppressions.json && knip --treat-config-hints-as-errors",
+    "lint:name": "node scripts/old-name.mjs",
     "lint:rules": "node --test scripts/lint/*.test.mjs",
     "verify:live": "node scripts/verify-live.mjs",
     "verify:browser": "npm run build && node scripts/verify/managed-browser.mjs",
@@ -84,6 +89,8 @@
           "scripts/*.mjs",
           "scripts/verify/slack-daemon.mjs",
           "scripts/meeting-notes/{ami,evaluate}.mjs",
+          "scripts/{acp-agents,hosted-providers}/{check,update}.mjs",
+          "scripts/model-defaults/{evaluate,summary,assistant-server}.mjs",
           "scripts/lint/*.test.mjs"
         ],
         "project": [
@@ -103,11 +110,6 @@
         "project": [
           "src/**/*.{ts,tsx}",
           "*.ts"
-        ]
-      },
-      "packages/cloud-control-plane": {
-        "project": [
-          "{src,test}/**/*.ts"
         ]
       }
     }

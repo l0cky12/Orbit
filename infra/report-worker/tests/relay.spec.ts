@@ -19,9 +19,9 @@ describe('the GitHub App', () => {
     expect(mint).toMatchObject({
       method: 'POST',
       path: `/app/installations/${INSTALLATION_ID}/access_tokens`,
-      body: { repositories: ['Orbit'], permissions: { issues: 'write' } },
+      body: { repositories: ['Skydocked'], permissions: { issues: 'write' } },
     });
-    expect(issue).toMatchObject({ method: 'POST', path: '/repos/l0cky12/Orbit/issues', authorization: `Bearer ${TOKEN}` });
+    expect(issue).toMatchObject({ method: 'POST', path: '/repos/l0cky12/Skydocked/issues', authorization: `Bearer ${TOKEN}` });
     expect(Object.keys(issue?.body)).toEqual(['title', 'body']);
     expect(revoke).toMatchObject({ method: 'DELETE', path: '/installation/token', authorization: `Bearer ${TOKEN}` });
     expect(github.sent).toHaveLength(3);
@@ -194,7 +194,7 @@ describe('when GitHub does not answer cleanly', () => {
     const search = github.sent.at(-1)!;
     expect(search.method).toBe('GET');
     expect(search.authorization).toBe('');
-    expect(decodeURIComponent(search.path)).toBe(`/search/issues?q=repo:l0cky12/Orbit is:issue in:body "${body.id}"&per_page=5`);
+    expect(decodeURIComponent(search.path)).toBe(`/search/issues?q=repo:l0cky12/Skydocked is:issue in:body "${body.id}"&per_page=5`);
     expect((await send(body)).status).toBe(200);
     expect(github.sent.at(-1)).toBe(search);
     expect(issuePosts(github)).toHaveLength(1);

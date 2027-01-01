@@ -42,7 +42,7 @@ export default defineConfig({
       OPENCODE_CONFIG_DIR: join(home, '.config', 'opencode'),
       XDG_CONFIG_HOME: join(home, '.config'),
       // No test may read or write the keyring of the person who runs it.
-      DBUS_SESSION_BUS_ADDRESS: 'unix:path=/nonexistent/orbit-tests',
+      DBUS_SESSION_BUS_ADDRESS: 'unix:path=/nonexistent/skydocked-tests',
     },
     ...(availableParallelism() > 8 && { maxWorkers: 4 }),
   },

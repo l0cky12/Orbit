@@ -7,7 +7,10 @@ import { parseJson } from './provider.js';
 
 type Launch = { program: string; args: string[]; env: Record<string, string> };
 type SetUp = (folder: string) => Promise<Launch>;
-type Editor = { edit(text: string, signal: AbortSignal): Promise<CommandResult>; dismiss(): void };
+/** `onLine` gets each line of the answer while Claude Code writes it. */
+type Editor = { edit(text: string, signal: AbortSignal, onLine?: (line: string) => void): Promise<CommandResult>; dismiss(): void };
+/** A dictation and a call can both come next, and neither may take the place of the other. */
+type Purpose = 'dictation' | 'call';
 type Waiting = { key: string; editor: Promise<Editor> };
 
 const TIMEOUT_MS = 30 * 60_000;
@@ -21,7 +24,7 @@ const Finished = z.object({ type: z.literal('result'), is_error: z.literal(false
  * Gives the first line that reports success. A failure is not reported early, because the exit code and stderr explain it.
  * After a line that is too long it gives nothing, and the complete output at the exit counts.
  */
-function finishedLine(onLine: (line: string) => void) {
+function finishedLine(onFinished: (line: string) => void, onLine: (line: string) => void) {
   const decoder = new StringDecoder('utf8');
   let rest = '';
   let tooLong = false;
@@ -31,12 +34,13 @@ function finishedLine(onLine: (line: string) => void) {
     rest = lines.pop() ?? '';
     tooLong = rest.length > MAX_LINE_CHARS;
     const line = lines.find((each) => Finished.safeParse(parseJson(each)).success);
-    if (line !== undefined) onLine(line);
+    lines.forEach(onLine);
+    if (line !== undefined) onFinished(line);
   };
 }
 
 /**
- * Starts one Claude Code process for one dictation. It sends nothing to a model until `edit` gives it the text.
+ * Starts one Claude Code process for one dictation, or for one answer in a call. It sends nothing to a model until `edit` gives it the text.
  * Starting takes about 0.4 seconds and so does exiting, so `edit` returns with the answer and lets the process exit by itself.
  */
 export function startEditor(runner: CliRunner, setUp: SetUp, onEnd = () => {}): Promise<Editor> {
@@ -46,7 +50,8 @@ export function startEditor(runner: CliRunner, setUp: SetUp, onEnd = () => {}): 
       const killed = new AbortController();
       let answer: (result: CommandResult) => void = () => {};
       const answered = new Promise<CommandResult>((resolve) => (answer = resolve));
-      const read = finishedLine((line) => answer({ outcome: { kind: 'exited', code: 0 }, stdout: captured(line), stderr: captured('') }));
+      let follow: (line: string) => void = () => {};
+      const read = finishedLine((line) => answer({ outcome: { kind: 'exited', code: 0 }, stdout: captured(line), stderr: captured('') }), (line) => follow(line));
       let input: Writable | undefined;
       const ended = runner.run(program, args, {
         env,
@@ -63,11 +68,12 @@ export function startEditor(runner: CliRunner, setUp: SetUp, onEnd = () => {}): 
         void ended.catch(() => {}).finally(() => clearTimeout(late));
       };
       resolve({
-        async edit(text, signal) {
+        async edit(text, signal, onLine) {
           if (signal.aborted) {
             kill();
             signal.throwIfAborted();
           }
+          if (onLine) follow = onLine;
           signal.addEventListener('abort', kill, { once: true });
           input?.end(`${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } })}\n`);
           try {
@@ -88,25 +94,26 @@ export function startEditor(runner: CliRunner, setUp: SetUp, onEnd = () => {}): 
   });
 }
 
-/** One per daemon: only the last prepared dictation can still come. */
-const waiting = new WeakMap<CliRunner, Waiting>();
+/** One of each per daemon: only the last prepared one can still come. */
+const waiting = { dictation: new WeakMap<CliRunner, Waiting>(), call: new WeakMap<CliRunner, Waiting>() };
 
-export function takeEditor(runner: CliRunner, key: string): Promise<Editor> | undefined {
-  const found = waiting.get(runner);
+export function takeEditor(runner: CliRunner, key: string, purpose: Purpose = 'dictation'): Promise<Editor> | undefined {
+  const found = waiting[purpose].get(runner);
   if (found?.key !== key) return undefined;
-  waiting.delete(runner);
+  waiting[purpose].delete(runner);
   return found.editor;
 }
 
-export async function prepareEditor(runner: CliRunner, key: string, setUp: SetUp): Promise<void> {
-  const last = waiting.get(runner);
+export async function prepareEditor(runner: CliRunner, key: string, setUp: SetUp, purpose: Purpose = 'dictation'): Promise<void> {
+  const slot = waiting[purpose];
+  const last = slot.get(runner);
   if (last?.key === key) return void (await last.editor);
   const forget = () => {
-    if (waiting.get(runner) !== next) return false;
-    return waiting.delete(runner);
+    if (slot.get(runner) !== next) return false;
+    return slot.delete(runner);
   };
   const next: Waiting = { key, editor: startEditor(runner, setUp, forget) };
-  waiting.set(runner, next);
+  slot.set(runner, next);
   void last?.editor.then((editor) => editor.dismiss(), () => {});
   const editor = await next.editor;
   setTimeout(() => {

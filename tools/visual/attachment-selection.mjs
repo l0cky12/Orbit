@@ -101,8 +101,8 @@ async function run(build, html, kind, round) {
     }
     await page.locator("#composer-input").fill("Check attachment persistence");
     await page.locator("#composer-input").press("Enter");
-    await page.waitForFunction(() => localStorage.getItem("orbit")?.includes("Check attachment persistence") &&
-      localStorage.getItem("orbit")?.includes("Attached file: attachments/"));
+    await page.waitForFunction(() => localStorage.getItem("skydocked")?.includes("Check attachment persistence") &&
+      localStorage.getItem("skydocked")?.includes("Attached file: attachments/"));
     await page.reload();
     await page.waitForFunction((names) => {
       const tiles = [...document.querySelectorAll(".sent-files .attached-file")];

@@ -29,7 +29,7 @@ const refusal = async (content) => {
   return result.reason;
 };
 const conversation = (patch = {}) => ({
-  format: "orbit-conversation", version: 1, exportedAt: now.toISOString(), bot: { id: "pip", name: "Pip" },
+  format: "skydocked-conversation", version: 1, exportedAt: now.toISOString(), bot: { id: "pip", name: "Pip" },
   items: ready(said("Hello")).items, ...patch,
 });
 const states = (conversations, world, copies = []) => previewImport(conversations, world, copies).map(({ state }) => state);
@@ -68,7 +68,7 @@ test("nothing in a conversation can run or add an element in the HTML export", (
 test("the HTML export is one readable file that loads nothing", () => {
   const world = { bots: [{ id: "pip", name: "Pip Ö" }], conversations: { pip: ready(said("Hello **there**\n\n```js\nrun()\n```"), said("Hi", "user")) } };
   const file = exportHtml(world, "pip", now);
-  assert.match(file.name, /^orbit-pip-ö-2026-1[12]-\d\d-\d{6}\.html$/);
+  assert.match(file.name, /^skydocked-pip-ö-2026-1[12]-\d\d-\d{6}\.html$/);
   assert.match(file.text, /^<!doctype html>/);
   assert.match(file.text, /default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"/);
   assert.match(file.text, /<style>[^<]*\.transcript-entry/);
@@ -120,10 +120,10 @@ test("a workspace backup holds every Bot's conversation, also a hidden Bot's", a
   const world = worldOf({ pip: ready(said("One")), quill: ready() });
   world.bots[1].hidden = true;
   const file = exportWorkspace(world, now);
-  assert.match(file.name, /^orbit-backup-2026-1[12]-\d\d-\d{6}\.json$/);
+  assert.match(file.name, /^skydocked-backup-2026-1[12]-\d\d-\d{6}\.json$/);
   assert.equal(file.type, "application/json");
   assert.deepEqual(JSON.parse(file.text), {
-    format: "orbit-workspace", version: 1, exportedAt: "2026-12-01T09:00:00.000Z",
+    format: "skydocked-workspace", version: 1, exportedAt: "2026-12-01T09:00:00.000Z",
     conversations: [
       { bot: { id: "pip", name: "PIP" }, items: world.conversations.pip.items },
       { bot: { id: "quill", name: "QUILL" }, items: [] },
@@ -160,8 +160,15 @@ test("both JSON exports of the sample can be read back unchanged", async () => {
   assert.deepEqual(await imported(exportConversation(world, bots[0].id, "json", now).text), JSON.parse(JSON.stringify([expected[0]])));
 });
 
+test("exports that Orbit made can be read back", async () => {
+  const [{ bot, items }] = await imported(conversation());
+  const entry = { bot, items, exportedAt: now.toISOString() };
+  assert.deepEqual(await imported(conversation({ format: "orbit-conversation" })), [entry]);
+  assert.deepEqual(await imported({ format: "orbit-workspace", version: 1, exportedAt: now.toISOString(), conversations: [{ bot, items }] }), [entry]);
+});
+
 test("a file in another format is refused", async () => {
-  for (const content of [{}, [], "null", '"orbit-conversation"', { version: 1, items: [] }, conversation({ format: "orbit" })]) {
+  for (const content of [{}, [], "null", '"skydocked-conversation"', { version: 1, items: [] }, conversation({ format: "skydocked" })]) {
     assert.match(await refusal(content), /not a Skydocked conversation or backup/);
   }
 });
@@ -169,7 +176,7 @@ test("a file in another format is refused", async () => {
 test("a file with another version is refused and says which", async () => {
   assert.equal(await refusal(conversation({ version: 2 })), "This file has version 2. This Skydocked reads only version 1.");
   assert.match(await refusal(conversation({ version: "1" })), /an unknown version/);
-  assert.match(await refusal({ format: "orbit-workspace", conversations: [] }), /an unknown version/);
+  assert.match(await refusal({ format: "skydocked-workspace", conversations: [] }), /an unknown version/);
 });
 
 test("a corrupt file is refused and says where", async () => {
@@ -186,7 +193,7 @@ test("a corrupt file is refused and says where", async () => {
     [{ items: [{ ...message, md: 4 }] }, "file.items[0].md"],
     [{ items: [message, { ...message, kind: "script" }] }, "file.items[1].kind"],
   ]) assert.ok((await refusal(conversation(patch))).startsWith(`This file is damaged: ${where} is not`), where);
-  const backup = { format: "orbit-workspace", version: 1, exportedAt: now.toISOString() };
+  const backup = { format: "skydocked-workspace", version: 1, exportedAt: now.toISOString() };
   assert.match(await refusal(backup), /file\.conversations is not a list/);
   assert.equal(await refusal({ ...backup, conversations: [] }), "This backup has no conversations.");
   const entry = { bot: { id: "pip", name: "Pip" }, items: [] };

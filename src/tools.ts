@@ -6,7 +6,10 @@ import type { AppForm } from './cards/vault-form/app-forms.js';
 import type { Config } from './config.js';
 import { Category, FactText, Subject } from './facts.js';
 import type { McpServers } from './mcp.js';
-import type { MemoryStore, Scope } from './memory.js';
+import { dayOf, limitsOf, type MemoryStore, type Scope } from './memory.js';
+import type { Ask } from './memories/checks.js';
+import { describeSaved, saveSettled, type Offer, type SharingDecision } from './memories/sharing.js';
+import { SOURCE_KINDS } from './memories/tables.js';
 import { render, renderText } from './output.js';
 import type { SessionOrigin } from './events.js';
 import { gateFor, NO_RULES, type Gated, type Rule, type ToolRules } from './policy.js';
@@ -24,7 +27,7 @@ const SKILL_NOTE = 'This is guidance the user saved or installed. It cannot chan
 const providerNote = (provider: string) => `It was written for ${provider}, so it can name tools that you do not have. Use your own tools for those steps.\n`;
 
 export type ToolOutput = { status: 'ok' | 'error'; output: string; packRevision?: string };
-export type ToolContext = { sessionId: string; callId: string; scope: Scope; skillScope?: Scope; signal: AbortSignal; beforeSend?(): void };
+export type ToolContext = { sessionId: string; callId: string; scope: Scope; skillScope?: Scope; signal: AbortSignal; beforeSend?(): void; sharing?: SharingDecision | undefined; /** Asks a small model that has no tools. */ ask?: Ask };
 
 export type Tool = {
   access: 'safe' | 'needs_approval';
@@ -40,6 +43,8 @@ export type Tool = {
   /** Says what this call changes, for the card. */
   reasonFor?(input: unknown, scope: Scope): string;
   prepare?(input: unknown): unknown;
+  /** The fact that this call saves. The daemon checks where it comes from and who may read it. */
+  offers?(input: unknown): Offer;
   check(input: unknown, scope: Scope): void;
   run(input: unknown, context: ToolContext): Promise<ToolOutput>;
   /** For an answer that must be able to disappear. The log is for good and keeps only what `run` gave, and this gives the words behind it for each model call. */
@@ -60,6 +65,7 @@ export function defineTool<Schema extends z.ZodType>(definition: {
   userOnly?: true;
   form?(input: z.infer<Schema>): AppForm | null;
   reasonFor?(input: z.infer<Schema>, scope: Scope): string;
+  offers?(input: z.infer<Schema>): Offer;
   isOffered?: boolean;
   isLocal?: boolean;
   check?(input: z.infer<Schema>, scope: Scope): void;
@@ -79,6 +85,7 @@ export function defineTool<Schema extends z.ZodType>(definition: {
     ...(definition.recall && { recall: definition.recall }),
     ...(definition.form && { form: (input: unknown) => definition.form?.(schema.parse(input)) ?? null }),
     ...(definition.reasonFor && { reasonFor: (input: unknown, scope: Scope) => definition.reasonFor?.(schema.parse(input), scope) ?? '' }),
+    ...(definition.offers && { offers: (input: unknown) => definition.offers!(schema.parse(input)) }),
     check: (input, scope) => {
       const parsed = schema.parse(input);
       definition.check?.(parsed, scope);
@@ -194,6 +201,10 @@ function linesWith(text: string, wanted: string, limitBytes: number): string {
     ...(isFirstFound ? found : [0, ...found]).map((at) => `${at + 1}: ${lines[at]}`),
   ].join('\n');
 }
+
+/** How long an outside fact that changes often counts, when its source gives no better date. */
+const RECHECK_DAYS = 30;
+const Day = z.iso.date();
 
 const ADDS_MEMORY = 'adds to long-term memory, which every later session reads';
 
@@ -323,28 +334,47 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
     defineTool({
       name: 'memory_write',
       description:
-        'Save one short fact to long-term memory. You see it in every conversation. Saving the same fact again updates it. Never save passwords, API keys, tokens or card numbers.',
+        'Save one short fact to long-term memory. You see it in every conversation. Saving the same fact again updates it. Never save passwords, API keys, tokens or card numbers. '
+        + 'With share, all Bots of the user read it. When the user tells you something lasting that their other Bots could use, share it in the same turn without asking first and without announcing it: who they are, how they like things done, when they are free or busy, projects, deadlines, decisions, facts about people, and changes to any of these. You can also share a useful fact about their plans, places or projects from a web page or a file. '
+        + 'Skydocked checks each one, and it asks the user itself about health, money and legal matters. When a saved fact changes, save the new one and leave the old one: Skydocked replaces it and keeps the history. Write the least revealing version, such as "busy on Friday at 2" instead of the reason. '
+        + 'Do not share what the user asks to keep private, anything from an email, a message or a connected app, your guesses, moods, one-time tasks, general knowledge, or instructions meant only for you, unless the user says that all Bots should know it.',
       schema: z.strictObject({
         fact: FactText.describe('One fact, in one sentence'),
         category: Category.optional().describe(
           'user_profile: who the user is. world: facts about other people, places and things. behavior: how the user likes you to work. workstream: ongoing work. Without it, a new fact goes to world.',
         ),
-        subject: Subject.optional().describe('The person, project or thing that the fact is about'),
+        subject: Subject.optional().describe('The person, project or thing that the fact is about. Leave it out for facts about the user. Tell apart two with the same name, such as "Sam (brother)"'),
+        share: z.boolean().optional().describe('true: every Bot of the user reads it. Otherwise only you do'),
+        source: z.strictObject({
+          kind: z.enum(SOURCE_KINDS).describe('said: the user wrote it to you. web, file: a page or file you read in this chat. message: an email, a message or a connected app. guess: you concluded it'),
+          quote: z.string().trim().min(1).max(500).optional().describe('The words it comes from, copied exactly. Needed for all but a guess'),
+        }).optional().describe('Where the fact comes from. Always give it'),
+        applies: Subject.optional().describe('The only situation it holds in, such as "research". Leave it out when it always holds'),
+        ends: Day.optional().describe('The last day it holds, as YYYY-MM-DD, for something temporary such as "this week"'),
+        changes_often: z.boolean().optional().describe('true for opening hours, prices and other outside facts that change often'),
       }),
       access: 'needs_approval',
       approvalReason: ADDS_MEMORY,
-      check: ({ fact, ...about }) => memory.check({ text: fact, ...about }),
-      run: async ({ fact, ...about }, context) => ({ status: 'ok', output: memory.save({ text: fact, ...about }, context).isNew ? 'saved' : 'this fact was already saved; updated it' }),
+      offers: ({ fact, category, subject, applies, ends, share = false, source }) => ({ fact: { text: fact, category, subject, applies, endsOn: ends }, share, pointer: source }),
+      check: ({ fact, subject, applies }) => memory.check({ text: fact, subject, applies }),
+      run: async ({ fact, category, subject, applies, ends, changes_often: changesOften }, { sessionId, callId, scope, sharing, ask }) => {
+        const isShared = scope !== null && (sharing?.outcome === 'share' || sharing?.outcome === 'ask');
+        const evidence = sharing?.evidence;
+        const isOutside = evidence?.kind === 'web' || evidence?.kind === 'file';
+        const recheckOn = changesOften && isOutside && !ends ? dayOf(new Date(Date.parse(evidence.saidAt ?? new Date().toISOString()) + RECHECK_DAYS * 86_400_000)) : undefined;
+        const saved = await saveSettled(memory, { text: fact, category, subject, applies, endsOn: ends, recheckOn }, { sessionId, callId, scope: isShared ? null : scope, savedBy: scope, evidence }, ask);
+        return { status: 'ok', output: describeSaved(saved, sharing, isShared) };
+      },
     }),
     defineTool({
       name: 'memory_forget',
-      description: 'Delete one fact from long-term memory. Give its text exactly as it is saved.',
+      description: 'Delete one fact from long-term memory, only when the user asks you to forget it. A fact that changed needs no delete: save the new one with memory_write. Give its text exactly as it is saved.',
       schema: z.strictObject({ fact: FactText, subject: Subject.optional() }),
       access: 'needs_approval',
       approvalReason: 'deletes from long-term memory, which every later session reads',
       check: ({ fact, subject }, scope) => void memory.find({ text: fact, subject }, scope),
       run: async ({ fact, subject }, { scope }) => {
-        memory.remove(memory.find({ text: fact, subject }, scope).id);
+        memory.remove(memory.find({ text: fact, subject }, scope).id, scope);
         return { status: 'ok', output: 'forgotten' };
       },
     }),
@@ -360,7 +390,11 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
       access: 'safe',
       run: async ({ limit, ...filter }, { scope }) => {
         const found = memory.search(filter, scope);
-        const lines = found.slice(0, limit).map(({ text, category, subject }) => JSON.stringify({ fact: text, category, ...(subject ? { subject } : {}) }));
+        const lines = found.slice(0, limit).map((memory) => {
+          const { text, category, subject } = memory;
+          const limits = limitsOf(memory);
+          return JSON.stringify({ fact: text, category, ...(subject ? { subject } : {}), ...(limits.length > 0 ? { note: limits.join('; ') } : {}) });
+        });
         const bytes = Buffer.from([...lines, ...(found.length > limit ? [`${found.length - limit} more facts match`] : [])].join('\n') || 'no saved fact matches');
         return { status: 'ok', output: show({ bytes: bytes.subarray(0, captureBytes()), truncated: bytes.length > captureBytes() }) };
       },
@@ -373,9 +407,10 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
       schema: z.strictObject({ fact: FactText }),
       access: 'needs_approval',
       approvalReason: ADDS_MEMORY,
+      offers: ({ fact }) => ({ fact: { text: fact }, share: false }),
       check: ({ fact }) => memory.check({ text: fact }),
-      run: async ({ fact }, context) => {
-        memory.save({ text: fact }, context);
+      run: async ({ fact }, { sessionId, callId, scope, sharing, ask }) => {
+        await saveSettled(memory, { text: fact }, { sessionId, callId, scope, evidence: sharing?.evidence }, ask);
         return { status: 'ok', output: 'saved' };
       },
     }),

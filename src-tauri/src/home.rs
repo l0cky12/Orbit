@@ -95,7 +95,7 @@ pub struct Profile {
     bot_by_routine: BTreeMap<String, String>,
 }
 
-/// The running process keeps its original target. Only a restart reads a new selection.
+/// A connection keeps the target that it opened with. `Accounts` opens another one after a sign-in or a sign-out.
 pub struct Connection {
     file: PathBuf,
     saved: Saved,
@@ -294,6 +294,11 @@ impl Connection {
             Target::Local => Status::Local { cloud_url: self.cloud_url.as_deref() },
             Target::Home { server, device } => Status::Home { server, account: &device.account },
         }
+    }
+
+    /// agentd and the desktop app share a folder, so that one report has both. In Skydocked Home there is no agentd here.
+    pub fn logs(&self) -> PathBuf {
+        self.local_daemon.as_ref().unwrap_or(&self.data).join("logs")
     }
 
     pub async fn supervise(self: Arc<Self>, launch: Option<Launch>, mut quit: watch::Receiver<bool>) {

@@ -11,8 +11,8 @@ import { watching } from './page.mjs';
 
 const tokens = { bot: 'xoxb-verify-live-acme-01', app: 'xapp-1-A0VERIFY-live-01', betaBot: 'xoxb-verify-live-beta-01', signing: 'verifylivesigningsecret01' };
 const teams = {
-  [tokens.bot]: { team: 'Acme', team_id: 'T0ACME', user_id: 'U0ORBIT', bot_id: 'B0ORBIT', url: 'https://acme.slack.com/' },
-  [tokens.betaBot]: { team: 'Beta Labs', team_id: 'T0BETA', user_id: 'U1ORBIT', bot_id: 'B1ORBIT', url: 'https://beta-labs.slack.com/' },
+  [tokens.bot]: { team: 'Acme', team_id: 'T0ACME', user_id: 'U0SKYDOCKED', bot_id: 'B0SKYDOCKED', url: 'https://acme.slack.com/' },
+  [tokens.betaBot]: { team: 'Beta Labs', team_id: 'T0BETA', user_id: 'U1SKYDOCKED', bot_id: 'B1SKYDOCKED', url: 'https://beta-labs.slack.com/' },
 };
 const channels = [{ id: 'C0SUPPORT', name: 'support', is_member: true }, { id: 'C0DAILY', name: 'daily', is_member: true }];
 
@@ -141,9 +141,9 @@ async function useTab(tab, { agent, step, folder, slack, routine }) {
   });
   await step('only a matching event starts the routine, and its reply reaches the delivery channel once', async () => {
     await slack.emit({ type: 'message', user: 'U0ANA', text: 'the site is down' });
-    await slack.emit({ type: 'app_mention', user: 'U0ANA', text: '<@U0ORBIT> thanks' });
-    await slack.emit({ type: 'app_mention', user: 'U0ORBIT', bot_id: 'B0ORBIT', text: '<@U0ORBIT> the site is down' });
-    const event = { type: 'app_mention', user: 'U0ANA', text: '<@U0ORBIT> the site is down', ts: '1700000050.000100' };
+    await slack.emit({ type: 'app_mention', user: 'U0ANA', text: '<@U0SKYDOCKED> thanks' });
+    await slack.emit({ type: 'app_mention', user: 'U0SKYDOCKED', bot_id: 'B0SKYDOCKED', text: '<@U0SKYDOCKED> the site is down' });
+    const event = { type: 'app_mention', user: 'U0ANA', text: '<@U0SKYDOCKED> the site is down', ts: '1700000050.000100' };
     await slack.emit(event);
     await slack.emit(event);
     await until('the delivery', () => slack.posts.length > 0);

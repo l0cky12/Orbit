@@ -4,10 +4,10 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 export function findChromium() {
-  if (process.env.ORBIT_CHROMIUM) return process.env.ORBIT_CHROMIUM;
+  if (process.env.SKYDOCKED_CHROMIUM) return process.env.SKYDOCKED_CHROMIUM;
   const cache = join(homedir(), ".cache/ms-playwright");
   const builds = existsSync(cache) ? readdirSync(cache).filter((d) => d.startsWith("chromium_headless_shell-")).sort() : [];
-  if (!builds.length) throw new Error("No headless Chromium found. Set ORBIT_CHROMIUM to a chrome-headless-shell binary.");
+  if (!builds.length) throw new Error("No headless Chromium found. Set SKYDOCKED_CHROMIUM to a chrome-headless-shell binary.");
   return join(cache, builds.at(-1), "chrome-headless-shell-linux64/chrome-headless-shell");
 }
 
@@ -18,10 +18,14 @@ const animationsDone = (selector) => `(async () => {
   await Promise.allSettled(running.map((a) => a.finished));
 })()`;
 
+// Over the session bus, Chromium moves itself out of the CPU group of its caller and competes with the desktop.
+const OFF_THE_BUS = { ...process.env, DBUS_SESSION_BUS_ADDRESS: "disabled:" };
+
 export async function launch() {
-  const profile = mkdtempSync(join(tmpdir(), "orbit-chromium-"));
-  const child = spawn(findChromium(), ["--headless", ...(process.platform === "win32" ? [] : ["--no-sandbox"]), "--hide-scrollbars", "--font-render-hinting=none", "--remote-debugging-pipe", "--host-resolver-rules=MAP orbit.test 127.0.0.1", `--user-data-dir=${profile}`], {
+  const profile = mkdtempSync(join(tmpdir(), "skydocked-chromium-"));
+  const child = spawn(findChromium(), ["--headless", ...(process.platform === "win32" ? [] : ["--no-sandbox"]), "--hide-scrollbars", "--font-render-hinting=none", "--remote-debugging-pipe", "--host-resolver-rules=MAP skydocked.test 127.0.0.1", `--user-data-dir=${profile}`], {
     stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
+    env: OFF_THE_BUS,
   });
   return connect(child, () => rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
 }

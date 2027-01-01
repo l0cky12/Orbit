@@ -462,6 +462,36 @@ describe.skipIf(process.platform === 'win32')('a call that stays on this compute
     expect(await next(all.sam, all.model)).toContain('You are welcome.');
   });
 
+  it('does not show other requests of the chat what the Bot wrote about a call, because it could not be taken back there', async () => {
+    const all = await setup({
+      play: ({ results, heard }) => {
+        if (results.length) return 'They said that the folder moves to seat fourteen.';
+        if (heard.includes('read the call')) return { tool: 'read_meeting_notes', input: {} };
+        return heard.includes('budget') ? 'The budget is ready.' : 'You are welcome.';
+      },
+    });
+    void all.sam.post(LINK);
+    await all.desktop.begin();
+    await all.desktop.hears([{ text: SECRET }]);
+    await all.desktop.end();
+    await card(all.sam, 'report');
+    const ask = async (text: string) => {
+      all.model.scenes.length = 0;
+      await all.api.call('POST', `/v1/sessions/${all.sam.id}/messages?concurrent=1`, { turnId: text, text });
+      await until(`an answer to "${text}"`, async () => (await all.sam.events()).some((event) => event.kind === 'turn_ended' && event.turnId === text));
+      return JSON.stringify(all.model.scenes.at(-1)!.request);
+    };
+    await ask('draft a budget');
+    expect(await ask('read the call')).toContain('seat fourteen');
+    const request = await ask('pick some flowers');
+    expect(request).toContain('The budget is ready.');
+    expect(request).not.toContain('seat fourteen');
+    await ask('ok, back to the folder');
+    const routed = all.model.scenes.find(({ request: { system } }) => system.includes('Which topic'));
+    expect(routed?.heard).toContain('read the call');
+    expect(routed?.heard).not.toContain('seat fourteen');
+  });
+
   it('puts a wish for privacy before everything else that the message asks for', async () => {
     const { sam, desktop, model } = await setup();
     void sam.post(LINK);
@@ -598,6 +628,30 @@ describe.skipIf(process.platform === 'win32')('what happens to a report', () => 
     await card(sam, 'report');
     expect((await desktop.open()).content).toMatchObject({ title: 'Empty call', topics: [], nextSteps: [] });
     expect(model.scenes).toEqual([]);
+  });
+
+  it('keeps an update away until the report is there', async () => {
+    const written = gate();
+    const model = new Cast(async (scene) => {
+      await written.opened;
+      return secretary(scene);
+    });
+    const { api, sam, desktop } = await setup({ model });
+    const isWorking = async () => (await api.call<{ working: boolean }>('GET', '/v1/working')).working;
+    expect(await isWorking()).toBe(false);
+    void sam.post(LINK);
+    await desktop.begin();
+    expect(await isWorking()).toBe(true);
+    await desktop.hears([{ text: 'We agreed on Friday.' }]);
+    await desktop.end();
+    try {
+      await until('the model to be asked', () => model.scenes.length > 0);
+      expect(await isWorking()).toBe(true);
+    } finally {
+      written.open();
+    }
+    await card(sam, 'report');
+    expect(await isWorking()).toBe(false);
   });
 
   it('goes with its meeting when the user deletes it', async () => {

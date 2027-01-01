@@ -354,7 +354,7 @@ test('a message that did not go out is still there after you leave the chat and 
   expect(reopened.state().outgoing).toEqual({ turnId: 't1', text: 'hello', problem: 'offline' });
   reopened.chat.pause();
 
-  await vi.waitFor(() => expect(JSON.parse(vault.saved['orbit.unsent'] ?? '{}')).toEqual({ s1: { turnId: 't1', text: 'hello', problem: 'offline' } }));
+  await vi.waitFor(() => expect(JSON.parse(vault.saved['skydocked.unsent'] ?? '{}')).toEqual({ s1: { turnId: 't1', text: 'hello', problem: 'offline' } }));
   const unsent = createUnsent(vault);
   await unsent.restore();
   const restarted = open('s1', daemon, unsent);
@@ -362,7 +362,7 @@ test('a message that did not go out is still there after you leave the chat and 
   await restarted.chat.retry();
   await vi.waitFor(() => expect(restarted.state().outgoing).toBeNull());
   expect(texts(restarted.state())).toEqual(['hello']);
-  await vi.waitFor(() => expect(vault.saved['orbit.unsent']).toBe('{}'));
+  await vi.waitFor(() => expect(vault.saved['skydocked.unsent']).toBe('{}'));
 });
 
 test('the unsent first message of a new chat comes back in the next new chat', async () => {

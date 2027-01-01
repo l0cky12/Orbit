@@ -63,10 +63,48 @@ test("explains the busiest day, then filters the same week by provider", async (
   await capture("filtered");
   await page.setViewportSize({ width: 320, height: 720 });
   await expect(dialog).toBeInViewport({ ratio: 1 });
-  expect(await dialog.locator(".setting-card").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  expect(await dialog.locator(".setting-card").evaluateAll((cards) => cards.map((el) => el.scrollWidth - el.clientWidth))).toEqual([0, 0]);
   await capture("narrow");
   await group("By source", "750");
   await dialog.getByRole("button", { name: "Clear provider filter: OpenAI" }).click();
   await expect(dialog.getByText("1,000 tokens")).toBeVisible();
   await expect(legend).toContainText("You525");
+});
+
+test("limits a Bot and a routine, picks what happens then, and removes a limit", async ({ page }, info) => {
+  await openApp(page);
+  const dialog = await openSettingsPage(page, "usage");
+  const limit = async (item: string, title: string, tokens: string) => {
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("menuitem", { name: item, exact: true }).click();
+    const form = page.getByRole("dialog", { name: "Weekly limit for " + title });
+    await form.getByLabel("Tokens each week").fill(tokens);
+    await form.getByRole("button", { name: "Save" }).click();
+    return form;
+  };
+  const after = dialog.getByRole("button", { name: /^At the limit/ });
+  await expect(after).toHaveText("Stop");
+
+  const form = await limit("Marlow", "Marlow", "lots");
+  await expect(form.getByRole("alert")).toHaveText("Enter a number of tokens, such as 3M or 500k.");
+  await form.getByLabel("Tokens each week").fill("3M");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toBeHidden();
+  await expect(dialog.getByText("0 of 3M tokens")).toBeVisible();
+  await expect(after).toHaveText("Use qwen3:8b");
+
+  await limit("Morning brief (routine)", "Morning brief", "500k");
+  await expect(dialog.getByText("Routine · 0 of 500K tokens")).toBeVisible();
+  await after.click();
+  await page.getByRole("menuitemradio", { name: "Use llama3.2:3b" }).click();
+  await expect(after).toHaveText("Use llama3.2:3b");
+  await after.scrollIntoViewIfNeeded();
+  await dialog.screenshot({ path: info.outputPath("limits.png"), animations: "disabled" });
+
+  await dialog.getByRole("button", { name: "Change the limit for Marlow" }).click();
+  const again = page.getByRole("dialog", { name: "Weekly limit for Marlow" });
+  await expect(again.getByLabel("Tokens each week")).toHaveValue("3,000,000");
+  await again.getByLabel("Tokens each week").fill("");
+  await again.getByRole("button", { name: "Save" }).click();
+  await expect(dialog.getByText("0 of 3M tokens")).toBeHidden();
 });

@@ -4,8 +4,8 @@
  * for codes it knows. Where to act is the Skydocked Cloud page in the settings of Skydocked on the computer.
  */
 const CODES = {
-  no_plan: 'This Skydocked Cloud account has no plan yet. In Skydocked on your computer, open Settings, then Skydocked Cloud, and choose a plan. Then try again.',
-  quota_reached: 'Your Skydocked Cloud plan has no room for another box. In Skydocked on your computer, open Settings, then Skydocked Cloud, and delete a box or change your plan. Then try again.',
+  no_plan: 'This Skydocked Cloud account has no plan yet. In Skydocked on your computer, open Settings, then Account, and choose a plan. Then try again.',
+  quota_reached: 'Your Skydocked Cloud plan has no room for another box. In Skydocked on your computer, open Settings, then Account, and delete a box or change your plan. Then try again.',
   home_starting: 'Your Skydocked Cloud box is starting. This can take a few minutes. Wait a little, then try again. Nothing you typed is lost.',
 } as const;
 
@@ -22,4 +22,4 @@ export function describeCloudFailure(status: number, code: unknown): CloudFailur
 }
 
 /** The build of the app can supply the address of Skydocked Cloud, so that a person who signs in is never asked for a server. */
-export const BUILD_CLOUD_URL: string | undefined = process.env.EXPO_PUBLIC_ORBIT_CLOUD_URL;
+export const BUILD_CLOUD_URL: string | undefined = process.env.EXPO_PUBLIC_SKYDOCKED_CLOUD_URL ?? process.env.EXPO_PUBLIC_ORBIT_CLOUD_URL;

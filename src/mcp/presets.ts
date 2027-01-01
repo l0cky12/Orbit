@@ -108,6 +108,14 @@ const browserPresets = [
     setupUrl: 'https://docs.datadoghq.com/mcp_server/',
   },
   {
+    id: 'gitlab',
+    label: 'GitLab',
+    category: 'Developer tools',
+    description: 'Projects, issues, merge requests and pipelines on GitLab.com.',
+    url: 'https://gitlab.com/api/v4/mcp',
+    setupUrl: 'https://docs.gitlab.com/user/model_context_protocol/mcp_server/',
+  },
+  {
     id: 'granola',
     label: 'Granola',
     category: 'Productivity',

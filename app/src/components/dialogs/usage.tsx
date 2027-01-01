@@ -7,6 +7,7 @@ import { showsSample } from "../../ui/params";
 import { useWorld } from "../../ui/session";
 import { Icon } from "../Icon";
 import { PickButton, Section, type Choice } from "./setting-rows";
+import { WeeklyLimits } from "./usage-limits";
 import "./usage.css";
 
 const choices: Choice<Grouping>[] = [
@@ -208,12 +209,15 @@ export function Usage() {
     };
   }, [attempt]);
   return (
-    <Section title="This week">
-      <div className="usage">
-        {!data ? <p>Loading usage…</p> : data === "error" ? (
-          <p>Couldn’t load usage. <button className="pill" onClick={() => { setData(undefined); setAttempt(attempt + 1); }}>Try again</button></p>
-        ) : <UsageCard {...data} />}
-      </div>
-    </Section>
+    <>
+      <Section title="This week">
+        <div className="usage">
+          {!data ? <p>Loading usage…</p> : data === "error" ? (
+            <p>Couldn’t load usage. <button className="pill" onClick={() => { setData(undefined); setAttempt(attempt + 1); }}>Try again</button></p>
+          ) : <UsageCard {...data} />}
+        </div>
+      </Section>
+      <WeeklyLimits />
+    </>
   );
 }

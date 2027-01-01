@@ -8,20 +8,23 @@ import { parseArgs } from 'node:util';
 import { appFlows } from './verify/app-flows.mjs';
 import { boxesFlow } from './verify/boxes-flow.mjs';
 import { byoBoxesFlow } from './verify/byo-boxes-flow.mjs';
-import { cloudFlow } from './verify/cloud-flow.mjs';
+import { cloudFlow, cloudSource } from './verify/cloud-flow.mjs';
 import { homeFlow } from './verify/home-flow.mjs';
 import { connectorsFlow } from './verify/connectors-flow.mjs';
 import { daemonFlows } from './verify/daemon-flows.mjs';
+import { memoryFlow } from './verify/memory-flow.mjs';
 import { pagesFlow } from './verify/pages-flow.mjs';
 import { root, runFlow } from './verify/harness.mjs';
+import { providerAccountsFlow } from './verify/provider-accounts-flow.mjs';
 import { questionCardsFlow } from './verify/question-cards-flow.mjs';
 import { slackFlow } from './verify/slack-flow.mjs';
 import { controlServer, tailscaleFlow } from './verify/tailscale-flow.mjs';
 import { usageFlow } from './verify/usage-flow.mjs';
 import { vaultFlow } from './verify/vault-flow.mjs';
 
-const pageFlows = [...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, pagesFlow, tailscaleFlow, questionCardsFlow, slackFlow, usageFlow, vaultFlow];
+const pageFlows = [...appFlows, memoryFlow, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, pagesFlow, tailscaleFlow, providerAccountsFlow, questionCardsFlow, slackFlow, usageFlow, vaultFlow];
 const flows = [...daemonFlows, homeFlow, ...pageFlows];
+const cloudFlows = [homeFlow, cloudFlow];
 const names = flows.map(({ name }) => name).join(', ');
 const artifacts = join(root, 'artifacts/verify-live');
 
@@ -30,7 +33,14 @@ function readArguments() {
     const { values, positionals } = parseArgs({ allowPositionals: true, options: { daemon: { type: 'string', default: 'dist/main.js' } } });
     const unknown = positionals.filter((wanted) => !flows.some(({ name }) => name === wanted));
     if (unknown.length > 0) throw new Error(`unknown flow: ${unknown.join(', ')}`);
-    return { entry: resolve(root, values.daemon), chosen: flows.filter(({ name }) => positionals.length === 0 || positionals.includes(name)) };
+    const chosen = flows.filter(({ name }) => positionals.length === 0 || positionals.includes(name));
+    const skipped = cloudSource ? [] : chosen.filter((flow) => cloudFlows.includes(flow));
+    if (skipped.length > 0) {
+      const reason = `set SKYDOCKED_CLOUD to the path of a Skydocked-cloud checkout to run: ${skipped.map(({ name }) => name).join(', ')}`;
+      if (positionals.length > 0) throw new Error(reason);
+      console.log(`SKIP ${reason}`);
+    }
+    return { entry: resolve(root, values.daemon), chosen: chosen.filter((flow) => !skipped.includes(flow)) };
   } catch (error) {
     console.error(`${error.message}\nusage: npm run verify:live -- [--daemon <file>] [flow ...]\nflows: ${names}`);
     process.exit(2);

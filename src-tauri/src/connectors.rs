@@ -8,7 +8,7 @@ use url::{Host, Url};
 use crate::agentd::{ApiError, Client, path_of, understood};
 
 /// A sign-in asks several servers in turn, and a check of the command line tools runs each of them.
-const SLOW_WITHIN: Duration = Duration::from_secs(60);
+pub(crate) const SLOW_WITHIN: Duration = Duration::from_secs(60);
 
 /// Only the fields named here reach the WebView, whatever else agentd answers.
 #[derive(Debug, Deserialize, Serialize)]
@@ -17,6 +17,8 @@ pub struct ConnectorOverview {
     redirect_url: String,
     presets: Vec<Preset>,
     connectors: Vec<Connector>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    via_home: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

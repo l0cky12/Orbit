@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
-const { choose, currentOf, enabledOf, listedKeyOf, modelsOf, selectionOf, shortNameOf, whyEmpty, brandOf } = await load("/src/core/providers/catalog.ts");
+const { brandsIn, choose, currentOf, nameOf, enabledOf, listedKeyOf, modelsOf, selectionOf, shortNameOf, whyEmpty, brandOf } = await load("/src/core/providers/catalog.ts");
 const { createProviders, isWaiting } = await load("/src/core/providers/store.ts");
 const { createSampleProviders, sampleOverview } = await load("/src/core/providers/sample.ts");
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 globalThis.window = globalThis;
 globalThis.requestAnimationFrame = () => 0;
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
@@ -117,7 +117,7 @@ test("the models that are switched off are still off after a save and a reload",
     setItem: (name, value) => { kept.set(name, value); },
     removeItem: (name) => { kept.delete(name); },
   };
-  const open = () => openDocument({ storage: () => storage, key: "orbit", version: 1, parse: parseView, onTrouble: assert.fail });
+  const open = () => openDocument({ storage: () => storage, key: "skydocked", version: 1, parse: parseView, onTrouble: assert.fail });
   const disabledModels = ["claude-cli:claude-opus-5-6", "ollama:qwen2.5:0.5b"];
   open().write({ ...firstView, prefs: { ...firstView.prefs, disabledModels } });
   assert.deepEqual(open().read().prefs.disabledModels, disabledModels);
@@ -130,7 +130,7 @@ test("an empty provider says why", () => {
   assert.equal(why("grok-cli"), "Grok is not installed. No xAI API key is saved.");
   assert.equal(why("gemini"), "Gemini did not accept the API key.");
   const problem = "This is OpenCode 1.2.3, and Skydocked needs OpenCode 2.";
-  assert.equal(why("opencode-cli", withCli("opencode-cli", { path: "/usr/bin/opencode", problem })), problem);
+  assert.equal(why("opencode-cli", withCli("opencode-cli", { path: "/usr/bin/opencode", problem })), `${problem} No OpenCode Zen API key is saved.`);
 });
 
 test("a finished sign-in reads the providers again", async () => {
@@ -215,8 +215,30 @@ test("each startup retry clears the previous error until the provider check sett
       assert.equal(providers.get().checking, false);
       assert.equal(providers.get().trouble, i <= failures ? `agentd is not running (${i})` : null);
     }
-    assert.equal(providers.get().overview, sampleOverview);
+    assert.deepEqual(providers.get().overview, sampleOverview);
   }
+});
+
+test("an overview stays marked as out of date from a failed check until the next one that works", async () => {
+  const answers = [async () => sampleOverview, async () => { throw new Error("no answer"); }, async () => sampleOverview];
+  const providers = createProviders({ providerOverview: () => answers.shift()() }, troubleOf);
+  await providers.load();
+  assert.equal(providers.get().isStale, false);
+  await providers.load();
+  assert.equal(providers.get().isStale, true);
+  const again = providers.load();
+  assert.deepEqual([providers.get().trouble, providers.get().isStale], [null, true]);
+  await again;
+  assert.equal(providers.get().isStale, false);
+});
+
+test("a sign-in that is still polled does not hide that the last check failed", async () => {
+  const answers = [async () => withLogin("codex-cli", loginWith({})), () => Promise.reject(new Error("agentd is not running"))];
+  const providers = createProviders({ providerOverview: () => answers.shift()(), loginStatus: async () => loginWith({}) }, troubleOf);
+  await providers.load();
+  await providers.load();
+  await providers.poll();
+  assert.equal(providers.get().trouble, "agentd is not running");
 });
 
 test("a failed check keeps the last overview and shows the trouble", async () => {
@@ -234,7 +256,7 @@ test("a failed check keeps the last overview and shows the trouble", async () =>
   assert.equal(providers.get().checkedAt, checkedAt);
   assert.equal(providers.get().trouble, "agentd is not running");
   assert.equal(providers.get().checking, false);
-  assert.equal(providers.get().overview.cli.length, 4);
+  assert.equal(providers.get().overview.cli.length, sampleOverview.cli.length);
 });
 
 test("a finished install goes straight into the sign-in that the CLI prefers", async () => {
@@ -332,7 +354,7 @@ test("named accounts preserve the configured model and pin across a default chan
   assert.equal(providers.get().overview.accounts.some((each) => each.id === id), false);
 });
 
-test("two sign-ins to the same CLI can finish and cancel independently while Main stays signed out", async () => {
+test("two sign-ins to the same CLI can finish and cancel independently, and only the finished one becomes an account", async () => {
   const providers = createProviders(createSampleProviders(), troubleOf);
   await providers.load();
   const provider = "codex-cli";
@@ -341,15 +363,16 @@ test("two sign-ins to the same CLI can finish and cancel independently while Mai
   await providers.account(provider, { action: "cancel", id: two });
   assert.equal(isWaiting(providers.get().overview), true);
   for (let i = 0; i < 5; i++) await providers.poll();
-  const state = (id) => providers.get().overview.accounts.find((each) => each.id === id).login.state;
-  assert.equal(state(one), "completed");
-  assert.equal(state(two), "cancelled");
+  await providers.load();
+  const accounts = providers.get().overview.accounts.filter((each) => each.provider === provider);
+  assert.deepEqual(accounts.map(({ id, isDefault, isNew }) => [id, isDefault, isNew]), [[one, true, false]]);
+  assert.equal(accounts.some(({ id }) => id === two), false);
   assert.equal(isWaiting(providers.get().overview), false);
-  assert.equal(cliOf(providers, provider).signedIn, false);
-  await providers.account(provider, { action: "default", id: one });
   assert.equal(cliOf(providers, provider).signedIn, true);
-  await providers.account(provider, { action: "default", id: "primary" });
+  assert.equal(providers.get().overview.connected.includes(provider), true);
+  await providers.account(provider, { action: "remove", id: one });
   assert.equal(cliOf(providers, provider).signedIn, false);
+  assert.equal(providers.get().overview.connected.includes(provider), false);
 });
 
 /** Starts a look for a model in which agentd reports on the configured provider, and the answer about all of them never comes. */
@@ -376,4 +399,40 @@ test("a message waits for every provider when the configured one cannot answer",
 test("a message waits for every provider when the user turned off each model of the configured one", async () => {
   const off = ["claude-cli:", ...modelsOf(sampleOverview).filter(({ provider }) => provider === "claude-cli").map(({ key }) => key)];
   assert.equal(await lookWith({ signedIn: true }, off), false);
+});
+
+const kiro = {
+  provider: "acp-kiro", name: "Kiro", path: null, version: null, problem: null, models: [], signedIn: null, worksSignedOut: false, login: null, methods: ["device"], usesApiKey: false,
+  install: { command: "npm install kiro", run: null }, brand: "kiro", description: "The Kiro coding agent", website: null, isCustom: false, keyName: "Kiro API key",
+};
+
+test("ways to reach the same product share a brand, and the names come from agentd", () => {
+  const names = brandsIn(sampleOverview, ["ollama-cloud", "zai", "groq", "claude-cli", "ollama", "acp-gemini", "anthropic", "nobody"]).map(({ name }) => name);
+  assert.deepEqual(names, ["Anthropic", "Gemini", "Ollama", "Groq", "Z.ai (GLM)"]);
+  assert.equal(nameOf("acp-pi-acp", sampleOverview), "Pi");
+  assert.equal(brandOf("kiro", sampleOverview).name, "Kiro");
+  assert.equal(brandOf("groq"), undefined);
+});
+
+test("an agent is listed with the other programs, and signs in to an account once it is installed", async () => {
+  const run = { state: "pending", output: "", error: null, startedAt: "2026-12-01T09:00:00.000Z" };
+  const { takesAgents: _, ...old } = { ...sampleOverview, cli: [], accounts: [] };
+  const actions = [];
+  let agent = kiro;
+  const providers = createProviders({
+    providerOverview: async () => ({ ...old, agents: [agent] }),
+    startInstall: async () => run,
+    installStatus: async () => ({ ...run, state: "completed" }),
+    startLogin: () => assert.fail("an agent has no sign-in outside an account"),
+    providerAccount: async (provider, action) => { actions.push([provider, action]); return { id: "one", login: loginWith({ method: "device" }) }; },
+  }, troubleOf);
+  await providers.load();
+  assert.equal(providers.get().overview.takesAgents, true);
+  assert.equal(cliOf(providers, "acp-kiro").agent.keyName, "Kiro API key");
+  await providers.install("acp-kiro");
+  agent = { ...kiro, path: "/agents/kiro", signedIn: false };
+  await providers.poll();
+  await settled();
+  assert.deepEqual(actions, [["acp-kiro", { action: "add", method: "device" }]]);
+  assert.equal(providers.get().overview.accounts[0].login.state, "pending");
 });

@@ -1,5 +1,5 @@
 (function () {
-  const { icon, escape, state } = Orbit;
+  const { icon, escape, state } = Skydocked;
   const PAGES = [["general", "General", "gear"], ["account", "Account", "person"], ["usage", "Usage", "bars"], ["bots", "Bot", "bot"], ["permissions", "Permissions", "shield"], ["vault", "Vault", "vault"]];
   const prefs = {
     accent: "Bot color", language: "Follow system", spelling: true, modifierSend: false, viewerExit: "Alt Alt", mic: "System default",
@@ -33,9 +33,9 @@
       ["Notifications", [toggle("Desktop notifications", "notify", Later), toggle("Play a sound", "sound", Later)]],
       ["Updates", [toggle("Update automatically", "autoUpdate", Later), fact("Version", "Milestone 1 prototype")]],
     ],
-    account: [["Profile", [fact("Name", Orbit.data.account.name), fact("Plan", Orbit.data.account.plan, "This person is fictional")]]],
-    usage: [["This month", [fact("Messages", String(Object.values(Orbit.data.conversations).flat().filter((m) => m.kind === "text").length), "Counted from the demo conversations"), fact("Model calls", "0", "No model is connected")]]],
-    bots: [["Roster", Orbit.data.bots.map((b) => ({ type: "bot", bot: b }))]],
+    account: [["Profile", [fact("Name", Skydocked.data.account.name), fact("Plan", Skydocked.data.account.plan, "This person is fictional")]]],
+    usage: [["This month", [fact("Messages", String(Object.values(Skydocked.data.conversations).flat().filter((m) => m.kind === "text").length), "Counted from the demo conversations"), fact("Model calls", "0", "No model is connected")]]],
+    bots: [["Roster", Skydocked.data.bots.map((b) => ({ type: "bot", bot: b }))]],
     permissions: [["Without asking, Bots may", [toggle("Read connected apps", "reads"), toggle("Write to connected apps", "writes", "Off means every write shows an approval card")]]],
     vault: [["Stored keys", [fact("Nothing stored", "", "API keys will live in the system keyring, not in this window")]]],
   });
@@ -50,13 +50,13 @@
     fact: () => `<span class="fact">${escape(row.value)}</span>`,
     bot: () => `<span class="fact">${row.bot.shared ? "Shared room" : row.bot.primary ? "Primary" : ""}</span>`,
   })[row.type]();
-  const rowHtml = (row) => `<div class="setting-row">${row.bot ? Orbit.avatar(row.bot, { size: "26px" }) : ""}<span><b>${escape(row.bot ? row.bot.name : row.label)}</b>${row.note ? `<small>${escape(row.note)}</small>` : ""}</span>${control(row)}</div>`;
+  const rowHtml = (row) => `<div class="setting-row">${row.bot ? Skydocked.avatar(row.bot, { size: "26px" }) : ""}<span><b>${escape(row.bot ? row.bot.name : row.label)}</b>${row.note ? `<small>${escape(row.note)}</small>` : ""}</span>${control(row)}</div>`;
 
-  Orbit.prefs = prefs;
-  Orbit.settingsPages = PAGES;
-  Orbit.openSettings = function (page = "general") {
+  Skydocked.prefs = prefs;
+  Skydocked.settingsPages = PAGES;
+  Skydocked.openSettings = function (page = "general") {
     let shown = page;
-    Orbit.dialog({
+    Skydocked.dialog({
       className: "dialog-wide dialog-settings", label: "Settings",
       html: `<nav class="settings-nav" aria-label="Settings">${PAGES.map(([id, label, glyph]) => `<button data-page="${id}">${icon(glyph, 17)}${label}</button>`).join("")}
           <button class="pill is-quiet settings-invite" data-action="share">${icon("people", 16)}Invite teammates</button></nav>
@@ -86,23 +86,23 @@
               el.querySelector(`[data-pick="${pick}"]`).focus();
             } });
             const items = pick === "theme"
-              ? Object.entries(THEMES).map(([id, label]) => choose(label, id, state.theme, (theme) => Orbit.set({ theme })))
+              ? Object.entries(THEMES).map(([id, label]) => choose(label, id, state.theme, (theme) => Skydocked.set({ theme })))
               : pick === "modifierSend"
                 ? [choose("Enter", false, prefs[pick], (v) => (prefs[pick] = v)), choose("Ctrl Enter", true, prefs[pick], (v) => (prefs[pick] = v))]
                 : content().general.flatMap(([, rows]) => rows).find((r) => r.key === pick).choices.map((c) => choose(c, c, prefs[pick], (v) => {
                   prefs[pick] = v;
-                  if (pick === "accent") Orbit.touch("bots");
+                  if (pick === "accent") Skydocked.touch("bots");
                 }));
-            Orbit.menu(target, items, { side: "end", width: 170 });
+            Skydocked.menu(target, items, { side: "end", width: 170 });
           }
         });
         el.querySelector('[aria-current="page"]').focus({ focusVisible: false });
       },
     });
   };
-  Orbit.actions["open-settings"] = () => Orbit.openSettings();
+  Skydocked.actions["open-settings"] = () => Skydocked.openSettings();
 
-  Orbit.shortcuts = [
+  Skydocked.shortcuts = [
     { title: "Essentials", rows: [
       { label: "Search", binds: [["Ctrl K", "palette"], ["Ctrl Shift F", "palette"]], joiner: "or" },
       { label: "New Bot", binds: [["Ctrl N", "create"]] },
@@ -127,8 +127,8 @@
   const keyRow = ({ label, hint, binds, joiner }) => `<div><span>${label}</span>${hint ? `<small>${caps(hint[0])}${hint[1]}</small>` : ""}
     <span class="key-binds">${binds.map(([combo]) => caps(combo.split(" "))).join(joiner)}</span></div>`;
   const keyColumn = (groups) => `<div>${groups.map(({ title, rows }) => `<section><h3>${title}</h3>${rows.map(keyRow).join("")}</section>`).join("")}</div>`;
-  Orbit.openShortcuts = () => Orbit.dialog({
+  Skydocked.openShortcuts = () => Skydocked.dialog({
     className: "dialog-wide dialog-keys", title: "Keyboard shortcuts",
-    html: `<div class="keys-grid scrolls" tabindex="0" autofocus>${keyColumn(Orbit.shortcuts.slice(0, 2))}${keyColumn(Orbit.shortcuts.slice(2))}</div>`,
+    html: `<div class="keys-grid scrolls" tabindex="0" autofocus>${keyColumn(Skydocked.shortcuts.slice(0, 2))}${keyColumn(Skydocked.shortcuts.slice(2))}</div>`,
   });
 })();

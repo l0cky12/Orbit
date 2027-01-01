@@ -22,13 +22,14 @@ use tokio::{
 
 use crate::{
     Shell,
+    accounts::Accounts,
     agentd::{ApiError, Client},
     providers::Selection,
     windows::{self, POINT_AND_CHAT},
 };
 
 /// Set to `mock`, this answers with a fixed picture and leaves the screen alone.
-const CAPTURE_WITH: &str = "ORBIT_SCREEN_CAPTURE";
+const CAPTURE_WITH: &str = "SKYDOCKED_SCREEN_CAPTURE";
 const MOCK_FRAME: &[u8] = include_bytes!("../icons/icon.png");
 #[cfg(any(test, not(windows)))]
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -180,7 +181,7 @@ async fn finish(command: &mut Command) -> io::Result<Vec<u8>> {
 #[cfg(not(windows))]
 async fn into_file(command: &mut Command) -> io::Result<Vec<u8>> {
     let parent = env::var_os("XDG_RUNTIME_DIR").map_or_else(env::temp_dir, PathBuf::from);
-    let folder = tempfile::Builder::new().prefix("orbit-screen-").tempdir_in(parent)?;
+    let folder = tempfile::Builder::new().prefix("skydocked-screen-").tempdir_in(parent)?;
     let file = folder.path().join("screen.png");
     finish(command.arg(&file)).await?;
     take(&file).await
@@ -295,7 +296,7 @@ pub async fn toggle<R: Runtime>(app: AppHandle<R>) {
         None => open(&app).await,
     };
     if let Err(error) = done {
-        eprintln!("orbit: {error}");
+        crate::journal::error("Point and Chat failed", &error);
     }
 }
 
@@ -334,12 +335,13 @@ async fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     });
     *shell.point_and_chat.frame.lock().unwrap() = Some(frame);
 
-    let mut window = windows::builder(app, POINT_AND_CHAT, &[("point", Some("screen"))])
-        .title("Skydocked Point & Chat")
-        .decorations(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .visible(false);
+    let mut window =
+        windows::builder(app, POINT_AND_CHAT, &[("point", Some("screen")), (windows::ACCOUNT, Some(&app.state::<Accounts>().number()))])
+            .title("Skydocked Point & Chat")
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .visible(false);
     if let Some(monitor) = monitor {
         let LogicalPosition { x, y } = monitor.position().to_logical::<f64>(monitor.scale_factor());
         window = window.position(x, y);

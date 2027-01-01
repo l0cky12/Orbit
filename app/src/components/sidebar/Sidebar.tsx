@@ -4,12 +4,9 @@ import { account } from "../../core/sample";
 import type { Bot } from "../../core/types";
 import { selectBot, toggleSidebar } from "../../ui/actions";
 import { keepSections, titleOf, toggleSection } from "../../ui/arrange";
-import { build } from "../../ui/build";
-import { toast } from "../../ui/overlay-state";
 import { core, home, mode, useCurrentBot, useLayout, useMood, useStatus, useView, useWorld } from "../../ui/session";
-import { Avatar, cssVars } from "../Avatar";
+import { Avatar } from "../Avatar";
 import { openApps } from "../dialogs/apps";
-import { openCreateBot } from "../dialogs/bot-dialogs";
 import { openPalette } from "../dialogs/palette";
 import { openUpdates, useUpdateAvailable } from "../dialogs/updates";
 import { Icon } from "../Icon";
@@ -37,7 +34,7 @@ function observeAvatar(button: HTMLButtonElement | null) {
   return () => observer.unobserve(button);
 }
 
-function Pin({ bot, selected, index }: EntryProps & { index: number }) {
+function Pin({ bot, selected }: EntryProps) {
   const mood = useMood(bot);
   return (
     <button
@@ -47,7 +44,7 @@ function Pin({ bot, selected, index }: EntryProps & { index: number }) {
       data-action="select-bot"
       data-bot={bot.id}
       title={bot.name}
-      style={cssVars({ "--i": String(index) })}
+      aria-label={bot.primary ? `${bot.name}, Default bot` : bot.name}
       aria-current={selected || undefined}
       onClick={() => selectBot(bot.id)}
     >
@@ -58,17 +55,16 @@ function Pin({ bot, selected, index }: EntryProps & { index: number }) {
             <Icon name="star" size={11} />
           </span>
         )}
-        {bot.unread && <i className="unread" />}
       </span>
       <span className="pin-name">{bot.name}</span>
     </button>
   );
 }
 
-function Row({ bot, selected, compact }: EntryProps & { compact: boolean }) {
+function Row({ bot, selected }: EntryProps) {
   const mood = useMood(bot);
   const status = useStatus(bot.id);
-  // In a shared home, the row says which text only this device has.
+  // Keep status and unsent draft information accessible without adding a second line.
   const draft = useView((v) => (home ? v.drafts[bot.id]?.trim() : "") ?? "");
   return (
     <button
@@ -77,7 +73,7 @@ function Row({ bot, selected, compact }: EntryProps & { compact: boolean }) {
       data-key={bot.id}
       data-action="select-bot"
       data-bot={bot.id}
-      title={compact ? bot.name : undefined}
+      title={status?.label ?? (draft ? `Draft on this device: ${draft}` : bot.name)}
       aria-current={selected || undefined}
       onClick={() => selectBot(bot.id)}
     >
@@ -89,11 +85,7 @@ function Row({ bot, selected, compact }: EntryProps & { compact: boolean }) {
           {bot.name}
           {bot.shared && <Icon name="people" size={14} />}
         </span>
-        <span className="row-preview">
-          {status ? <span className="shimmer">{status.label}</span> : draft ? <><b className="row-draft">Draft on this device:</b> {draft}</> : bot.preview || "No messages yet"}
-        </span>
       </span>
-      {bot.unread && <i className="unread" aria-label="Unread" />}
     </button>
   );
 }
@@ -110,13 +102,12 @@ function openMenuAtPointer(event: MouseEvent) {
   else openSectionMenu(at, card?.dataset.section);
 }
 
-function SectionHead({ name, open, unread }: { name: string; open: boolean; unread: boolean }) {
+function SectionHead({ name, open }: { name: string; open: boolean }) {
   return (
     <h3 className="roster-section" data-key={`section-${name}`} data-section={name}>
       <button data-action="toggle-section" aria-expanded={open} onClick={() => toggleSection(name)}>
         <Icon name="chevronRight" size={12} />
         <span>{titleOf(name)}</span>
-        {!open && unread && <i className="unread" aria-label="Unread" />}
       </button>
     </h3>
   );
@@ -126,15 +117,15 @@ function Archived({ bots, selected, compact }: { bots: readonly Bot[]; selected:
   const [open, setOpen] = useState(false);
   return (
     <details className="archived" id="archived" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary title={compact ? "Archived" : undefined}>
+      <summary title={compact ? `Archived (${bots.length})` : undefined}>
         <Icon name="chevronRight" size={14} />
-        <span>{`Archived (${bots.length})`}</span>
+        <span>{compact ? "Archived" : `Archived (${bots.length})`}</span>
       </summary>
       {/* The keyboard shortcuts step through every row on the page, so closed rows must not be on it. */}
       {open && (
         <nav className="roster" aria-label="Archived Bots">
           {bots.map((bot) => (
-            <Row key={bot.id} bot={bot} selected={bot.id === selected} compact={compact} />
+            <Row key={bot.id} bot={bot} selected={bot.id === selected} />
           ))}
         </nav>
       )}
@@ -146,11 +137,12 @@ function Bots() {
   const bots = useWorld((world) => world.bots);
   const visible = bots.filter((bot) => !bot.hidden);
   const archived = bots.filter((bot) => bot.hidden);
-  const selected = useCurrentBot()?.id;
+  const currentBot = useCurrentBot();
   const { compact } = useLayout();
   const pinned = visible.filter(isPinned);
   const rooms = useTeam((value) => value.rooms);
   const openRoom = useTeam((value) => value.open);
+  const selected = openRoom ? undefined : currentBot?.id;
   const layout = useView((v) => v.sidebar) ?? emptyLayout;
   const groups = groupsOf(bots, rooms.map(({ id }) => id), layout);
   useEffect(keepSections, [bots]);
@@ -161,21 +153,22 @@ function Bots() {
   return (
     <div className="sidebar-scroll" onContextMenu={openMenuAtPointer} onPointerDown={({ nativeEvent }) => startDrag(nativeEvent)}>
       {roomsWork() && <RoomPolling />}
-      <div className="pinned" id="pinned" style={cssVars({ "--n": String(pinned.length) })}>
-        {pinned.map((bot, index) => (
-          <Pin key={bot.id} bot={bot} selected={bot.id === selected} index={index} />
+      {pinned.length > 0 && <h3 className="pin-heading"><Icon name="pin" size={14} />Pinned</h3>}
+      <div className="pinned" id="pinned" role="group" aria-label="Pinned bots">
+        {pinned.map((bot) => (
+          <Pin key={bot.id} bot={bot} selected={bot.id === selected} />
         ))}
       </div>
       <nav className="roster" id="roster" aria-label="All Bots">
         {groups.flatMap(({ name, entries }) => [
           groups.length > 1 && (
-            <SectionHead key={`section-${name}`} name={name} open={isOpen(name)} unread={entries.some(({ id }) => botById.get(id)?.unread)} />
+            <SectionHead key={`section-${name}`} name={name} open={isOpen(name)} />
           ),
           groups.length > 1 && entries.length === 0 && isOpen(name) && <p key={`empty-${name}`} className="roster-empty">Drag Bots or rooms here</p>,
           ...(isOpen(name) ? entries : []).map(({ kind, id }) => {
             const bot = kind === "bot" ? botById.get(id) : undefined;
             const room = kind === "room" ? roomById.get(id) : undefined;
-            if (bot) return <Row key={id} bot={bot} selected={id === selected} compact={compact} />;
+            if (bot) return <Row key={id} bot={bot} selected={id === selected} />;
             return room && <RoomRow key={`room-${id}`} room={room} selected={id === openRoom} compact={compact} />;
           }),
         ])}
@@ -187,36 +180,34 @@ function Bots() {
 
 function Toggle() {
   const { compact } = useLayout();
-  const unread = useWorld((world) => world.bots).filter((bot) => bot.unread && !bot.hidden).length;
   return (
     <button
       className="round sidebar-toggle"
       id="sidebar-toggle"
       data-action="toggle-sidebar"
-      aria-label={unread ? `Toggle sidebar, ${unread} unread` : "Toggle sidebar"}
+      aria-label="Toggle sidebar"
       aria-expanded={!compact}
       aria-controls="sidebar"
-      data-tip={`${compact ? "Expand" : "Collapse"} sidebar  Ctrl B`}
+      title={`${compact ? "Expand" : "Collapse"} sidebar  Ctrl B`}
       onClick={toggleSidebar}
     >
       <Icon name="columns" size={18} />
-      {unread > 0 && <span className="unread-count">{unread}</span>}
     </button>
   );
 }
 
 function UpdateButton() {
   const available = useUpdateAvailable();
-  if (!build.simulated && !available) return null;
-  const label = build.simulated ? "Updates" : "Update ready";
+  if (!available) return null;
+  const label = "Update ready";
   return (
     <button
-      className={build.simulated ? "round" : "round update"}
+      className="round update"
       data-action="open-update"
       aria-label={label}
       data-tip={label}
       data-tip-end=""
-      onClick={build.simulated ? () => toast("Updates arrive with the packaged app") : openUpdates}
+      onClick={openUpdates}
     >
       <Icon name="update" size={18} />
     </button>
@@ -227,38 +218,34 @@ export const Sidebar = () => (
   <>
     <Toggle />
     <div className="sidebar-top">
+      <strong className="sidebar-brand"><span className="skydocked-mark" aria-hidden="true" />Skydocked</strong>
       <div className="only-full">
         <button className="round" data-action="open-palette" aria-label="Search" data-tip="Search  Ctrl K" data-tip-end="" onClick={openPalette}>
           <Icon name="search" size={18} />
-        </button>
-        <button className="round" data-action="create-bot" aria-label="Create Bot" data-tip="New Bot  Ctrl N" data-tip-end="" onClick={() => openCreateBot()}>
-          <Icon name="plus" size={20} />
+          <span>Search</span><kbd>Ctrl K</kbd>
         </button>
       </div>
+      <button className="round only-compact" data-action="open-palette" aria-label="Search" onClick={openPalette}>
+        <Icon name="search" size={18} />
+      </button>
     </div>
     <Bots />
     <div className="sidebar-foot">
-      <div className="only-compact">
-        <button className="rail-button" data-action="create-bot" aria-label="Create Bot" onClick={() => openCreateBot()}>
-          <Icon name="plus" size={20} />
-        </button>
-        <button className="rail-button" data-action="open-apps" aria-label="Apps" onClick={openApps}>
-          <Icon name="apps" size={18} />
-        </button>
-      </div>
+      <button className="rail-button" data-action="open-apps" aria-label="Apps" title="Apps" onClick={openApps}>
+        <Icon name="apps" size={18} />
+        <span className="only-full">Apps</span>
+      </button>
+      <UpdateButton />
       <button
-        className="account skydocked-mark"
+        className="account"
         data-action="account-menu"
         aria-label={`Account menu, ${mode.kind === "home" ? mode.account.email : account.name}`}
         aria-haspopup="menu"
         onClick={(event) => openAccountMenu(event.currentTarget)}
-      />
-      <div className="only-full">
-        <button className="pill connect" data-action="open-apps" onClick={openApps}>
-          Apps
-        </button>
-        <UpdateButton />
-      </div>
+      >
+        <span className="skydocked-mark" aria-hidden="true" />
+        <span className="sidebar-account-name">{mode.kind === "home" ? mode.account.email : account.name}</span>
+      </button>
     </div>
   </>
 );

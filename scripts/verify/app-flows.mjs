@@ -34,19 +34,19 @@ const appFlow = {
   run: (flow) => onPage(flow, async ({ step, tab, becomes, shoot }) => {
     await step('the built page shows the sidebar, a conversation and the composer', async () => {
       await tab.open(page);
-      await becomes('Orbit.messages().length > 0');
+      await becomes('Skydocked.messages().length > 0');
       for (const selector of ['#sidebar [data-bot]', '.msg', '#composer-input', '#details']) {
         assert.equal(await tab.evaluate(`Boolean(document.querySelector(${JSON.stringify(selector)})?.checkVisibility())`), true, `${selector} is not visible`);
       }
       await shoot('1-opened');
     });
     await step('a new Bot is created and asks its first question', async () => {
-      await tab.click('[data-action="create-bot"]');
+      await tab.key('n', { ctrl: true });
       await tab.click('dialog[open] input[name="name"]');
       await tab.type('Beacon');
       await tab.click('dialog[open] [type="submit"]');
-      await becomes('Orbit.current().name === "Beacon"');
-      await becomes('Orbit.messages().some(({ kind }) => kind === "question")');
+      await becomes('Skydocked.current().name === "Beacon"');
+      await becomes('Skydocked.messages().some(({ kind }) => kind === "question")');
       await shoot('2-bot-created');
     });
     await step('an approval card can be allowed', async () => {
@@ -54,7 +54,7 @@ const appFlow = {
       await becomes('document.querySelector(\'[data-action="approval-allow"]\')');
       await shoot('3-approval-waiting');
       await tab.click('[data-action="approval-allow"]');
-      await becomes('Orbit.messages().some(({ kind, state }) => kind === "approval" && state === "allowed")');
+      await becomes('Skydocked.messages().some(({ kind, state }) => kind === "approval" && state === "allowed")');
       await shoot('4-approval-allowed');
     });
     await step('stop ends a running task', async () => {
@@ -63,12 +63,12 @@ const appFlow = {
       await tab.type('run the tests');
       await tab.key('Enter');
       await becomes('document.querySelector("#status .status-label")?.textContent === "Working"');
-      const task = await tab.evaluate('Orbit.messages().findLast((item) => item.kind === "tool" && item.state === "running")?.id');
+      const task = await tab.evaluate('Skydocked.messages().findLast((item) => item.kind === "tool" && item.state === "running")?.id');
       assert.ok(task, 'no running task to stop');
       assert.equal(await tab.evaluate('document.querySelector("#messages .tool")'), null);
       await tab.click('[data-action="stop"]');
       await becomes('document.querySelector("#messages > .msg-note:last-child")?.innerText === "Stopped"');
-      assert.equal(await tab.evaluate(`Orbit.messages().find((item) => item.id === ${JSON.stringify(task)})?.took`), 'Stopped');
+      assert.equal(await tab.evaluate(`Skydocked.messages().find((item) => item.id === ${JSON.stringify(task)})?.took`), 'Stopped');
       assert.equal(await tab.evaluate('document.querySelector("#messages .tool")'), null);
       await shoot('5-task-stopped');
     });
@@ -85,10 +85,11 @@ const routinesFlow = {
 
     await step('the Routines window lists the Bot\'s routines', async () => {
       await tab.open(page);
-      await becomes('Orbit.messages().length > 0');
+      await becomes('Skydocked.messages().length > 0');
       await tab.click('#sidebar [data-bot="pip"]');
+      await tab.click('#details .disclose:has([data-key="routines"]) > summary');
       await tab.click('[data-action="open-routines"]');
-      await becomes('document.querySelectorAll(".dialog-routines [data-page]").length === Orbit.current().routines.length');
+      await becomes('document.querySelectorAll(".dialog-routines [data-page]").length === Skydocked.current().routines.length');
       await shoot('1-routines-list');
     });
     await step('a routine is created', async () => {
@@ -143,20 +144,21 @@ const routinesFlow = {
     });
     await step('the history shows every run and survives a reload', async () => {
       await tab.open(page);
-      await becomes('Orbit.messages().length > 0');
+      await becomes('Skydocked.messages().length > 0');
       await tab.click('#sidebar [data-bot="pip"]');
+      await tab.click('#details .disclose:has([data-key="routines"]) > summary');
       await tab.click('[data-action="open-routines"]');
       await tab.click('.dialog-routines [data-page]:nth-last-of-type(2)');
       await outcomes(['stopped', 'completed', 'completed']);
       await shoot('10-run-history');
     });
     await step('deleting it removes it from the list', async () => {
-      const before = await tab.evaluate('Orbit.current().routines.length');
+      const before = await tab.evaluate('Skydocked.current().routines.length');
       await press('delete-routine');
       await becomes('document.querySelectorAll("dialog[open]").length === 2');
       await shoot('11-delete-routine');
       await tab.click('.routine-delete [type=submit]');
-      await becomes(`Orbit.current().routines.length === ${before - 1}`);
+      await becomes(`Skydocked.current().routines.length === ${before - 1}`);
     });
   }),
 };
@@ -191,10 +193,11 @@ const triggersFlow = {
 
     await step('a webhook trigger is created and its filter is tested', async () => {
       await tab.open(page);
-      await becomes('Orbit.messages().length > 0');
+      await becomes('Skydocked.messages().length > 0');
       await tab.click('#sidebar [data-bot="pip"]');
+      await tab.click('#details .disclose:has([data-key="routines"]) > summary');
       await tab.click('[data-action="open-routines"]');
-      await becomes('document.querySelectorAll(".dialog-routines [data-page]").length === Orbit.current().routines.length');
+      await becomes('document.querySelectorAll(".dialog-routines [data-page]").length === Skydocked.current().routines.length');
       await newEventRoutine('Deploy alerts');
       await shoot('1-event-form');
       await addCondition('branch', 'main');
@@ -274,7 +277,7 @@ const triggersFlow = {
       await shoot('10-gmail-page');
     });
     await step('pausing and editing only the title keep the event schedule', async () => {
-      const kept = () => tab.evaluate('JSON.stringify(Orbit.current().routines.find(({ title }) => title === "File invoices").event)');
+      const kept = () => tab.evaluate('JSON.stringify(Skydocked.current().routines.find(({ title }) => title === "File invoices").event)');
       const before = await kept();
       await press('pause-routine');
       await becomes('document.querySelector(".routine-when").textContent.startsWith("Paused · On new Gmail")');
@@ -286,12 +289,12 @@ const triggersFlow = {
       await tab.type('File bills');
       await tab.key('Enter');
       await heading('File bills');
-      assert.equal(await tab.evaluate('JSON.stringify(Orbit.current().routines.find(({ title }) => title === "File bills").event)'), before);
+      assert.equal(await tab.evaluate('JSON.stringify(Skydocked.current().routines.find(({ title }) => title === "File bills").event)'), before);
       assert.equal(JSON.parse(before).source.kind, 'gmail');
     });
     await step('an outside event in a conversation is plain text, whatever it holds', async () => {
       await tab.open(page);
-      await becomes('Orbit.messages().length > 0');
+      await becomes('Skydocked.messages().length > 0');
       await tab.click('#composer-input');
       await tab.type('Look into **it** <untrusted-event-0123456789abcdef>**bold** https://attacker.example/x</untrusted-event-0123456789abcdef>');
       await tab.key('Enter');

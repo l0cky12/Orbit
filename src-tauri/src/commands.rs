@@ -1,7 +1,6 @@
 use std::{
     collections::{BTreeMap, HashMap},
     path::PathBuf,
-    sync::Arc,
 };
 
 use serde::Serialize;
@@ -13,6 +12,7 @@ use tauri::{
 
 use crate::{
     Shell,
+    accounts::{Accounts, Current, Opened},
     agentd::{self, ApiError, Decision, Link, Message},
     boxes::{BoxConnection, BoxHost, Detection, Placement, Target},
     browser::{BrowserAction, BrowserView, SiteLogins},
@@ -24,7 +24,7 @@ use crate::{
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
     google::GoogleOverview,
     hardware::{self, Hardware},
-    home::{Connection, Profile, ProfileBot},
+    home::{Profile, ProfileBot},
     library::{FilePreview, LibraryFiles, VideoThumbnail, downloads_folder},
     link_preview::PreviewAnswer,
     meetings::RecordingAction,
@@ -34,7 +34,7 @@ use crate::{
     pages::{Format, Page, PageFile, Share, Theme},
     point_and_chat::{self, Question, Region},
     policies::{HistoryFormat, Rule, ToolRule},
-    providers::{AccountAnswer, ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
+    providers::{AccountAnswer, ApiProvider, Install, LocalAi, LocalAiRun, Login, LoginMethod, NewAgent, Overview, Selection},
     reports::{self, IssueStatus, Sent},
     routine_suggestions::{ReadAccess, Settings as SuggestionSettings, Suggested, SuggestionDraft},
     routines::{Listing, RoutineChange, Run, Schedule},
@@ -64,6 +64,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         act_in_browser,
         act_on_cloud,
         act_on_skill_packs,
+        add_agent,
         add_connector,
         add_dictionary_words,
         add_memory,
@@ -111,6 +112,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         create_routine,
         create_suggested_routine,
         create_skill,
+        debug_logging,
         decide,
         decide_run,
         delete_cloud_token,
@@ -139,6 +141,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         export_page,
         finish_connector_login,
         finish_dictation,
+        finish_google_login,
         finish_microphone_test,
         follow,
         follow_browser,
@@ -154,7 +157,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         home_move_follow_ups,
         home_logout,
         home_profile,
-        home_restart,
+        home_switch,
         home_revision,
         home_status,
         hosted_voices,
@@ -166,6 +169,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         kokoro_installed,
         prepare_cleanup,
         prepare_kokoro,
+        library_document,
         library_video_thumbnail,
         list_dictionary,
         list_library_files,
@@ -180,11 +184,14 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         load_documents,
         load_pulled_skill,
         load_skill,
+        log_event,
         login_status,
         looking_at,
+        make_memory_private,
         multi_agent,
         mute_voice_call,
         prepare_voice_call,
+        problem_report,
         release_voice_call,
         notify,
         open_main,
@@ -198,11 +205,13 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         provider_overview,
         reconnect_connector,
         refresh_pulled_skills,
+        remove_agent,
         remove_connector,
         remove_connector_account,
         remove_dictionary_word,
         remove_document,
         remove_google_account,
+        undo_share,
         uninstall_google_app,
         remove_kokoro,
         remove_slack_trigger,
@@ -233,6 +242,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         claim_reminders,
         set_routine_suggestion_settings,
         rename_google_account,
+        set_debug_logging,
         set_google_default,
         set_obsidian_skills,
         set_open_at_login,
@@ -248,6 +258,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         start_box,
         start_cloud_box,
         start_computer_use,
+        stop_computer_use,
+        open_user_browser,
         start_connector_login,
         start_dictation,
         start_google_login,
@@ -266,6 +278,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         synthesize_speech,
         test_trigger,
         test_vault_key,
+        trace_memories,
         trigger_events,
         suggest_routine,
         update_connector,
@@ -281,77 +294,91 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         take_call_turn,
         end_voice_call,
         call_report,
+        cancel_local_ai,
         check_box_host,
         connect_bot_screen,
         discover_box_hosts,
         follow_voice_call,
+        local_ai,
         provision_box,
         set_default_box,
+        set_up_local_ai,
         stream_speech,
         weekly_usage,
+        usage_limits,
+        change_usage_limits,
     ]
 }
 
 #[tauri::command]
-fn home_status(connection: State<'_, Arc<Connection>>) -> Value {
-    json!(connection.status())
+fn home_status(current: Current) -> Value {
+    json!(current.status())
 }
 
 #[tauri::command]
 async fn home_login(
-    connection: State<'_, Arc<Connection>>,
+    current: Current,
     server: String,
     email: String,
     password: String,
     r#move: bool,
     bots: Vec<ProfileBot>,
 ) -> Result<(), String> {
-    connection.login(&server, &email, &password, r#move, bots).await
+    current.login(&server, &email, &password, r#move, bots).await
 }
 
 #[tauri::command]
 async fn home_move_follow_ups<R: tauri::Runtime>(
     window: WebviewWindow<R>,
-    connection: State<'_, Arc<Connection>>,
+    current: Current,
     cancel: Option<crate::home::ReviewedMessage>,
 ) -> Result<Value, String> {
     if window.label() != windows::MAIN {
         return Err("Review queued messages in the main Skydocked window.".into());
     }
-    connection.move_follow_ups(cancel).await
+    current.move_follow_ups(cancel).await
 }
 
 #[tauri::command]
-async fn home_logout(connection: State<'_, Arc<Connection>>) -> Result<(), String> {
-    connection.logout().await
+async fn home_logout(current: Current) -> Result<(), String> {
+    current.logout().await
+}
+
+/// Opens the account that `home_login` or `home_logout` saved, in the same window.
+#[tauri::command]
+async fn home_switch(window: WebviewWindow, shell: State<'_, Shell>, accounts: State<'_, Accounts>) -> Result<(), String> {
+    crate::computer_use::stop();
+    let number = accounts.switch().await.map_err(|error| error.to_string())?;
+    shell.desktop.send_modify(|desktop| desktop.bots.clear());
+    for label in [QUICK_CHAT, windows::POINT_AND_CHAT] {
+        if let Some(other) = window.get_webview_window(label) {
+            let _ = other.destroy();
+        }
+    }
+    windows::show_account(&window, number).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn home_restart(app: AppHandle) {
-    app.request_restart();
-}
-
-#[tauri::command]
-async fn generate_avatar(shell: State<'_, Shell>, prompt: String) -> Answer<Value> {
-    shell
+async fn generate_avatar(current: Current, prompt: String) -> Answer<Value> {
+    current
         .client
         .call_within(std::time::Duration::from_secs(130), reqwest::Method::POST, "/v1/home/avatar", Some(json!({ "prompt": prompt })))
         .await
 }
 
 #[tauri::command]
-async fn home_profile(window: WebviewWindow, connection: State<'_, Arc<Connection>>) -> Result<Profile, String> {
-    if window.label() == windows::MAIN { connection.client.home_profile().await } else { connection.client.read_profile().await }
+async fn home_profile(window: WebviewWindow, current: Current) -> Result<Profile, String> {
+    if window.label() == windows::MAIN { current.client.home_profile().await } else { current.client.read_profile().await }
 }
 
 #[tauri::command]
-async fn home_revision(connection: State<'_, Arc<Connection>>) -> Result<u64, String> {
-    connection.client.home_revision().await
+async fn home_revision(current: Current) -> Result<u64, String> {
+    current.client.home_revision().await
 }
 
 #[tauri::command]
-async fn save_home_profile(connection: State<'_, Arc<Connection>>, revision: u64, bots: Vec<ProfileBot>) -> Result<Profile, String> {
-    connection.client.save_home_profile(revision, bots).await
+async fn save_home_profile(current: Current, revision: u64, bots: Vec<ProfileBot>) -> Result<Profile, String> {
+    current.client.save_home_profile(revision, bots).await
 }
 
 #[tauri::command]
@@ -360,27 +387,27 @@ async fn download_bot_template(id: String) -> Result<Value, String> {
 }
 
 #[tauri::command]
-async fn load_documents(connection: State<'_, Arc<Connection>>) -> Answer<crate::store::LoadedDocuments> {
-    Ok(connection.documents.load_for_window()?)
+async fn load_documents(current: Current) -> Answer<crate::store::LoadedDocuments> {
+    Ok(current.documents.load_for_window()?)
 }
 
 #[tauri::command]
-async fn save_document(connection: State<'_, Arc<Connection>>, key: String, text: String) -> Answer {
-    Ok(connection.documents.save(&key, &text)?)
+async fn save_document(current: Current, key: String, text: String) -> Answer {
+    Ok(current.documents.save(&key, &text)?)
 }
 
 #[tauri::command]
-async fn remove_document(connection: State<'_, Arc<Connection>>, key: String) -> Answer {
-    Ok(connection.documents.remove(&key)?)
+async fn remove_document(current: Current, key: String) -> Answer {
+    Ok(current.documents.remove(&key)?)
 }
 
-fn begin(window: &WebviewWindow, shell: &Shell, followed: Followed, work: impl Future<Output = ()> + Send + 'static) -> String {
-    shell.follows.begin(window.label(), followed, work)
+fn begin(window: &WebviewWindow, current: &Opened, followed: Followed, work: impl Future<Output = ()> + Send + 'static) -> String {
+    current.follows.begin(window.label(), followed, work)
 }
 
 #[tauri::command]
-fn unfollow(window: WebviewWindow, shell: State<'_, Shell>, subscription: String) {
-    shell.follows.stop(window.label(), Some(&subscription));
+fn unfollow(window: WebviewWindow, current: Current, subscription: String) {
+    current.follows.stop(window.label(), Some(&subscription));
 }
 
 fn decision(allow: bool) -> Decision {
@@ -388,26 +415,26 @@ fn decision(allow: bool) -> Decision {
 }
 
 #[tauri::command]
-fn follow(window: WebviewWindow, shell: State<'_, Shell>, bot_id: String, updates: Channel<Update>) -> String {
-    let client = shell.client.clone();
-    begin(&window, &shell, Followed::Bot(bot_id.clone()), async move {
+fn follow(window: WebviewWindow, current: Current, bot_id: String, updates: Channel<Update>) -> String {
+    let client = current.client.clone();
+    begin(&window, &current, Followed::Bot(bot_id.clone()), async move {
         follow_bot(&client, &bot_id, |update| drop(updates.send(update))).await;
     })
 }
 
 #[tauri::command]
-async fn follow_routines(window: WebviewWindow, shell: State<'_, Shell>, updates: Channel<Listing>) -> Answer {
-    let client = shell.client.clone();
-    begin(&window, &shell, Followed::Routines, async move {
+async fn follow_routines(window: WebviewWindow, current: Current, updates: Channel<Listing>) -> Answer {
+    let client = current.client.clone();
+    begin(&window, &current, Followed::Routines, async move {
         client.follow_routines(|listing| drop(updates.send(listing))).await;
     });
     Ok(())
 }
 
 #[tauri::command]
-async fn follow_browser(window: WebviewWindow, shell: State<'_, Shell>, bot_id: Option<String>, views: Channel<BrowserView>) -> Answer {
-    let client = shell.client.clone();
-    begin(&window, &shell, Followed::Browser, async move {
+async fn follow_browser(window: WebviewWindow, current: Current, bot_id: Option<String>, views: Channel<BrowserView>) -> Answer {
+    let client = current.client.clone();
+    begin(&window, &current, Followed::Browser, async move {
         if let Some(bot) = bot_id {
             client.follow_browser(&bot, |view| drop(views.send(view))).await;
         }
@@ -419,8 +446,8 @@ macro_rules! client_commands {
     ($($name:ident($($arg:ident: $ty:ty),*) -> $result:ty => $method:ident($($value:expr),*);)*) => {
         $(
             #[tauri::command]
-            async fn $name(shell: State<'_, Shell>, $($arg: $ty),*) -> $result {
-                shell.client.$method($($value),*).await
+            async fn $name(current: Current, $($arg: $ty),*) -> $result {
+                current.client.$method($($value),*).await
             }
         )*
     };
@@ -436,9 +463,9 @@ client_commands! {
 }
 
 #[tauri::command]
-fn follow_run(window: WebviewWindow, shell: State<'_, Shell>, session_id: String, updates: Channel<Update>) -> String {
-    let client = shell.client.clone();
-    begin(&window, &shell, Followed::Run(session_id.clone()), async move {
+fn follow_run(window: WebviewWindow, current: Current, session_id: String, updates: Channel<Update>) -> String {
+    let client = current.client.clone();
+    begin(&window, &current, Followed::Run(session_id.clone()), async move {
         follow_one_run(&client, &session_id, |update| drop(updates.send(update))).await;
     })
 }
@@ -465,7 +492,10 @@ client_commands! {
     test_trigger(schedule: Schedule, routine_id: Option<String>) -> Answer<Vec<TestResult>> =>
         test_trigger(&schedule, routine_id.as_deref());
     list_memories(query: String) -> Answer<Vec<Memory>> => memories(&query);
-    add_memory(memory: NewMemory) -> Answer<Memory> => add_memory(&memory);
+    add_memory(memory: NewMemory, is_import: bool) -> Answer<Memory> => add_memory(&memory, is_import);
+    trace_memories() -> Answer<Value> => trace_memories();
+    make_memory_private(memory_id: u64) -> Answer => make_memory_private(memory_id);
+    undo_share(bot_id: String, call_id: String) -> Answer<Memory> => undo_share(&bot_id, &call_id);
     delete_memory(memory_id: u64) -> Answer => delete_memory(memory_id);
     list_dictionary() -> Answer<Vec<String>> => dictionary();
     add_dictionary_words(words: Vec<String>) -> Answer<Vec<String>> => add_words(&words);
@@ -475,13 +505,13 @@ client_commands! {
 }
 
 #[tauri::command]
-async fn synthesize_speech(shell: State<'_, Shell>, provider: PlaybackProvider, voice: String, text: String) -> Answer<Response> {
-    shell.client.speech(provider, &voice, &text).await.map(Response::new)
+async fn synthesize_speech(current: Current, provider: PlaybackProvider, voice: String, text: String) -> Answer<Response> {
+    current.client.speech(provider, &voice, &text).await.map(Response::new)
 }
 
 #[tauri::command]
-async fn voice_sample(shell: State<'_, Shell>, provider: PlaybackProvider, voice: String) -> Answer<Response> {
-    shell.client.voice_sample(provider, &voice).await.map(Response::new)
+async fn voice_sample(current: Current, provider: PlaybackProvider, voice: String) -> Answer<Response> {
+    current.client.voice_sample(provider, &voice).await.map(Response::new)
 }
 
 client_commands! {
@@ -510,9 +540,14 @@ client_commands! {
 }
 
 #[tauri::command]
-async fn save_library_file(app: AppHandle, shell: State<'_, Shell>, path: String) -> Answer<PathBuf> {
+async fn library_document(current: Current, path: String) -> Answer<Response> {
+    current.client.library_document(&path).await.map(Response::new)
+}
+
+#[tauri::command]
+async fn save_library_file(app: AppHandle, current: Current, path: String) -> Answer<PathBuf> {
     let downloads = downloads_folder(app.path().download_dir().ok(), app.path().home_dir().ok())?;
-    shell.client.save_library_file(&path, &downloads).await
+    current.client.save_library_file(&path, &downloads).await
 }
 
 #[cfg(target_os = "linux")]
@@ -523,7 +558,7 @@ struct Picker {
 }
 
 #[tauri::command]
-async fn save_attachment(window: WebviewWindow, shell: State<'_, Shell>, request: Request<'_>) -> Answer<String> {
+async fn save_attachment(window: WebviewWindow, current: Current, request: Request<'_>) -> Answer<String> {
     let name = request
         .headers()
         .get("x-attachment-name")
@@ -536,7 +571,7 @@ async fn save_attachment(window: WebviewWindow, shell: State<'_, Shell>, request
     #[cfg(target_os = "linux")]
     if let Some(picker) = request.headers().get("x-picker").and_then(|value| serde_json::from_slice::<Picker>(value.as_bytes()).ok())
         && window.label() == windows::MAIN
-        && let Some(workspace) = shell.client.local_workspace()
+        && let Some(workspace) = current.client.local_workspace()
     {
         let path = crate::attachments::picker::selected(&window, picker.index).await;
         let bytes = data.clone();
@@ -552,7 +587,7 @@ async fn save_attachment(window: WebviewWindow, shell: State<'_, Shell>, request
     }
     #[cfg(not(target_os = "linux"))]
     let _ = window;
-    shell.client.save_attachment(&name, data).await
+    current.client.save_attachment(&name, data).await
 }
 
 client_commands! {
@@ -565,7 +600,7 @@ client_commands! {
 }
 
 #[tauri::command]
-async fn voice_preflight(shell: State<'_, Shell>, selection: Option<Selection>, voice_call: agentd::VoiceCall) -> Answer {
+async fn voice_preflight(current: Current, selection: Option<Selection>, voice_call: agentd::VoiceCall) -> Answer {
     let mut body = serde_json::json!({ "voiceCall": voice_call });
     if let Some(model) = selection {
         body["selection"] = serde_json::json!(model);
@@ -573,15 +608,15 @@ async fn voice_preflight(shell: State<'_, Shell>, selection: Option<Selection>, 
     // Loading a local model can take the full minute allowed by agentd.
     let path = "/v1/voice/preflight";
     if matches!(voice_call, agentd::VoiceCall::Offline) {
-        return shell.client.call_within(std::time::Duration::from_secs(65), reqwest::Method::POST, path, Some(body)).await.map(drop);
+        return current.client.call_within(std::time::Duration::from_secs(65), reqwest::Method::POST, path, Some(body)).await.map(drop);
     }
-    shell.client.call(reqwest::Method::POST, path, Some(body)).await.map(drop)
+    current.client.call(reqwest::Method::POST, path, Some(body)).await.map(drop)
 }
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn send_message(
-    shell: State<'_, Shell>,
+    current: Current,
     bot_id: String,
     bot_name: String,
     turn_id: String,
@@ -595,42 +630,46 @@ async fn send_message(
     let message =
         Message { turn_id: &turn_id, text: &text, selection: selection.as_ref(), instructions: &instructions, skill: skill.as_deref() };
     match voice_call {
-        Some(mode) => shell.client.send_with_voice(&bot_id, &bot_name, &message, Some(mode)).await,
-        None => shell.client.post_message(&bot_id, &bot_name, &message, None, Some(reply_to.as_deref().unwrap_or_default())).await,
+        Some(mode) => current.client.send_with_voice(&bot_id, &bot_name, &message, Some(mode)).await,
+        None => current.client.post_message(&bot_id, &bot_name, &message, None, Some(reply_to.as_deref().unwrap_or_default())).await,
     }
 }
 
 #[tauri::command]
-async fn chat_reminders(shell: State<'_, Shell>, bot_id: String, action: Value) -> Answer<Value> {
-    let session = shell.client.session_of(&bot_id)?;
+async fn chat_reminders(current: Current, bot_id: String, action: Value) -> Answer<Value> {
+    let session = current.client.session_of(&bot_id)?;
     let path = agentd::path_of(&["sessions", &session, "reminders"]);
     let body = json!({ "bot": bot_id, "action": action });
-    let result = shell.client.call(reqwest::Method::POST, &path, Some(body)).await?;
-    if shell.client.session_of(&bot_id)? != session {
+    let result = current.client.call(reqwest::Method::POST, &path, Some(body)).await?;
+    if current.client.session_of(&bot_id)? != session {
         return Err(ApiError::Refused("This conversation changed. Open it again.".into()));
     }
     Ok(result)
 }
 
 #[tauri::command]
-async fn claim_reminders(shell: State<'_, Shell>) -> Answer<Value> {
-    shell.client.call(reqwest::Method::POST, "/v1/reminders/claim", Some(json!({}))).await
+async fn claim_reminders(current: Current) -> Answer<Value> {
+    current.client.call(reqwest::Method::POST, "/v1/reminders/claim", Some(json!({}))).await
 }
 
 #[tauri::command]
 async fn chat_follow_ups(
-    shell: State<'_, Shell>,
+    current: Current,
     bot_id: String,
     session_id: Option<String>,
     action: agentd::FollowUpAction,
 ) -> Answer<Option<Value>> {
-    shell.client.chat_follow_ups(&bot_id, session_id.as_deref(), action).await
+    current.client.chat_follow_ups(&bot_id, session_id.as_deref(), action).await
 }
 
 client_commands! {
     weekly_usage(start: String, end: String) -> Answer<Value> => weekly_usage(&start, &end);
+    usage_limits() -> Answer<Value> => usage_limits();
+    change_usage_limits(change: Value) -> Answer<Value> => change_usage_limits(change);
     provider_account(provider: String, action: Value) -> Answer<AccountAnswer> => provider_account(&provider, action);
     provider_overview(configured_only: bool) -> Answer<Overview> => providers(configured_only);
+    add_agent(agent: Value) -> Answer<NewAgent> => add_agent(agent);
+    remove_agent(provider: String) -> Answer => remove_agent(&provider);
     save_provider_key(provider: String, value: String) -> Answer<ApiProvider> => save_key(&provider, &value);
     delete_provider_key(provider: String) -> Answer<ApiProvider> => delete_key(&provider);
     act_on_skill_packs(action: PackAction) -> Answer<Value> => act_on_skill_packs(action);
@@ -662,8 +701,8 @@ client_commands! {
 }
 
 #[tauri::command]
-async fn act_on_cloud(shell: State<'_, Shell>, action: Value) -> Answer<CloudView> {
-    let answer = shell.client.act_on_cloud(action).await?;
+async fn act_on_cloud(current: Current, action: Value) -> Answer<CloudView> {
+    let answer = current.client.act_on_cloud(action).await?;
     if let Some(page) = answer.open {
         windows::open_web_page(&page);
     }
@@ -682,13 +721,8 @@ client_commands! {
 }
 
 #[tauri::command]
-async fn start_connector_login(
-    shell: State<'_, Shell>,
-    name: String,
-    attempt: Option<String>,
-    account: Option<String>,
-) -> Answer<Connector> {
-    let started = shell.client.start_connector_login(&name, attempt.as_deref(), account.as_deref()).await?;
+async fn start_connector_login(current: Current, name: String, attempt: Option<String>, account: Option<String>) -> Answer<Connector> {
+    let started = current.client.start_connector_login(&name, attempt.as_deref(), account.as_deref()).await?;
     if let Some(page) = started.browser_sign_in_url() {
         windows::open_sign_in(page);
     }
@@ -720,14 +754,22 @@ client_commands! {
 }
 
 #[tauri::command]
-async fn start_google_login(shell: State<'_, Shell>, service: String, account: Option<String>, attempt: String) -> Answer<GoogleOverview> {
-    let started = shell.client.start_google_login(&service, account.as_deref(), &attempt).await?;
-    if let Some(page) = started.sign_in_url() {
+async fn start_google_login(current: Current, service: String, account: Option<String>, attempt: String) -> Answer<GoogleOverview> {
+    open_google_page(current.client.start_google_login(&service, account.as_deref(), &attempt).await?).await
+}
+
+#[tauri::command]
+async fn finish_google_login(current: Current, callback_url: String) -> Answer<GoogleOverview> {
+    open_google_page(current.client.finish_google_login(&callback_url).await?).await
+}
+
+async fn open_google_page(overview: GoogleOverview) -> Answer<GoogleOverview> {
+    if let Some(page) = overview.sign_in_url() {
         windows::open_google_sign_in(page)
             .await
             .map_err(|_| ApiError::Refused("Could not open your browser. Select Open the page to try again, or cancel sign-in.".into()))?;
     }
-    Ok(started)
+    Ok(overview)
 }
 
 client_commands! {
@@ -743,21 +785,55 @@ client_commands! {
     add_slack_trigger(trigger: Value) -> Answer => add_slack_trigger(trigger);
     update_slack_trigger(id: String, change: Value) -> Answer => update_slack_trigger(&id, change);
     remove_slack_trigger(id: String) -> Answer => remove_slack_trigger(&id);
-    login_status(provider: Cli) -> Answer<Option<Login>> => login(provider);
-    start_login(provider: Cli, method: LoginMethod) -> Answer<Option<Login>> => start_login(provider, method);
-    submit_login_code(provider: Cli, code: String) -> Answer<Option<Login>> => submit_login_code(provider, &code);
-    cancel_login(provider: Cli) -> Answer<Option<Login>> => cancel_login(provider);
-    install_status(provider: Cli) -> Answer<Option<Install>> => install(provider);
-    start_install(provider: Cli) -> Answer<Option<Install>> => start_install(provider);
-    cancel_install(provider: Cli) -> Answer<Option<Install>> => cancel_install(provider);
+    login_status(provider: String) -> Answer<Option<Login>> => login(&provider);
+    start_login(provider: String, method: LoginMethod) -> Answer<Option<Login>> => start_login(&provider, method);
+    submit_login_code(provider: String, code: String) -> Answer<Option<Login>> => submit_login_code(&provider, &code);
+    cancel_login(provider: String) -> Answer<Option<Login>> => cancel_login(&provider);
+    local_ai() -> Answer<LocalAi> => local_ai();
+    set_up_local_ai(cloud: bool) -> Answer<LocalAiRun> => set_up_local_ai(cloud);
+    cancel_local_ai() -> Answer<LocalAiRun> => cancel_local_ai();
+    install_status(provider: String) -> Answer<Option<Install>> => install(&provider);
+    start_install(provider: String) -> Answer<Option<Install>> => start_install(&provider);
+    cancel_install(provider: String) -> Answer<Option<Install>> => cancel_install(&provider);
 }
 
 #[tauri::command]
-async fn collect_diagnostics(shell: State<'_, Shell>, connection: State<'_, Arc<Connection>>) -> Answer<String> {
+async fn collect_diagnostics(accounts: State<'_, Accounts>, current: Current) -> Answer<String> {
     let local =
-        connection.local_daemon.as_ref().ok_or_else(|| ApiError::Refused("Local diagnostics are unavailable in Skydocked Home.".into()))?;
-    let launch = shell.launch.as_ref().ok_or_else(|| ApiError::Unreachable("agentd was not found on this computer".to_owned()))?;
-    launch.diagnostics(local, &connection.data.join("agentd.log")).await
+        current.local_daemon.as_ref().ok_or_else(|| ApiError::Refused("Local diagnostics are unavailable in Skydocked Home.".into()))?;
+    let launch = accounts.launch.as_ref().ok_or_else(|| ApiError::Unreachable("agentd was not found on this computer".to_owned()))?;
+    launch.diagnostics(local, None).await
+}
+
+/// The text that the user can read and save. The log also comes along when agentd cannot run.
+#[tauri::command]
+async fn problem_report(accounts: State<'_, Accounts>, current: Current) -> Answer<String> {
+    let logs = current.logs();
+    if let (Some(local), Some(launch)) = (&current.local_daemon, &accounts.launch) {
+        match launch.problem_report(local, &logs).await {
+            // agentd has a version of its own.
+            Ok(report) => return Ok(report.replacen("System\n", concat!("System\nSkydocked: ", env!("CARGO_PKG_VERSION"), "\n"), 1)),
+            Err(error) => crate::journal::error("agentd could not write a problem report", &format!("{error:?}")),
+        }
+    }
+    let system =
+        format!("System\nSkydocked: {}\nSystem: {}, {}\n\nLog", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+    Ok(format!("{system}\n{}\n", crate::journal::recent(&logs, 2 * 1024 * 1024)))
+}
+
+#[tauri::command(async)]
+fn log_event(_current: Current, event: crate::journal::WindowEvent) {
+    crate::journal::write_window(&event);
+}
+
+#[tauri::command]
+fn debug_logging() -> bool {
+    crate::journal::get().is_some_and(crate::journal::Journal::is_debug)
+}
+
+#[tauri::command]
+fn set_debug_logging(on: bool) -> Result<(), String> {
+    crate::journal::get().map_or(Ok(()), |journal| journal.set_debug(on)).map_err(|error| error.to_string())
 }
 
 client_commands! {
@@ -770,26 +846,26 @@ client_commands! {
 }
 
 #[tauri::command]
-async fn calendar_review(shell: State<'_, Shell>, conversation: String, is_run: bool, call_id: String, action: Value) -> Answer<Value> {
-    let session = if is_run { conversation } else { shell.client.session_of(&conversation)? };
+async fn calendar_review(current: Current, conversation: String, is_run: bool, call_id: String, action: Value) -> Answer<Value> {
+    let session = if is_run { conversation } else { current.client.session_of(&conversation)? };
     let path = agentd::path_of(&["sessions", &session, "calendar", &call_id]);
-    shell.client.call_within(std::time::Duration::from_secs(70), reqwest::Method::POST, &path, Some(action)).await
+    current.client.call_within(std::time::Duration::from_secs(70), reqwest::Method::POST, &path, Some(action)).await
 }
 
 #[tauri::command]
 async fn answer_vault_form(
-    shell: State<'_, Shell>,
+    current: Current,
     conversation: String,
     is_run: bool,
     call_id: String,
     values: Option<HashMap<String, String>>,
 ) -> Answer {
-    let session = if is_run { conversation } else { shell.client.session_of(&conversation)? };
-    shell.client.answer_vault_form(&session, &call_id, values).await
+    let session = if is_run { conversation } else { current.client.session_of(&conversation)? };
+    current.client.answer_vault_form(&session, &call_id, values).await
 }
 
 #[tauri::command]
-async fn sync_desktop(app: AppHandle, shell: State<'_, Shell>, desktop: Desktop) -> Answer {
+async fn sync_desktop(_current: Current, app: AppHandle, shell: State<'_, Shell>, desktop: Desktop) -> Answer {
     let new_layout = desktop.layout != shell.desktop.borrow().layout;
     if new_layout && let Some(window) = app.get_webview_window(QUICK_CHAT) {
         let _ = window.destroy();
@@ -799,13 +875,13 @@ async fn sync_desktop(app: AppHandle, shell: State<'_, Shell>, desktop: Desktop)
 }
 
 #[tauri::command]
-fn looking_at(shell: State<'_, Shell>, bot_id: Option<String>) -> Answer {
+fn looking_at(_current: Current, shell: State<'_, Shell>, bot_id: Option<String>) -> Answer {
     *shell.in_quick_chat.lock().unwrap() = bot_id;
     Ok(())
 }
 
 #[tauri::command]
-async fn notify(app: AppHandle, shell: State<'_, Shell>, notice: Notice) -> Answer {
+async fn notify(_current: Current, app: AppHandle, shell: State<'_, Shell>, notice: Notice) -> Answer {
     let focused = app
         .get_webview_window(QUICK_CHAT)
         .is_some_and(|window| window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false));
@@ -837,14 +913,40 @@ async fn captured_picture(shell: State<'_, Shell>) -> Answer<Response> {
     shell.point_and_chat.take_picture().map(Response::new)
 }
 
+/// Opens a page as a clicked link does. It reads nothing from the screen and sends no input.
 #[tauri::command]
-async fn start_computer_use(shell: State<'_, Shell>, draft: String, selection: Selection) -> Answer<String> {
-    crate::computer_use::start(&shell.client, draft, selection).await
+async fn open_user_browser(window: WebviewWindow, page: crate::user_browser::Page) -> Answer<String> {
+    let url = page.url.ok_or_else(|| ApiError::Refused("Name a page to open.".into()))?;
+    if window.label() != crate::windows::MAIN {
+        return Err(ApiError::Refused("Open pages from the main window.".into()));
+    }
+    let browser = crate::user_browser::find(page.name)?;
+    browser.open(&url)?;
+    Ok(browser.name)
 }
 
 #[tauri::command]
-async fn ask_about_screen(shell: State<'_, Shell>, question: Question) -> Answer<Value> {
-    shell.point_and_chat.ask(&shell.client, &question).await
+async fn start_computer_use(
+    current: Current,
+    window: WebviewWindow,
+    draft: String,
+    selection: Selection,
+    direct_desktop: bool,
+    chat: Option<crate::computer_use::ChatTask>,
+    color: String,
+) -> Answer<String> {
+    crate::computer_use::start(&current.client, &window, draft, selection, direct_desktop, chat, color).await
+}
+
+#[tauri::command]
+async fn stop_computer_use() -> Answer {
+    crate::computer_use::stop();
+    Ok(())
+}
+
+#[tauri::command]
+async fn ask_about_screen(shell: State<'_, Shell>, current: Current, question: Question) -> Answer<Value> {
+    shell.point_and_chat.ask(&current.client, &question).await
 }
 
 /// The window opens hidden and calls this when its picture is ready.
@@ -903,8 +1005,8 @@ struct Status {
 }
 
 #[tauri::command]
-async fn desktop_status(shell: State<'_, Shell>) -> Answer<Status> {
-    let agentd = match &*shell.client.link().borrow() {
+async fn desktop_status(shell: State<'_, Shell>, current: Current) -> Answer<Status> {
+    let agentd = match &*current.client.link().borrow() {
         Link::Connecting => Agentd::Connecting,
         Link::Connected(endpoint) => Agentd::Connected { url: endpoint.url.clone() },
         Link::Unavailable(reason) => Agentd::Unavailable { reason: reason.clone() },
@@ -924,7 +1026,7 @@ async fn desktop_status(shell: State<'_, Shell>) -> Answer<Status> {
     };
     let shortcut = shell.shortcut.borrow().clone();
     let tray_shown = *shell.tray.borrow();
-    let open_at_login = shell.autostart.is_on().inspect_err(|error| eprintln!("orbit: {error}")).ok();
+    let open_at_login = shell.autostart.is_on().inspect_err(|error| crate::journal::error("open at login could not be read", error)).ok();
     Ok(Status { agentd, shortcut, tray_shown, notifications, hyprland, open_at_login })
 }
 
@@ -972,12 +1074,21 @@ async fn download_update(app: AppHandle, channel: ReleaseChannel, version: Strin
     updater::stage(&updater::for_channel(&app, channel)?, &updater::cache(&app, channel)?, &version, |step| drop(progress.send(step))).await
 }
 
+/// The button is off while a Bot works, but a routine, a phone or an approval can start one after the click.
+async fn refuse_while_working(app: &AppHandle) -> Result<(), Problem> {
+    let current = app.state::<Accounts>().current();
+    if current.local_daemon.is_some() && current.client.is_working().await {
+        return Err(Problem { kind: updater::Trouble::Busy, message: "A Bot is working".into() });
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String, progress: Channel<Progress>) -> Result<(), Problem> {
     let _guard = UPDATE_LOCK.lock().await;
     let source = updater::for_channel(&app, channel)?;
     if cfg!(target_os = "linux") {
-        let database = app.state::<Arc<Connection>>().local_daemon.as_ref().map(|home| home.join("agentd.sqlite"));
+        let database = app.state::<Accounts>().current().local_daemon.as_ref().map(|home| home.join("agentd.sqlite"));
         let key = app.config().plugins.0["updater"]["pubkey"].as_str().unwrap_or_default();
         updater::activate(&source, &updater::cache(&app, channel)?, &updater::image(&app)?, &version, async |candidate| {
             let mut command = tokio::process::Command::new(candidate);
@@ -987,7 +1098,7 @@ async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String
                 && output.status.success()
                 && String::from_utf8_lossy(&output.stdout).trim() == format!("{version} {key}")
             {
-                return Ok(());
+                return refuse_while_working(&app).await;
             }
             Err(std::io::Error::other("The new app or its database check failed. Your current version is still installed.").into())
         })
@@ -996,7 +1107,7 @@ async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String
         #[cfg(windows)]
         {
             drop(progress);
-            updater::install_windows(&source, &updater::cache(&app, channel)?, &version)?;
+            updater::install_windows(&source, &updater::cache(&app, channel)?, &version, async || refuse_while_working(&app).await).await?;
         }
         #[cfg(not(windows))]
         updater::install(&source, &version, |step| drop(progress.send(step))).await?;
@@ -1010,18 +1121,18 @@ async fn detect_hardware() -> Answer<Hardware> {
 }
 
 #[tauri::command]
-async fn voice_status(shell: State<'_, Shell>, engine: Engine) -> Answer<voice::Status> {
-    Ok(shell.voice.status(&engine).await)
+async fn voice_status(current: Current, engine: Engine) -> Answer<voice::Status> {
+    Ok(current.voice.status(&engine).await)
 }
 
 #[tauri::command]
-async fn download_model(shell: State<'_, Shell>, id: String, progress: Channel<downloads::Progress>) -> Answer {
-    shell.voice.install(&id, |step| drop(progress.send(step))).await.map_err(ApiError::Refused)
+async fn download_model(current: Current, id: String, progress: Channel<downloads::Progress>) -> Answer {
+    current.voice.install(&id, |step| drop(progress.send(step))).await.map_err(ApiError::Refused)
 }
 
 #[tauri::command]
-fn cancel_download(shell: State<'_, Shell>) {
-    shell.voice.downloads.cancel();
+fn cancel_download(current: Current) {
+    current.voice.downloads.cancel();
 }
 
 #[tauri::command]
@@ -1079,8 +1190,8 @@ async fn speak_kokoro(
 }
 
 #[tauri::command]
-async fn adopt_model(shell: State<'_, Shell>, path: String) -> Answer<Adopted> {
-    shell.voice.downloads.adopt(&path).await.map_err(ApiError::Refused)
+async fn adopt_model(current: Current, path: String) -> Answer<Adopted> {
+    current.voice.downloads.adopt(&path).await.map_err(ApiError::Refused)
 }
 
 client_commands! {
@@ -1091,23 +1202,23 @@ client_commands! {
 }
 
 #[tauri::command]
-async fn list_microphones(shell: State<'_, Shell>) -> Answer<Vec<Microphone>> {
-    shell.voice.microphones().await.map_err(ApiError::Refused)
+async fn list_microphones(current: Current) -> Answer<Vec<Microphone>> {
+    current.voice.microphones().await.map_err(ApiError::Refused)
 }
 
 #[tauri::command]
-async fn start_microphone_test(shell: State<'_, Shell>, id: u32, microphones: Vec<String>) -> Answer {
-    shell.voice.start_test(id, &microphones).await.map_err(ApiError::Refused)
+async fn start_microphone_test(current: Current, id: u32, microphones: Vec<String>) -> Answer {
+    current.voice.start_test(id, &microphones).await.map_err(ApiError::Refused)
 }
 
 #[tauri::command]
-async fn finish_microphone_test(shell: State<'_, Shell>, id: u32) -> Answer<Response> {
-    shell.voice.finish_test(id).await.map(Response::new).map_err(ApiError::Refused)
+async fn finish_microphone_test(current: Current, id: u32) -> Answer<Response> {
+    current.voice.finish_test(id).await.map(Response::new).map_err(ApiError::Refused)
 }
 
 #[tauri::command]
-async fn start_dictation(shell: State<'_, Shell>, id: u32, engine: Engine, microphones: Vec<String>, levels: Channel<f32>) -> Answer {
-    shell
+async fn start_dictation(current: Current, id: u32, engine: Engine, microphones: Vec<String>, levels: Channel<f32>) -> Answer {
+    current
         .voice
         .start(id, engine, &microphones, move |level| {
             let _ = levels.send(level);
@@ -1117,29 +1228,29 @@ async fn start_dictation(shell: State<'_, Shell>, id: u32, engine: Engine, micro
 }
 
 #[tauri::command]
-async fn finish_dictation(shell: State<'_, Shell>, id: u32) -> Answer<String> {
-    shell.voice.finish(id).await.map_err(ApiError::Refused)
+async fn finish_dictation(current: Current, id: u32) -> Answer<String> {
+    current.voice.finish(id).await.map_err(ApiError::Refused)
 }
 
 #[tauri::command]
-fn cancel_dictation(shell: State<'_, Shell>, id: u32) {
-    shell.voice.cancel(id);
+fn cancel_dictation(current: Current, id: u32) {
+    current.voice.cancel(id);
 }
 
 #[tauri::command]
-async fn prepare_voice_call(shell: State<'_, Shell>, engine: Engine, microphones: Vec<String>) -> Answer {
-    shell.voice.prepare_call(engine, &microphones).await.map_err(ApiError::Refused)
+async fn prepare_voice_call(current: Current, engine: Engine, microphones: Vec<String>) -> Answer {
+    current.voice.prepare_call(engine, &microphones).await.map_err(ApiError::Refused)
 }
 
 #[tauri::command]
-async fn release_voice_call(shell: State<'_, Shell>) -> Answer {
-    shell.voice.release_call().await;
+async fn release_voice_call(current: Current) -> Answer {
+    current.voice.release_call().await;
     Ok(())
 }
 
 #[tauri::command]
 async fn start_voice_call(
-    shell: State<'_, Shell>,
+    current: Current,
     id: u32,
     engine: Engine,
     microphones: Vec<String>,
@@ -1150,7 +1261,7 @@ async fn start_voice_call(
     let show = move |level| {
         let _ = levels.send(level);
     };
-    shell.voice.start_call(id, engine, &microphones, send, show).await.map_err(ApiError::Refused)
+    current.voice.start_call(id, engine, &microphones, send, show).await.map_err(ApiError::Refused)
 }
 
 /// Recording a call works on Linux only.
@@ -1160,19 +1271,19 @@ mod meeting_recording {
     use crate::voice::NewRecording;
 
     #[tauri::command]
-    pub async fn claim_recording(shell: State<'_, Shell>) -> Answer<Value> {
-        shell.client.claim_recording().await
+    pub async fn claim_recording(current: Current) -> Answer<Value> {
+        current.client.claim_recording().await
     }
 
     #[tauri::command]
     pub async fn begin_recording(
-        shell: State<'_, Shell>,
+        current: Current,
         id: String,
         link: Option<String>,
         engine: Option<Engine>,
         microphones: Vec<String>,
     ) -> Answer {
-        shell.voice.begin_recording(NewRecording { id, link, engine, microphones }).await.map_err(ApiError::Refused)
+        current.voice.begin_recording(NewRecording { id, link, engine, microphones }).await.map_err(ApiError::Refused)
     }
 }
 
@@ -1204,9 +1315,9 @@ client_commands! {
 }
 
 #[tauri::command]
-async fn follow_voice_call(window: WebviewWindow, shell: State<'_, Shell>, call_id: String, updates: Channel<Value>) -> Answer {
-    let client = shell.client.clone();
-    begin(&window, &shell, Followed::Call, async move {
+async fn follow_voice_call(window: WebviewWindow, current: Current, call_id: String, updates: Channel<Value>) -> Answer {
+    let client = current.client.clone();
+    begin(&window, &current, Followed::Call, async move {
         client.follow_voice_call(&call_id, |update| updates.send(update).is_ok()).await;
     });
     Ok(())
@@ -1215,24 +1326,24 @@ async fn follow_voice_call(window: WebviewWindow, shell: State<'_, Shell>, call_
 /// Hosted speech in parts, so that a call can play the first one while the voice still speaks the rest.
 #[tauri::command]
 async fn stream_speech(
-    shell: State<'_, Shell>,
+    current: Current,
     provider: PlaybackProvider,
     voice: String,
     text: String,
     parts: Channel<InvokeResponseBody>,
 ) -> Answer {
-    shell.client.stream_speech(provider, &voice, &text, |part| parts.send(InvokeResponseBody::Raw(part)).is_ok()).await
+    current.client.stream_speech(provider, &voice, &text, |part| parts.send(InvokeResponseBody::Raw(part)).is_ok()).await
 }
 
 #[tauri::command]
-async fn stop_voice_call(shell: State<'_, Shell>, id: u32) -> Answer {
-    shell.voice.stop_call(id).await;
+async fn stop_voice_call(current: Current, id: u32) -> Answer {
+    current.voice.stop_call(id).await;
     Ok(())
 }
 
 #[tauri::command]
-fn mute_voice_call(shell: State<'_, Shell>, id: u32, muted: bool) {
-    shell.voice.mute_call(id, muted);
+fn mute_voice_call(current: Current, id: u32, muted: bool) {
+    current.voice.mute_call(id, muted);
 }
 
 #[cfg(test)]
@@ -1248,9 +1359,9 @@ mod home_commands {
     #[test]
     fn main_can_submit_the_move_flag_and_other_windows_cannot_sign_in() {
         let root = tempfile::tempdir().unwrap();
-        let connection = Connection::open(root.path().into(), root.path().join("agentd")).unwrap();
+        let accounts = Accounts::open(root.path().into(), root.path().join("agentd"), None).unwrap();
         let app = mock_builder()
-            .manage(Arc::new(connection))
+            .manage(accounts)
             .invoke_handler(tauri::generate_handler![home_status, home_login, home_move_follow_ups])
             .build(tauri::generate_context!())
             .unwrap();
@@ -1273,7 +1384,7 @@ mod home_commands {
             let status: Value = call("home_status", json!({})).unwrap().deserialize().unwrap();
             assert_eq!(status, json!({"kind":"local"}));
             if label == "main" {
-                let home = json!({"generation":1,"target":{"Home":{"server":"https://orbit.test","device":{
+                let home = json!({"generation":1,"target":{"Home":{"server":"https://skydocked.test","device":{
                     "account":{"id":"test","email":"me@example.test"},"token":"test-token"
                 }}}});
                 crate::home::write_settings(&root.path().join("home.json"), &home.to_string()).unwrap();
@@ -1289,5 +1400,59 @@ mod home_commands {
             let expected = if label == "main" { "HTTPS" } else { "not allowed" };
             assert!(error.as_str().unwrap().contains(expected), "{error}");
         }
+    }
+
+    #[test]
+    fn a_switch_keeps_the_app_and_never_mixes_two_accounts() {
+        let root = tempfile::tempdir().unwrap();
+        let selection = root.path().join("home.json");
+        let accounts = Accounts::open(root.path().into(), root.path().join("agentd"), None).unwrap();
+        let app = mock_builder()
+            .manage(accounts)
+            .invoke_handler(tauri::generate_handler![home_status, load_documents, save_document])
+            .build(tauri::generate_context!())
+            .unwrap();
+        let window = WebviewWindowBuilder::<MockRuntime, _>::new(&app, "main", Default::default()).build().unwrap();
+        let call = |page: u64, command: &str, args: Value| {
+            let request = InvokeRequest {
+                cmd: command.into(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" }.parse().unwrap(),
+                body: InvokeBody::Json(args),
+                headers: [("x-skydocked-account".parse().unwrap(), page.into())].into_iter().collect(),
+                invoke_key: INVOKE_KEY.to_owned(),
+            };
+            get_ipc_response(&window, request).map(|answer| answer.deserialize::<Value>().unwrap())
+        };
+        let save = |page, text: &str| call(page, "save_document", json!({"key":"skydocked","text":text}));
+        let accounts = app.state::<Accounts>();
+        let switch = || tauri::async_runtime::block_on(accounts.switch());
+
+        save(0, "local").unwrap();
+        let running = accounts.current();
+        let home = json!({"generation":0,"target":{"Home":{"server":"https://skydocked.test","device":{
+            "account":{"id":"test","email":"me@example.test"},"token":"test-token"
+        }}}});
+        crate::home::write_settings(&selection, &home.to_string()).unwrap();
+        assert_eq!(switch().unwrap(), 1);
+
+        assert!(save(0, "late local").unwrap_err().as_str().unwrap().contains("changed accounts"));
+        assert!(call(0, "load_documents", json!({})).is_err());
+        assert_eq!(call(1, "home_status", json!({})).unwrap()["kind"], "home");
+        assert_eq!(call(1, "load_documents", json!({})).unwrap(), json!({}));
+        save(1, "home").unwrap();
+        running.documents.save("skydocked", "local, saved during the switch").unwrap();
+        assert_eq!(call(1, "load_documents", json!({})).unwrap(), json!({"skydocked":"home"}));
+
+        std::fs::remove_file(&selection).unwrap();
+        assert_eq!(switch().unwrap(), 2);
+        assert!(save(1, "late home").is_err());
+        assert_eq!(call(2, "load_documents", json!({})).unwrap(), json!({"skydocked":"local, saved during the switch"}));
+
+        crate::home::write_settings(&selection, "damaged").unwrap();
+        assert!(switch().is_err());
+        save(2, "still open").unwrap();
+        tauri::async_runtime::block_on(accounts.finish());
     }
 }

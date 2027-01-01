@@ -53,7 +53,7 @@ export class GitHubApi {
     const known = cache && this.#answers.get(path);
     const headers = {
       accept: 'application/vnd.github+json',
-      'user-agent': 'orbit-agentd',
+      'user-agent': 'skydocked-agentd',
       'x-github-api-version': '2022-11-28',
       ...(known && { 'if-none-match': known.etag }),
     };

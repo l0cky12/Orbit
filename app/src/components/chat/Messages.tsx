@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode, memo, startTransition, useEffect, useMemo, useState, type MouseEvent } from "react";
 import { splitMessage } from "../../core/attachments/files";
-import { botDesign } from "../../core/bot-design";
+import { botDesign, mayHoldBotDesign } from "../../core/bot-design";
 import { isInterviewLine } from "../../core/interview";
 import { mayContainUrl, vouchedUrls } from "../../core/links";
 import { splitEvent } from "../../core/triggers/fence";
@@ -28,6 +28,8 @@ import { VaultFormCard } from "../cards/vault-form/VaultFormCard";
 import { CatchUpCard, MeetingCard } from "../recordings/MeetingCard";
 import { useComments } from "../reminders/Reminders";
 import { CallLine } from "./CallLine";
+import { AccessCard } from "./AccessCard";
+import { SharedLine } from "./SharedLine";
 import { canReply } from "./resend";
 import { ReplyActions } from "./ReplyActions";
 
@@ -97,12 +99,14 @@ export const Messages = memo(function Messages({ botId, items, after }: {
   // Filter before computing gaps, but keep the full evidence for link previews.
   const shown = items.filter((item) => {
     if (item.kind === "meeting") return item.catchUp !== undefined || reports.get(item.meeting) === item.id;
-    if (item.kind === "tool") return hasChatCard(item) || messageReceipt(item);
+    if (item.kind === "tool") return hasChatCard(item) || item.shared || messageReceipt(item);
     return item.kind !== "approval" || hasChatCard(item);
   });
   const list = build.simulated && !quiet ? [SIMULATED, ...shown] : shown;
   const drawn = useDrawn(list.length);
   const start = Math.max(0, list.length - drawn);
+  // Once the user has written again, an earlier failure is history.
+  const lastAsked = list.findLastIndex((item) => item.kind === "text" && item.from === "user");
   const evidence = useMemo(() => vouchedUrls(items), [items]);
   const [vouched, setVouched] = useState(evidence);
   if (evidence !== vouched && (evidence.size !== vouched.size || ![...evidence].every((url) => vouched.has(url)))) {
@@ -112,7 +116,7 @@ export const Messages = memo(function Messages({ botId, items, after }: {
     <VouchedUrls value={vouched}>
       {list.slice(start).map((item, i) => (
         <Fragment key={item.id}>
-          <Entry item={item} gap={gapBefore(item, list[start + i - 1])} isNew={!known.has(item.id)} botId={botId} />
+          <Entry item={item} gap={gapBefore(item, list[start + i - 1])} isNew={!known.has(item.id)} isPast={start + i < lastAsked} botId={botId} />
           {comments.beside.get(item.id)}
           {after?.itemId === item.id && after.content}
         </Fragment>
@@ -126,16 +130,18 @@ interface EntryProps {
   item: Item;
   gap: string;
   isNew: boolean;
+  isPast: boolean;
   botId: string;
 }
 
-const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
+const Entry = memo(function Entry({ item, gap, isNew, isPast, botId }: EntryProps) {
   const frame = { "data-gap": gap, "data-key": item.id };
   const entering = isNew && "is-new";
   switch (item.kind) {
     case "time":
       return <div className={cx("msg-time", entering)} {...frame}>{timeLabel(item)}</div>;
     case "note":
+      if (item.failure && !isPast) return <article className={cx("msg from-bot", entering)} {...frame}><div className="msg-body"><AccessCard failure={item.failure} botId={botId} /></div></article>;
       return <div className={cx("msg-note", entering)} {...frame}>{item.label}</div>;
     case "event":
       if (item.callId) return <CallLine item={item} callId={item.callId} botId={botId} className={cx("msg-event", entering)} {...frame} />;
@@ -147,6 +153,7 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
   }
 
   if (item.kind === "tool" && item.blocked) return <div className={cx("msg-note", entering)} {...frame}>{item.title}</div>;
+  if (item.kind === "tool" && item.shared) return <SharedLine shared={item.shared} botId={botId} className={cx("msg-note msg-shared", entering)} {...frame} />;
   if (item.kind === "tool" && item.teammateMessage) {
     return (
       <div className="msg-handoff" {...frame}>
@@ -183,6 +190,9 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
       onContextMenu={onContextMenu}
     >
       <div className="msg-body">
+        {item.kind === "text" && item.from === "bot" && !item.author && gap !== "tight" && (
+          <ReplyAvatar botId={botId} />
+        )}
         <Content item={item} botId={botId} />
         {reaction && (
           <button
@@ -256,6 +266,11 @@ function previewCode({ target }: MouseEvent) {
   openArtifact({ kind, code: button.closest(".code")?.querySelector("code")?.textContent ?? "" });
 }
 
+function ReplyAvatar({ botId }: { botId: string }) {
+  const bot = useWorld((world) => world.bots.find(({ id }) => id === botId));
+  return bot && <span className="reply-avatar"><Avatar bot={bot} size="var(--reply-size)" /></span>;
+}
+
 function Byline({ authorId }: { authorId: string }) {
   const author = useWorld((world) => world.bots.find(({ id }) => id === authorId));
   return author && (
@@ -267,7 +282,7 @@ function Byline({ authorId }: { authorId: string }) {
 }
 
 function Bubble({ item }: { item: TextItem }) {
-  const design = item.from === "bot" && item.md.includes("````orbit-bot") && botDesign(item.md);
+  const design = item.from === "bot" && mayHoldBotDesign(item.md) && botDesign(item.md);
   const { text: said, files } = item.from === "user" ? splitMessage(item.md) : { text: item.md, files: [] };
   const { text, event } = item.from === "user" ? splitEvent(said) : { text: said, event: null };
   return (

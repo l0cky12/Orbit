@@ -1,4 +1,5 @@
 import { errorMessage, type Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
 import { cut, render, renderText } from '../output.js';
 import type { ALL_SCOPES, Scope } from '../memory.js';
 import type { Secrets } from '../secrets.js';
@@ -174,7 +175,7 @@ export class PulledSkillStore implements SkillSource {
     this.#sorting = sort.run(skills, (skill, filed) => {
       if (!sort.stop.aborted) this.#access.file(skill, filed);
     }, sort.stop)
-      .catch((error: unknown) => this.#logger?.info('the skills were not sorted', { error: errorMessage(error) }))
+      .catch((error: unknown) => this.#logger?.info('the skills were not sorted', describeError(error)))
       .finally(() => {
         this.#sorting = undefined;
         this.#sortNew([...asked, ...skills.map(({ slug }) => slug)]);

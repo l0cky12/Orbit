@@ -1,11 +1,12 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Writable } from 'node:stream';
 import { z } from 'zod';
 import { prepareEditor, startEditor, takeEditor } from './claude-editor.js';
 import type { CliRunner } from './cli-runner.js';
 import type { CommandResult } from './process.js';
-import { estimateTokens, newCallId, parseJson, RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider } from './provider.js';
-import { ModelName, nativeEffort, type CliKind, type Effort, type ListedModel, type NativeEffort } from './selection.js';
+import { AccessRefused, estimateTokens, newCallId, parseJson, RequestRejected, type ImageBlock, type Message, type ModelListener, type ModelReply, type ModelRequest, type Provider } from './provider.js';
+import { ModelName, nativeEffort, PlanName, type CliKind, type Effort, type ListedModel, type NativeEffort } from './selection.js';
 import type { ProviderSkills } from './skills/installed-skills.js';
 
 export type LoginMethod = 'browser' | 'device';
@@ -20,11 +21,19 @@ type TurnArgs = {
   image: (ImageBlock & { file: string }) | undefined;
   model: string | undefined;
   effort: NativeEffort | undefined;
+  /** Claude Code waits for one message and gives its answer while the model writes it. */
+  live?: boolean;
 };
-export type Query = (args: string[], input?: string) => Promise<CommandResult>;
+/** With `until`, the program keeps its input open and ends as soon as its output has the answer. */
+export type Query = (args: string[], input?: string, until?: (output: string) => boolean) => Promise<CommandResult>;
+/** The plan is the program's own word for it, such as `pro`. A program that bills an API key uses no plan. */
+export type Plan = { plan: string | null; usesApiKey: boolean };
 
-const Answer = z.object({ text: z.string(), tool_calls: z.array(z.object({ name: z.string(), input: z.string() })) });
-type CliReply = { answer: unknown; failure?: string | undefined; refused?: boolean; outputTokens: number; model?: string | undefined; rejectedModel?: string | undefined };
+export const Answer = z.object({ text: z.string(), tool_calls: z.array(z.object({ name: z.string(), input: z.string() })) });
+/** `refused` means that a saved sign-in no longer works. A program with `missing` finds none, and may also say so about one that expired. */
+type SignInTrouble = 'missing' | 'refused';
+type Catalogue = { account: string | undefined; models: ListedModel[]; until: number };
+type CliReply = { answer: unknown; failure?: string | undefined; refused?: boolean; signIn?: SignInTrouble | undefined; outputTokens: number; model?: string | undefined; rejectedModel?: string | undefined };
 
 export type CliTool = {
   account?: string;
@@ -46,22 +55,26 @@ export type CliTool = {
   skills: ProviderSkills;
   login: { args: Partial<Record<LoginMethod, string[]>>; domains: string[]; acceptsCode: boolean };
   models(query: Query, folder: string): Promise<ListedModel[]>;
+  /** What the account pays for. A program that cannot tell leaves this out. */
+  plan?(query: Query): Promise<Plan>;
   /** Tells that a saved name such as `opus` means this listed model. */
   isAlias?(saved: string, id: string): boolean;
   /** The CLI can advertise an alias for this ID but run a different version when the ID is unavailable. */
   aliasOf?(id: string, query: Query): Promise<string | undefined>;
   configFiles?(instructions: string, schema: string): Record<string, string>;
   turnArgs(turn: TurnArgs): string[];
+  /** Reads the text of an answer to a call out of the output, line by line, while the model writes it. */
+  liveText?(isStructured: boolean, onText: (delta: string) => void): (line: string) => void;
   inputWithImage?(transcript: string, image: ImageBlock): string;
   readTurn(stdout: string, stderr: string, form: AnswerForm): CliReply;
 };
-export type CliStatus = { provider: CliKind; name: string; path: string | null; version: string | null; signedIn: boolean | null; models: ListedModel[]; problem: string | null };
+export type CliStatus = { provider: CliKind; name: string; path: string | null; version: string | null; signedIn: boolean | null; models: ListedModel[]; problem: string | null; plan: string | null; usesApiKey: boolean };
 
 const TURN_TIMEOUT_MS = 30 * 60_000;
 const QUERY_TIMEOUT_MS = 20_000;
-const TOO_LONG = /prompt is too long|context[_ ](window|length)|maximum context/i;
+export const TOO_LONG = /prompt is too long|context[_ ](window|length)|maximum context/i;
 const TOKEN_LIKE = /\b(?:sk|sess|rt|at)-[\w-]{8,}|eyJ[\w.-]+|[\w+/=-]{32,}/g;
-const SCHEMA = JSON.stringify({
+export const SCHEMA = JSON.stringify({
   type: 'object',
   properties: {
     text: { type: 'string' },
@@ -94,17 +107,17 @@ const CLAUDE_PROTOCOL = [
 const CLAUDE_TEXT = 'The input is the conversation so far, with one JSON object on each line. Write the text of the next assistant message.';
 const NO_TOOLS = 'No tools are available in this step. Leave tool_calls empty and answer in text.';
 
-const scrub = (text: string) => text.replace(TOKEN_LIKE, '[redacted]').slice(0, 500);
+export const scrub = (text: string) => text.replace(TOKEN_LIKE, '[redacted]').slice(0, 500);
 
-function renderInstructions({ system, tools, allowTools }: ModelRequest, kind: CliKind): string {
+export function renderInstructions({ system, tools, allowTools }: ModelRequest, kind?: CliKind): string {
   const offered = `Tools:\n${tools.map(({ name, description, inputSchema }) => JSON.stringify({ name, description, input_schema: inputSchema })).join('\n')}`;
   if (kind === 'claude-cli') return [...(allowTools ? [CLAUDE_PROTOCOL, offered] : [CLAUDE_TEXT]), system].join('\n\n');
   return [PROTOCOL, ...(allowTools ? [USE_TOOLS, offered] : [NO_TOOLS]), system].join('\n\n');
 }
 
-const newestImage = (messages: Message[]) => messages.flatMap(({ content }) => content.filter((block) => block.type === 'image')).at(-1);
+export const newestImage = (messages: Message[]) => messages.flatMap(({ content }) => content.filter((block) => block.type === 'image')).at(-1);
 
-function renderMessage({ role, content }: Message, _index: number, messages: Message[]): object[] {
+export function renderMessage({ role, content }: Message, _index: number, messages: Message[]): object[] {
   return content.flatMap((block): object[] => {
     if (block.type === 'text') return [{ role, text: block.text }];
     if (block.type === 'tool_use') return [{ role, tool_call: { id: block.id, name: block.name, input: block.input } }];
@@ -128,15 +141,22 @@ function writeIn(folder: string, name: string, content: string | Buffer): string
 
 const queryIn =
   (tool: CliTool, runner: CliRunner, folder: string, signal: AbortSignal): Query =>
-  (args, input = '') =>
-    runner.run(tool.program, args, { env: tool.isolate?.(folder) ?? {}, feed: (stdin) => void stdin.end(input), timeoutMs: QUERY_TIMEOUT_MS, signal });
+  (args, input = '', until) => {
+    const answered = new AbortController();
+    let output = '';
+    const onOutput = (chunk: Buffer, from: 'stdout' | 'stderr') => {
+      if (from === 'stdout' && until?.((output += chunk.toString()))) answered.abort();
+    };
+    const feed = (stdin: Writable) => void (until ? stdin.write(input) : stdin.end(input));
+    return runner.run(tool.program, args, { env: tool.isolate?.(folder) ?? {}, feed, onOutput, timeoutMs: QUERY_TIMEOUT_MS, signal: AbortSignal.any([signal, answered.signal]) });
+  };
 
 /** Two answers can come from one command, and it needs to run only once. */
 function askedOnce(query: Query): Query {
   const answers = new Map<string, Promise<CommandResult>>();
-  return (args, input) => {
+  return (args, input, until) => {
     const question = JSON.stringify([args, input]);
-    const answer = answers.get(question) ?? query(args, input);
+    const answer = answers.get(question) ?? query(args, input, until);
     answers.set(question, answer);
     return answer;
   };
@@ -145,17 +165,54 @@ function askedOnce(query: Query): Query {
 export const loginMethods = ({ login }: CliTool) => (['browser', 'device'] as const).filter((method) => login.args[method]);
 const loginCommand = ({ program, login }: CliTool) => [program, ...(login.args.browser ?? login.args.device ?? [])].join(' ');
 
-// Each explicit selection gets a new provider. Reuse only the last Claude catalogue
-// for this daemon and account, never the transcript or the model's answer.
-const recentClaude = new WeakMap<CliRunner, { account: string | undefined; models: ListedModel[]; until: number }>();
+// Each explicit selection gets a new provider, and asking a program for its models can take a second. Reuse only the last
+// catalogue of each program for this daemon and account, never the transcript or the model's answer.
+const MODELS_KEPT_MS = 10 * 60_000;
+const recentModels = new WeakMap<CliRunner, Map<CliKind, Catalogue>>();
 
-function rememberClaude(runner: CliRunner, tool: CliTool, models: ListedModel[]) {
-  if (tool.kind === 'claude-cli') recentClaude.set(runner, { account: tool.account, models, until: Date.now() + 60_000 });
+function rememberModels(runner: CliRunner, { kind, account }: CliTool, models: ListedModel[]) {
+  const known = recentModels.get(runner) ?? new Map<CliKind, Catalogue>();
+  recentModels.set(runner, known.set(kind, { account, models, until: Date.now() + MODELS_KEPT_MS }));
 }
 
-export async function readStatus(tool: CliTool, runner: CliRunner): Promise<CliStatus> {
+/** Null when the program does not say. */
+export async function readSignIn(tool: CliTool, runner: CliRunner): Promise<boolean | null> {
+  if (runner.find(tool.program) === null) return false;
+  return runner.withFolder((folder) => queryIn(tool, runner, folder, new AbortController().signal)(tool.statusArgs).then(tool.isSignedIn, () => null));
+}
+
+// Some programs ask their service for the plan, and the desktop looks at the providers each time its window gets the focus.
+const PLAN_KEPT_MS = 10 * 60_000;
+const NO_PLAN_KEPT_MS = 60_000;
+const NO_PLAN: Plan = { plan: null, usesApiKey: false };
+const knownPlans = new WeakMap<CliRunner, Map<string, { plan: Promise<Plan>; until: number }>>();
+
+/** `login` names the last sign-in, because a new one can bring another plan. */
+function planOf(tool: CliTool, runner: CliRunner, query: Query, login: string): Promise<Plan> {
+  if (!tool.plan) return Promise.resolve(NO_PLAN);
+  const known = knownPlans.get(runner) ?? new Map<string, { plan: Promise<Plan>; until: number }>();
+  knownPlans.set(runner, known);
+  const key = JSON.stringify([tool.kind, tool.account, login]);
+  const kept = known.get(key);
+  if (kept && Date.now() < kept.until) return kept.plan;
+  const entry = {
+    plan: tool.plan(query).then(
+      (found) => ({ ...found, plan: PlanName.safeParse(found.plan).data ?? null }),
+      () => NO_PLAN,
+    ),
+    until: Number.POSITIVE_INFINITY,
+  };
+  known.set(key, entry);
+  // An answer without a plan can come from a service that was away for a moment, so it is asked again sooner.
+  void entry.plan.then(({ plan }) => {
+    entry.until = Date.now() + (plan === null ? NO_PLAN_KEPT_MS : PLAN_KEPT_MS);
+  });
+  return entry.plan;
+}
+
+export async function readStatus(tool: CliTool, runner: CliRunner, login = ''): Promise<CliStatus> {
   const path = runner.find(tool.program);
-  const found = { provider: tool.kind, name: tool.name, path, version: null, signedIn: null, models: [], problem: null };
+  const found = { provider: tool.kind, name: tool.name, path, version: null, signedIn: null, models: [], problem: null, ...NO_PLAN };
   if (path === null) return found;
   return runner.withFolder(async (folder) => {
     const query = askedOnce(queryIn(tool, runner, folder, new AbortController().signal));
@@ -163,9 +220,13 @@ export async function readStatus(tool: CliTool, runner: CliRunner): Promise<CliS
     const version = /\d+\.\d+\.\d+\S*/.exec(answer?.stdout.bytes.toString() ?? '')?.[0] ?? null;
     const problem = answer && tool.versionProblem?.(answer);
     if (problem) return { ...found, version, problem: `${tool.name} cannot be used: ${problem}` };
-    const [signedIn, models] = await Promise.all([query(tool.statusArgs).then(tool.isSignedIn, () => null), tool.models(query, folder).catch(() => [])]);
-    rememberClaude(runner, tool, models);
-    return { ...found, version, signedIn, models: models.filter(({ id }) => ModelName.safeParse(id).success) };
+    const [signedIn, models, plan] = await Promise.all([
+      query(tool.statusArgs).then(tool.isSignedIn, () => null),
+      tool.models(query, folder).catch(() => []),
+      planOf(tool, runner, query, login),
+    ]);
+    rememberModels(runner, tool, models);
+    return { ...found, version, signedIn, ...(signedIn === false ? NO_PLAN : plan), models: models.filter(({ id }) => ModelName.safeParse(id).success) };
   });
 }
 
@@ -186,11 +247,15 @@ export class CliProvider implements Provider {
     if (this.#tool.kind === 'claude-cli') await prepareEditor(this.#runner, this.#editorKey(system), this.#editorSetUp(system, this.#choice.model));
   }
 
-  complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
-    return this.#runner.withFolder((folder) => this.#completeIn(folder, request, signal));
+  prepareCall(): Promise<void> {
+    return this.#runner.withFolder(async (folder) => void (await this.#supportedEffort(queryIn(this.#tool, this.#runner, folder, new AbortController().signal), folder)));
   }
 
-  async #completeIn(folder: string, request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+  complete(request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply> {
+    return this.#runner.withFolder((folder) => this.#completeIn(folder, request, signal, listener));
+  }
+
+  async #completeIn(folder: string, request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply> {
     const tool = this.#tool;
     const query = queryIn(tool, this.#runner, folder, signal);
     const problem = tool.versionProblem?.(await query(['--version']));
@@ -202,8 +267,11 @@ export class CliProvider implements Provider {
       request.messages.length === 1 && message?.role === 'user' && message.content.length === 1 && block?.type === 'text';
     const instructions = plainText ? request.system : renderInstructions(request, tool.kind);
     const transcript = plainText ? block.text : request.messages.flatMap(renderMessage).map((line) => `${JSON.stringify(line)}\n`).join('');
+    // Claude Code takes the text of a live answer on its input, and an image only in the way below.
+    const live = tool.liveText !== undefined && request.spoken === true && newestImage(request.messages) === undefined;
     const run = plainText
       ? (model: string | undefined) => this.#edit(instructions, transcript, model, signal)
+      : live ? (model: string | undefined) => this.#answerLive(request.allowTools ? 'structured' : 'text', instructions, transcript, model, signal, listener)
       : await this.#turnIn(folder, request, instructions, transcript, query, signal);
     const chosen = this.#choice.model;
     let { result, turn } = await run(chosen);
@@ -216,7 +284,7 @@ export class CliProvider implements Provider {
     };
     if (turn.refused) return { ...reply, content: [], stopReason: 'refusal', stopDetail: 'refusal' };
     const answer = Answer.safeParse(turn.answer).data;
-    if (!answer || turn.failure !== undefined || result.outcome.kind !== 'exited' || result.outcome.code !== 0) throw await this.#explain(result, turn.failure, query);
+    if (!answer || turn.failure !== undefined || result.outcome.kind !== 'exited' || result.outcome.code !== 0) throw await this.#explain(result, turn, query);
     const calls = request.allowTools ? answer.tool_calls : [];
     const stopReason = calls.length > 0 ? 'tool_use' : 'end_turn';
     return {
@@ -232,9 +300,9 @@ export class CliProvider implements Provider {
 
   async #turnIn(folder: string, request: ModelRequest, instructions: string, transcript: string, query: Query, signal: AbortSignal) {
     const tool = this.#tool;
-    this.#effort ??= await this.#supportedEffort(query, folder, false);
+    this.#effort ??= await this.#supportedEffort(query, folder);
     const write = (name: string, content: string | Buffer) => writeIn(folder, name, content);
-    const lastImage = request.messages.flatMap(({ content }) => content.filter((block) => block.type === 'image')).at(-1);
+    const lastImage = newestImage(request.messages);
     const image = lastImage && { ...lastImage, file: write(`screen.${lastImage.mediaType.slice('image/'.length)}`, Buffer.from(lastImage.data, 'base64')) };
     for (const [name, content] of Object.entries(tool.configFiles?.(instructions, SCHEMA) ?? {})) write(name, content);
     const form = tool.kind === 'claude-cli' && !request.allowTools ? 'text' : 'structured';
@@ -256,7 +324,7 @@ export class CliProvider implements Provider {
   #editorSetUp(instructions: string, model: string | undefined) {
     const tool = this.#tool;
     return async (folder: string) => {
-      this.#effort ??= await this.#supportedEffort(queryIn(tool, this.#runner, folder, new AbortController().signal), folder, true);
+      this.#effort ??= await this.#supportedEffort(queryIn(tool, this.#runner, folder, new AbortController().signal), folder);
       const args = tool.turnArgs({ form: 'dictation', instructionsFile: writeIn(folder, 'instructions.md', instructions), schemaFile: '', schema: '', image: undefined, model, effort: this.#effort });
       // The CLI can sleep for the entire desktop cleanup deadline before retrying a 429.
       return { program: tool.program, args, env: { ...tool.isolate?.(folder), CLAUDE_CODE_MAX_RETRIES: '0' } };
@@ -271,27 +339,49 @@ export class CliProvider implements Provider {
     return { result, turn: this.#tool.readTurn(result.stdout.bytes.toString(), result.stderr.bytes.toString(), 'dictation') };
   }
 
-  async #supportedEffort(query: Query, folder: string, plainText: boolean): Promise<NativeEffort | undefined> {
+  /** Each answer has a process of its own. The next one starts as soon as this one is there, so that it is ready before the caller has spoken. */
+  async #answerLive(form: 'structured' | 'text', instructions: string, transcript: string, model: string | undefined, signal: AbortSignal, listener?: ModelListener) {
+    const tool = this.#tool;
+    const key = JSON.stringify([tool.account, model, this.#choice.effort, form, instructions]);
+    const setUp = async (folder: string) => {
+      this.#effort ??= await this.#supportedEffort(queryIn(tool, this.#runner, folder, new AbortController().signal), folder);
+      const args = tool.turnArgs({ form, instructionsFile: writeIn(folder, 'instructions.md', instructions), schemaFile: '', schema: SCHEMA, image: undefined, model, effort: this.#effort, live: true });
+      // Without this, the model service holds the text of a structured answer back until all of it is written.
+      return { program: tool.program, args, env: { ...tool.isolate?.(folder), CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING: '1' } };
+    };
+    const editor = await (takeEditor(this.#runner, key, 'call') ?? startEditor(this.#runner, setUp));
+    const result = await editor.edit(transcript, signal, listener?.onText && tool.liveText?.(form === 'structured', listener.onText));
+    signal.throwIfAborted();
+    const turn = tool.readTurn(result.stdout.bytes.toString(), result.stderr.bytes.toString(), form);
+    if (turn.failure === undefined && turn.answer !== undefined) void prepareEditor(this.#runner, key, setUp, 'call').catch(() => {});
+    return { result, turn };
+  }
+
+  async #supportedEffort(query: Query, folder: string): Promise<NativeEffort | undefined> {
     const { model, effort } = this.#choice;
     if (effort === undefined) return undefined;
-    const recent = plainText && recentClaude.get(this.#runner);
+    const recent = recentModels.get(this.#runner)?.get(this.#tool.kind);
     let models: ListedModel[];
     if (recent && recent.account === this.#tool.account && recent.until > Date.now() && recent.models.length) {
       models = recent.models;
     } else {
       models = await this.#tool.models(query, folder);
-      if (plainText) rememberClaude(this.#runner, this.#tool, models);
+      rememberModels(this.#runner, this.#tool, models);
     }
     const chosen = models.filter(({ id }) => id === model || (model !== undefined && this.#tool.isAlias?.(model, id)));
     const candidates = chosen.length > 0 ? chosen : models;
     return candidates.length > 0 && candidates.every(({ efforts }) => efforts.includes(effort)) ? nativeEffort(effort) : undefined;
   }
 
-  async #explain(result: CommandResult, failure: string | undefined, query: Query): Promise<Error> {
+  async #explain(result: CommandResult, { failure, signIn }: CliReply, query: Query): Promise<Error> {
     const { name, statusArgs, worksSignedOut } = this.#tool;
     const message = `${name} ${describeEnd(result)}${failure ? `: ${scrub(failure)}` : ''}`;
     if (failure && TOO_LONG.test(failure)) return new RequestRejected(message);
-    if (worksSignedOut || this.#tool.isSignedIn(await query(statusArgs)) !== false) return new Error(message);
-    return new Error(`${name} is not signed in: sign in from Settings, or run ${loginCommand(this.#tool)}`);
+    if (worksSignedOut) return new Error(message);
+    if (signIn === 'refused') return new AccessRefused('sign_in', `${message.replace(/\.?$/, '.')} Sign in again from Settings.`);
+    if (this.#tool.isSignedIn(await query(statusArgs)) === false) {
+      return new AccessRefused(this.#tool.account ? 'sign_in' : 'no_account', `${name} is not signed in: sign in from Settings, or run ${loginCommand(this.#tool)}`);
+    }
+    return signIn ? new AccessRefused('sign_in', `${message.replace(/\.?$/, '.')} Sign in again from Settings.`) : new Error(message);
   }
 }

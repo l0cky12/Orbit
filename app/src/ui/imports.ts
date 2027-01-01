@@ -5,7 +5,7 @@ import { createStore, useStore } from "../lib/store";
 import { toast } from "./overlay-state";
 import { isNative } from "../native/bridge";
 import { params } from "./params";
-import { core, savedToDisk, uiStorage } from "./session";
+import { core, movedDocument, savedToDisk, uiStorage } from "./session";
 
 const TROUBLE = {
   unreadable: "Imported copies could not be read. Skydocked kept the old data and started an empty list.",
@@ -15,7 +15,7 @@ const TROUBLE = {
 /** The limit for one file and for all copies together. In a browser the copies share about 5 MB with the conversations. */
 export const MAX_COPIES_MB = isNative ? 50 : WEB_COPIES_MB;
 
-const KEY = "orbit-imports";
+const KEY = movedDocument("orbit-imports", "skydocked-imports");
 const saved = params.frozen
   ? nowhere
   : openDocument({

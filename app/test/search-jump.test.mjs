@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 const { MESSAGE_LIMIT, findMessages } = await load("/src/components/dialogs/palette-jump.ts");
 
 const says = (id, md) => ({ id, kind: "text", from: "bot", md });

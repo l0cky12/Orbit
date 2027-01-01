@@ -5,7 +5,7 @@ import type { CliTool } from './cli-provider.js';
 import { parseJson } from './provider.js';
 import { agentsFolder, claudeFolder, installedSkills, openCodeFolder } from './skills/installed-skills.js';
 
-const AGENT = 'orbit';
+const AGENT = 'skydocked';
 /** Without it, each command leaves a server of its own running. */
 const STANDALONE = '--standalone';
 
@@ -16,7 +16,7 @@ const Event = z.object({
   error: z.object({ message: z.string().optional() }).optional(),
 });
 
-const withoutFence = (text: string) => /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/.exec(text)?.[1] ?? text;
+export const withoutFence = (text: string) => /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/.exec(text)?.[1] ?? text;
 
 export const openCodeCli: CliTool = {
   kind: 'opencode-cli',

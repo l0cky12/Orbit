@@ -1,7 +1,7 @@
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Command, ExitStatus, Stdio},
     thread,
     time::Duration,
 };
@@ -31,7 +31,8 @@ use tokio::{
 use windows::serves_port;
 
 use crate::{
-    providers::{AccountAnswer, ApiProvider, Cli, Install, Login, LoginAnswer, LoginMethod, Overview, Selection},
+    journal::{self, Level},
+    providers::{AccountAnswer, ApiProvider, Install, LocalAi, LocalAiRun, Login, LoginAnswer, LoginMethod, NewAgent, Overview, Selection},
     store::Sessions,
 };
 
@@ -46,6 +47,8 @@ const STOP_WITHIN: Duration = Duration::from_secs(5);
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 /// agentd asks each command line tool twice, for up to 20 seconds each time, before it answers.
 const OVERVIEW_WITHIN: Duration = Duration::from_secs(45);
+/// The answer to a key change lists the models of the provider, which agentd waits up to 15 seconds for.
+const KEY_CHANGE_WITHIN: Duration = Duration::from_secs(20);
 const DIAGNOSTICS_WITHIN: Duration = Duration::from_secs(15);
 
 const FOLDER: &str = if crate::NIGHTLY { ".agentd-nightly" } else { ".agentd" };
@@ -209,7 +212,7 @@ impl Launch {
     }
 
     pub fn find() -> Option<Self> {
-        if let Some(named) = env::var_os("ORBIT_AGENTD") {
+        if let Some(named) = env::var_os("SKYDOCKED_AGENTD").or_else(|| env::var_os("ORBIT_AGENTD")) {
             return Some(Self::at(named.into()));
         }
         #[cfg(windows)]
@@ -238,18 +241,30 @@ impl Launch {
 
     /// Runs agentd once more, only to print its redacted report, so this also works while the daemon cannot start.
     /// An error never quotes what that agentd wrote, because only a finished report is redacted.
-    pub async fn diagnostics(&self, home: &Path, log: &Path) -> Result<String, ApiError> {
+    pub async fn diagnostics(&self, home: &Path, log: Option<&Path>) -> Result<String, ApiError> {
+        let report = self.ask("diagnostics", home, log).await?;
+        serde_json::from_str::<Map<String, Value>>(&report)
+            .map(|_| report)
+            .map_err(|_| ApiError::Refused("agentd gave no report".to_owned()))
+    }
+
+    /// The text of a problem report: facts about this computer and the log.
+    pub async fn problem_report(&self, home: &Path, logs: &Path) -> Result<String, ApiError> {
+        self.ask("report", home, Some(logs)).await
+    }
+
+    async fn ask(&self, what: &str, home: &Path, path: Option<&Path>) -> Result<String, ApiError> {
         let mut command = tokio::process::Command::new(&self.program);
         #[cfg(windows)]
         command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
-        command.args(&self.script).arg("diagnostics").arg(log).env("AGENTD_HOME", home).stdin(Stdio::null()).kill_on_drop(true);
+        command.args(&self.script).arg(what).args(path).env("AGENTD_HOME", home).stdin(Stdio::null()).kill_on_drop(true);
         let output = timeout(DIAGNOSTICS_WITHIN, command.output())
             .await
             .map_err(|_| ApiError::Unreachable("agentd took too long".to_owned()))?
             .map_err(|error| ApiError::Unreachable(format!("cannot run {}: {error}", self.program.display())))?;
         String::from_utf8(output.stdout)
             .ok()
-            .filter(|report| output.status.success() && serde_json::from_str::<Map<String, Value>>(report).is_ok())
+            .filter(|report| output.status.success() && !report.is_empty())
             .ok_or_else(|| ApiError::Refused("agentd gave no report".to_owned()))
     }
 
@@ -269,7 +284,7 @@ impl Launch {
         let stdin = child.stdin.take();
         let (end, ended) = oneshot::channel();
         thread::spawn(move || {
-            let _ = child.wait();
+            log_end(child.wait());
             let _ = end.send(());
         });
         Ok(Daemon { job, stdin, ended, started: Instant::now() })
@@ -288,13 +303,25 @@ impl Launch {
                 Err(error) => return drop(report.send(Err(error))),
             };
             let _ = report.send(Ok(child.id()));
-            let _ = child.wait();
+            log_end(child.wait());
             let _ = end.send(());
         });
         let pid = reported.recv().map_err(io::Error::other)??;
         let pid = Pid::from_raw(pid.cast_signed()).ok_or_else(|| io::Error::other("agentd has no process id"))?;
         Ok(Daemon { pid, ended, started: Instant::now() })
     }
+}
+
+/// Says how agentd ended. When something else ends it, agentd cannot say so itself.
+fn log_end(ended: io::Result<ExitStatus>) {
+    let Ok(status) = ended else { return };
+    #[cfg(unix)]
+    let signal = std::os::unix::process::ExitStatusExt::signal(&status);
+    #[cfg(not(unix))]
+    let signal = None::<i32>;
+    let level = if status.success() { Level::Info } else { Level::Error };
+    let code = |number: Option<i32>| number.map(|number| number.to_string());
+    journal::write(level, "agentd ended", json!({ "code": code(status.code()), "signal": code(signal) }));
 }
 
 struct Daemon {
@@ -418,6 +445,7 @@ async fn keep_link(
                     STARTING
                 }
                 Some((true, _)) => {
+                    journal::write(Level::Error, "agentd does not answer", json!({ "error": problem }));
                     publish(Link::Unavailable(format!("agentd is running but does not answer: {problem}")));
                     CHECK
                 }
@@ -428,12 +456,14 @@ async fn keep_link(
                 }
                 None => match launch.as_ref().map(|launch| launch.start(home, log)) {
                     Some(Ok(started)) => {
+                        journal::write(Level::Info, "agentd was started", json!({}));
                         starting = true;
                         *daemon = Some(started);
                         publish(Link::Connecting);
                         STARTING
                     }
                     Some(Err(error)) => {
+                        journal::error("agentd could not be started", &error);
                         publish(Link::Unavailable(error.to_string()));
                         backoff.next_wait()
                     }
@@ -597,6 +627,13 @@ impl Client {
         accepted(request.send().await?).await
     }
 
+    pub(crate) fn require_local_controller(&self) -> Result<(), ApiError> {
+        if self.sessions.is_home() || self.endpoint()?.local_port.is_none() {
+            return Err(ApiError::Refused("Computer Use needs a local Bot.".into()));
+        }
+        Ok(())
+    }
+
     pub(crate) async fn plan_on_device(&self, observation: Value) -> Result<Value, ApiError> {
         let endpoint = self.endpoint()?;
         if endpoint.local_port.is_none() {
@@ -752,9 +789,27 @@ impl Client {
         self.call(method, &target, body).await.map(Some)
     }
 
+    /// Whether a restart would cut off a reply, a call or a meeting. An agentd that is off or too old to say does not hold an update back.
+    pub async fn is_working(&self) -> bool {
+        self.endpoint().is_ok()
+            && match self.call(reqwest::Method::GET, "/v1/working", None).await {
+                Ok(answer) => answer["working"] == true,
+                Err(ApiError::Missing(_)) => false,
+                Err(_) => true,
+            }
+    }
+
     pub async fn weekly_usage(&self, start: &str, end: &str) -> Result<Value, ApiError> {
         let query = url::form_urlencoded::Serializer::new(String::new()).append_pair("start", start).append_pair("end", end).finish();
         self.call(reqwest::Method::GET, &format!("/v1/usage?{query}"), None).await
+    }
+
+    pub async fn usage_limits(&self) -> Result<Value, ApiError> {
+        self.call(reqwest::Method::GET, "/v1/usage-limits", None).await
+    }
+
+    pub async fn change_usage_limits(&self, change: Value) -> Result<Value, ApiError> {
+        self.call(reqwest::Method::PUT, "/v1/usage-limits", Some(change)).await
     }
 
     pub async fn providers(&self, configured_only: bool) -> Result<Overview, ApiError> {
@@ -768,42 +823,62 @@ impl Client {
         understood(self.call(reqwest::Method::POST, &path, Some(action)).await?)
     }
 
+    pub async fn add_agent(&self, agent: Value) -> Result<NewAgent, ApiError> {
+        understood(self.call(reqwest::Method::POST, "/v1/providers/agents", Some(agent)).await?)
+    }
+
+    pub async fn remove_agent(&self, provider: &str) -> Result<(), ApiError> {
+        self.call(reqwest::Method::DELETE, &path_of(&["providers", "agents", provider]), None).await.map(drop)
+    }
+
     pub async fn save_key(&self, provider: &str, value: &str) -> Result<ApiProvider, ApiError> {
-        understood(self.call(reqwest::Method::PUT, &key_path(provider), Some(json!({ "value": value }))).await?)
+        understood(self.call_within(KEY_CHANGE_WITHIN, reqwest::Method::PUT, &key_path(provider), Some(json!({ "value": value }))).await?)
     }
 
     pub async fn delete_key(&self, provider: &str) -> Result<ApiProvider, ApiError> {
-        understood(self.call(reqwest::Method::DELETE, &key_path(provider), None).await?)
+        understood(self.call_within(KEY_CHANGE_WITHIN, reqwest::Method::DELETE, &key_path(provider), None).await?)
     }
 
-    pub async fn login(&self, cli: Cli) -> Result<Option<Login>, ApiError> {
-        login_in(self.call(reqwest::Method::GET, cli.login_path(), None).await?)
+    pub async fn login(&self, provider: &str) -> Result<Option<Login>, ApiError> {
+        login_in(self.call(reqwest::Method::GET, &cli_path(provider, &["login"]), None).await?)
     }
 
-    pub async fn start_login(&self, cli: Cli, method: LoginMethod) -> Result<Option<Login>, ApiError> {
-        login_in(self.call(reqwest::Method::POST, cli.login_path(), Some(json!({ "method": method }))).await?)
+    pub async fn start_login(&self, provider: &str, method: LoginMethod) -> Result<Option<Login>, ApiError> {
+        login_in(self.call(reqwest::Method::POST, &cli_path(provider, &["login"]), Some(json!({ "method": method }))).await?)
     }
 
-    pub async fn submit_login_code(&self, cli: Cli, code: &str) -> Result<Option<Login>, ApiError> {
-        let path = format!("{}/code", cli.login_path());
+    pub async fn submit_login_code(&self, provider: &str, code: &str) -> Result<Option<Login>, ApiError> {
+        let path = cli_path(provider, &["login", "code"]);
         login_in(self.call(reqwest::Method::POST, &path, Some(json!({ "code": code }))).await?)
     }
 
-    pub async fn cancel_login(&self, cli: Cli) -> Result<Option<Login>, ApiError> {
-        let path = format!("{}/cancel", cli.login_path());
+    pub async fn cancel_login(&self, provider: &str) -> Result<Option<Login>, ApiError> {
+        let path = cli_path(provider, &["login", "cancel"]);
         login_in(self.call(reqwest::Method::POST, &path, Some(json!({}))).await?)
     }
 
-    pub async fn install(&self, cli: Cli) -> Result<Option<Install>, ApiError> {
-        understood(self.call(reqwest::Method::GET, cli.install_path(), None).await?)
+    pub async fn local_ai(&self) -> Result<LocalAi, ApiError> {
+        understood(self.call(reqwest::Method::GET, "/v1/local-ai", None).await?)
     }
 
-    pub async fn start_install(&self, cli: Cli) -> Result<Option<Install>, ApiError> {
-        understood(self.call(reqwest::Method::POST, cli.install_path(), Some(json!({}))).await?)
+    pub async fn set_up_local_ai(&self, cloud: bool) -> Result<LocalAiRun, ApiError> {
+        understood(self.call(reqwest::Method::POST, "/v1/local-ai/setup", Some(json!({ "cloud": cloud }))).await?)
     }
 
-    pub async fn cancel_install(&self, cli: Cli) -> Result<Option<Install>, ApiError> {
-        let path = format!("{}/cancel", cli.install_path());
+    pub async fn cancel_local_ai(&self) -> Result<LocalAiRun, ApiError> {
+        understood(self.call(reqwest::Method::POST, "/v1/local-ai/cancel", Some(json!({}))).await?)
+    }
+
+    pub async fn install(&self, provider: &str) -> Result<Option<Install>, ApiError> {
+        understood(self.call(reqwest::Method::GET, &cli_path(provider, &["install"]), None).await?)
+    }
+
+    pub async fn start_install(&self, provider: &str) -> Result<Option<Install>, ApiError> {
+        understood(self.call(reqwest::Method::POST, &cli_path(provider, &["install"]), Some(json!({}))).await?)
+    }
+
+    pub async fn cancel_install(&self, provider: &str) -> Result<Option<Install>, ApiError> {
+        let path = cli_path(provider, &["install", "cancel"]);
         understood(self.call(reqwest::Method::POST, &path, Some(json!({}))).await?)
     }
 
@@ -909,19 +984,19 @@ impl Client {
                     self.restore_queues().await
                 };
                 if let Err(error) = result {
-                    eprintln!("orbit: cannot reopen queues after an interrupted removal: {error:?}");
+                    journal::error("queues could not reopen after an interrupted removal", &format!("{error:?}"));
                     sleep(CHECK).await;
                 }
             }
             for session in sessions {
                 if let Err(error) = self.stop_work(&session).await {
-                    eprintln!("orbit: cannot stop the work in session {session}: {error:?}");
+                    journal::error("the work in a session could not stop", &format!("{error:?}"));
                     sleep(CHECK).await;
                 }
             }
             for routine in routines {
                 if let Err(error) = self.delete_routine(&routine, None).await {
-                    eprintln!("orbit: cannot delete routine {routine} of a deleted Bot: {error:?}");
+                    journal::error("a routine of a deleted Bot could not be deleted", &format!("{error:?}"));
                     sleep(CHECK).await;
                 }
             }
@@ -978,6 +1053,10 @@ pub(crate) fn path_of(parts: &[&str]) -> String {
 
 fn key_path(provider: &str) -> String {
     path_of(&["providers", provider, "key"])
+}
+
+fn cli_path(provider: &str, action: &[&str]) -> String {
+    path_of(&[&["providers", provider], action].concat())
 }
 
 pub(crate) fn understood<T: DeserializeOwned>(answer: Value) -> Result<T, ApiError> {

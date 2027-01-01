@@ -26,6 +26,8 @@ const SETTINGS = [
   ...FEATURES_OFF.map((feature) => `features.${feature}=false`),
   ...REFUSE_TOOLS,
 ];
+/** `codex login status` only looks for a saved sign-in, so an expired one shows up in the turn. */
+const SIGN_IN_REFUSED = /log out and sign in again|status 401 Unauthorized/;
 const PLAIN_ITEMS = ['agent_message', 'reasoning', 'todo_list', 'error'];
 
 const Catalogue = z.object({
@@ -39,6 +41,14 @@ const Catalogue = z.object({
     }),
   ),
 });
+/** Codex answers these on its own computer and spends nothing. It leaves at the end of its input, before the last answer. */
+const ACCOUNT_REQUEST = [
+  { id: 1, method: 'initialize', params: { clientInfo: { name: 'skydocked', version: '1' } } },
+  { method: 'initialized' },
+  { id: 2, method: 'account/read', params: { refreshToken: false } },
+].map((line) => `${JSON.stringify(line)}\n`).join('');
+const AccountReply = z.object({ id: z.literal(2), result: z.object({ account: z.object({ type: z.string(), planType: z.string().optional() }).nullish() }).optional() });
+const accountIn = (output: string) => output.split('\n').flatMap((line) => AccountReply.safeParse(parseJson(line)).data ?? [])[0];
 const Failure = z.object({ message: z.string() });
 const Event = z.object({
   type: z.string(),
@@ -61,7 +71,8 @@ export const codexCli: CliTool = {
     return TESTED_VERSIONS.includes(version) ? null : `this is version ${version.slice(0, 40)}, and ${tested}. Install one of these versions, or update Skydocked`;
   },
   statusArgs: ['login', 'status'],
-  isSignedIn: ({ outcome }) => (outcome.kind === 'exited' ? outcome.code === 0 : null),
+  /** Codex ends with 1 when it is signed out. Any other code means that Codex itself did not run. */
+  isSignedIn: ({ outcome }) => (outcome.kind === 'exited' && (outcome.code === 0 || outcome.code === 1) ? outcome.code === 0 : null),
   login: { args: { browser: ['login'], device: ['login', '--device-auth'] }, domains: ['openai.com', 'chatgpt.com'], acceptsCode: false },
   async models(query) {
     const { stdout } = await query(['debug', 'models']);
@@ -72,6 +83,11 @@ export const codexCli: CliTool = {
       efforts: model.supported_reasoning_levels.flatMap(({ effort }) => publicEffort(effort) ?? []),
       defaultEffort: publicEffort(model.default_reasoning_level) ?? null,
     }));
+  },
+  async plan(query) {
+    const { stdout } = await query(['app-server'], ACCOUNT_REQUEST, (output) => accountIn(output) !== undefined);
+    const account = accountIn(stdout.bytes.toString())?.result?.account;
+    return { plan: account?.planType === 'unknown' ? null : (account?.planType ?? null), usesApiKey: account?.type === 'apiKey' };
   },
   turnArgs: ({ instructionsFile, schemaFile, image, model, effort }) => [
     ...['exec', '--json', '--output-schema', schemaFile, '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '--color', 'never'],
@@ -86,9 +102,11 @@ export const codexCli: CliTool = {
     const ownTool = events.find(({ item }) => item && !PLAIN_ITEMS.includes(item.type))?.item?.type;
     const completed = events.some(({ type }) => type === 'turn.completed');
     const failed = events.findLast(({ type }) => type === 'turn.failed') ?? (completed ? undefined : events.findLast(({ type }) => type === 'error'));
+    const failure = failed?.error?.message ?? failed?.message;
     return {
       answer: parseJson(events.findLast(({ item }) => item?.type === 'agent_message')?.item?.text ?? ''),
-      failure: ownTool ? `it used its own ${ownTool} tool, which agentd does not allow` : (failed?.error?.message ?? failed?.message),
+      failure: ownTool ? `it used its own ${ownTool} tool, which agentd does not allow` : failure,
+      signIn: !ownTool && failure !== undefined && SIGN_IN_REFUSED.test(failure) ? 'refused' : undefined,
       outputTokens: events.findLast(({ usage }) => usage)?.usage?.output_tokens ?? 0,
     };
   },

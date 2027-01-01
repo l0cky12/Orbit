@@ -18,7 +18,7 @@ on:
         type: string
         required: true
     secrets:
-      ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET:
+      SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET:
         required: true
 
 permissions:
@@ -52,7 +52,10 @@ jobs:
       # A slow runner can fail a timed test. In a nightly it gets a second try, and a broken test fails both.
       - run: npm test -- --shard=${{ matrix.shard }}/6 ${{ inputs.nightly && '--retry=1' || '' }}
         env:
-          ORBIT_CHROMIUM: C:\Program Files\Google\Chrome\Application\chrome.exe
+          SKYDOCKED_CHROMIUM: C:\Program Files\Google\Chrome\Application\chrome.exe
+          # The default folder is on drive C:, which can hold a write for over 15 seconds. That failed the 10-second identity check of agentd.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
 
   windows-app:
     strategy:
@@ -88,35 +91,35 @@ jobs:
       - if: matrix.part == 'installer'
         run: npm --prefix app run tauri -- build --no-sign --bundles nsis -- --locked
         env:
-          ORBIT_REQUIRE_GOOGLE_CLIENT: 1
-          ORBIT_REPORT_ORIGIN: ${{ vars.ORBIT_REPORT_ORIGIN }}
-          ORBIT_GITHUB_BROKER: ${{ vars.ORBIT_GITHUB_BROKER }}
-          ORBIT_GITHUB_APP_SLUG: ${{ vars.ORBIT_GITHUB_APP_SLUG }}
-          ORBIT_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.ORBIT_GOOGLE_DESKTOP_CLIENT_ID }}
-          ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
+          SKYDOCKED_REQUIRE_GOOGLE_CLIENT: 1
+          SKYDOCKED_REPORT_ORIGIN: ${{ vars.SKYDOCKED_REPORT_ORIGIN || vars.ORBIT_REPORT_ORIGIN }}
+          SKYDOCKED_GITHUB_BROKER: ${{ vars.SKYDOCKED_GITHUB_BROKER || vars.ORBIT_GITHUB_BROKER }}
+          SKYDOCKED_GITHUB_APP_SLUG: ${{ vars.SKYDOCKED_GITHUB_APP_SLUG || vars.ORBIT_GITHUB_APP_SLUG }}
+          SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID || vars.ORBIT_GOOGLE_DESKTOP_CLIENT_ID }}
+          SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET || secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
       - name: Check that agentd starts from a few compiled files
         if: matrix.part == 'installer'
         run: node --test src-tauri/tests/agentd-bundle.test.mjs
       - name: Install Skydocked, check it and agentd, and remove it
         if: matrix.part == 'installer'
-        run: src-tauri/tests/launch.ps1 (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe) orbit-windows.png
+        run: src-tauri/tests/launch.ps1 (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe) skydocked-windows.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && matrix.part == 'installer' }}
         with:
-          name: orbit-windows
+          name: skydocked-windows
           path: |
-            orbit-windows.png
+            skydocked-windows.png
             src-tauri/target/release/bundle/nsis/*-setup.exe
       - if: matrix.part == 'nightly'
         run: npm --prefix app run tauri -- build --no-sign --bundles nsis -- --locked
         env:
-          ORBIT_REQUIRE_GOOGLE_CLIENT: 1
-          ORBIT_REPORT_ORIGIN: ${{ vars.ORBIT_REPORT_ORIGIN }}
-          ORBIT_GITHUB_BROKER: ${{ vars.ORBIT_GITHUB_BROKER }}
-          ORBIT_GITHUB_APP_SLUG: ${{ vars.ORBIT_GITHUB_APP_SLUG }}
-          ORBIT_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.ORBIT_GOOGLE_DESKTOP_CLIENT_ID }}
-          ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
-          ORBIT_NIGHTLY: ${{ inputs.nightly }}
+          SKYDOCKED_REQUIRE_GOOGLE_CLIENT: 1
+          SKYDOCKED_REPORT_ORIGIN: ${{ vars.SKYDOCKED_REPORT_ORIGIN || vars.ORBIT_REPORT_ORIGIN }}
+          SKYDOCKED_GITHUB_BROKER: ${{ vars.SKYDOCKED_GITHUB_BROKER || vars.ORBIT_GITHUB_BROKER }}
+          SKYDOCKED_GITHUB_APP_SLUG: ${{ vars.SKYDOCKED_GITHUB_APP_SLUG || vars.ORBIT_GITHUB_APP_SLUG }}
+          SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID || vars.ORBIT_GOOGLE_DESKTOP_CLIENT_ID }}
+          SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET || secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
+          SKYDOCKED_NIGHTLY: ${{ inputs.nightly }}
       - name: Install Skydocked Nightly, check it and agentd, and remove it
         if: matrix.part == 'nightly'
         run: src-tauri/tests/launch.ps1 (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe) nightly.png -Nightly
@@ -145,7 +148,7 @@ jobs:
           path: built
       - name: Run Skydocked and Skydocked Nightly together
         run: |
-          $stable = Get-ChildItem built/orbit-windows -Recurse -Filter *-setup.exe
+          $stable = Get-ChildItem built/skydocked-windows -Recurse -Filter *-setup.exe
           $nightly = Get-ChildItem built/unchecked-nightly -Recurse -Filter *-setup.exe
           src-tauri/tests/side-by-side.ps1 $stable.FullName $nightly.FullName side-by-side.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

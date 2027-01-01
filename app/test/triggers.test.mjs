@@ -6,7 +6,7 @@ import { load } from "./vite.mjs";
 import { openWindow } from "./shell.mjs";
 
 process.env.TZ = "America/Chicago";
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 globalThis.requestAnimationFrame = setImmediate;
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 

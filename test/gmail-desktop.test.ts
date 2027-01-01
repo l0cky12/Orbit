@@ -1,8 +1,10 @@
-import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, it } from 'vitest';
+import { describe, it, onTestFinished } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
 import type { GoogleApps } from '../src/google/apps.js';
@@ -87,7 +89,7 @@ it('connects each service with the packaged client, refreshes after restart, and
     'POST /gmail/users/me/drafts': { id: 'draft1' },
     'POST /gmail/users/me/messages/send': { id: 'sent1', threadId: 't1' },
   };
-  const mail = { to: [ANA.email], subject: 'Orbit test', body: 'Test mail' };
+  const mail = { to: [ANA.email], subject: 'Skydocked test', body: 'Test mail' };
   const session = await Session.create(again.api);
   for (const [tool, input, expected] of [
     ['calendar__list_calendars', {}, 'Meetings'],
@@ -98,7 +100,7 @@ it('connects each service with the packaged client, refreshes after restart, and
     ['tasks__list_task_lists', {}, 'Errands'],
     ['slides__read_presentation', { id: 'p1' }, 'Pitch'],
     ['contacts__list_contacts', {}, 'Taylor'],
-    ['gmail__search_messages', { query: 'Orbit' }, 'm1'],
+    ['gmail__search_messages', { query: 'Skydocked' }, 'm1'],
     ['gmail__read_message', { id: 'm1' }, 'Test mail'],
     ['gmail__create_draft', mail, 'draft1'],
     ['gmail__send_message', mail, 'sent1'],
@@ -133,32 +135,61 @@ it('connects each service with the packaged client, refreshes after restart, and
 });
 
 describe('package-gmail', () => {
-  const run = (env: Record<string, string>) => {
+  const served = { id: '1234-served.apps.googleusercontent.com', secret: 'served-google-client-secret' };
+  /** Stands in for the Worker that serves the client. */
+  const serve = async (status: number, body: unknown) => {
+    const server = createServer((_request, response) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body)));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    onTestFinished(() => void server.close());
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}/oauth/google/desktop-client`;
+  };
+  const run = async (env: Record<string, string>) => {
     const root = makeHome().path;
     mkdirSync(join(root, 'scripts'));
     mkdirSync(join(root, 'dist', 'google'), { recursive: true });
+    const file = join(root, 'dist', 'google', 'desktop-client.json');
     copyFileSync(new URL('../scripts/package-gmail.mjs', import.meta.url), join(root, 'scripts', 'package-gmail.mjs'));
-    const clean = { PATH: process.env.PATH ?? '', ...env };
-    const result = spawnSync(process.execPath, [join(root, 'scripts', 'package-gmail.mjs')], { env: clean, encoding: 'utf8' });
-    return { ...result, packaged: existsSync(join(root, 'dist', 'google', 'desktop-client.json')) };
+    const child = spawn(process.execPath, [join(root, 'scripts', 'package-gmail.mjs')], { env: { PATH: process.env.PATH ?? '', ...env } });
+    let output = '';
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => (output += chunk));
+    const status = await new Promise((resolve) => child.on('close', resolve));
+    return { status, output, client: existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as unknown) : null };
   };
 
-  it('omits the client for a local build and fails a release build that has none', ({ expect }) => {
-    expect(run({})).toMatchObject({ status: 0, packaged: false });
-    const release = run({ ORBIT_REQUIRE_GOOGLE_CLIENT: '1' });
-    expect(release.status).not.toBe(0);
-    expect(release.stderr).toContain('ORBIT_GOOGLE_DESKTOP_CLIENT_ID');
-    expect(release.stderr).toContain('ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET');
-    expect(release.packaged).toBe(false);
+  it('gives a build without credentials the client that sign-in needs', async ({ expect }) => {
+    const build = await run({ SKYDOCKED_GOOGLE_CLIENT_URL: await serve(200, served) });
+    expect(build).toMatchObject({ status: 0, client: served });
+    expect(build.output).not.toContain(served.secret);
   });
 
-  it('packages the client in a release build, and never prints it', ({ expect }) => {
-    const env = { ORBIT_GOOGLE_DESKTOP_CLIENT_ID: desktop.id, ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: desktop.secret };
-    const build = run({ ...env, ORBIT_REQUIRE_GOOGLE_CLIENT: '1' });
-    expect(build).toMatchObject({ status: 0, packaged: true });
-    expect(build.stdout + build.stderr).not.toContain(desktop.secret);
-    const partial = run({ ORBIT_GOOGLE_DESKTOP_CLIENT_ID: desktop.id, ORBIT_REQUIRE_GOOGLE_CLIENT: '1' });
+  it.for([
+    ['the service is down', 503, { error: 'provider_not_configured' }],
+    ['the answer is not a Google client', 200, { id: 'someone-else', secret: 'x' }],
+  ] as const)('never omits the client silently when %s', async ([, status, body], { expect }) => {
+    const env = { SKYDOCKED_GOOGLE_CLIENT_URL: await serve(status, body) };
+    const local = await run(env);
+    expect(local).toMatchObject({ status: 0, client: null });
+    expect(local.output).toContain('cannot sign in to Google');
+    const release = await run({ ...env, SKYDOCKED_REQUIRE_GOOGLE_CLIENT: '1' });
+    expect(release.status).not.toBe(0);
+    expect(release.output).toContain('SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID');
+    expect(release.output).toContain('SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET');
+    expect(release.client).toBeNull();
+  });
+
+  it('still takes the variables that a builder set before the rename', async ({ expect }) => {
+    const build = await run({ ORBIT_GOOGLE_DESKTOP_CLIENT_ID: desktop.id, ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: desktop.secret, SKYDOCKED_GOOGLE_CLIENT_URL: '' });
+    expect(build).toMatchObject({ status: 0, client: { id: desktop.id, secret: desktop.secret } });
+  });
+
+  it('prefers the client of the builder, and never prints it', async ({ expect }) => {
+    const url = { SKYDOCKED_GOOGLE_CLIENT_URL: await serve(200, served), SKYDOCKED_REQUIRE_GOOGLE_CLIENT: '1' };
+    const build = await run({ ...url, SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID: desktop.id, SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET: desktop.secret });
+    expect(build).toMatchObject({ status: 0, client: { id: desktop.id, secret: desktop.secret } });
+    expect(build.output).not.toContain(desktop.secret);
+    const partial = await run({ ...url, SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID: desktop.id });
     expect(partial.status).not.toBe(0);
-    expect(partial.stderr).not.toContain(desktop.id);
+    expect(partial.client).toBeNull();
+    expect(partial.output).not.toContain(desktop.id);
   });
 });

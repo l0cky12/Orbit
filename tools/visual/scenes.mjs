@@ -150,7 +150,7 @@ export const scenes = [
     masks: libraryMasks,
     edges: [{ name: "list card bottom", axis: "y", at: 975, band: [1600, 1860] }],
     regions: libraryRegions,
-    open: (tab) => tab.evaluate(`Orbit.set({ tab: "library" })`),
+    open: (tab) => tab.evaluate(`Skydocked.set({ tab: "library" })`),
   },
   {
     name: "library-light",
@@ -162,7 +162,7 @@ export const scenes = [
     masks: libraryMasks,
     edges: [{ name: "list card bottom", axis: "y", at: 975, band: [1600, 1860] }],
     regions: libraryRegions,
-    open: (tab) => tab.evaluate(`Orbit.set({ tab: "library" })`),
+    open: (tab) => tab.evaluate(`Skydocked.set({ tab: "library" })`),
   },
   {
     name: "library-empty",
@@ -179,7 +179,7 @@ export const scenes = [
       "filters": [1568, 370, 1890, 412],
       "empty message": [1640, 454, 1840, 486],
     },
-    open: (tab) => tab.evaluate(`Orbit.set({ tab: "library", query: "zzquartz983x" })`),
+    open: (tab) => tab.evaluate(`Skydocked.set({ tab: "library", query: "zzquartz983x" })`),
   },
   {
     name: "activity-light",
@@ -204,10 +204,10 @@ export const scenes = [
     },
     open: (tab) =>
       tab.evaluate(`{
-        const bot = Orbit.data.bots[0];
+        const bot = Skydocked.data.bots[0];
         bot.about = ${JSON.stringify("Filler text for a redacted area in the reference that wraps to exactly three lines like it.")};
         bot.routines = [{ id: "r", title: "Filler", when: "Filler", on: true }];
-        Orbit.render();
+        Skydocked.render();
       }`),
   },
   {
@@ -229,7 +229,7 @@ export const scenes = [
       "Hide from sidebar": [154, 510, 338, 538],
       "Delete": [154, 552, 244, 580],
     },
-    open: (tab) => tab.evaluate(`Orbit.botMenu({ x: 112, y: 207 }, Orbit.bot("x1"))`),
+    open: (tab) => tab.evaluate(`Skydocked.botMenu({ x: 112, y: 207 }, Skydocked.bot("x1"))`),
   },
   {
     name: "menu-composer",
@@ -247,7 +247,6 @@ export const scenes = [
     ],
     regions: {
       "Attach files": [480, 940, 676, 970],
-      "Point and Chat": [508, 984, 704, 1012],
       "Teach a task": [480, 1026, 690, 1054],
     },
     open: (tab) => tab.click('[data-action="composer-menu"]'),
@@ -269,7 +268,7 @@ export const scenes = [
       "Copy request ID": [790, 910, 960, 938],
       "Read aloud": [790, 952, 916, 982],
     },
-    open: (tab) => tab.evaluate(`Orbit.messageMenu({ x: 620, y: 607.5 }, Orbit.messages()[1])`),
+    open: (tab) => tab.evaluate(`Skydocked.messageMenu({ x: 620, y: 607.5 }, Skydocked.messages()[1])`),
   },
   ...["dark", "light"].map((theme) => ({
     name: `dialog-create-${theme}`,
@@ -297,7 +296,7 @@ export const scenes = [
       "buttons": [700, 836, 1218, 882],
     },
     async open(tab) {
-      await tab.evaluate(`Orbit.createPreset = { shape: "gem", color: "orange" }; Orbit.actions["create-bot"](); document.activeElement.blur()`);
+      await tab.evaluate(`Skydocked.createPreset = { shape: "gem", color: "orange" }; Skydocked.actions["create-bot"](); document.activeElement.blur()`);
     },
   })),
   {
@@ -314,7 +313,7 @@ export const scenes = [
       { name: "palette top", axis: "y", at: 169, band: [660, 1260] },
     ],
     regions: { "search row": [630, 186, 920, 218], "group label": [624, 244, 666, 264] },
-    open: (tab) => tab.evaluate(`Orbit.actions["open-palette"]()`),
+    open: (tab) => tab.evaluate(`Skydocked.actions["open-palette"]()`),
   },
   {
     name: "palette-settings",
@@ -338,7 +337,7 @@ export const scenes = [
       "seventh row": [674, 662, 840, 690],
     },
     open: async (tab) => {
-      await tab.evaluate(`Orbit.actions["open-palette"]()`);
+      await tab.evaluate(`Skydocked.actions["open-palette"]()`);
       await tab.type("settings");
     },
   },
@@ -357,7 +356,7 @@ export const scenes = [
       { name: "find bottom", axis: "y", at: 117, band: [1170, 1500] },
     ],
     regions: { "icon and query": [1148, 82, 1216, 108], "steps and close": [1426, 82, 1524, 108] },
-    open: (tab) => tab.evaluate(`Orbit.set({ find: { query: "the", index: 0 } })`),
+    open: (tab) => tab.evaluate(`Skydocked.set({ find: { query: "the", index: 0 } })`),
   },
   {
     name: "dialog-shortcuts",
@@ -380,7 +379,7 @@ export const scenes = [
       "Previous / next Bot": [984, 334, 1152, 362],
       "Previous / next keys": [1358, 334, 1498, 362],
     },
-    open: (tab) => tab.evaluate(`Orbit.openShortcuts()`),
+    open: (tab) => tab.evaluate(`Skydocked.openShortcuts()`),
   },
   ...["dark", "light"].map((theme) => ({
     name: `settings-${theme}`,
@@ -407,6 +406,6 @@ export const scenes = [
       "Input": [720, 514, 770, 536],
       "Check spelling": [720, 568, 900, 598],
     },
-    open: (tab) => tab.evaluate(`Orbit.openSettings(); document.activeElement.blur()`),
+    open: (tab) => tab.evaluate(`Skydocked.openSettings(); document.activeElement.blur()`),
   })),
 ];

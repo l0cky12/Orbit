@@ -3,15 +3,46 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import { ApiClient } from '../client.js';
 import { isHomeEgress } from '../home-route.js';
-import { listen } from '../http.js';
+import { KEY_PROVIDERS } from '../hosted-providers.js';
+import { listen, VIA_HOME } from '../http.js';
 import type { loadAccount } from './account.js';
+import type { Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
+import { CLI_KINDS } from '../selection.js';
 
+const HOME_CLIS: readonly string[] = CLI_KINDS;
 const READ_ONLY = new Set(['health', 'stream', 'agents', 'providers', 'speech-providers', 'tools', 'search', 'link-preview', 'routine-runs', 'usage']);
 const WORKSPACE = new Set([
   'sessions', 'approvals', 'rooms', 'subagents', 'memories', 'cron', 'routines', 'skills', 'pulled-skills', 'skill-packs',
   'library', 'attachments', 'pages', 'draft-cards', 'notifications', 'dictionary', 'transcriptions', 'voice',
 ]);
 const HOME = new Set(['POST /v1/home/avatar', 'GET /v1/home/revision', 'GET /v1/home/profile', 'PUT /v1/home/profile', 'GET /v1/home/import-capabilities', 'POST /v1/home/import', 'POST /v1/home/cancel']);
+
+const APPS = [
+  'GET connectors', 'POST connectors', 'PATCH connectors/:', 'DELETE connectors/:', 'POST connectors/:/reconnect', 'POST connectors/:/check',
+  'POST connectors/:/login', 'POST connectors/:/login/code', 'POST connectors/:/login/cancel', 'POST connectors/:/accounts/:/login', 'DELETE connectors/:/accounts/:',
+  'GET google', 'POST google/login', 'POST google/login/code', 'POST google/login/cancel', 'PUT google/accounts/:/nickname', 'PUT google/:/default',
+  'DELETE google/:', 'DELETE google/:/accounts/:',
+  'GET slack', 'POST slack/workspaces', 'DELETE slack/workspaces/:', 'PUT slack/workspaces/:/delivery', 'POST slack/triggers', 'PATCH slack/triggers/:', 'DELETE slack/triggers/:',
+  'PUT skill-bundles/obsidian',
+].map((route) => route.split('/'));
+
+function isAppsRoute(method: string, [group = '', ...rest]: string[]): boolean {
+  const asked = [`${method} ${group}`, ...rest];
+  return APPS.some((route) => route.length === asked.length && route.every((part, index) => part === ':' || part === asked[index]));
+}
+
+const ACCOUNTS = /^\/v1\/providers\/([a-z0-9-]+)\/accounts$/;
+const AGENT_INSTALL = /^\/v1\/providers\/acp-[a-z0-9-]+\/install(?:\/cancel)?$/;
+
+/** Which provider accounts another device may change. Without the opt-in of its owner, a private Home allows none and a managed one allows API keys. */
+function allowsAccounts(target: string, managed: boolean, privateHomeCli: boolean): boolean {
+  const provider = ACCOUNTS.exec(target)?.[1];
+  if (provider === undefined) return false;
+  if (KEY_PROVIDERS.includes(provider)) return managed || privateHomeCli;
+  // A Skydocked Cloud box has no sandbox for a coding agent.
+  return privateHomeCli && (HOME_CLIS.includes(provider) || (!managed && provider.startsWith('acp-')));
+}
 
 function allowed(method: string, target: string, managed: boolean): boolean {
   if (!target.startsWith('/v1/') || /[#\\\s]/.test(target)) return false;
@@ -28,9 +59,15 @@ function allowed(method: string, target: string, managed: boolean): boolean {
   const [group = ''] = parts;
   if (managed && group === 'permissions') return parts.length === 1 && (method === 'GET' || method === 'PUT');
   if (managed && group === 'tools' && parts.length === 3 && parts[2] === 'rule') return method === 'PUT' || method === 'DELETE';
+  if (group === 'voice-calls' && parts.length === 3) {
+    const action = parts[2];
+    return (method === 'GET' && (action === 'stream' || action === 'report'))
+      || (method === 'POST' && (action === 'turns' || action === 'end'));
+  }
   if (group === 'home') return HOME.has(`${method} ${target}`);
   if (group === 'point-and-chat') return method === 'POST' && parts.length === 1;
   if (group === 'triggers') return method === 'POST' && path === '/v1/triggers/test';
+  if (path === target && isAppsRoute(method, parts)) return true;
   if (READ_ONLY.has(group)) return method === 'GET' && parts.length === 1;
   return WORKSPACE.has(group) && ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
 }
@@ -66,14 +103,15 @@ function gzipLibrary(request: IncomingMessage, upstream: IncomingMessage): boole
   return url.pathname === '/v1/library/content' && type === 'application/octet-stream' && size >= 32 * 1024 && size <= 8 * 1024 * 1024;
 }
 
-export async function forwardHome(api: ApiClient, request: IncomingMessage, response: ServerResponse, managed = false) {
+export async function forwardHome(api: ApiClient, request: IncomingMessage, response: ServerResponse, managed = false, privateHomeCli = false) {
   const { method = '', url: target = '' } = request;
   const key = managed && (method === 'PUT' || method === 'DELETE') && /^\/v1\/providers\/[a-z0-9-]+\/key$/.test(target);
-  const accounts = managed && method === 'POST' && /^\/v1\/providers\/(openai|anthropic|xai|openrouter|gemini|openai-compatible)\/accounts$/.test(target);
-  if (!accounts && !key && !(managed && isHomeEgress(method, target)) && !allowed(method, target, managed)) return answer(response, 404, { error: 'No such Home endpoint.' });
+  const accounts = method === 'POST' && allowsAccounts(target, managed, privateHomeCli);
+  const agent = !managed && privateHomeCli && AGENT_INSTALL.test(target) && (method === 'POST' || (method === 'GET' && target.endsWith('/install')));
+  if (!accounts && !agent && !key && !(managed && isHomeEgress(method, target)) && !allowed(method, target, managed)) return answer(response, 404, { error: 'No such Home endpoint.' });
   const closed = new AbortController();
   response.once('close', () => closed.abort());
-  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  const headers: Record<string, string> = { 'content-type': 'application/json', [VIA_HOME]: '1' };
   const cursor = request.headers['last-event-id'];
   if (typeof cursor === 'string' && /^\d+$/.test(cursor)) headers['last-event-id'] = cursor;
   const upstream = await api.request(target, { method, headers, signal: closed.signal, ...(method !== 'GET' && { body: request }) });
@@ -99,7 +137,7 @@ export async function forwardHome(api: ApiClient, request: IncomingMessage, resp
   else await pipeline(upstream, response);
 }
 
-export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, daemon: { url: string; token: string }): Promise<null | { url: string; accountId: string; close(): void }> {
+export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, daemon: { url: string; token: string }, logger?: Logger, privateHomeCli = false): Promise<null | { url: string; accountId: string; close(): void }> {
   if (!owner) return null;
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(daemon.url)) throw new Error('Skydocked Home requires a loopback daemon.');
   const api = new ApiClient(daemon.url, daemon.token);
@@ -141,7 +179,7 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
       clearTimeout(expiry);
       active.delete(response);
     });
-    await forwardHome(api, request, response);
+    await forwardHome(api, request, response, false, privateHomeCli);
   };
 
   const server = createServer((request, response) => {
@@ -149,7 +187,8 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
     response.setHeader('x-content-type-options', 'nosniff');
     // A transfer can reuse the previous connection. Every request still authenticates its device.
     if (!request.url?.startsWith('/v1/library') && !request.url?.startsWith('/v1/attachments')) response.setHeader('connection', 'close');
-    handle(request, response).catch(() => {
+    handle(request, response).catch((error: unknown) => {
+      logger?.error('Skydocked Home could not answer a request', describeError(error));
       if (response.headersSent || response.destroyed) response.destroy();
       else answer(response, 502, { error: 'Skydocked Home is unavailable.' });
     });

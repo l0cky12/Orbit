@@ -14,14 +14,14 @@ case "${1:-}" in
     ;;
 esac
 
-mkdir -p artifacts/orbit
-proof=$(mktemp -d "$PWD/artifacts/orbit/run.XXXXXXXX")
+mkdir -p artifacts/skydocked
+proof=$(mktemp -d "$PWD/artifacts/skydocked/run.XXXXXXXX")
 echo "$proof"
-unset ORBIT_E2E_BASE_URL
+unset SKYDOCKED_E2E_BASE_URL
 export CI=1
-export ORBIT_E2E_PORT=${ORBIT_E2E_PORT:-4173}
+export SKYDOCKED_E2E_PORT=${SKYDOCKED_E2E_PORT:-4173}
 (
-  echo "Revision $(git rev-parse HEAD), port $ORBIT_E2E_PORT, tests $*"
+  echo "Revision $(git rev-parse HEAD), port $SKYDOCKED_E2E_PORT, tests $*"
   cd e2e
   status=0
   node_modules/.bin/playwright test "$@" --workers=1 --retries=0 \

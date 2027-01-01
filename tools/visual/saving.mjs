@@ -7,7 +7,7 @@ import { suite } from "./checks.mjs";
 import { standInSpeech } from "./speech.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
-const html = await readFile(process.env.ORBIT_PAGE || join(root, "app/dist/index.html"));
+const html = await readFile(process.env.SKYDOCKED_PAGE || join(root, "app/dist/index.html"));
 /* Chromium sometimes shows a page from file:// no saved data after a reload. Over HTTP it does not. */
 const server = createServer((_, response) => response.setHeader("Content-Type", "text/html").end(html));
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -70,7 +70,7 @@ const stored = (t, key) => t.evaluate(`localStorage.getItem(${js(key)})`);
 const beforeLoad = (t, source) => t.call("Page.addScriptToEvaluateOnNewDocument", { source });
 
 check("a new Bot keeps its look, its question and its place after a reload", async (t) => {
-  await t.act("create-bot");
+  await t.key("n", { ctrl: true });
   await fill(t, "name", "Beacon");
   await t.click(`${OPEN_DIALOG} [data-shape="gem"]`);
   await t.click(`${OPEN_DIALOG} [data-color="pink"]`);
@@ -88,7 +88,7 @@ check("a new Bot keeps its look, its question and its place after a reload", asy
 });
 check("a sent message and its reply survive a reload", async (t) => {
   await t.send("Hello there");
-  await t.until(`Orbit.messages().at(-1).from === "bot"`, 6000);
+  await t.until(`Skydocked.messages().at(-1).from === "bot"`, 6000);
   const before = await transcript(t);
   await reload(t);
   equal(await transcript(t), before, "conversation");
@@ -99,11 +99,12 @@ check("a reload in the middle of a task ends it and the Bot still answers", asyn
   await reload(t);
   await t.gone(".status:not([hidden])");
   await t.gone("#messages .tool");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.see('.log-entry[data-entry="tool"]', "Stopped");
   await t.send("Hello there");
   await t.see(".status", "Thinking");
-  await t.until(`Orbit.messages().at(-1).from === "bot"`, 6000);
+  await t.until(`Skydocked.messages().at(-1).from === "bot"`, 6000);
 });
 check("a reload while pictures load leaves no empty picture", async (t) => {
   await t.send("draw a poster");
@@ -117,7 +118,7 @@ check("a reload while an approval runs asks again", async (t) => {
   await t.act("approval-allow");
   await reload(t);
   await t.act("approval-deny");
-  await t.until(`Orbit.messages().some((m) => m.kind === "approval" && m.state === "denied")`);
+  await t.until(`Skydocked.messages().some((m) => m.kind === "approval" && m.state === "denied")`);
 });
 check("every Bot keeps its own unsent message", async (t) => {
   await t.select_bot("pip");
@@ -134,13 +135,13 @@ check("every Bot keeps its own unsent message", async (t) => {
 });
 check("canceling a reply saves the target change and retries a failed draft save", async (t) => {
   await t.evaluate(`{
-    window.orbitWrites = 0;
-    window.refuseOrbitWrite = false;
+    window.skydockedWrites = 0;
+    window.refuseSkydockedWrite = false;
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
-      if (key === "orbit") {
-        window.orbitWrites++;
-        if (window.refuseOrbitWrite) throw new DOMException("full", "QuotaExceededError");
+      if (key === "skydocked") {
+        window.skydockedWrites++;
+        if (window.refuseSkydockedWrite) throw new DOMException("full", "QuotaExceededError");
       }
       setItem.call(this, key, value);
     };
@@ -153,33 +154,33 @@ check("canceling a reply saves the target change and retries a failed draft save
   await t.until('document.querySelector("#find-input")');
   await t.key("Escape");
   await t.gone("#find-input");
-  equal(await t.evaluate("orbitWrites"), 0, "writes with an unchanged draft");
+  equal(await t.evaluate("skydockedWrites"), 0, "writes with an unchanged draft");
 
   await reply();
-  const before = await stored(t, "orbit");
+  const before = await stored(t, "skydocked");
   const { selected, replyTargets } = JSON.parse(before).value.view;
   equal(replyTargets[selected], await t.evaluate(`document.querySelector('.msg[data-kind="text"]').dataset.id`), "saved reply target");
-  equal(await t.evaluate("orbitWrites"), 1, "writes after choosing a reply");
-  await t.evaluate("orbitWrites = 0; refuseOrbitWrite = true");
+  equal(await t.evaluate("skydockedWrites"), 1, "writes after choosing a reply");
+  await t.evaluate("skydockedWrites = 0; refuseSkydockedWrite = true");
   await t.click("#composer-input");
   await t.type("Keep this draft");
   await seesToast(t, UNSAVED);
-  equal(await t.evaluate("orbitWrites"), 1, "failed writes");
-  equal(await stored(t, "orbit"), before, "saved data after the failed write");
+  equal(await t.evaluate("skydockedWrites"), 1, "failed writes");
+  equal(await stored(t, "skydocked"), before, "saved data after the failed write");
 
-  await t.evaluate("refuseOrbitWrite = false");
+  await t.evaluate("refuseSkydockedWrite = false");
   await t.act("reply-cancel");
-  equal(await t.evaluate("orbitWrites"), 2, "writes after the retry");
+  equal(await t.evaluate("skydockedWrites"), 2, "writes after the retry");
   await reload(t);
   equal(await composer(t), "Keep this draft", "draft after reload");
-  equal(JSON.parse(await stored(t, "orbit")).value.view.replyTargets?.[selected], undefined, "cancelled reply after reload");
+  equal(JSON.parse(await stored(t, "skydocked")).value.view.replyTargets?.[selected], undefined, "cancelled reply after reload");
 });
 check("typing saves changes to a Bot that the inspector already handed out", async (t) => {
   await t.click('.msg[data-kind="text"]', "right");
   await t.click(".menu-reactions [data-emoji]");
   await t.click("#composer-input");
   await t.type("Draft");
-  await t.evaluate(`window.botForInspection = Orbit.current();`);
+  await t.evaluate(`window.botForInspection = Skydocked.current();`);
   await t.type("!");
   await t.evaluate(`botForInspection.name = "Inspecting Bot";`);
   await t.type("!");
@@ -195,15 +196,15 @@ for (const [field, record] of [
     await t.click('.msg[data-kind="text"]', "right");
     await t.click(".menu-reactions [data-emoji]");
     await t.evaluate(`
-      window.supplied = JSON.parse(localStorage.getItem("orbit")).value.world;
+      window.supplied = JSON.parse(localStorage.getItem("skydocked")).value.world;
       supplied.library = { test: [{ name: "Before", type: "Text", group: "Today", filter: "files" }] };
-      Orbit.data.${field} = supplied.${field};
+      Skydocked.data.${field} = supplied.${field};
     `);
     await t.click("#composer-input");
     await t.type("Draft");
     await t.evaluate(`supplied.${record}.name = "Edited"`);
     await t.type("!");
-    equal(await t.evaluate(`JSON.parse(localStorage.getItem("orbit")).value.world.${record}.name`), "Edited", "saved name");
+    equal(await t.evaluate(`JSON.parse(localStorage.getItem("skydocked")).value.world.${record}.name`), "Edited", "saved name");
     await reload(t);
     equal(await composer(t), "Draft!", "draft after reload");
   });
@@ -223,11 +224,12 @@ check("a reaction survives a reload, and so does taking it back", async (t) => {
 check("pinned, archived and unread Bots survive a reload", async (t) => {
   await botMenu(t, "juno", "Pin");
   await botMenu(t, "fern", "Archive");
-  await botMenu(t, "tally", "Mark as unread");
+  await t.select_bot("tally");
+  await t.key("U", { ctrl: true, shift: true });
   await reload(t);
   await t.until(`document.querySelector('#pinned [data-bot="juno"]')`);
   equal(await has(t, '#roster [data-bot="fern"]'), false, "the archived Bot in the main list");
-  await t.until(`document.querySelector('#sidebar [data-bot="tally"] .unread')`);
+  await t.until(`Skydocked.bot("tally").unread`);
   await t.click("#archived summary");
   await botMenu(t, "fern", "Unarchive");
   await t.until(`document.querySelector('#roster [data-bot="fern"]')`);
@@ -262,9 +264,13 @@ check("a new section and its Bots survive a reload", async (t) => {
   await t.gone(".roster-section");
 });
 const repeats = (t, choice) => t.click(`${OPEN_DIALOG} [name="repeat"][value="${choice}"]`);
-const editRoutine = (t, title) => t.mark(`[...document.querySelectorAll(".routine-text")].find((el) => el.innerText.includes(${js(title)}))`);
+const editRoutine = async (t, title) => {
+  await t.reveal(".routine-text");
+  await t.mark(`[...document.querySelectorAll(".routine-text")].find((el) => el.innerText.includes(${js(title)}))`);
+};
 check("routines that are added, edited and switched off survive a reload", async (t) => {
   await t.select_bot("quill");
+  await t.reveal('[data-action="add-routine"]');
   await t.act("add-routine");
   await fill(t, "title", "Reading list");
   await repeats(t, "advanced");
@@ -278,6 +284,7 @@ check("routines that are added, edited and switched off survive a reload", async
   const expected = [["Battery digest\nPaused", "false"], ["Reading list\nSundays at 10:00 AM", "true"]];
   equal(await t.evaluate(routines), expected, "routines");
   await reload(t);
+  await t.reveal(".routine-text");
   equal(await t.evaluate(routines), expected, "routines");
 });
 check("the schedule builder shows the next runs, and a routine opens on its own schedule", async (t) => {
@@ -294,6 +301,7 @@ check("the schedule builder shows the next runs, and a routine opens on its own 
   const writes = (text) => t.until(`document.querySelector(${js(`${OPEN_DIALOG} [name="when"]`)})?.value === ${js(text)}`);
   const day = (value) => t.click(`${OPEN_DIALOG} [name="day"][value="${value}"]`);
   await t.select_bot("quill");
+  await t.reveal('[data-action="add-routine"]');
   await t.act("add-routine");
   await fill(t, "title", "Water the plants");
   await shows("Runs on weekdays at 9:00 AM");
@@ -351,6 +359,7 @@ const outcomes = (t) => t.evaluate(`[...document.querySelectorAll(".run")].map((
 const untilOutcome = (t, outcome) => t.until(`document.querySelector(".run")?.dataset.outcome === "${outcome}"`, 6000);
 async function openRoutine(t) {
   await t.select_bot("pip");
+  await t.reveal('[data-action="open-routines"]');
   await t.act("open-routines");
 }
 check("a reload in the middle of a routine run stops it", async (t) => {
@@ -382,9 +391,9 @@ check("deleting a routine during a run removes the run and what it saved", async
   await untilOutcome(t, "waiting_approval");
   await t.act("delete-routine");
   await t.click(`${OPEN_DIALOG} [type="submit"]`);
-  await t.until(`Orbit.current().routines.length === 1`);
+  await t.until(`Skydocked.current().routines.length === 1`);
   await reload(t);
-  const { bots, runs, conversations } = JSON.parse(await stored(t, "orbit")).value.world;
+  const { bots, runs, conversations } = JSON.parse(await stored(t, "skydocked")).value.world;
   equal(runs.filter(({ routineId }) => !bots.some(({ routines }) => routines.some(({ id }) => id === routineId))), [], "runs");
   equal(Object.keys(conversations).sort(), [...bots, ...runs].map(({ id }) => id).sort(), "conversations");
 });
@@ -394,6 +403,7 @@ check("Stop in the chat ends the turn first and the routine run after it, and th
   await untilOutcome(t, "waiting_approval");
   await t.select_bot("pip");
   await t.send("run the tests");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.see(".log-entry", "Running");
   const click = (detail) => `document.querySelector('[data-action="stop"]').dispatchEvent(new MouseEvent("click", { bubbles: true, detail: ${detail} }))`;
@@ -405,7 +415,7 @@ check("Stop in the chat ends the turn first and the routine run after it, and th
   equal([await t.evaluate(press(false)), await t.evaluate(press(true))], [true, false], "a key press and its repeat reach Stop");
   await t.act("stop");
   await t.gone('[data-action="stop"]');
-  const top = await t.evaluate(`[...document.querySelectorAll(".log-entry")].slice(0, 4).map((el) => el.querySelector("small").innerText)`);
+  const top = await t.evaluate(`[...document.querySelectorAll(".log-card .log-entry")].slice(0, 4).map((el) => el.querySelector("small").innerText)`);
   equal(top, ["Stopped", "Stopped", "2s", "Stopped"], "the newest entries in the log");
 });
 check("Stop in the chat still ends the turn while a message is read aloud", async (t) => {
@@ -426,6 +436,7 @@ check("Stop in the chat still ends the turn while a message is read aloud", asyn
 check("an entry of the log in the drawer moves focus to its message", async (t) => {
   await t.select_bot("sprocket");
   await t.act("toggle-details");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.see(".log-entry", "Waiting for your approval");
   await t.evaluate(`document.querySelector('.log-entry[data-entry="approval"]').focus()`);
@@ -437,6 +448,7 @@ check("Stop in the chat withdraws a request that waits, and the log opens the ru
   await t.select_bot("sprocket");
   await t.see("#status", "Waiting for your approval");
   await t.act("stop");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.see(".log-entry", "Stopped");
   await t.gone('[data-action="stop"]');
@@ -450,6 +462,7 @@ check("Stop in the chat withdraws a request that waits, and the log opens the ru
   }
   await t.key("Escape");
   await dialogsGone(t);
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.evaluate(`document.querySelectorAll('.log-entry[data-entry="run"]')[1].click()`);
   await t.see(".dialog-routines", "History");
@@ -458,9 +471,9 @@ check("Stop in the chat withdraws a request that waits, and the log opens the ru
 });
 check("data saved before routines had runs still opens", async (t) => {
   await rename(t, "Marla");
-  const saved = JSON.parse(await stored(t, "orbit"));
+  const saved = JSON.parse(await stored(t, "skydocked"));
   delete saved.value.world.runs;
-  await plant(t, { orbit: js(saved) });
+  await plant(t, { skydocked: js(saved) });
   await reload(t);
   await t.see(".hero-name", "Marla");
   equal(await has(t, ".toast"), false, "notice about unreadable data");
@@ -472,6 +485,7 @@ check("a blank section or routine name changes nothing", async (t) => {
   equal(await has(t, ".roster-section"), false, "new section");
   await t.select_bot("quill");
   const routines = `[...document.querySelectorAll(".routine")].map((el) => el.innerText.trim())`;
+  await t.reveal(".routine-text");
   const before = await t.evaluate(routines);
   const tryBlank = async () => {
     await fill(t, "title", "   ");
@@ -479,6 +493,7 @@ check("a blank section or routine name changes nothing", async (t) => {
     await t.see(`${OPEN_DIALOG} [role=alert]`, "Enter a routine title.");
     await cancel(t);
   };
+  await t.reveal('[data-action="add-routine"]');
   await t.act("add-routine");
   await tryBlank();
   equal(await t.evaluate(routines), before, "routines after a blank new one");
@@ -529,7 +544,7 @@ check("an edited mail draft keeps its text", async (t) => {
 check("a decided approval stays decided", async (t) => {
   await t.select_bot("sprocket");
   await t.act("approval-deny");
-  await t.until(`Orbit.messages().at(-1).from === "bot" && !Orbit.statusOf("sprocket")`, 6000);
+  await t.until(`Skydocked.messages().at(-1).from === "bot" && !Skydocked.statusOf("sprocket")`, 6000);
   const before = await transcript(t);
   await reload(t);
   equal(await transcript(t), before, "conversation");
@@ -561,16 +576,16 @@ check("theme, accent, panes and the chosen tab survive a reload", async (t) => {
   equal(await t.evaluate(`document.documentElement.dataset.theme`), "light", "theme");
   equal(await t.evaluate(BUBBLE), color, "accent");
   await t.until(`document.getElementById("app").matches(".is-compact.has-details")`);
-  await t.until(`document.querySelector('[data-tab="library"]').ariaSelected === "true"`);
+  await t.until(`document.querySelector("#tab-library").ariaSelected === "true"`);
   await t.act("toggle-details");
   await reload(t);
   await t.until(`!document.getElementById("app").matches(".has-details")`);
 }, SAVED_THEME);
 check("Cozy is the first density, and Compact tightens messages and rows at once and after a reload", async (t) => {
-  equal(await spacing(t), { density: "cozy", turnGap: "16px", row: 54 }, "the first look");
+  equal(await spacing(t), { density: "cozy", turnGap: "16px", row: 42 }, "the first look");
   await t.key(",", { ctrl: true });
   await chooseCompactTeal(t);
-  const compact = { density: "compact", turnGap: "10px", row: 44 };
+  const compact = { density: "compact", turnGap: "10px", row: 38 };
   equal([await spacing(t), await t.evaluate(BUBBLE)], [compact, TEAL], "after choosing Compact and Teal");
   await reload(t);
   equal([await spacing(t), await t.evaluate(BUBBLE)], [compact, TEAL], "after a reload");
@@ -581,37 +596,70 @@ check("arrow keys move through the accent swatches", async (t) => {
   await t.key("ArrowRight");
   await t.until(`document.activeElement.matches(${js(`${swatch("Bot color")}[aria-checked="true"]`)})`);
   await t.key("ArrowLeft");
-  equal(await t.evaluate(`Orbit.state.prefs.accent`), "Pink", "the accent");
+  equal(await t.evaluate(`Skydocked.state.prefs.accent`), "Pink", "the accent");
 });
-check("Computer Use reviews the draft locally without posting a message", async (t) => {
+check("Computer Use starts the full desktop from a draft and keeps setup in settings", async (t) => {
   await openDesktop(t, function computerUse() {
     const { invoke } = globalThis.__TAURI_INTERNALS__;
     globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "box_placement") return { defaultBox: null, assignments: [], privateBoxes: [] };
+      if (command === "chat_follow_ups") return { sessionId: "desktop-test", messages: [], paused: false };
+      if (command === "stop_computer_use") return globalThis.endReview("Computer Use stopped.");
       if (command !== "start_computer_use") return invoke(command, args);
       globalThis.review = args;
-      return "Computer Use stopped.";
+      return new Promise((resolve) => (globalThis.endReview = resolve));
     };
   });
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
   await openPicker(t);
   await press(t, '[data-shelf="anthropic"]');
   await press(t, model("claude-cli:sonnet"));
+  await t.act("composer-menu");
+  await t.see(".composer-menu", "claude-cli / sonnet");
+  await t.see(".composer-menu", "screenshots of all monitors and open app titles");
+  await t.pick("Start Computer Use");
+  await t.see(".setup-mode", "Computer Use · Full desktop");
+  equal(await t.evaluate("!!globalThis.review"), false, "no empty session");
   await t.click("#composer-input");
   await t.type("Open the editor");
-  await t.act("composer-menu");
-  await t.pick("Computer Use");
-  await seesToast(t, "Computer Use stopped.");
-  equal(await t.evaluate("review.draft"), "Open the editor", "reviewed task");
+  await t.key("Enter");
+  await t.see(".chat-follow-ups", "Press Esc to stop.");
+  await t.evaluate(`review.chat.steps.onmessage("Typing in Inbox - Firefox")`);
+  await t.see(".chat-follow-ups", "Typing in Inbox - Firefox");
+  await t.key("Escape");
+  await t.see(".msg", "Computer Use stopped.");
+  equal(await t.evaluate("review.chat.sessionId"), "desktop-test", "bound to the local chat");
+  equal(await t.evaluate("review.directDesktop"), true, "hands-free desktop");
+  equal(await t.evaluate("review.draft"), "Open the editor", "unsent task");
   equal(await t.evaluate("review.selection.provider"), "claude-cli", "selected provider");
+  equal(await t.evaluate("review.color"), "#8a42ff", "the first color");
   equal(await t.evaluate("sent"), [], "messages");
   equal(await composer(t), "Open the editor", "unsent draft");
   await t.key(",", { ctrl: true });
   await t.see("dialog", "Open Computer Use");
+  await t.click(`${OPEN_DIALOG} [data-pick="computerUseColor"] [aria-label="Green"]`);
+  await t.evaluate(`[...document.querySelectorAll("dialog button")].find(b => b.textContent === "Open Computer Use").click()`);
+  await t.until("review.directDesktop === false");
+  equal(await t.evaluate("review.color"), "#22b455", "the chosen color");
+});
+check("Computer Use refuses a draft with attachments", async (t) => {
+  await openDesktop(t, keepSaved);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await attachInDesktop(t);
+  await t.click("#composer-input");
+  await t.type("Read the file");
+  await t.act("composer-menu");
+  await t.pick("Start Computer Use");
+  await seesToast(t, "Remove attachments before starting Computer Use.");
+  equal(await composer(t), "Read the file", "draft preserved");
 });
 
 check("the desktop app keeps density and accent after a restart", async (t) => {
   await desktopApp(t);
   await chooseCompactTeal(t);
-  await t.until(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.density === "compact"`);
+  await t.until(`JSON.parse(localStorage.getItem("shell:skydocked"))?.value.view.prefs.density === "compact"`);
   await openDesktopSettings(t);
   await t.key("Escape");
   const look = `[document.documentElement.dataset.density, getComputedStyle(document.querySelector("#sidebar")).getPropertyValue("--row-height"), getComputedStyle(document.querySelector(".composer-button.is-fill")).backgroundColor]`;
@@ -621,9 +669,9 @@ check("settings saved before density existed open as Cozy, with their theme and 
   await t.key(",", { ctrl: true });
   await t.select("Theme", "Light");
   await t.click(swatch("Teal"));
-  const saved = JSON.parse(await stored(t, "orbit"));
+  const saved = JSON.parse(await stored(t, "skydocked"));
   delete saved.value.view.prefs.density;
-  await plant(t, { orbit: js(saved) });
+  await plant(t, { skydocked: js(saved) });
   await reload(t);
   equal(await t.evaluate(`[document.documentElement.dataset.theme, document.documentElement.dataset.density]`), ["light", "cozy"], "theme and density");
   equal(await t.evaluate(BUBBLE), TEAL, "accent");
@@ -639,7 +687,7 @@ check("text on every accent is readable in light and dark", async (t) => {
     const luminance = (rgb) => { const [r, g, b] = rgb.match(/\\d+/g).map(Number).map(channel); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
     const bubble = document.querySelector(".msg.from-user .bubble");
     return ["dark", "light"].flatMap((theme) => ${js(accents)}.map((accent) => {
-      Orbit.set({ theme, prefs: { ...Orbit.state.prefs, accent } });
+      Skydocked.set({ theme, prefs: { ...Skydocked.state.prefs, accent } });
       const { backgroundColor, color } = getComputedStyle(bubble);
       const [hi, lo] = [luminance(backgroundColor), luminance(color)].sort((a, b) => b - a);
       return [theme, accent, backgroundColor, Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100];
@@ -649,7 +697,7 @@ check("text on every accent is readable in light and dark", async (t) => {
   equal(ratios.filter(([, , background, ratio]) => background === "rgba(0, 0, 0, 0)" || ratio < 4.5), [], "accents without a fill or under 4.5:1");
 });
 check("Boxes keeps the last scan when returning from host setup or bot assignments", async (t) => {
-  await t.evaluate('Orbit.openSettings("boxes")');
+  await t.evaluate('Skydocked.openSettings("boxes")');
   const status = ".box-platforms [role=status]";
   await t.see(status, "Detected on this PC");
   await t.act("scan");
@@ -785,7 +833,7 @@ check("a Google account signs in and is removed in Apps", async (t) => {
 });
 check("a change is saved at once, not when the window closes", async (t) => {
   await rename(t, "Marla");
-  equal((await stored(t, "orbit")).includes("Marla"), true, "name in the storage");
+  equal((await stored(t, "skydocked")).includes("Marla"), true, "name in the storage");
 });
 
 const WRONG = {
@@ -799,13 +847,13 @@ for (const [name, damage] of Object.entries(WRONG)) {
   check(`saved data with ${name} opens the sample and keeps the old copy`, async (t) => {
     await t.key("b", { ctrl: true });
     await rename(t, "Marla");
-    const raw = damage(await stored(t, "orbit"));
-    await plant(t, { orbit: raw });
+    const raw = damage(await stored(t, "skydocked"));
+    await plant(t, { skydocked: raw });
     await reload(t);
     await seesToast(t, "Saved data could not be read");
     await t.see(".hero-name", "Marlow");
     equal(await has(t, "#app.is-compact"), false, "compact list");
-    equal(await stored(t, "orbit.unreadable"), raw, "old copy");
+    equal(await stored(t, "skydocked.unreadable"), raw, "old copy");
     await rename(t, "Marnie");
     await reload(t);
     await t.see(".hero-name", "Marnie");
@@ -814,19 +862,19 @@ for (const [name, damage] of Object.entries(WRONG)) {
 }
 check("a saved choice of a Bot that is gone opens another Bot", async (t) => {
   await t.key("b", { ctrl: true });
-  const raw = await stored(t, "orbit");
-  await plant(t, { orbit: raw.replace(/"selected":"[^"]+"/, '"selected":"nobody"') });
+  const raw = await stored(t, "skydocked");
+  await plant(t, { skydocked: raw.replace(/"selected":"[^"]+"/, '"selected":"nobody"') });
   await reload(t);
   await t.until(`document.querySelector('#sidebar [aria-current="true"]') && document.querySelectorAll(".msg").length > 0`);
 });
 check("opening a link to a Bot that is gone saves nothing", async (t) => {
   await t.select_bot("quill");
-  const before = await stored(t, "orbit");
+  const before = await stored(t, "skydocked");
   await t.open(`${page}?demo&bot=gone&theme=light&slow=300`);
   await t.until(`document.querySelector(".msg")`);
-  equal(await stored(t, "orbit"), before, "saved data");
+  equal(await stored(t, "skydocked"), before, "saved data");
   await rename(t, "Marla");
-  equal((await stored(t, "orbit")).includes("Marla"), true, "name in the storage");
+  equal((await stored(t, "skydocked")).includes("Marla"), true, "name in the storage");
 });
 for (const [name, source] of [
   ["full", `Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); };`],
@@ -839,13 +887,13 @@ for (const [name, source] of [
     await seesToast(t, UNSAVED);
     await t.until(`!document.querySelector(".toast")`, 5000);
     await t.send("Hello there");
-    await t.until(`Orbit.messages().at(-1).from === "bot"`, 6000);
+    await t.until(`Skydocked.messages().at(-1).from === "bot"`, 6000);
     await t.wait(400);
     equal(await has(t, ".toast"), false, "second notice");
   });
 }
 check("unreadable data stays where it is when there is no room for a copy", async (t) => {
-  await plant(t, { orbit: "{nope" });
+  await plant(t, { skydocked: "{nope" });
   await beforeLoad(t, `
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
@@ -857,7 +905,7 @@ check("unreadable data stays where it is when there is no room for a copy", asyn
   await t.see(".hero-name", "Marlow");
   await rename(t, "Marla");
   await t.see("#sidebar", "Marla");
-  equal(await stored(t, "orbit"), "{nope", "old data");
+  equal(await stored(t, "skydocked"), "{nope", "old data");
 });
 
 const allowWrites = (t, count) => t.evaluate(`{
@@ -879,7 +927,7 @@ const leaveRoomFor = (t, letters) => t.evaluate(`{
   localStorage.setItem("filler", "z".repeat(size - ${letters}));
 }`);
 const everything = async (t) => ({
-  bots: await t.evaluate("Orbit.data.bots.map(({ id, name }) => [id, name])"),
+  bots: await t.evaluate("Skydocked.data.bots.map(({ id, name }) => [id, name])"),
   selected: await t.evaluate(`document.querySelector('#sidebar [aria-current="true"]').dataset.bot`),
   messages: await transcript(t),
   draft: await composer(t),
@@ -898,6 +946,12 @@ async function writeDraft(t, text) {
   await t.type(text);
 }
 async function askForReset(t, row = "Sample data", title = "Go back to the sample data?") {
+  // Account asks which apps are connected, to show the network of Skydocked Cloud.
+  await t.evaluate(`{
+    const shell = globalThis.__TAURI_INTERNALS__;
+    const invoke = shell?.invoke;
+    if (shell) shell.invoke = async (command, args, options) => (await invoke(command, args, options)) ?? (command === "connector_overview" ? { connectors: [] } : null);
+  }`);
   await t.key(",", { ctrl: true });
   await t.click('.settings-nav [data-page="account"]');
   await t.mark(`[...document.querySelectorAll("dialog[open] .setting-row")].find((el) => el.innerText.includes(${js(row)}))?.querySelector("button")`);
@@ -970,7 +1024,7 @@ const told = async (t) => {
       .map((el) => "live region: " + el.innerText),
   ]`);
 };
-const raiseUpdate = `document.querySelector('[data-action="open-update"]').click()`;
+const raiseUpdate = `Skydocked.toast(${js(UPDATE)})`;
 const pressSettings = `document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true, bubbles: true }))`;
 check("a notice that a dialog covers at once is announced once", async (t) => {
   await record(t);
@@ -1028,10 +1082,12 @@ check("a held key announces its notice once and does not delay the next one", as
 });
 check("a notice that comes back after it is gone is announced again", async (t) => {
   await record(t);
-  await t.act("open-update");
+  await t.act("account-menu");
+  await t.pick("Updates");
   await seesToast(t, UPDATE);
   await t.until(`!document.querySelector(".toast")`, 4000);
-  await t.act("open-update");
+  await t.act("account-menu");
+  await t.pick("Updates");
   equal(await told(t), [UPDATE, UPDATE], "announcements");
 });
 check("a notice that arrives while a dialog closes is announced once", async (t) => {
@@ -1051,7 +1107,7 @@ check("a notice that arrives while a dialog closes is announced once", async (t)
   equal(await told(t), [UPDATE], "announcements");
 });
 check("a notice at startup is announced once the page is drawn", async (t) => {
-  await plant(t, { orbit: "{first" });
+  await plant(t, { skydocked: "{first" });
   await record(t);
   await seesToast(t, "Saved data could not be read");
   equal(await told(t), [await t.evaluate(`document.querySelector(".toast").textContent`)], "announcements");
@@ -1059,12 +1115,12 @@ check("a notice at startup is announced once the page is drawn", async (t) => {
 check("each new message of a Bot is announced once, and the rest of the conversation is not", async (t) => {
   await record(t);
   await t.send("Remind me every week");
-  await t.until(`Orbit.messages().at(-1).kind === "question"`, 6000);
+  await t.until(`Skydocked.messages().at(-1).kind === "question"`, 6000);
   await t.gone(".status");
   await t.send("Hello there");
-  await t.until(`Orbit.messages().at(-1).from === "bot"`, 6000);
+  await t.until(`Skydocked.messages().at(-1).from === "bot"`, 6000);
   await t.gone(".status");
-  const announcements = ["Marlow: When should this run?", `Marlow: ${await t.evaluate("Orbit.messages().at(-1).md")}`];
+  const announcements = ["Marlow: When should this run?", `Marlow: ${await t.evaluate("Skydocked.messages().at(-1).md")}`];
   equal(await told(t), announcements, "announcements");
   await t.key(",", { ctrl: true });
   await t.key("Escape");
@@ -1082,13 +1138,13 @@ for (const [action, outcome] of Object.entries({ allow: "Allowed", deny: "Denied
   check(`a request and its outcome are each announced once: ${action}`, async (t) => {
     await record(t);
     await t.send("Book a venue");
-    await t.until(`Orbit.messages().at(-1).kind === "approval"`, 6000);
+    await t.until(`Skydocked.messages().at(-1).kind === "approval"`, 6000);
     await t.see("#status", "Waiting for your approval");
     const announcements = ["Marlow: Submit the form on harborprint.example?"];
     equal(await told(t), announcements, "announcements of the request");
     await t.act(`approval-${action}`);
-    await t.until(`Orbit.messages().at(-1).kind === "text"`, 6000);
-    announcements.push(`Marlow: ${outcome} · Submit forms`, `Marlow: ${await t.evaluate("Orbit.messages().at(-1).md")}`);
+    await t.until(`Skydocked.messages().at(-1).kind === "text"`, 6000);
+    announcements.push(`Marlow: ${outcome} · Submit forms`, `Marlow: ${await t.evaluate("Skydocked.messages().at(-1).md")}`);
     equal(await told(t), announcements, "announcements");
   });
 }
@@ -1097,7 +1153,7 @@ check("the status line announces work once without naming the tool", async (t) =
   await t.send("Fix the bug");
   await t.until(`document.querySelector(".status-label")?.textContent === "Working"`, 6000);
   equal(await told(t), ["live region: Working"], "announcements during the task");
-  await t.until(`Orbit.messages().at(-1).md?.startsWith("Fixed.")`, 9000);
+  await t.until(`Skydocked.messages().at(-1).md?.startsWith("Fixed.")`, 9000);
   await t.gone(".status");
   equal((await told(t)).map((text) => text.slice(0, 14)), ["Marlow: Fixed."], "announcements after the task");
 });
@@ -1111,13 +1167,13 @@ check("pictures are announced once, when they can be opened", async (t) => {
   await t.until(`document.querySelector(".image-tile.is-pending")`, 6000);
   await t.until(`!document.querySelector(".image-tile.is-pending")`, 6000);
   await t.gone(".status");
-  const reply = await t.evaluate("Orbit.messages().at(-1).md.replaceAll('*', '')");
+  const reply = await t.evaluate("Skydocked.messages().at(-1).md.replaceAll('*', '')");
   equal(await told(t), ["Marlow: Direction A.png, Direction B.png", `Marlow: ${reply}`], "announcements");
 });
 check("going back to the sample announces nothing", async (t) => {
   await t.select_bot("sprocket");
   await t.act("approval-deny");
-  await t.until(`Orbit.messages().at(-1).kind === "text"`, 6000);
+  await t.until(`Skydocked.messages().at(-1).kind === "text"`, 6000);
   await record(t);
   await t.see(".receipt", "Denied");
   await ACTIONS["going back to the sample"](t);
@@ -1128,7 +1184,8 @@ check("going back to the sample announces nothing", async (t) => {
   equal(await told(t), [], "announcements");
 });
 check("a notice on the page stays in place when Settings replaces the palette", async (t) => {
-  await t.click('[data-action="open-update"]');
+  await t.act("account-menu");
+  await t.pick("Updates");
   await t.until(`getComputedStyle(document.querySelector(".toast")).opacity === "1"`);
   await t.key("k", { ctrl: true });
   await t.type("settings");
@@ -1199,7 +1256,7 @@ check("a draft that is cleared makes room for a message in a full storage", asyn
 });
 check("a second unreadable save does not replace the copy of the first", async (t) => {
   for (const raw of ["{first", "{second", "{third"]) {
-    await plant(t, { orbit: raw });
+    await plant(t, { skydocked: raw });
     await reload(t);
     await seesToast(t, "Saved data could not be read");
   }
@@ -1215,12 +1272,13 @@ check("two Bots made while the clock stands still stay apart", async (t) => {
   await t.see("#sidebar", "Beacon");
 });
 check("messages, Bots and routines can be made over plain HTTP from another computer", async (t) => {
-  await t.open(t.url.replace("127.0.0.1", "orbit.test"));
+  await t.open(t.url.replace("127.0.0.1", "skydocked.test"));
   equal(await t.evaluate("isSecureContext"), false, "secure page");
   await t.send("Hello there");
   await t.see(".msg", "Hello there");
   await createBot(t, "Beacon");
   await t.select_bot("quill");
+  await t.reveal('[data-action="add-routine"]');
   await t.act("add-routine");
   await fill(t, "title", "Morning check");
   await submit(t);
@@ -1251,7 +1309,7 @@ check("Settings can put the sample back, and Cancel changes nothing", async (t) 
   await askForReset(t);
   await t.click('.dialog-small [data-action="close-dialog"]');
   await t.gone(".dialog-small");
-  equal(await t.evaluate(`Orbit.bot("marlow").name`), "Marla", "name after Cancel");
+  equal(await t.evaluate(`Skydocked.bot("marlow").name`), "Marla", "name after Cancel");
   await t.key("Escape");
   await t.gone("dialog[open]");
   await askForReset(t);
@@ -1332,7 +1390,7 @@ check("changing the Bot while its conversation loads shows the right messages", 
 }, SLOW);
 check("a new Bot does not wait for a conversation to load", async (t) => {
   await t.until(`document.querySelector(".msg")`);
-  await t.act("create-bot");
+  await t.key("n", { ctrl: true });
   await fill(t, "name", "Beacon");
   await submit(t);
   equal(await has(t, ".loading"), false, "loading state");
@@ -1385,7 +1443,7 @@ check("photo avatars survive creation, cancel, replacement and removal", async (
     return t.evaluate('document.querySelector(".create-face img").src');
   }
   const current = 'document.querySelector(\'#sidebar [aria-current="true"] .avatar img\')';
-  await t.act("create-bot");
+  await t.key("n", { ctrl: true });
   await fill(t, "name", "Photo");
   const first = await upload("red");
   if (!first.startsWith("data:image/jpeg;base64,") || first.length > 24000) throw new Error("Invalid thumbnail");
@@ -1426,33 +1484,24 @@ check("Cancel in the avatar dialog changes nothing", async (t) => {
   await cancel(t);
   equal([await shapes(t), await tones(t)], before, "avatar");
 });
-check("Manage saves the name and description without example switches", async (t) => {
+check("Bot settings save the name and profile as they are typed", async (t) => {
   await t.act("manage");
-  await t.see(OPEN_DIALOG, "App access unavailable");
-  equal(await t.evaluate(`document.querySelectorAll("dialog[open] .app-switches button").length`), 0, "example switches");
-  await fill(t, "name", "Marla");
-  await press(t, ".bot-tabs button:last-child");
-  await fill(t, "about", "Paints signs.");
-  await submit(t);
+  await t.see('[data-setting="apps"]', "Unavailable");
+  await t.click(".bot-name input");
+  await t.key("a", { ctrl: true });
+  await t.type("Marla");
+  await t.click(".bot-about textarea");
+  await t.key("a", { ctrl: true });
+  await t.type("Paints signs.");
+  await t.key("Escape");
+  await t.gone(OPEN_DIALOG);
   for (const again of [false, true]) {
     if (again) await reload(t);
     await t.see("#sidebar", "Marla");
     await t.see(".hero-name", "Marla");
+    await t.reveal(".about");
     await t.see(".about", "Paints signs.");
-    await t.act("manage");
-    await cancel(t);
   }
-});
-check("Cancel in Manage changes nothing", async (t) => {
-  const about = await t.evaluate(`document.querySelector(".about").innerText`);
-  await t.act("manage");
-  await fill(t, "name", "Marla");
-  await press(t, ".bot-tabs button:last-child");
-  await fill(t, "about", "Paints signs.");
-  await cancel(t);
-  await t.see(".hero-name", "Marlow");
-  equal(await t.evaluate(`document.querySelector(".about").innerText`), about, "description");
-  await t.act("manage");
 });
 check("an empty name goes back to the old one", async (t) => {
   await rename(t, "");
@@ -1482,7 +1531,7 @@ check("a Bot can be deleted while it answers", async (t) => {
   equal(await t.evaluate(`document.querySelectorAll('#sidebar [data-bot="marlow"]').length`), 0, "deleted Bot");
 });
 check("a Bot that answers in the background marks itself unread", async (t) => {
-  const unread = `document.querySelector('#sidebar [data-bot="marlow"] .unread')`;
+  const unread = `Skydocked.bot("marlow").unread`;
   await t.select_bot("tally");
   await t.select_bot("marlow");
   await t.until(`!${unread}`);
@@ -1494,12 +1543,12 @@ check("a Bot that answers in the background marks itself unread", async (t) => {
   await t.until(unread);
   await t.select_bot("marlow");
   await t.until(`!${unread}`);
-  equal(await t.evaluate(`Orbit.messages().at(-1).from`), "bot", "sender of the last message");
+  equal(await t.evaluate(`Skydocked.messages().at(-1).from`), "bot", "sender of the last message");
 });
 check("avatars keep moving while other things change", async (t) => {
   await t.evaluate(`document.querySelectorAll("#sidebar .avatar").forEach((el) => (el.wasHere = true))`);
   await t.send("Hello there");
-  await t.until(`Orbit.messages().at(-1).from === "bot"`, 6000);
+  await t.until(`Skydocked.messages().at(-1).from === "bot"`, 6000);
   await rename(t, "Marla");
   await t.key("b", { ctrl: true });
   await t.until(`!document.getAnimations().some((animation) => animation.transitionProperty === "width")`);
@@ -1520,6 +1569,7 @@ check("a running task stays out of chat and its steps open in the Activity log",
   await t.send("run the tests");
   await t.until(`document.querySelector("#status")?.innerText.includes("Working")`, 6000);
   await t.gone("#messages .tool, .log-entry");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   const row = '.log-entry[data-entry="tool"]';
   await t.see(row, "Running");
@@ -1570,22 +1620,24 @@ check("find marks the right letters after a letter that changes length", async (
   equal(await t.evaluate(`[...CSS.highlights.get("find")].map(String).join("|")`), "Zebra (|zebra (", "marked text");
 });
 
-const LOGIN_PAGE = "https://example.com/orbit-sample-sign-in";
+const LOGIN_PAGE = "https://example.com/skydocked-sample-sign-in";
 const press = (t, selector) => t.until(`document.querySelector(${js(selector)})`).then(() => t.click(selector));
 const model = (key) => `[data-model="${key}"]`;
 const effort = (level) => `[data-effort="${level}"]`;
 const row = (provider, rest = "") => `.provider[data-provider="${provider}"]${rest}`;
 const detail = (provider, rest = "") => `.account-detail[data-provider="${provider}"]${rest}`;
+/** The row that a program shares with the API of the same company. */
+const ROWS = { "codex-cli": "openai", "claude-cli": "anthropic", "grok-cli": "xai", "opencode-cli": "opencode" };
 async function openProvider(t, provider) {
   if (await has(t, ".account-back")) await press(t, ".account-back");
-  await press(t, row(provider, " .account-summary"));
+  await press(t, row(ROWS[provider] ?? provider, " .account-summary"));
   await t.until(`document.querySelector(${js(detail(provider))})`);
 }
 const inPicker = (t, attribute) => t.evaluate(`[...document.querySelectorAll(".picker [data-${attribute}]")].map((el) => el.dataset.${attribute})`);
 const pressed = (t, selector) => t.until(`document.querySelector(${js(selector)})?.getAttribute("aria-pressed") === "true"`);
 const seesChoice = (t, label) => t.until(`document.querySelector(".picker-trigger")?.ariaLabel === ${js(`Model: ${label}`)}`);
 const modelSwitch = (key) => `[data-model-switch="${key}"]`;
-const savedPrefs = async (t) => JSON.parse(await t.evaluate(`JSON.stringify(Orbit.state.prefs)`));
+const savedPrefs = async (t) => JSON.parse(await t.evaluate(`JSON.stringify(Skydocked.state.prefs)`));
 async function star(t, key) {
   await t.evaluate(`document.querySelector(${js(model(key))}).focus()`);
   await t.click(`${model(key)} + .picker-star`);
@@ -1595,7 +1647,9 @@ async function openPicker(t) {
   await t.until(`document.querySelector(".picker [data-model], .picker-notice") && !document.querySelector(".picker-models[aria-busy=true]")`);
 }
 async function openProviders(t) {
-  await t.evaluate(`void Orbit.openSettings("providers")`);
+  // Settings that just closed stay in the page while they fade, and their buttons would be found first.
+  await t.until(`!document.querySelector("dialog.is-closing")`);
+  await t.evaluate(`void Skydocked.openSettings("providers")`);
   await t.until(`document.querySelector('.providers[aria-busy="false"] .provider')`);
 }
 
@@ -1743,7 +1797,7 @@ check("Apps shows where a skill comes from, and Escape goes back to it", async (
 });
 
 async function openSkillSettings(t) {
-  await t.evaluate(`void Orbit.openSettings("skills")`);
+  await t.evaluate(`void Skydocked.openSettings("skills")`);
   await t.until(`document.querySelector(".skill-tiles")`);
 }
 async function searchSkills(t, text) {
@@ -1782,7 +1836,7 @@ check("provider skills are on in Settings, and a switch or the Bot menu changes 
   await press(t, '[aria-label="Category: Work"]');
   await t.pick("Personal");
   await t.gone('[data-skill="release-notes"]');
-  await press(t, ".skills-back");
+  await press(t, ".settings-back");
   await t.until(`document.activeElement.dataset.category === "work"`);
   await press(t, '[data-category="personal"]');
   await t.see(".skill-rows", "Quill only");
@@ -1898,7 +1952,7 @@ check("the model picker opens above the composer, takes the focus and closes wit
   await openPicker(t);
   await t.until(`document.activeElement.matches(".picker-search input")`);
   await t.until(`document.querySelector(".picker-menu").getBoundingClientRect().bottom <= document.querySelector(".composer").getBoundingClientRect().top`);
-  equal(await inPicker(t, "shelf"), ["favorites", "openai", "anthropic", "ollama", "gemini", "openrouter", "xai", "opencode"], "the rail");
+  equal(await inPicker(t, "shelf"), ["favorites", "anthropic", "gemini", "openrouter", "ollama"], "the rail, without the providers that have no account");
   await t.key("Escape");
   await t.gone(".picker");
   await t.until(`document.activeElement.matches(".picker-trigger")`);
@@ -1910,30 +1964,34 @@ check("the model picker opens above the composer, takes the focus and closes wit
 check("the picker searches the models of every provider", async (t) => {
   await openPicker(t);
   await t.type("6.2-SOL");
+  await t.see(".picker-notice", "No matching models");
+  await t.evaluate(`document.querySelector(".picker-search input").select()`);
+  await t.type("HAIKU 5");
   await t.until(`document.querySelectorAll(".picker [data-model]").length === 1`);
-  equal(await inPicker(t, "model"), ["codex-cli:gpt-6.2-sol"], "the match");
+  equal(await inPicker(t, "model"), ["claude-cli:claude-haiku-5-5"], "the match");
   await t.key("Enter");
-  await seesChoice(t, "GPT-6.2-Sol, Medium reasoning");
-  await t.see(".picker-notice", "Codex is signed out");
+  await seesChoice(t, "Haiku 5.5, Medium reasoning");
   await t.type(" nothing like it");
   await t.see(".picker-notice", "No matching models");
 });
 
+const saveSignedOutCodex = (t) => t.evaluate(`Skydocked.replaceProviders({ ...Skydocked.providers.overview, accounts: [
+  ...Skydocked.providers.overview.accounts, { provider: "codex-cli", id: "work", label: "Work", isDefault: true, login: null, key: null },
+] })`);
+
 check("the provider rail filters the models and says why a provider has none", async (t) => {
   await openPicker(t);
+  await saveSignedOutCodex(t);
   await press(t, '[data-shelf="openai"]');
   await t.until(`document.querySelectorAll('.picker [data-model^="codex-cli:"]').length === 3`);
   equal((await inPicker(t, "model")).length, 3, "models of the shelf");
   await t.see(".picker-notice", "Codex is signed out");
   await press(t, '[data-shelf="ollama"]');
   await t.until(`document.querySelector('.picker [data-model="ollama:qwen2.5:0.5b"]')`);
-  const reasons = { gemini: "Gemini did not accept the API key.", xai: "Grok is not installed", opencode: "OpenCode is not installed" };
-  for (const [shelf, reason] of Object.entries(reasons)) {
-    await press(t, `[data-shelf="${shelf}"]`);
-    await t.see(".picker-notice", reason);
-    await t.see(".picker-notice", "Open provider settings");
-    equal(await inPicker(t, "model"), [], `models of ${shelf}`);
-  }
+  await press(t, '[data-shelf="gemini"]');
+  await t.see(".picker-notice", "Gemini did not accept the API key.");
+  await t.see(".picker-notice", "Open provider settings");
+  equal(await inPicker(t, "model"), [], "models of gemini");
   await press(t, '[data-action="manage-providers"]');
   await t.see(`${OPEN_DIALOG} h2`, "Providers");
 });
@@ -1957,7 +2015,7 @@ check("favorite models have their own shelf and survive a reload", async (t) => 
 }, SAVED_THEME);
 
 check("Ctrl 1 to 4 choose the first four listed models and leave the Bot alone", async (t) => {
-  const bot = await t.evaluate("Orbit.state.selected");
+  const bot = await t.evaluate("Skydocked.state.selected");
   await openPicker(t);
   const keys = await inPicker(t, "model");
   await t.click(".picker-reasoning header");
@@ -1969,7 +2027,7 @@ check("Ctrl 1 to 4 choose the first four listed models and leave the Bot alone",
   await pressed(t, model(keys[3]));
   await t.key("1", { ctrl: true });
   await pressed(t, model(keys[0]));
-  equal(await t.evaluate("Orbit.state.selected"), bot, "the open Bot");
+  equal(await t.evaluate("Skydocked.state.selected"), bot, "the open Bot");
 });
 
 check("the reasoning pane offers only the levels of the chosen model", async (t) => {
@@ -2014,12 +2072,12 @@ check("a chosen model survives reload until Use Bot defaults clears the override
   equal(prefs.picksModel, true, "automatic selection after reload");
 }, SAVED_THEME);
 
-check("the model selector sits between the text and Dictate in all three looks", async (t) => {
+check("the model selector sits below the draft and before Dictate in all three looks", async (t) => {
   for (const look of ["a", "b", "c"]) {
     await t.open(`${page}?theme=dark&selector=${look}`);
     await t.until(`document.querySelector('.composer .picker-trigger[data-look="${look}"]')`);
-    const [text, trigger, dictate] = await t.evaluate(`["textarea", ".picker-trigger", '[data-action="dictate"]'].map((each) => { const { left, right } = document.querySelector(".composer " + each).getBoundingClientRect(); return { left, right }; })`);
-    equal(text.right <= trigger.left && trigger.right <= dictate.left, true, `the order in look ${look}`);
+    const [text, trigger, dictate] = await t.evaluate(`["textarea", ".picker-trigger", '[data-action="dictate"]'].map((each) => { const { top, bottom, left, right } = document.querySelector(".composer " + each).getBoundingClientRect(); return { top, bottom, left, right }; })`);
+    equal(text.bottom <= trigger.top && trigger.right <= dictate.left && trigger.top < dictate.bottom && trigger.bottom > dictate.top, true, `the order in look ${look}`);
   }
   await t.open(`${page}?theme=dark`);
   await t.until(`document.querySelector('.composer .picker-trigger[data-look="c"]')`);
@@ -2063,7 +2121,7 @@ check("arrows move through one pane of the picker and Tab stays inside", async (
   await t.evaluate(`document.querySelector('[data-shelf="favorites"]').focus()`);
   await t.key("ArrowDown");
   await t.key("ArrowDown");
-  equal(await focused(), "anthropic", "the third stop of the rail");
+  equal(await focused(), "gemini", "the third stop of the rail");
   await t.evaluate(`document.querySelector('[data-shelf="favorites"]').focus()`);
   await t.key("Tab", { shift: true });
   await t.until(`document.activeElement.matches(".picker-reasoning button")`);
@@ -2076,7 +2134,61 @@ check("the picker fits a narrow window", async (t) => {
   equal(await t.evaluate(OUTSIDE), 0, "parts outside the window");
 }, { width: 380, height: 420 });
 
-const logRows = (t) => t.evaluate(`[...document.querySelectorAll(".log-entry")].map((el) => [el.dataset.entry, el.querySelector("small").innerText])`);
+check("the model picker stays over its trigger with both side panels closed", async (t) => {
+  await t.click("#identity");
+  await t.click("#sidebar-toggle");
+  await t.until('document.querySelector("#app.is-compact:not(.has-details)")');
+  await t.until('!document.querySelector("#app").getAnimations({ subtree: true }).some(a => a.transitionProperty === "width")');
+  await openPicker(t);
+  await t.until('Math.abs(document.querySelector(".picker-menu").getBoundingClientRect().left - document.querySelector(".picker-trigger").getBoundingClientRect().left) < 1');
+  equal(await t.evaluate(OUTSIDE), 0, "parts outside the window");
+  await t.key("Escape");
+  await t.until('document.activeElement.matches(".picker-trigger")');
+});
+
+check("the details tabs and Library keep each Bot's search separate", async (t) => {
+  await t.select_bot("sprocket");
+  await t.see(".pending", "Waiting for your approval");
+  await t.click("#tab-activity");
+  await t.key("ArrowRight");
+  await t.until('document.activeElement.id === "tab-library"');
+  await t.click("#library-search");
+  await t.type("tide");
+  await t.click("#tab-browser");
+  await t.key("ArrowLeft");
+  await t.until('document.querySelector("#library-search")?.value === "tide"');
+  await t.select_bot("quill");
+  await t.until('document.querySelector("#library-search")?.value === ""');
+  await t.select_bot("sprocket");
+  await t.until('document.querySelector("#library-search")?.value === "tide"');
+});
+
+check("a Bot keeps the draft and reading position through a trip to another Bot", async (t) => {
+  await t.select_bot("sprocket");
+  await t.click("#identity");
+  await t.click("#composer-input");
+  await t.type("Check the tide table");
+  await t.until('document.querySelector("#chat-scroll").scrollTop > 100');
+  await t.evaluate('document.querySelector("#chat-scroll").scrollTop = 70');
+  await t.wait(100);
+  await t.click("#identity");
+  await t.click("#tab-library");
+  await t.select_bot("quill");
+  await t.select_bot("sprocket");
+  await t.click('#details [data-action="toggle-details"]');
+  await t.wait(300);
+  equal(await composer(t), "Check the tide table", "draft after returning");
+  equal(await t.evaluate('document.querySelector("#chat-scroll").scrollTop'), 70, "reading position after returning");
+}, { width: 1440, height: 800 });
+
+check("phone details give the keyboard back to the Bot name", async (t) => {
+  await t.click("#identity");
+  await t.until('document.activeElement.id === "tab-activity" && document.querySelector("#chat").inert');
+  await t.key("Escape");
+  await t.until('document.activeElement.id === "identity" && document.querySelector("#details").inert');
+}, { width: 390, height: 844 });
+
+const logRows = (t) => t.evaluate(`[...document.querySelectorAll(".log-card .log-entry")].map((el) => [el.dataset.entry, el.querySelector("small").innerText])`);
 const logStatus = (t) => t.evaluate(`document.querySelector('.log-summary [role="status"]').innerText`);
 const kindChip = (kind) => `[data-action="activity-kind"][data-filter="${kind}"]`;
 const outcomeChip = (outcome) => `[data-action="activity-outcome"][data-filter="${outcome}"]`;
@@ -2085,6 +2197,7 @@ const searchesLog = (t) => t.until(`document.activeElement.matches('[data-input=
 
 check("the Activity log filters by kind and by approval outcome", async (t) => {
   await t.select_bot("sprocket");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   equal([await pressedChips(t), await logStatus(t), await has(t, outcomeChip("allowed"))], [["all"], "", false], "the log before a filter");
   for (const kind of ["tool", "run", "approval"]) {
@@ -2106,6 +2219,7 @@ check("the Activity log filters by kind and by approval outcome", async (t) => {
 
 check("the Activity log is searched and cleared, and a found tool opens its steps", async (t) => {
   await t.select_bot("pip");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   const all = await logRows(t);
   await t.click('[data-input="activity"]');
@@ -2132,11 +2246,12 @@ check("the Activity log is searched and cleared, and a found tool opens its step
   equal([await pressedChips(t), await logStatus(t), await logRows(t)], [["all"], "", all], "the log after Clear filters");
 
   await t.select_bot("quill");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.click('[data-input="activity"]');
   await t.type("3 reports");
   await t.see('.log-summary [role="status"]', "Showing 1 entry");
-  await t.click(".log-entry");
+  await t.click(".log-card .log-entry");
   await t.see(".log .steps", "Opened Harbor Cell field study.pdf");
   await t.until(`document.activeElement.matches(".log-entry") && document.activeElement.ariaExpanded === "true"`);
 });
@@ -2146,15 +2261,16 @@ check("the Activity log keeps the keyboard when the opened entry leaves the list
   await t.act("run-routine");
   await untilOutcome(t, "waiting_approval");
   await t.key("Escape");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.click(kindChip("approval"));
   await t.click(outcomeChip("waiting"));
   await t.see('.log-summary [role="status"]', "Showing 1 entry");
-  await t.click(".log-entry");
+  await t.click(".log-card .log-entry");
   await t.until(`document.querySelector(".run")`);
   await t.key("Escape");
   await t.until(`document.activeElement.matches(".log-entry")`);
-  await t.click(".log-entry");
+  await t.click(".log-card .log-entry");
   await t.click(`${OPEN_DIALOG} [data-action="approval-allow"]`);
   await untilOutcome(t, "completed");
   await t.key("Escape");
@@ -2164,6 +2280,7 @@ check("the Activity log keeps the keyboard when the opened entry leaves the list
 
 check("the Activity log of a Bot that did nothing says so and has no filters", async (t) => {
   await t.select_bot("juno");
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.see(".log-none", "No activity yet");
   equal([await has(t, '[data-input="activity"]'), await has(t, ".log-filters")], [false, false], "a search field and filters");
@@ -2230,30 +2347,30 @@ async function openDesktop(t, ...parts) {
   await t.gone("dialog[open]");
 }
 /** Saves the sample world as a Skydocked from before the Chief of Staff did. */
-async function useOrbit(t) {
-  await botMenu(t, "pip", "Mark as unread");
-  await t.until(`JSON.parse(localStorage.getItem("orbit"))?.value.world?.bots`);
+async function useSkydocked(t) {
+  await t.evaluate(`Skydocked.data.bots = Skydocked.data.bots.map(bot => bot.id === "pip" ? { ...bot, unread: true } : bot)`);
+  await t.until(`JSON.parse(localStorage.getItem("skydocked"))?.value.world?.bots`);
 }
-function usedOrbit() {
+function usedSkydocked() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
-  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command === "load_documents" ? { orbit: localStorage.getItem("orbit") } : invoke(command, args));
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command === "load_documents" ? { skydocked: localStorage.getItem("skydocked") } : invoke(command, args));
 }
 async function openUsedDesktop(t, ...parts) {
-  await useOrbit(t);
-  await beforeLoad(t, [standInShell, usedOrbit, ...parts].map((part) => `(${part})();`).join(" "));
+  await useSkydocked(t);
+  await beforeLoad(t, [standInShell, usedSkydocked, ...parts].map((part) => `(${part})();`).join(" "));
   await t.open(installed);
   await t.until(`document.querySelector('#sidebar [data-bot="pip"]')`);
 }
 
-/** Runs after usedOrbit. The Bots have no messages and no files on this computer. */
+/** Runs after usedSkydocked. The Bots have no messages and no files on this computer. */
 function withoutHistory() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
     const answer = await invoke(command, args);
     if (command !== "load_documents") return answer;
-    const saved = JSON.parse(answer.orbit);
+    const saved = JSON.parse(answer.skydocked);
     Object.assign(saved.value.world, { conversations: {}, library: {} });
-    return { orbit: JSON.stringify(saved) };
+    return { skydocked: JSON.stringify(saved) };
   };
 }
 const openHeldSkills = (t) => openDesktop(t, heldSkills);
@@ -2783,19 +2900,19 @@ function streamingChat() {
     const append = events => push({ kind: "events", events: events.map(event => ({ at: "2026-11-01T09:00:00.000Z", turnId: "one", ...event })) });
     push({ kind: "opening", lastSeq: 0 });
     append([{ seq: 1, kind: "turn_started", text: "Greet me" }]);
-    const draft = { seq: 1, kind: "assistant_draft", text: "Hello" };
+    const draft = { seq: 1, kind: "assistant_draft", text: `Hello${" world".repeat(50)}` };
     append([draft]);
-    globalThis.finishChat = () => append([draft, { seq: 2, kind: "assistant_message", content: [{ type: "text", text: "Hello world" }] },
+    globalThis.finishChat = () => append([draft, { seq: 2, kind: "assistant_message", content: [{ type: "text", text: `Hello${" world".repeat(50)}, and goodbye` }] },
       { seq: 3, kind: "turn_ended", status: "completed" }]);
   };
 }
 
-check("a paused reply shows its first words and settles into one message", async (t) => {
+check("a long paused reply shows its first words and settles into one message", async (t) => {
   await openUsedDesktop(t, withoutHistory, streamingChat);
   await t.click('#sidebar [data-bot="pip"]');
   await t.see("#messages", "Hello");
   await t.evaluate("finishChat()");
-  await t.see("#messages", "Hello world");
+  await t.see("#messages", "and goodbye");
   equal(await t.evaluate('document.querySelector("#messages").innerText.match(/Hello/g)'), ["Hello"], "one reply");
 });
 
@@ -2857,9 +2974,10 @@ check("MCP calls stay in Activity and a sent message leaves one receipt, live an
     equal(await t.evaluate(`document.querySelectorAll("#messages .tool, .msg-handoff button").length`), 0, mode);
     equal(await t.evaluate(`document.querySelector('[data-key="t6"]').dataset.gap`), "tight", mode);
   }
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.see(".log-entry", "mcp__tailscale__status");
-  await t.mark(`[...document.querySelectorAll(".log-entry")].find((row) => row.innerText.includes("mcp__"))`);
+  await t.mark(`[...document.querySelectorAll(".log-card .log-entry")].find((row) => row.innerText.includes("mcp__"))`);
   await t.see(".log .steps", "internal network details");
   await t.gone("#messages .tool");
 });
@@ -2906,8 +3024,9 @@ function longHistory() {
 check("a filter on the desktop reads older runs before it says that nothing matches", async (t) => {
   await openUsedDesktop(t, longHistory);
   await t.click('#sidebar [data-bot="pip"]');
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
-  await t.until(`document.querySelectorAll(".log-entry").length === 6`);
+  await t.until(`document.querySelectorAll(".log-card .log-entry").length === 6`);
   await t.until("runReads.length === 6");
   await t.evaluate("answerRuns()");
   await t.until("runReads.length === 8");
@@ -2922,7 +3041,7 @@ check("a filter on the desktop reads older runs before it says that nothing matc
   await t.act("activity-more");
   await t.see('.log-summary [role="status"]', "Showing 12 entries");
   await t.act("activity-clear");
-  await t.until(`document.querySelectorAll(".log-entry").length === 6`);
+  await t.until(`document.querySelectorAll(".log-card .log-entry").length === 6`);
   equal(await t.evaluate("runReads.length"), 8, "runs read for the newest entries");
   await t.click(kindChip("approval"));
   await t.click(outcomeChip("allowed"));
@@ -2974,13 +3093,14 @@ function routineTimeline() {
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command in answers ? answers[command](args) : invoke(command, args));
 }
 const shoot = async (t, name) => {
-  if (process.env.ORBIT_SHOTS) await writeFile(join(process.env.ORBIT_SHOTS, `${name}.png`), await t.screenshot());
+  if (process.env.SKYDOCKED_SHOTS) await writeFile(join(process.env.SKYDOCKED_SHOTS, `${name}.png`), await t.screenshot());
 };
 const runRows = (t) => t.evaluate(`[...document.querySelectorAll(".run")].map((el) =>
   [el.dataset.outcome, el.querySelector(".run-trigger").innerText, el.querySelector(".run-outcome").innerText, el.querySelector(".run-summary").innerText])`);
 async function openTimeline(t) {
   await openUsedDesktop(t, routineTimeline);
   await t.click('#sidebar [data-bot="pip"]');
+  await t.reveal('[data-action="open-routines"]');
   await t.act("open-routines");
   await t.until(`document.querySelectorAll(".run").length > 0`);
 }
@@ -3035,13 +3155,15 @@ check("the Activity log says when it cannot read activity", async (t) => {
   const away = { state: "unavailable", reason: "agentd stopped." };
   await openUsedDesktop(t, agentdSwitch, longHistory, pipChat);
   await t.click('#sidebar [data-bot="marlow"]');
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
   await t.see(".log-none", "No activity yet");
   await t.evaluate(`setAgentd(${js(away)})`);
   await t.see(".log-none", "Skydocked is not connected");
   await t.click('#sidebar [data-bot="pip"]');
+  await t.reveal('[data-action="toggle-activity"]');
   await t.act("toggle-activity");
-  await t.until(`document.querySelectorAll(".log-entry").length === 6`);
+  await t.until(`document.querySelectorAll(".log-card .log-entry").length === 6`);
   await t.click(kindChip("approval"));
   await t.see('.log-summary [role="status"]', "Skydocked is not connected, so some activity is missing");
   await t.click(kindChip("run"));
@@ -3082,23 +3204,25 @@ const selectOption = async (t, selector, value) => {
 check("provider accounts keep the Bot pin through a default change and offer a chat override", async (t) => {
   await openProviders(t);
   await openProvider(t, "anthropic");
-  await press(t, ".account-heading .is-solid");
-  await fill(t, "label", "Studio");
+  await press(t, detail("anthropic", " .account-heading .is-solid"));
   await fill(t, "key", "sample-key-never-keep");
   await press(t, ".account-form [type=submit]");
-  await t.see(".account-list", "Studio");
-  const studio = await t.evaluate('Orbit.providers.overview.accounts.find((each) => each.label === "Studio").id');
+  await t.see(detail("anthropic", " .account-list"), "Account 2");
+  const studio = await t.evaluate('Skydocked.providers.overview.accounts.find((each) => each.label === "Account 2").id');
   await cancel(t);
   await t.act("manage");
-  await selectOption(t, 'select[name="model"]', "anthropic:claude-opus-5-6");
+  await press(t, '[data-setting="model"]');
+  await press(t, '[data-model="anthropic:claude-opus-5-6"]');
+  await press(t, '[data-setting="model"]');
   await selectOption(t, ".account-select select", studio);
-  await submit(t);
-  await t.until(`Orbit.current().selection?.account === ${js(studio)}`);
+  await t.until(`Skydocked.current().selection?.account === ${js(studio)}`);
+  await press(t, '.bot-bar [data-action="close-dialog"]');
+  await t.gone(OPEN_DIALOG);
   await openProviders(t);
   await openProvider(t, "anthropic");
-  await press(t, '[aria-label="Set Studio as default"]');
+  await press(t, '[aria-label="Set Account 2 as default"]');
   await t.see(`[data-account="${studio}"]`, "Default");
-  await press(t, '[aria-label="Set Main as default"]');
+  await press(t, '[aria-label="Set Saved key as default"]');
   await t.see('[data-account="primary"]', "Default");
   await cancel(t);
   await openPicker(t);
@@ -3110,34 +3234,28 @@ check("provider accounts keep the Bot pin through a default change and offer a c
   await t.key("Escape");
   await reload(t);
   equal((await savedPrefs(t)).model.account, "primary", "the chat override after a reload");
-  equal(await t.evaluate("Orbit.current().selection.account"), studio, "the saved Bot account");
+  equal(await t.evaluate("Skydocked.current().selection.account"), studio, "the saved Bot account");
   equal(await t.evaluate('JSON.stringify(localStorage).includes("sample-key-never-keep")'), false, "a saved API key");
 }, SAVED_THEME);
 
 check("provider accounts stay searchable on a narrow screen with a long list and a new sign-in", async (t) => {
   await openProviders(t);
-  await t.evaluate(`Orbit.replaceProviders({ ...Orbit.providers.overview, accounts: [
-    ...Orbit.providers.overview.accounts,
+  await t.evaluate(`Skydocked.replaceProviders({ ...Skydocked.providers.overview, accounts: [
+    ...Skydocked.providers.overview.accounts,
     ...Array.from({ length: 22 }, (_, i) => ({ id: "team" + i, label: "North American operations · Project " + (i+1), isDefault: false, provider: "codex-cli", login: null, key: null })),
   ] })`);
-  await t.see(row("codex-cli"), "23 accounts");
+  await t.see(row("openai"), "22 accounts");
   equal(await t.evaluate(`[...document.querySelectorAll(".account-summary")].every(el => el.lastElementChild.getBoundingClientRect().right <= el.closest(".setting-card").getBoundingClientRect().right)`), true, "chevrons inside the list");
   await openProvider(t, "codex-cli");
   await press(t, '[aria-label="Find an account"]');
   await t.type("project 18");
   await t.until('document.querySelectorAll("[data-account]").length === 1');
   await t.see(".account-list", "Project 18");
-  await press(t, ".account-heading .is-solid");
-  await fill(t, "label", "New account");
-  await selectOption(t, "select[name=method]", "device");
-  await press(t, ".account-form [type=submit]");
+  await press(t, detail("codex-cli", " .account-other"));
   await t.see(".login-device", "SAMP-LE12");
   equal(await t.evaluate(`document.querySelector(".login-device").getBoundingClientRect().bottom <= document.querySelector(".account-list").getBoundingClientRect().bottom`), true, "device code in view");
   await press(t, ".account-options .pill");
-  await t.see(".login-panel", "cancelled");
-  await press(t, ".remove-account");
-  await press(t, ".account-form [type=submit]");
-  await t.until('document.querySelectorAll("[data-account]").length === 23');
+  await t.until('document.querySelectorAll("[data-account]").length === 22');
 }, { width: 370, height: 820 });
 
 check("the Providers page shows each state of a CLI", async (t) => {
@@ -3150,17 +3268,19 @@ check("the Providers page shows each state of a CLI", async (t) => {
   await t.see(detail("claude-cli"), "4 models");
   await t.see(detail("claude-cli", " .pill.is-quiet"), "Reconnect");
   await openProvider(t, "codex-cli");
-  await t.see(detail("codex-cli"), "Signed out");
-  await t.see(detail("codex-cli", " .pill.is-quiet"), "Sign in");
+  await t.see(detail("codex-cli", " .account-heading .pill"), "Sign in");
+  equal(await has(t, detail("codex-cli", " .provider-chip")), false, "a status before any sign-in");
+  equal(await has(t, detail("codex-cli", " [data-account]")), false, "an account before any sign-in");
   await openProvider(t, "grok-cli");
   await t.see(detail("grok-cli", " .provider-chip"), "Not installed");
   await t.see(detail("grok-cli"), "Install runs");
   await t.see(detail("grok-cli", " .pill.is-quiet"), "Install");
   await openProvider(t, "opencode-cli");
   await t.see(detail("opencode-cli"), "opencode auth login");
-  await t.evaluate(`Orbit.replaceProviders({ ...Orbit.providers.overview, cli: Orbit.providers.overview.cli.map((each) => each.provider === "claude-cli" ? { ...each, signedIn: null } : { ...each, path: "/bin/old", problem: "This version is too old.", signedIn: null, models: [] }) })`);
+  await t.evaluate(`Skydocked.replaceProviders({ ...Skydocked.providers.overview, cli: Skydocked.providers.overview.cli.map((each) => each.provider === "claude-cli" ? { ...each, signedIn: null } : { ...each, path: "/bin/old", problem: "This version is too old.", signedIn: null, models: [] }) })`);
   await openProvider(t, "claude-cli");
   await t.see(detail("claude-cli", " .provider-chip"), "Unknown");
+  await press(t, ".account-name");
   await t.see(detail("claude-cli", " .pill.is-quiet"), "Sign in");
   await openProvider(t, "codex-cli");
   await t.see(detail("codex-cli", " .provider-chip"), "Not usable");
@@ -3210,17 +3330,20 @@ check("signing in to Claude Code takes the pasted code and never keeps it", asyn
 check("signing in to Codex shows a device code and ends by itself", async (t) => {
   await openProviders(t);
   await openProvider(t, "codex-cli");
-  await press(t, detail("codex-cli", " .cli-device"));
+  await press(t, detail("codex-cli", " .account-other"));
   await t.see(detail("codex-cli", " .login-device"), "SAMP-LE12");
   equal(await has(t, detail("codex-cli", " .login-code")), false, "a field for a code");
   await t.until(`document.querySelector(${js(detail("codex-cli", " .provider-chip"))}).innerText === "Signed in"`, 9000);
   await t.gone(detail("codex-cli", " .login-panel"));
+  equal(await has(t, ".account-default"), false, "a default label on the only account");
+  await press(t, ".account-back");
+  await t.see(row("openai"), "1 account");
 });
 
 check("a sign-in can be cancelled, and is only polled while the page is open", async (t) => {
   await openProviders(t);
   await openProvider(t, "codex-cli");
-  await press(t, detail("codex-cli", " .pill.is-quiet"));
+  await press(t, detail("codex-cli", " .account-heading .pill"));
   await t.see(detail("codex-cli", " .login-panel"), "Open the sign-in page");
   await press(t, `${OPEN_DIALOG} [data-action="close-dialog"]`);
   await t.gone("dialog[open]");
@@ -3228,17 +3351,17 @@ check("a sign-in can be cancelled, and is only polled while the page is open", a
   await openProviders(t);
   await openProvider(t, "codex-cli");
   await t.see(detail("codex-cli", " .provider-chip"), "Signing in");
-  await press(t, detail("codex-cli", " .pill.is-quiet"));
-  await t.see(detail("codex-cli", " .login-panel"), "Sign-in cancelled.");
-  await t.see(detail("codex-cli", " .provider-chip"), "Signed out");
+  await press(t, detail("codex-cli", " .account-options .pill.is-quiet"));
+  await t.gone(detail("codex-cli", " [data-account]"));
+  await t.gone(detail("codex-cli", " .provider-chip"));
 });
 
 check("the API key rows show what agentd uses and how to set up a key", async (t) => {
   await openProviders(t);
   const rows = await t.evaluate(`[...document.querySelectorAll(".account-directory .provider")].map((el) => [el.dataset.provider, el.querySelector(".account-summary small").innerText])`);
   equal(rows, [
-    ["codex-cli", "Connect"], ["claude-cli", "1 account"], ["grok-cli", "Connect"], ["opencode-cli", "Connect"],
-    ["openai", "Connect"], ["anthropic", "1 account"], ["gemini", "1 account"], ["openrouter", "1 account"], ["xai", "Connect"], ["ollama", "Running"],
+    ["openai", "Sign in or API key"], ["anthropic", "2 accounts"], ["gemini", "Check setup"], ["xai", "Sign in or API key"], ["openrouter", "1 account"],
+    ["opencode", "Sign in or API key"], ["github-copilot", "Sign in"], ["pi", "API key"], ["ollama", "Running"],
   ], "the provider summaries");
   await openProvider(t, "anthropic");
   await t.see(detail("anthropic"), "Claude Opus 5.6 · Medium");
@@ -3246,9 +3369,60 @@ check("the API key rows show what agentd uses and how to set up a key", async (t
   await t.see(detail("gemini", " .provider-chip"), "Check setup");
   await t.see(detail("gemini"), "Gemini did not accept the API key.");
   await openProvider(t, "xai");
-  await t.see("#setup-xai", "No key is set.");
-  await t.see("#setup-xai", "Save key");
-  await t.evaluate(`Orbit.replaceProviders({ ...Orbit.providers.overview, api: undefined, accounts: [] })`);
+  equal(await has(t, detail("xai", " .provider-chip")), false, "a status before anybody added a key");
+  await t.see(detail("xai", " .account-heading .pill"), "Add API key");
+});
+
+check("every account can be removed, the next one becomes the default, and the provider leaves the picker with the last one", async (t) => {
+  await openProviders(t);
+  await openProvider(t, "claude-cli");
+  await t.see('[data-account="primary"]', "This computer");
+  for (const label of ["Account 2", "Account 3"]) {
+    await press(t, ".account-heading .is-solid");
+    await press(t, ".login-code input");
+    await t.type("good-code");
+    await t.key("Enter");
+    await t.until(`Skydocked.providers.overview.accounts.some((each) => each.label === ${js(label)} && !each.isNew)`);
+  }
+  const remove = async (label) => {
+    if (await has(t, '.account-name[aria-expanded="true"]')) await press(t, '.account-name[aria-expanded="true"]');
+    await t.evaluate(`[...document.querySelectorAll(".account-name")].find((el) => el.innerText === ${js(label)}).click()`);
+    await press(t, ".remove-account");
+    await press(t, ".account-form [type=submit]");
+    await t.until(`![...document.querySelectorAll(".account-name")].some((el) => el.innerText === ${js(label)})`);
+  };
+  await remove("This computer");
+  await t.see(detail("claude-cli"), "Use the Claude Code sign-in of this computer");
+  equal(await t.evaluate(`document.querySelector(".account-default").closest("li").querySelector(".account-name").innerText`), "Account 2", "the next default");
+  await remove("Account 2");
+  await t.gone(".account-default");
+  await remove("Account 3");
+  await t.gone(detail("claude-cli", " .provider-chip"));
+  await cancel(t);
+  await openPicker(t);
+  equal(await t.evaluate(`document.querySelectorAll('.picker [data-model^="claude-cli:"]').length`), 0, "models of a provider without an account");
+  await t.key("Escape");
+  await openProviders(t);
+  await openProvider(t, "claude-cli");
+  await t.evaluate(`[...document.querySelectorAll(".account-help button")].at(0).click()`);
+  await t.see('[data-account="primary"]', "This computer");
+});
+
+check("without any provider the picker leads to Providers", async (t) => {
+  await t.evaluate(`Skydocked.replaceProviders({ ...Skydocked.providers.overview, accounts: [], cli: Skydocked.providers.overview.cli.map((cli) => ({ ...cli, signedIn: false })),
+    api: Skydocked.providers.overview.api.map((api) => ({ ...api, models: [], key: api.key && { ...api.key, configured: false, source: null } })) })`);
+  await seesChoice(t, "Connect a provider");
+  await openPicker(t);
+  await t.see(".picker-notice", "No providers connected");
+  equal(await has(t, ".picker-rail"), false, "a rail without providers");
+  await press(t, ".picker-notice .pill");
+  await t.see(`${OPEN_DIALOG} h2`, "Providers");
+});
+
+check("an older agentd that reports no accounts keeps its Providers page", async (t) => {
+  await openDesktop(t);
+  await t.key(",", { ctrl: true });
+  await press(t, '[data-page="providers"]');
   await press(t, '[aria-label="Set up xAI"]');
   await t.see("#setup-xai", "XAI_API_KEY");
   await t.see("#setup-xai", "secrets.json");
@@ -3299,7 +3473,7 @@ check("the Memory page shows one category at a time", async (t) => {
 
 const memoryTool = (t, name) => press(t, `[data-memory-tool="${name}"]:not(:disabled)`);
 async function shootMemory(t, name, selector) {
-  if (!process.env.ORBIT_SHOTS) return;
+  if (!process.env.SKYDOCKED_SHOTS) return;
   await t.evaluate(`document.querySelector(${js(selector)}).scrollIntoView({ block: "start" })`);
   await t.until(`!document.querySelector(".toast:not(.is-closing)")?.checkVisibility()`, 8000);
   await shoot(t, name);
@@ -3363,9 +3537,9 @@ check("memory exports as JSON and imports only the new facts of a file", async (
   await t.see('[data-memory-tool="export"]', "Export all");
   await shootMemory(t, "memory-export", ".memory-search");
   await memoryTool(t, "export");
-  await seesToast(t, "Downloading orbit-memories-");
+  await seesToast(t, "Downloading skydocked-memories-");
   const file = JSON.parse(await savedFile(t));
-  equal([file.format, file.memories.map(({ text }) => text), Object.keys(file.memories[0])], ["orbit-memories", before, ["text", "category", "subject", "createdAt", "updatedAt"]], "the export");
+  equal([file.format, file.memories.map(({ text }) => text), Object.keys(file.memories[0])], ["skydocked-memories", before, ["text", "category", "subject", "createdAt", "updatedAt"]], "the export");
 
   await chooseMemoryFile(t, "broken.json", "{");
   await t.see(".memory-trouble", "This file is not complete JSON.");
@@ -3442,6 +3616,15 @@ async function openWorkspaceLibrary(t) {
   await t.see('.library [role="alert"]', "Skydocked cannot reach agentd");
 }
 const libraryRows = `[...document.querySelectorAll(".library-open")].map((row) => row.dataset.name).join()`;
+
+check("the desktop Library draws text thumbnails and labels unsupported files", async (t) => {
+  await openWorkspaceLibrary(t);
+  await t.evaluate(`workspace.files = ["Page.html", "Costs.csv", "Values.json", "Backup.bin"].map(path =>
+    ({ path, type: "application/octet-stream", size: 120, modifiedAt: "2026-01-01T12:00:00Z" }))`);
+  await t.act("library-retry");
+  await t.until(`["HTML", "CSV", "JSON"].every(type => document.querySelector('.library-media[data-kind="' + type + '"] img')?.naturalWidth > 0)`);
+  await t.see('[data-name="Backup.bin"] .library-doc', "BIN");
+});
 
 check("the desktop Library shows image and video thumbnails and reuses only unchanged previews", async (t) => {
   await openWorkspaceLibrary(t);
@@ -3525,7 +3708,7 @@ function freshInstall() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   const openai = (configured) => ({
     provider: "openai", problem: configured ? null : "openai has no API key",
-    key: { name: "OPENAI_API_KEY", configured, source: configured ? "secrets.json" : null, shadowedBy: null },
+    key: { name: "OPENAI_API_KEY", configured, source: configured ? "provider-keys.enc" : null, shadowedBy: null },
     models: [], modelsProblem: null,
   });
   let hasKey = localStorage.getItem("test:key") !== null;
@@ -3620,6 +3803,11 @@ async function withoutProvider(t) {
   await beforeLoad(t, `localStorage.setItem("test:signed-out", "true")`);
   await firstLaunch(t);
 }
+async function openAccounts(t) {
+  await t.see(WIZARD, "Your name");
+  await t.act("onboarding-next");
+  await t.see(WIZARD, "AI accounts");
+}
 async function closeWizard(t) {
   await t.see(WIZARD, "Welcome to Skydocked");
   await t.key("Escape");
@@ -3633,7 +3821,7 @@ const savedBots = async (t, key) => JSON.parse(await stored(t, key)).value.world
 const remembered = async (t) => JSON.parse((await stored(t, "test:memories")) ?? "[]").map(({ subject, text }) => [subject, text]);
 const NOTICE = "#no-provider";
 const INTERVIEW = "#interview-bar";
-const chosenModel = (t) => t.evaluate(`JSON.parse(localStorage.getItem("shell:orbit")).value.view.prefs.model ?? null`);
+const chosenModel = (t) => t.evaluate(`JSON.parse(localStorage.getItem("shell:skydocked")).value.view.prefs.model ?? null`);
 async function sendsWith(t, text, provider) {
   await t.evaluate("sent.length = 0");
   await t.send(text);
@@ -3658,7 +3846,7 @@ const settledWithoutWizard = async (t, what) => {
 check("the desktop app opens the setup wizard until it is closed once", async (t) => {
   await firstLaunch(t);
   await t.see(WIZARD, "Welcome to Skydocked");
-  equal(await t.evaluate(`document.activeElement.innerText`), "Welcome to Skydocked", "focus");
+  equal(await t.evaluate(`document.activeElement.name`), "name", "focus");
   await t.open(installed);
   await t.see(WIZARD, "Welcome to Skydocked");
   await t.key("Escape");
@@ -3668,24 +3856,25 @@ check("the desktop app opens the setup wizard until it is closed once", async (t
   await settledWithoutWizard(t, "wizard after it was closed");
 });
 check("the setup wizard stays away from a Skydocked that was used before", async (t) => {
-  await t.evaluate(`Orbit.set({ compact: true })`);
-  await t.until(`localStorage.getItem("orbit")`);
-  await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
+  await t.evaluate(`Skydocked.set({ compact: true })`);
+  await t.until(`localStorage.getItem("skydocked")`);
+  await t.evaluate(`localStorage.setItem("shell:skydocked", localStorage.getItem("skydocked"))`);
   await firstLaunch(t);
   await settledWithoutWizard(t, "wizard for a known user");
 });
 check("a Skydocked from before the Chief of Staff keeps every Bot and is not interviewed", async (t) => {
-  await useOrbit(t);
-  await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
-  const before = await savedBots(t, "orbit");
+  await useSkydocked(t);
+  await t.evaluate(`localStorage.setItem("shell:skydocked", localStorage.getItem("skydocked"))`);
+  const before = await savedBots(t, "skydocked");
   equal([before.length, before.includes("chief-of-staff")], [8, false], "the old Bots");
   await firstLaunch(t);
   await settledWithoutWizard(t, "wizard for a known user");
   equal(await listedBots(t), before, "the Bots after the update");
   equal(await has(t, INTERVIEW), false, "interview for a known user");
-  await botMenu(t, "tally", "Mark as unread");
-  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world.bots.find(({ id }) => id === "tally").unread`);
-  equal(await savedBots(t, "shell:orbit"), before, "the saved Bots");
+  await t.click('#sidebar [data-bot="tally"]');
+  await t.key("U", { ctrl: true, shift: true });
+  await t.until(`JSON.parse(localStorage.getItem("shell:skydocked")).value.world.bots.find(({ id }) => id === "tally").unread`);
+  equal(await savedBots(t, "shell:skydocked"), before, "the saved Bots");
 });
 check("a new Skydocked has one Bot, which asks for the user's name and then for its own", async (t) => {
   await withoutProvider(t);
@@ -3773,20 +3962,20 @@ check("skipping the interview works while an answer is still being saved", async
   equal([await has(t, INTERVIEW), await remembered(t)], [false, [["Name", "Ada Example"]]], "after a restart");
 });
 check("saved preferences without saved Bots do not bring the sample Bots back", async (t) => {
-  await useOrbit(t);
-  await t.evaluate(`{ const { value: { world: _world, ...value }, ...rest } = JSON.parse(localStorage.getItem("orbit")); localStorage.setItem("shell:orbit", JSON.stringify({ ...rest, value })); }`);
+  await useSkydocked(t);
+  await t.evaluate(`{ const { value: { world: _world, ...value }, ...rest } = JSON.parse(localStorage.getItem("skydocked")); localStorage.setItem("shell:skydocked", JSON.stringify({ ...rest, value })); }`);
   await firstLaunch(t);
   await settledWithoutWizard(t, "wizard for a known user");
   equal(await listedBots(t), ["chief-of-staff"], "the Bots");
 });
-check("a notice leads to Provider settings until a provider is set up", async (t) => {
+check("a notice leads to setup until a provider is set up", async (t) => {
   await withoutProvider(t);
   await closeWizard(t);
-  await t.see(NOTICE, "No provider set up");
-  await t.until(`localStorage.getItem("shell:orbit")`);
+  await t.see(NOTICE, "Connect an AI account to get answers");
+  await t.until(`localStorage.getItem("shell:skydocked")`);
   equal(await chosenModel(t), null, "a model that nobody chose");
   await t.act("open-providers");
-  await t.see(`${OPEN_DIALOG} h2, ${OPEN_DIALOG} h3`, "API key providers");
+  await t.see(`${WIZARD} .onboarding-status[data-setup="needed"]`, "Sign in to use it.");
   await t.evaluate(`localStorage.removeItem("test:signed-out")`);
   await t.key("Escape");
   await t.gone("dialog[open]");
@@ -3799,7 +3988,7 @@ check("the notice comes when the user returns to a Skydocked whose CLI signed ou
   await t.wait(300);
   equal(await has(t, NOTICE), false, "notice with a signed-in CLI");
   await t.evaluate(`{ localStorage.setItem("test:signed-out", "true"); window.dispatchEvent(new Event("focus")); }`);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
 });
 check("an answer that the disk refuses goes back to the composer and not to the memory", async (t) => {
   await firstLaunch(t);
@@ -3823,7 +4012,7 @@ const askedForBotName = async (t) => {
 };
 check("a name that the disk refuses goes back to the composer, and agentd gets only the name that is saved", async (t) => {
   await askedForBotName(t);
-  await t.evaluate(`refusesDocument = "orbit"`);
+  await t.evaluate(`refusesDocument = "skydocked"`);
   await t.send("Pip");
   await seesToast(t, "Skydocked could not save the name on this computer");
   equal([await composer(t), await stored(t, "test:session")], ["Pip", null], "the composer and the session in agentd");
@@ -3873,7 +4062,7 @@ check("a new Skydocked in a browser keeps the interview's answers after a reload
   const plain = new URL("/", t.url).href;
   await t.evaluate(`localStorage.clear()`);
   await t.open(plain);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.see(".msg", "What's your name?");
   equal(await has(t, ".msg .msg-actions"), false, "controls on a line of the interview");
   await t.send("Ada Example");
@@ -3896,7 +4085,7 @@ check("a signed-in CLI that lists no model leaves the notice", async (t) => {
   await t.evaluate(`localStorage.setItem("test:no-models", "true")`);
   await firstLaunch(t);
   await closeWizard(t);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
 });
 check("a new Skydocked follows the providers until the user picks a model", async (t) => {
   await t.evaluate(`localStorage.setItem("test:key", "true"); localStorage.setItem("test:signed-out", "true")`);
@@ -3912,7 +4101,7 @@ check("a new Skydocked follows the providers until the user picks a model", asyn
   await openPicker(t);
   await press(t, '[data-shelf="anthropic"]');
   await press(t, model("claude-cli:sonnet"));
-  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.view.prefs.model?.model === "sonnet"`);
+  await t.until(`JSON.parse(localStorage.getItem("shell:skydocked")).value.view.prefs.model?.model === "sonnet"`);
   await t.evaluate(`localStorage.setItem("test:key", "true")`);
   await t.open(installed);
   await settledWithoutWizard(t, "wizard after a choice");
@@ -3924,9 +4113,9 @@ check("a Bot's own model comes before the one that a new Skydocked picks, and af
   await t.act("skip-interview");
   await sendsWith(t, "Hello", "claude-cli");
   await t.evaluate(`{
-    const saved = JSON.parse(localStorage.getItem("shell:orbit"));
+    const saved = JSON.parse(localStorage.getItem("shell:skydocked"));
     saved.value.world.bots[0].selection = { provider: "gemini", model: "gemini-sample" };
-    localStorage.setItem("shell:orbit", JSON.stringify(saved));
+    localStorage.setItem("shell:skydocked", JSON.stringify(saved));
   }`);
   await t.open(installed);
   await settledWithoutWizard(t, "wizard after a restart");
@@ -3937,8 +4126,8 @@ check("a Bot's own model comes before the one that a new Skydocked picks, and af
   await sendsWith(t, "And now", "claude-cli");
 });
 check("Start over in a Skydocked from before the Chief of Staff lets the Chief use a signed-in CLI", async (t) => {
-  await useOrbit(t);
-  await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
+  await useSkydocked(t);
+  await t.evaluate(`localStorage.setItem("shell:skydocked", localStorage.getItem("skydocked"))`);
   await firstLaunch(t);
   await settledWithoutWizard(t, "wizard for a known user");
   await sendsWith(t, "Hello", null);
@@ -3955,9 +4144,9 @@ check("Quick Chat sends to a CLI that signed in after the notice showed", async 
   await closeWizard(t);
   await t.act("skip-interview");
   await t.gone(INTERVIEW);
-  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
+  await t.until(`JSON.parse(localStorage.getItem("shell:skydocked")).value.world`);
   await t.open(`${page}?theme=dark&quick=panel`);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.evaluate(`localStorage.removeItem("test:signed-out")`);
   await sendsWith(t, "Hello", "claude-cli");
   await t.gone(NOTICE);
@@ -4009,7 +4198,7 @@ async function waitsForProviders(t) {
   await beforeLoad(t, `localStorage.setItem("test:signed-out", "true"); (${standInShell})(); (${freshInstall})(); (${chiefChat})();`);
   await t.open(installed);
   await closeWizard(t);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.evaluate(`{ chiefHears("First"); chiefIsDone(); }`);
   await t.see(".msg", "First");
   await t.gone(INTERVIEW);
@@ -4058,7 +4247,7 @@ check("a message without a provider stays in the composer until a provider is se
   await closeWizard(t);
   await t.act("skip-interview");
   await t.gone(INTERVIEW);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.send("Hello");
   await seesToast(t, HELD);
   equal([await t.evaluate("sent"), await composer(t)], [[], "Hello"], "messages that reached agentd, and the composer");
@@ -4088,10 +4277,10 @@ check("every Quick Chat window keeps a message that has no provider", async (t) 
   await closeWizard(t);
   await t.act("skip-interview");
   await t.gone(INTERVIEW);
-  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
+  await t.until(`JSON.parse(localStorage.getItem("shell:skydocked")).value.world`);
   for (const layout of ["palette", "panel", "card", "strip"]) {
     await t.open(`${page}?theme=dark&quick=${layout}`);
-    await t.see(NOTICE, "No provider set up");
+    await t.see(NOTICE, "Connect an AI account to get answers");
     await t.send("Hello");
     await seesToast(t, HELD);
     equal([await t.evaluate("sent"), await composer(t)], [[], "Hello"], `messages that reached agentd, and the composer of ${layout}`);
@@ -4101,7 +4290,7 @@ check("every Quick Chat window keeps a message that has no provider", async (t) 
 check("a new Skydocked in a browser gives no simulated reply without a provider", async (t) => {
   await t.evaluate(`localStorage.clear()`);
   await t.open(new URL("/", t.url).href);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.act("skip-interview");
   await t.gone(INTERVIEW);
   await t.send("Hello");
@@ -4123,7 +4312,7 @@ function capturedScreen() {
 check("Point & Chat asks nothing until a provider is set up", async (t) => {
   await withoutProvider(t);
   await closeWizard(t);
-  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.view.prefs.picksModel`);
+  await t.until(`JSON.parse(localStorage.getItem("shell:skydocked")).value.view.prefs.picksModel`);
   await beforeLoad(t, `(${capturedScreen})();`);
   await t.open(`${page}?theme=dark&point=screen`);
   await t.see(".pac", "");
@@ -4143,7 +4332,7 @@ check("coming back to Skydocked looks at the providers again after the first loo
   await closeWizard(t);
   equal(await has(t, NOTICE), false, "notice before anything is known");
   await t.evaluate(`failsOverview = false; window.dispatchEvent(new Event("focus"))`);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
 });
 function quickSwitch() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
@@ -4160,24 +4349,24 @@ check("Quick Chat looks at the providers each time it opens", async (t) => {
   await t.open(installed);
   await closeWizard(t);
   await t.act("skip-interview");
-  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
+  await t.until(`JSON.parse(localStorage.getItem("shell:skydocked")).value.world`);
   await t.open(`${page}?theme=dark&quick=panel`);
   await t.until(`document.querySelector("#composer-input") && globalThis.openQuickChat`);
   await t.wait(300);
   equal(await has(t, NOTICE), false, "notice with a signed-in CLI");
   await t.evaluate(`{ localStorage.setItem("test:signed-out", "true"); openQuickChat(); }`);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
 });
 check("the notice in Quick Chat leads to the Provider settings of the main window", async (t) => {
   await withoutProvider(t);
   await closeWizard(t);
-  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
+  await t.until(`JSON.parse(localStorage.getItem("shell:skydocked")).value.world`);
   await beforeLoad(t, `(${quickSwitch})();`);
   await t.open(`${page}?theme=dark&quick=panel`);
   await t.act("open-providers");
   await t.until("globalThis.askedForSettings");
   await t.open(installed);
-  await t.see(NOTICE, "No provider set up");
+  await t.see(NOTICE, "Connect an AI account to get answers");
   await t.until("globalThis.openProviderSettings");
   for (let times = 0; times < 2; times++) {
     await t.evaluate("openProviderSettings()");
@@ -4187,16 +4376,13 @@ check("the notice in Quick Chat leads to the Provider settings of the main windo
 });
 check("the setup wizard connects a signed-in CLI, and the next message uses it", async (t) => {
   await firstLaunch(t);
-  await press(t, `${WIZARD} [data-use="claude-cli"]`);
-  await t.see(`${WIZARD} [data-check="model"]`, "Opus");
-  await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Ready");
-  await t.see(`${WIZARD} [data-check="agentd"] .provider-chip`, "Connected");
-  const windows = await t.evaluate("navigator.userAgent.includes('Windows NT')");
-  await t.see(`${WIZARD} [data-check="sandbox"] .provider-chip`, windows ? "Built in" : "Not reported");
+  await openAccounts(t);
+  await t.see(`${WIZARD} .onboarding-status`, "Ready to chat");
+  await t.see(`${WIZARD} .onboarding-status`, "Opus");
+  await t.see(`${WIZARD} [data-provider="claude-cli"] .provider-chip`, "In use");
   await t.act("onboarding-done");
   await t.gone(WIZARD);
   equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
-  await t.act("skip-interview");
   await t.type("Hello");
   await t.key("Enter");
   await t.until("sent.length === 1");
@@ -4204,37 +4390,39 @@ check("the setup wizard connects a signed-in CLI, and the next message uses it",
 });
 check("the setup wizard saves an API key, uses it and never keeps it", async (t) => {
   await firstLaunch(t);
-  await press(t, `${WIZARD} .onboarding-key summary`);
+  await openAccounts(t);
+  await press(t, `${WIZARD} .onboarding-more:has(input[name="key"]) > summary`);
   await press(t, `${WIZARD} input[name="key"]`);
   await t.type("fake-key-for-tests-only");
   await t.key("Enter");
-  await press(t, `${WIZARD} [data-use="openai"]`);
-  await t.see(`${WIZARD} [data-check="model"]`, "gpt-sample");
-  await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Ready");
+  await t.see(`${WIZARD} .onboarding-status`, "Ready to chat");
+  await t.see(`${WIZARD} .onboarding-status`, "gpt-sample");
   equal(await t.evaluate("savedKeys"), [{ provider: "openai", value: "fake-key-for-tests-only" }], "the saved key");
   equal(await t.evaluate(`JSON.stringify({ ...localStorage }).includes("fake-key") || document.documentElement.innerHTML.includes("fake-key-for-tests-only")`), false, "the key is still here");
 });
 check("the setup wizard says so when no model is ready", async (t) => {
   await withoutProvider(t);
+  await openAccounts(t);
   await t.see(WIZARD, "Use an API key instead");
-  await t.act("onboarding-next");
-  await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Not ready");
-  await t.see(`${WIZARD} [data-check="model"]`, "openai has no API key");
+  await t.see(`${WIZARD} .onboarding-status[data-setup="needed"]`, "Sign in to use it");
+  await t.see(`${WIZARD} [data-action="onboarding-done"]`, "Set up later");
 });
 check("one click opens the offline demo, which answers without agentd and leads back to setup", async (t) => {
   await firstLaunch(t);
+  await t.open(`${installed}&account=3`);
   await t.see(WIZARD, "Welcome to Skydocked");
   await goes(t, "start-demo", ".demo-bar");
   equal(await has(t, WIZARD), false, "wizard over the demo");
-  const saved = await stored(t, "shell:orbit");
+  const saved = await stored(t, "shell:skydocked");
   await t.send("Hello there");
-  await t.until(`Orbit.messages().at(-1).from === "bot" && Orbit.messages().at(-2).md === "Hello there"`, 6000);
+  await t.until(`Skydocked.messages().at(-1).from === "bot" && Skydocked.messages().at(-2).md === "Hello there"`, 6000);
   equal(await t.evaluate("sent"), [], "messages that reached agentd");
-  equal(await stored(t, "shell:orbit"), saved, "the conversations outside the demo");
+  equal(await stored(t, "shell:skydocked"), saved, "the conversations outside the demo");
   await goes(t, "leave-demo", WIZARD);
   await t.see(WIZARD, "Welcome to Skydocked");
   equal(await has(t, ".demo-bar"), false, "demo after leaving it");
-  equal(JSON.parse(await stored(t, FLAG)).value, true, "completed");
+  equal(await t.evaluate(`new URLSearchParams(location.search).get("account")`), "3", "the account after the demo");
+  equal(JSON.parse(await stored(t, FLAG)).value, false, "whether a look at the demo finished the setup");
 });
 /** Runs after freshInstall. It answers with a report or a failure, keeps the login entry over a reload, and records the clipboard and every request that leaves the page. */
 function desktopSettings() {
@@ -4265,7 +4453,7 @@ function desktopSettings() {
   navigator.sendBeacon = (url) => globalThis.left.push(["sendBeacon", String(url)]) > 0;
 }
 const TELEMETRY = `${OPEN_DIALOG} [data-toggle="telemetry"]`;
-const savedTelemetry = async (t) => JSON.parse((await stored(t, "shell:orbit")) ?? "null")?.value.view.prefs.telemetryId ?? null;
+const savedTelemetry = async (t) => JSON.parse((await stored(t, "shell:skydocked")) ?? "null")?.value.view.prefs.telemetryId ?? null;
 async function openDesktopSettings(t) {
   await t.open(installed);
   await t.until(`document.querySelector("#sidebar [data-bot]")`);
@@ -4301,13 +4489,13 @@ check("crash and health reports are off until the user turns them on, and the ch
   const position = () => t.evaluate(`document.querySelector(${js(TELEMETRY)}).ariaChecked`);
   equal([await position(), await savedTelemetry(t)], ["false", null], "the first launch");
   await press(t, TELEMETRY);
-  await t.until(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.telemetryId`);
+  await t.until(`JSON.parse(localStorage.getItem("shell:skydocked"))?.value.view.prefs.telemetryId`);
   const id = await savedTelemetry(t);
   equal(await t.evaluate("left"), [], "requests that left the page while reports are on");
   await openDesktopSettings(t);
   equal([await position(), await savedTelemetry(t)], ["true", id], "after turning them on");
   await press(t, TELEMETRY);
-  await t.until(`!localStorage.getItem("shell:orbit").includes("telemetryId")`);
+  await t.until(`!localStorage.getItem("shell:skydocked").includes("telemetryId")`);
   await openDesktopSettings(t);
   equal(await position(), "false", "after turning them off");
   equal(await t.evaluate("left"), [], "requests that left the page while reports are off");
@@ -4414,7 +4602,7 @@ check("the browser build says that updates apply only to the desktop app", async
 
 const COMPUTER = ".dialog-computer[open]";
 const runningReport = () => ({
-  orbitVersion: "0.2.0", nodeVersion: "v24.24.0",
+  skydockedVersion: "0.2.0", nodeVersion: "v24.24.0",
   os: { platform: "linux", name: "Debian GNU/Linux 13 (trixie)", kernel: "6.6.87.2-microsoft-standard-WSL2", arch: "x64" },
   bwrap: { available: true, version: "0.11.0" },
   daemon: { home: "~/.agentd", state: "running", url: "http://127.0.0.1:7717", workspace: "~/.agentd/workspace", config: "readable", provider: "claude-cli" },
@@ -4451,6 +4639,13 @@ function reportShell(enabled, slow, unavailable) {
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
     if (slow && command === "collect_diagnostics") await new Promise((resolve) => { globalThis.finishChecks = resolve; });
     if (command === "bug_reporting_enabled") return enabled;
+    if (command === "problem_report") return "System\nSkydocked: 0.2.0\n\nLog\nmeeting failed step=opening\n";
+    if (command === "debug_logging") return globalThis.debugMode ?? false;
+    if (command === "set_debug_logging") {
+      if (globalThis.refusesDebug) throw "the disk is full";
+      globalThis.debugMode = args.on;
+      return null;
+    }
     if (command === "installed_version") return unavailable ? "" : "0.2.0";
     if (command === "collect_diagnostics" && unavailable) throw { kind: "refused", message: "private path" };
     if (command === "submit_bug_report") {
@@ -4510,7 +4705,7 @@ check("bug report previews safe details, posts once and keeps only an issue numb
   await openAbout(t);
   await t.act("my-reports");
   await t.see(".dialog-report", "Issue #42");
-  equal(await t.evaluate('document.querySelector(".dialog-report a").href'), "https://github.com/l0cky12/Orbit/issues/42", "issue link");
+  equal(await t.evaluate('document.querySelector(".dialog-report a").href'), "https://github.com/l0cky12/Skydocked/issues/42", "issue link");
   equal(await t.evaluate("lookups"), [], "no background lookups");
   await t.click(".dialog-report li button");
   await t.see(".dialog-report", "Closed");
@@ -4625,9 +4820,42 @@ check("bug report in an unconfigured build offers a manual copy without sending 
   equal(await t.evaluate('clipboard[0].includes("private")'), false, "no private log data");
 });
 
+check("bug report saves the description and the log in one file without posting anything", async (t) => {
+  await openReport(t);
+  await t.evaluate(`URL.createObjectURL = (blob) => { globalThis.savedFile = blob; return "blob:saved"; };
+    HTMLAnchorElement.prototype.click = function () { globalThis.savedName = this.download; }; void 0`);
+  await t.until(`!document.querySelector('[data-action="save-report"]').disabled`);
+  await fill(t, "description", "My reminder never came.");
+  await t.click(".report-file summary");
+  await t.see(".report-file pre", "My reminder never came.");
+  await t.see(".report-file pre", "meeting failed step=opening");
+  await t.act("save-report");
+  await t.until("globalThis.savedFile");
+  const text = await t.evaluate("savedFile.text()");
+  equal(text, "Skydocked problem report\n\nWhat went wrong\nMy reminder never came.\n\nSystem\nSkydocked: 0.2.0\n\nLog\nmeeting failed step=opening\n", "saved text");
+  equal(await t.evaluate("/^skydocked-report-\\d{4}-\\d\\d-\\d\\d\\.txt$/.test(savedName)"), true, "file name");
+  equal(await t.evaluate("reports"), [], "nothing posted");
+});
+
+check("Debug mode turns on without a restart, and goes back when it cannot be saved", async (t) => {
+  await openReport(t);
+  await openDesktopSettings(t);
+  const on = `document.querySelector('[data-toggle="debug"]').getAttribute("aria-checked")`;
+  await t.until(`!document.querySelector('[data-toggle="debug"]').disabled`);
+  equal(await t.evaluate(on), "false", "off at first");
+  await t.click('[data-toggle="debug"]');
+  await t.until("globalThis.debugMode === true");
+  equal(await t.evaluate(on), "true", "on");
+  await t.evaluate("globalThis.refusesDebug = true");
+  await t.click('[data-toggle="debug"]');
+  await seesToast(t, "Debug mode was not changed");
+  equal(await t.evaluate(on), "true", "still on");
+});
+
 async function openComputerView(t, report, agentd) {
   await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(agentd)});`);
   await t.open(installed);
+  await t.reveal('[data-action="open-computer"]');
   await t.act("open-computer");
 }
 check("the computer view shows this computer and a running agentd, and Refresh checks again", async (t) => {
@@ -4666,6 +4894,7 @@ check("the computer view says when agentd is stopped, and when diagnostics fail"
 });
 check("the computer view in the browser preview says that live status needs the desktop app", async (t) => {
   await reload(t);
+  await t.reveal('[data-action="open-computer"]');
   await t.act("open-computer");
   await t.see(COMPUTER, "Live status needs the desktop app");
   equal(await has(t, `${COMPUTER} [data-action="refresh-computer"], ${COMPUTER} [data-action="copy-diagnostics"]`), false, "live actions in the preview");
@@ -4676,7 +4905,7 @@ function localVoice() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
   const refuse = (message) => { throw { kind: "refused", message }; };
-  const key = (name, configured) => ({ name, configured, source: configured ? "secrets.json" : null, shadowedBy: null });
+  const key = (name, configured) => ({ name, configured, source: configured ? "provider-keys.enc" : null, shadowedBy: null });
   const provider = (id, model, name) => ({ id, model, key: key(name, false) });
   const voice = {
     installed: [], spoken: "Hello from my microphone", refused: null, held: false, checking: false, crash: null, lost: null,
@@ -4852,7 +5081,7 @@ check("Use downloads a model with its progress, then Dictate uses it, also after
   equal(await t.evaluate(`voiceCalls.findLast(([command]) => command === "start_dictation")[1].engine`), { runtime: "model", id: "parakeet-v3", language: "" }, "the engine");
   await t.act("dictate-done");
   await t.until(`${DRAFT} === "Hello from my microphone"`);
-  await t.until(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.voice?.model === "parakeet-v3"`);
+  await t.until(`JSON.parse(localStorage.getItem("shell:skydocked"))?.value.view.prefs.voice?.model === "parakeet-v3"`);
   await t.open(installed);
   await openVoice(t);
   await t.see(OPEN_DIALOG, "Parakeet v3");
@@ -5066,8 +5295,8 @@ check("a local dictation lands after the words that are already in the composer"
   await t.until(`${DRAFT} === "Note: Hello from my microphone. Thanks Hello from my microphone"`);
 });
 check("a cancelled local dictation leaves the draft alone, also while it is written", async (t) => {
-  await useOrbit(t);
-  await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
+  await useSkydocked(t);
+  await t.evaluate(`localStorage.setItem("shell:skydocked", localStorage.getItem("skydocked"))`);
   await useLocalVoice(t);
   await t.act("dictate");
   await hearsVoice(t);
@@ -5300,7 +5529,7 @@ check("Copy and Play sit on a reply, and Play turns into Stop until the reply is
   await press(t, `${reply} [data-action="read-aloud"]`);
   await t.until(`document.querySelector('${reply} [aria-label="Stop reading"]')`);
   await t.evaluate("voiceOf.held = false");
-  await t.until(`!Orbit.state.reading`);
+  await t.until(`!Skydocked.state.reading`);
   const squash = (text) => text.replace(/\s+/g, "");
   const shown = await t.evaluate(`document.querySelector('${reply} .bubble').innerText`);
   equal(squash((await t.evaluate("voiceOf.said")).join("")), squash(shown), "what is said");
@@ -5371,12 +5600,15 @@ check("voice models install, cancel, retry and are removed, and a Bot that loses
   await t.until('document.body.innerText.includes("Ready in")');
   equal(await t.evaluate("voice.spokenLocally.voice"), "kristin", "the first voice of the model in use");
   await closeSettings(t);
+  await t.reveal('[data-action="voice-menu"]');
   await t.act("voice-menu");
   await pickCard(t, "kitten/Luna");
   await chosenCard(t, "kitten/Luna");
   await t.key("Escape");
   await t.see('[data-action="voice-menu"]', "Luna");
   await t.open(installed);
+  await t.until(`document.querySelector('[data-action="voice-menu"]')`);
+  await t.reveal('[data-action="voice-menu"]');
   await t.see('[data-action="voice-menu"]', "Luna");
   await readReply(t, "Nice to meet you.");
   await t.until("voice.spokenLocally");
@@ -5404,6 +5636,7 @@ check("Conversation shows only the nine local picks and keeps Paradee Puck disti
   await t.evaluate(`for (const pack of ["kokoro", "paradee", "pico", "northern", "supertonic"]) localStorage.setItem("pack:" + pack, "installed");
     window.dispatchEvent(new Event("focus"))`);
   await closeSettings(t);
+  await t.reveal('[data-action="voice-menu"]');
   await t.act("voice-menu");
   await t.until('document.querySelectorAll(".voice-card").length === 33');
   await t.evaluate('[...document.querySelectorAll(".voice-filters button")].find(b => b.textContent === "Conversation").click()');
@@ -5431,6 +5664,7 @@ check("a sample plays without a choice, one at a time, and Tab reaches one card 
   await useSpokenWords(t);
   await t.evaluate(`localStorage.setItem("pack:kokoro", "installed"); window.dispatchEvent(new Event("focus"))`);
   await closeSettings(t);
+  await t.reveal('[data-action="voice-menu"]');
   await t.act("voice-menu");
   await t.until(`document.querySelectorAll(".voice-card").length === 26`);
   equal(await t.evaluate("document.activeElement.type"), "range", "focus when the picker opens");
@@ -5469,6 +5703,7 @@ check("the voices of xAI are there when only a named default account has a key",
   await useSpokenWords(t);
   await beforeLoad(t, `(${xaiAccount})();`);
   await t.open(installed);
+  await t.reveal('[data-action="voice-menu"]');
   await t.act("voice-menu");
   await pickCard(t, "xai/rex");
   await chosenCard(t, "xai/rex");
@@ -5479,6 +5714,7 @@ check("a hosted voice gets the text of the reply only, and says why it fails", a
   await saveVoiceKey(t, "xai");
   await seesToast(t, "Saved the xAI Grok key");
   await closeSettings(t);
+  await t.reveal('[data-action="voice-menu"]');
   await t.act("voice-menu");
   await pickCard(t, "xai/rex");
   await t.key("Escape");
@@ -5573,6 +5809,7 @@ check("Open at login keeps its position and says why when the entry cannot be ch
 check("the browser preview shows the setup wizard only when the address asks for it", async (t) => {
   await settledWithoutWizard(t, "wizard in the preview");
   await t.open(`${page}?onboarding`);
+  await openAccounts(t);
   await t.see(WIZARD, "Claude Code");
   await t.act("start-demo");
   await t.gone(WIZARD);
@@ -5643,13 +5880,13 @@ check("Point & Chat asks for typing when there is no voice input", async (t) => 
   await t.gone(".pac-status");
 }, POINT);
 
-const IMPORTS = "orbit-imports";
+const IMPORTS = "skydocked-imports";
 /** Keeps the text of the last file the page offers for download in `window.saved`. */
 const keepLastFile = (t) => t.evaluate(`{
   const createObjectURL = URL.createObjectURL;
   URL.createObjectURL = (blob) => { window.saved = blob.text(); return createObjectURL.call(URL, blob); };
 }`);
-const currentWorld = async (t) => JSON.parse(await stored(t, "orbit")).value.world.conversations;
+const currentWorld = async (t) => JSON.parse(await stored(t, "skydocked")).value.world.conversations;
 const savedFile = (t) => t.evaluate(`window.saved`);
 async function openBackup(t) {
   await t.key(",", { ctrl: true });
@@ -5667,17 +5904,17 @@ async function chooseFile(t, name, content) {
 }
 const previewStates = (t) => t.evaluate(`[...document.querySelectorAll(".import-preview .setting-row")].map((el) => el.innerText.split("\\n").at(-1).trim())`);
 const conversationFile = (name, ...texts) => ({
-  format: "orbit-conversation", version: 1, exportedAt: "2026-12-01T09:00:00.000Z", bot: { id: "from-elsewhere", name },
+  format: "skydocked-conversation", version: 1, exportedAt: "2026-12-01T09:00:00.000Z", bot: { id: "from-elsewhere", name },
   items: texts.map((md, i) => ({ id: `m${i}`, kind: "text", from: "bot", md })),
 });
 
 check("a backup of this Skydocked is all duplicates, and importing a changed one replaces nothing", async (t) => {
   await t.send("Hello there");
-  await t.until(`Orbit.messages().at(-1).from === "bot"`, 6000);
+  await t.until(`Skydocked.messages().at(-1).from === "bot"`, 6000);
   await keepLastFile(t);
   await openBackup(t);
   await t.act("save-workspace");
-  await seesToast(t, "Downloading orbit-backup-");
+  await seesToast(t, "Downloading skydocked-backup-");
   const backup = JSON.parse(await savedFile(t));
   await chooseFile(t, "backup.json", backup);
   await t.see(".import-preview", "There is nothing new to add.");
@@ -5708,7 +5945,7 @@ check("a backup of this Skydocked is all duplicates, and importing a changed one
 check("a conversation is saved as a web page, as Markdown and as JSON", async (t) => {
   await keepLastFile(t);
   await openBackup(t);
-  const starts = { HTML: "<!doctype html>", Markdown: "# ", JSON: `{\n  "format": "orbit-conversation"` };
+  const starts = { HTML: "<!doctype html>", Markdown: "# ", JSON: `{\n  "format": "skydocked-conversation"` };
   for (const [format, start] of Object.entries(starts)) {
     await t.click('[data-pick="backup-format"]');
     await t.pick(format);
@@ -5736,7 +5973,7 @@ check("an imported copy cannot run what it holds, and is removed on its own", as
   equal(JSON.parse(await stored(t, IMPORTS)).value, [], "copies");
 }, SAVED_THEME);
 check("a file can be imported over plain HTTP from another computer", async (t) => {
-  await t.open(t.url.replace("127.0.0.1", "orbit.test"));
+  await t.open(t.url.replace("127.0.0.1", "skydocked.test"));
   equal(await t.evaluate("isSecureContext"), false, "secure page");
   await openBackup(t);
   await chooseFile(t, "pip.json", conversationFile("Pip", "Hi"));
@@ -5839,7 +6076,7 @@ function heldCopies() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   globalThis.copyWrites = [];
   globalThis.__TAURI_INTERNALS__.invoke = (command, args) =>
-    command === "save_document" && args.key === "orbit-imports"
+    command === "save_document" && args.key === "skydocked-imports"
       ? new Promise((resolve, reject) => globalThis.copyWrites.push({ resolve, reject }))
       : invoke(command, args);
 }
@@ -5965,10 +6202,10 @@ check("focus moves to the toggle when the control that has it leaves the sidebar
   await pressB(t, 2);
   await t.until(sidebarWidth(88));
   equal(await t.evaluate(focused), "sidebar-toggle", "focus after a collapse from Search");
-  await focus('#sidebar .only-compact [data-action="create-bot"]');
+  await focus('#sidebar .only-compact[data-action="open-palette"]');
   await pressB(t, 2);
   await t.until(sidebarWidth(280));
-  equal(await t.evaluate(focused), "sidebar-toggle", "focus after an expansion from Create Bot");
+  equal(await t.evaluate(focused), "sidebar-toggle", "focus after an expansion from Search");
   await t.resize(800, 912);
   await t.until(sidebarWidth(88));
   await pressB(t, 2);
@@ -6071,7 +6308,7 @@ for (const [name, size] of Object.entries({ "a wide window": {}, "a small window
     }
   }, size);
 
-const files = await mkdtemp(join(tmpdir(), "orbit-files-"));
+const files = await mkdtemp(join(tmpdir(), "skydocked-files-"));
 const fileAt = (name) => join(files, name);
 await writeFile(fileAt("report.pdf"), "%PDF-1.7\n");
 await writeFile(fileAt("main.rs"), "fn main() {}\n");
@@ -6188,7 +6425,7 @@ const holdSaving = (t) => t.evaluate(`(() => {
   };
 })()`);
 const draftIs = (t, text) => t.until(`document.getElementById("composer-input").value === ${js(text)}`);
-const otherBot = (t) => t.evaluate(`[...document.querySelectorAll("#sidebar [data-bot]")].map((el) => el.dataset.bot).find((id) => id !== Orbit.state.selected)`);
+const otherBot = (t) => t.evaluate(`[...document.querySelectorAll("#sidebar [data-bot]")].map((el) => el.dataset.bot).find((id) => id !== Skydocked.state.selected)`);
 const holdReading = (t) => t.evaluate(`(() => {
   const read = Blob.prototype.arrayBuffer;
   const held = new Promise((resolve) => { window.letRead = resolve; });
@@ -6281,7 +6518,7 @@ check("a waiting file can be removed, stays with its Bot, and is not added outsi
   equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
   await t.until(`${savedFiles}.then((saved) => saved.length === 1 && saved[0].startsWith("fn main"))`);
   const other = await otherBot(t);
-  const first = await t.evaluate("Orbit.state.selected");
+  const first = await t.evaluate("Skydocked.state.selected");
   await t.select_bot(other);
   await waitsFor(t, 0);
   await t.select_bot(first);
@@ -6700,7 +6937,7 @@ check("a Slack draft card sends only the reviewed edit and keeps its receipt", a
   equal(await t.evaluate(`document.querySelector(${js(card + " a")}).href`), "https://example.slack.com/archives/C123/p1760000000000100", "the receipt link");
 }, SAVED_THEME);
 
-/** Runs after usedOrbit. Juno makes a Page and is in a room, and what the window saves is there at its next launch. */
+/** Runs after usedSkydocked. Juno makes a Page and is in a room, and what the window saves is there at its next launch. */
 function junoWorks() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   const page = { id: "p1", title: "Trip plan", version: 1, updatedAt: "2026-12-01T09:00:00Z" };
@@ -6714,12 +6951,12 @@ function junoWorks() {
   const members = ["Juno", "Pip"].map((name) => ({ id: name.toLowerCase(), name, sessionId: name.toLowerCase(), status: "idle" }));
   const room = { id: "r1", title: "Plan", members, lastMessage: null };
   const answers = {
-    load_documents: async () => ({ orbit: localStorage.getItem("test:orbit") ?? (await invoke("load_documents")).orbit }),
+    load_documents: async () => ({ skydocked: localStorage.getItem("test:skydocked") ?? (await invoke("load_documents")).skydocked }),
     follow: async (args) => {
       await invoke("follow", args);
       if (args.botId === "juno") shellCallbacks.get(args.updates.id)({ index: 1, message: { kind: "events", events: written } });
     },
-    save_document: ({ key, text }) => key === "orbit" && localStorage.setItem("test:orbit", text),
+    save_document: ({ key, text }) => key === "skydocked" && localStorage.setItem("test:skydocked", text),
     open_page: () => ({ ...page, latest: 1, html: "<p>Day one</p>", revisions: [page], share: null }),
     multi_agent: ({ action }) => (action.kind === "listRooms" ? { rooms: [room] } : { room: { ...room, messages: [], approvals: [], subagents: [] } }),
   };
@@ -6803,7 +7040,7 @@ check("a notification opens its Bot after the desktop window was closed", async 
 });
 check("the desktop app starts on the default Bot, not on the last one", async (t) => {
   await openJunosPage(t);
-  await t.until(`JSON.parse(localStorage.getItem("test:orbit"))?.value.view.selected === "juno"`);
+  await t.until(`JSON.parse(localStorage.getItem("test:skydocked"))?.value.view.selected === "juno"`);
   await t.open(installed);
   await opensOn(t, "pip");
   await t.see(".hero-name", "Pip");
@@ -6815,7 +7052,7 @@ check("Settings changes the default Bot, and the desktop app starts on it", asyn
   await t.see('[data-pick="defaultBot"]', "Juno");
   await cancel(t);
   equal(await primaryBot(t), ["juno"], "the primary Bot");
-  await t.until(`JSON.parse(localStorage.getItem("test:orbit"))?.value.world.bots.find(({ id }) => id === "juno").primary`);
+  await t.until(`JSON.parse(localStorage.getItem("test:skydocked"))?.value.world.bots.find(({ id }) => id === "juno").primary`);
   await t.open(installed);
   await opensOn(t, "juno");
   equal(await primaryBot(t), ["juno"], "the primary Bot after a restart");

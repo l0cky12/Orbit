@@ -26,7 +26,8 @@ export async function askModel<Schema extends z.ZodType>(provider: Provider, tas
       if (reply.stopReason !== 'end_turn') throw new Error(`the reply ended with ${reply.stopReason}`);
       return schema.parse(objectIn(text));
     } catch (error) {
-      if (isRetry) throw new Error('The model gave no usable answer.', { cause: error });
+      // The cause would quote the answer, which holds words of the call.
+      if (isRetry) throw new Error(`The model gave no usable answer, and its reply ended with ${reply.stopReason}.`);
       const problem = error instanceof z.ZodError ? z.prettifyError(error) : error instanceof Error ? error.message : 'unreadable';
       messages.push({ role: 'assistant', content: [{ type: 'text', text: text || '{}' }] }, { role: 'user', content: [{ type: 'text', text: `That did not work: ${problem.slice(0, 1500)}\nSend the whole object again.` }] });
     }

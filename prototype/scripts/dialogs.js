@@ -1,6 +1,6 @@
 (function () {
-  const { icon, escape, avatar, state, actions } = Orbit;
-  const SHAPES = Object.keys(Orbit.shapes);
+  const { icon, escape, avatar, state, actions } = Skydocked;
+  const SHAPES = Object.keys(Skydocked.shapes);
 
   const field = (label, name, value, extra = "") =>
     `<label class="field"><span>${label}</span><input name="${name}" value="${escape(value || "")}" autocomplete="off" ${extra}></label>`;
@@ -10,8 +10,8 @@
   const shapePicker = ({ shape, color }) => `
     <div class="shape-panel">
       <div class="shape-grid" role="radiogroup" aria-label="Shape">${SHAPES.map((id) =>
-        `<button type="button" role="radio" class="avatar-host" data-shape="${id}" aria-checked="${id === shape}" aria-label="${Orbit.shapes[id].label}">${avatar({ id: `pick-${id}`, shape: id, color }, { size: "36px", ring: true })}</button>`).join("")}</div>
-      <div class="swatches" role="radiogroup" aria-label="Colour">${Orbit.colors.map((id) =>
+        `<button type="button" role="radio" class="avatar-host" data-shape="${id}" aria-checked="${id === shape}" aria-label="${Skydocked.shapes[id].label}">${avatar({ id: `pick-${id}`, shape: id, color }, { size: "36px", ring: true })}</button>`).join("")}</div>
+      <div class="swatches" role="radiogroup" aria-label="Colour">${Skydocked.colors.map((id) =>
         `<button type="button" role="radio" data-color="${id}" aria-checked="${id === color}" aria-label="${id}" style="--tone:var(--bot-${id})"></button>`).join("")}</div>
     </div>`;
 
@@ -40,14 +40,14 @@
       next.click();
       e.preventDefault();
     });
-    Orbit.trackPointer(el);
+    Skydocked.trackPointer(el);
     paint();
   }
 
   actions["create-bot"] = () => {
-    const taken = new Set(Orbit.data.bots.map((b) => b.shape));
-    const draft = { id: "draft", shape: SHAPES.find((s) => !taken.has(s)) || "nova", color: "blue", ...Orbit.createPreset };
-    Orbit.dialog({
+    const taken = new Set(Skydocked.data.bots.map((b) => b.shape));
+    const draft = { id: "draft", shape: SHAPES.find((s) => !taken.has(s)) || "nova", color: "blue", ...Skydocked.createPreset };
+    Skydocked.dialog({
       className: "dialog-create", title: "Create new Bot",
       html: `<form method="dialog"><div class="create-face"></div>
         ${field("Name", "name", "", 'placeholder="Name your Bot" maxlength="40" required')}
@@ -61,29 +61,29 @@
         input.addEventListener("input", check);
         check();
         input.focus();
-        el.querySelector("form").addEventListener("submit", () => Orbit.addBot({ ...draft, name: input.value.trim() }));
+        el.querySelector("form").addEventListener("submit", () => Skydocked.addBot({ ...draft, name: input.value.trim() }));
       },
     });
   };
 
   actions["edit-avatar"] = () => {
-    const bot = Orbit.current();
+    const bot = Skydocked.current();
     const draft = { id: bot.id, shape: bot.shape, color: bot.color };
-    Orbit.dialog({
+    Skydocked.dialog({
       className: "dialog-create is-avatar", title: `${bot.name}'s avatar`,
       html: `<form method="dialog"><div class="create-face"></div><div class="field">${shapePicker(draft)}</div>${buttons("Cancel", "Save")}</form>`,
       onOpen(el) {
         wirePicker(el, draft, "84px");
         el.querySelector("form").addEventListener("submit", () => {
           Object.assign(bot, { shape: draft.shape, color: draft.color });
-          Orbit.touch("bots", "messages");
+          Skydocked.touch("bots", "messages");
         });
       },
     });
   };
 
   function ask({ title, body = "", fields = "", confirm, danger, onSubmit }) {
-    Orbit.dialog({
+    Skydocked.dialog({
       className: "dialog-small", title,
       html: `<form method="dialog">${body ? `<p>${escape(body)}</p>` : ""}${fields}${buttons("Cancel", confirm, danger ? "is-danger" : "is-solid")}</form>`,
       onOpen(el) {
@@ -93,34 +93,34 @@
       },
     });
   }
-  Orbit.askSection = (bot) => ask({
+  Skydocked.askSection = (bot) => ask({
     title: "New section", fields: field("Name", "name", "", 'maxlength="30" required'), confirm: "Create",
-    onSubmit: ({ name }) => Orbit.moveToSection(bot, name.trim()),
+    onSubmit: ({ name }) => Skydocked.moveToSection(bot, name.trim()),
   });
-  Orbit.confirmDelete = (bot) => ask({
+  Skydocked.confirmDelete = (bot) => ask({
     title: `Delete ${bot.name}?`, body: "The conversation, its Library and its routines go too. You can't undo this.", confirm: "Delete", danger: true,
-    onSubmit: () => Orbit.removeBot(bot),
+    onSubmit: () => Skydocked.removeBot(bot),
   });
   const routineForm = (routine) => field("What should happen", "title", routine?.title, 'maxlength="60" required') + field("When", "when", routine?.when || "Weekdays at 9:00 AM", "required");
   actions["add-routine"] = () => ask({
     title: "New routine", body: "Routines don't run in this prototype.", fields: routineForm(), confirm: "Create",
     onSubmit: ({ title, when }) => {
-      Orbit.current().routines.push({ id: `r-${Orbit.data.nextId()}`, title, when, on: true });
-      Orbit.touch("details");
+      Skydocked.current().routines.push({ id: `r-${Skydocked.data.nextId()}`, title, when, on: true });
+      Skydocked.touch("details");
     },
   });
   actions["edit-routine"] = (el) => {
-    const routine = Orbit.current().routines.find((r) => r.id === el.dataset.routine);
+    const routine = Skydocked.current().routines.find((r) => r.id === el.dataset.routine);
     ask({ title: "Edit routine", fields: routineForm(routine), confirm: "Save", onSubmit: (values) => {
       Object.assign(routine, values);
-      Orbit.touch("details");
+      Skydocked.touch("details");
     } });
   };
 
   actions.share = () => {
-    const bot = Orbit.current();
-    const { account } = Orbit.data;
-    Orbit.dialog({
+    const bot = Skydocked.current();
+    const { account } = Skydocked.data;
+    Skydocked.dialog({
       className: "dialog-small dialog-share", title: `Share ${bot.name}`,
       html: `<p>Anyone you add can read this conversation and ask ${escape(bot.name)} for things.</p>
         <form class="share-add">${field("", "who", "", 'placeholder="Name or email" aria-label="Name or email"')}<button class="pill is-solid">Add</button></form>
@@ -133,7 +133,7 @@
           const who = input.value.trim();
           if (!who) return;
           const initials = who.split(/[\s@.]+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
-          el.querySelector(".people").append(Orbit.build(`<li><span class="initials">${escape(initials)}</span><b>${escape(who)}</b><small>Can chat</small></li>`));
+          el.querySelector(".people").append(Skydocked.build(`<li><span class="initials">${escape(initials)}</span><b>${escape(who)}</b><small>Can chat</small></li>`));
           input.value = "";
         });
         el.querySelector("input").focus();
@@ -142,12 +142,12 @@
   };
 
   actions.manage = () => {
-    const bot = Orbit.current();
-    Orbit.dialog({
+    const bot = Skydocked.current();
+    Skydocked.dialog({
       className: "dialog-manage", title: `Manage ${bot.name}`,
       html: `<form method="dialog">${field("Name", "name", bot.name, 'maxlength="40" required')}
         <label class="field"><span>What ${escape(bot.name)} does</span><textarea name="about" rows="4" maxlength="400">${escape(bot.about || "")}</textarea></label>
-        <div class="field"><span>Can use</span><ul class="app-switches">${Orbit.data.apps.map((app) => `<li>${icon(app.icon, 16)}<span><b>${app.name}</b><small>${app.note}</small></span>
+        <div class="field"><span>Can use</span><ul class="app-switches">${Skydocked.data.apps.map((app) => `<li>${icon(app.icon, 16)}<span><b>${app.name}</b><small>${app.note}</small></span>
           <button type="button" class="switch" role="switch" aria-checked="${app.on}" data-app="${app.name}" aria-label="${app.name}"></button></li>`).join("")}</ul></div>
         <p class="fine">These connections are fictional. Switching one on does not contact a service.</p>
         ${buttons("Cancel", "Save")}</form>`,
@@ -159,30 +159,30 @@
         el.querySelector("form").addEventListener("submit", (e) => {
           const { name, about } = Object.fromEntries(new FormData(e.target));
           Object.assign(bot, { name: name.trim() || bot.name, about: about.trim() });
-          Orbit.touch("bots", "details");
+          Skydocked.touch("bots", "details");
         });
       },
     });
   };
   actions["edit-about"] = actions.manage;
 
-  Orbit.openFile = (item) => {
+  Skydocked.openFile = (item) => {
     const facts = [item.type, item.size, item.group].filter(Boolean).join(" · ");
-    Orbit.dialog({
+    Skydocked.dialog({
       className: "dialog-file", label: item.name,
       html: `<header class="file-head"><b>${escape(item.name)}</b><small>${escape(facts)}</small></header>
-        <div class="file-view">${item.scene ? Orbit.picture(item.scene) : `<div class="paper">${Array.from({ length: 13 }, (_, i) => `<i style="width:${i % 5 === 0 ? 46 : 78 + ((i * 7) % 20)}%"></i>`).join("")}<p>Fictional file. There is no content behind this preview.</p></div>`}</div>`,
+        <div class="file-view">${item.scene ? Skydocked.picture(item.scene) : `<div class="paper">${Array.from({ length: 13 }, (_, i) => `<i style="width:${i % 5 === 0 ? 46 : 78 + ((i * 7) % 20)}%"></i>`).join("")}<p>Fictional file. There is no content behind this preview.</p></div>`}</div>`,
     });
   };
-  actions["open-file"] = (el) => Orbit.openFile(Orbit.itemOf(el).items[el.dataset.index]);
+  actions["open-file"] = (el) => Skydocked.openFile(Skydocked.itemOf(el).items[el.dataset.index]);
   actions["open-image"] = actions["open-file"];
-  actions["open-library-item"] = (el) => Orbit.openFile(Orbit.data.library[state.selected].find((f) => f.name === el.dataset.name));
+  actions["open-library-item"] = (el) => Skydocked.openFile(Skydocked.data.library[state.selected].find((f) => f.name === el.dataset.name));
 
   actions["open-computer"] = () => {
-    const bot = Orbit.current();
+    const bot = Skydocked.current();
     const awake = bot.computer.state === "awake";
     let control = false;
-    Orbit.dialog({
+    Skydocked.dialog({
       className: "dialog-computer", label: `${bot.name}'s computer`,
       html: `<div class="desk" data-awake="${awake}">
           <div class="desk-window"><header><i></i><i></i><i></i><span>${escape(awake ? bot.computer.label : "Terminal")}</span></header>
@@ -205,17 +205,17 @@
           el.querySelector(".desk").dataset.awake = "true";
           label.textContent = "Watching";
           button.disabled = false;
-          Orbit.touch("details");
+          Skydocked.touch("details");
         });
       },
     });
   };
 
   actions["open-apps"] = () => {
-    const { apps } = Orbit.data;
+    const { apps } = Skydocked.data;
     const row = (app) => `<li data-name="${escape(`${app.name} ${app.note}`.toLowerCase())}"><span class="app-tile">${icon(app.icon, 20)}</span><span><b>${app.name}</b><small>${app.note}</small></span>
       <button class="pill ${app.on ? "is-quiet" : "is-solid"}" data-app="${app.name}">${app.on ? "Connected" : "Connect"}</button></li>`;
-    Orbit.dialog({
+    Skydocked.dialog({
       className: "dialog-wide dialog-apps", title: "Connect apps",
       html: `<label class="library-search">${icon("search", 16)}<input placeholder="Search apps" aria-label="Search apps"></label>
         <ul class="apps-grid">${apps.map(row).join("")}</ul><p class="apps-none" hidden>No apps match that search.</p>
@@ -243,13 +243,13 @@
     });
   };
 
-  Orbit.openAbout = () => Orbit.dialog({
-    className: "dialog-about", label: `About ${Orbit.config.name}`,
-    html: `<h2 class="skydocked-signature" aria-label="${escape(Orbit.config.name)}"></h2>
+  Skydocked.openAbout = () => Skydocked.dialog({
+    className: "dialog-about", label: `About ${Skydocked.config.name}`,
+    html: `<h2 class="skydocked-signature" aria-label="${escape(Skydocked.config.name)}"></h2>
       <p>Visual prototype, milestone 1</p><button class="pill is-quiet" data-action="copy-version">Copy version info</button>
       <p class="fine">Every Bot, reply, file and app here is simulated.<br>Set in Inter, under the SIL Open Font License.</p>`,
   });
-  actions["copy-version"] = () => Orbit.copy(`${Orbit.config.name} visual prototype, milestone 1`, "Copied version info");
-  actions["open-update"] = () => Orbit.toast("Updates arrive with the packaged app");
-  actions["close-dialog"] = () => Orbit.closeDialog();
+  actions["copy-version"] = () => Skydocked.copy(`${Skydocked.config.name} visual prototype, milestone 1`, "Copied version info");
+  actions["open-update"] = () => Skydocked.toast("Updates arrive with the packaged app");
+  actions["close-dialog"] = () => Skydocked.closeDialog();
 })();

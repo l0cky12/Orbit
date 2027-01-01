@@ -7,6 +7,8 @@ test.each([
   ['orbit://bot/chief-of-staff', { kind: 'bot', id: 'chief-of-staff' }, '/open/bot/chief-of-staff'],
   ['orbit://chat/7d0c2f3e-1111-4222-8333-944455556666', { kind: 'chat', id: '7d0c2f3e-1111-4222-8333-944455556666' }, '/chat/7d0c2f3e-1111-4222-8333-944455556666'],
   ['orbit://card/7d0c2f3e-1111-4222-8333-944455556666.toolu_01AbC', { kind: 'card', id: '7d0c2f3e-1111-4222-8333-944455556666.toolu_01AbC' }, '/open/card/7d0c2f3e-1111-4222-8333-944455556666.toolu_01AbC'],
+  ['skydocked://chat/abc', { kind: 'chat', id: 'abc' }, '/chat/abc'],
+  ['Skydocked://Card/call%3A1/', { kind: 'card', id: 'call:1' }, '/open/card/call%3A1'],
   ['ORBIT://Card/call%3A1/', { kind: 'card', id: 'call:1' }, '/open/card/call%3A1'],
   ['orbit://chat/abc?draft=send%20this#now', { kind: 'chat', id: 'abc' }, '/chat/abc'],
 ])('%s opens its target', (url, link, path) => {

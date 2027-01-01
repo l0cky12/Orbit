@@ -8,6 +8,7 @@ import { shell, troubleOf, type ReleaseChannel, type UpdateProgress } from "../.
 import { createUpdates, explain, type UpdateStep } from "../../native/updates";
 import { openDialog, overlays, toast } from "../../ui/overlay-state";
 import { uiStorage, useView, useWorld, view } from "../../ui/session";
+import { overview } from "../recordings/state";
 import { Fact, PickRow, Row, Section, ToggleRow, type Choice } from "./setting-rows";
 import "./updates.css";
 
@@ -71,7 +72,8 @@ const percentOf = ({ done, total }: UpdateProgress) => (total ? Math.min(100, Ma
 function Status({ step, channel }: { step: UpdateStep; channel: ReleaseChannel }) {
   const call = useView((v) => v.voiceChat !== null || v.recording !== null);
   const working = useWorld((world) => Object.values(world.status).some(({ state }) => ["thinking", "working", "speaking"].includes(state)) || world.runs.some(isActive));
-  const busy = call || working;
+  const recording = overview.useValue((value) => value?.active != null || (value?.history.some(({ state }) => state === "writing") ?? false));
+  const busy = call || working || recording;
   const check = (label: string) => (
     <button className="pill is-quiet" data-action="check-for-update" disabled={step.step === "checking"} onClick={() => void updates.check()}>
       {label}

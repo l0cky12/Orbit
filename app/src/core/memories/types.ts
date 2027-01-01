@@ -17,6 +17,39 @@ export interface Memory {
   readonly scope: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
+  /** An older agentd sends none of these. */
+  readonly applies?: string;
+  readonly kind?: "said" | "guess" | "web" | "file" | "message";
+  readonly official?: boolean;
+  readonly saidAt?: string;
+  readonly endsOn?: string;
+  readonly recheckOn?: string;
+  readonly disagreesWith?: number;
+}
+
+/** A fact that another one replaced, or whose time is over. */
+export interface OldMemory extends Memory {
+  readonly replacedBy?: number;
+  readonly replacedAt?: string;
+}
+
+export interface MemorySource {
+  readonly memoryId: number;
+  readonly savedBy: string | null;
+  readonly createdAt: string;
+  readonly kind?: Memory["kind"];
+  readonly saidAt?: string;
+  readonly passage?: string;
+  readonly place?: string;
+  readonly typed?: boolean;
+  readonly from?: "routine" | "event";
+  /** Missing when the chat is gone. */
+  readonly open?: { readonly kind: "chat"; readonly botId: string; readonly itemId: string } | { readonly kind: "room"; readonly roomId: string };
+}
+
+export interface Trace {
+  readonly sources: readonly MemorySource[];
+  readonly history: readonly OldMemory[];
 }
 
 export interface NewMemory {
@@ -27,6 +60,9 @@ export interface NewMemory {
 
 export interface MemoryService {
   listMemories(query: string): Promise<readonly Memory[]>;
-  addMemory(memory: NewMemory): Promise<Memory>;
+  addMemory(memory: NewMemory, isImport?: boolean): Promise<Memory>;
   deleteMemory(memoryId: number): Promise<void>;
+  /** Null from an agentd that keeps no sources. */
+  traceMemories(): Promise<Trace | null>;
+  makeMemoryPrivate(memoryId: number): Promise<void>;
 }

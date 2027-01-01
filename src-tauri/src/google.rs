@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::{
     agentd::{ApiError, Client, path_of, understood},
-    connectors::sign_in_page,
+    connectors::{SLOW_WITHIN, sign_in_page},
 };
 
 /// The last removal of an account waits for Google to revoke its sign-in.
@@ -74,6 +74,11 @@ impl Client {
             body["account"] = json!(account);
         }
         understood(self.call(Method::POST, "/v1/google/login", Some(body)).await?)
+    }
+
+    pub async fn finish_google_login(&self, callback_url: &str) -> Result<GoogleOverview, ApiError> {
+        let body = json!({ "callbackUrl": callback_url });
+        understood(self.call_within(SLOW_WITHIN, Method::POST, "/v1/google/login/code", Some(body)).await?)
     }
 
     pub async fn cancel_google_login(&self, attempt: Option<&str>) -> Result<GoogleOverview, ApiError> {

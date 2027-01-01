@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, it } from 'vitest';
+import { readLogLines } from '../src/cli-logs.js';
 import { collectDiagnostics, redactSecrets } from '../src/diagnostics.js';
 import { makeHome, root, startInProcess, type Home } from './helpers.js';
 
@@ -123,7 +124,7 @@ describe('collectDiagnostics', () => {
     const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string };
     expect(report).toEqual({
       collectedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
-      orbitVersion: version,
+      skydockedVersion: version,
       nodeVersion: process.version,
       os: { platform: process.platform, name: expect.toBeOneOf([expect.any(String), null]), kernel: expect.any(String), arch: process.arch },
       bwrap: WINDOWS_SANDBOX || { available: true, version: '1.2.3' },
@@ -158,8 +159,8 @@ describe('collectDiagnostics', () => {
     const home = makeHome({ workspace: 'projects/../files' });
     mkdirSync(join(home.path, 'files'));
     expect((await collectDiagnostics({ home: home.path, userHome: home.path })).daemon.workspace).toBe(join('~', 'files'));
-    writeFileSync(join(home.path, 'config.json'), JSON.stringify({ workspace: '/srv/orbit' }));
-    expect((await collectDiagnostics({ home: home.path, userHome: home.path })).daemon.workspace).toBe(resolve(home.path, '/srv/orbit'));
+    writeFileSync(join(home.path, 'config.json'), JSON.stringify({ workspace: '/srv/skydocked' }));
+    expect((await collectDiagnostics({ home: home.path, userHome: home.path })).daemon.workspace).toBe(resolve(home.path, '/srv/skydocked'));
   });
 
   it('tells a running daemon from a stopped one', async ({ expect }) => {
@@ -201,6 +202,28 @@ describe('collectDiagnostics', () => {
       'SyntaxError: Unexpected token [input], [input] is not valid JSON',
       '    at main (file:///srv/agentd/dist/main.js:1:2)',
     ]);
+  });
+
+  it('shows no saved API key from an old log line, because the report cannot know the keys that are encrypted', async ({ expect }) => {
+    const home = makeHome();
+    const key = 'q7Zk2mXw9RtBv4Ls8Yd3';
+    writeFileSync(join(home.path, 'provider-keys.enc'), '{}');
+    writeLog(
+      home,
+      logLine({ time: '2026-12-01T10:00:00.000Z', level: 'error', message: 'request failed', error: `connection refused for ${key}`, reason: key, path: `/v1/${key}`, url: `https://models.example/${key}`, server: key, method: 'POST' }),
+      `agentd: Error: connection refused for ${key}\n`,
+      '    at main (file:///srv/agentd/dist/main.js:1:2)\n',
+    );
+    const { log } = await collectDiagnostics({ home: home.path });
+    expect(log?.entries).toEqual([
+      { time: '2026-12-01T10:00:00.000Z', level: 'error', message: 'request failed', error: 'connection refused for …', reason: '…', server: '…', method: 'POST' },
+      { message: 'agentd Error connection refused for …' },
+      { message: '    at main (file:///srv/agentd/dist/main.js:1:2)' },
+    ]);
+    const shown: string[] = [];
+    for await (const line of readLogLines(join(home.path, 'agentd.log'), { home: home.path, lines: 10, follow: false })) shown.push(line);
+    expect(shown).toHaveLength(3);
+    expect(shown.join()).not.toContain('q7Zk');
   });
 
   it('contains none of the secrets planted in a daemon home', async ({ expect }) => {

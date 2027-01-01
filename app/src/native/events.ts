@@ -1,4 +1,5 @@
 import { chatStatus, phraseFor, type ChatActivity } from "../lib/chat-status";
+import { isNote, type HeldNote } from "../lib/chat-status/notes";
 import { describePageTool, endedPageCall } from "../core/pages";
 import type { AgentEvent } from "../core/agent-event";
 import type { ApprovalItem, Item, Status, TextItem, ToolItem } from "../core/types";
@@ -16,6 +17,8 @@ interface RequestStatus extends ChatActivity {
 export interface Chat {
   /** Indexed messages shown in an existing row or as an event instead of a bubble. */
   readonly searchTargets: ReadonlyMap<string, string>;
+  /** Progress notes by turn. A note shows only if its turn needs it. */
+  readonly notes?: ReadonlyMap<string, HeldNote<TextItem>>;
   readonly active?: readonly RequestStatus[];
   readonly approvalOwners?: ReadonlyMap<string, string>;
   readonly items: readonly Item[];
@@ -27,6 +30,9 @@ export interface Chat {
 
 export const emptyChat: Chat = { items: [], turnId: null, status: null, waiting: false, lastAt: 0, searchTargets: new Map() };
 
+/** A live draft can still become a note. The longest of 222 recorded notes had 239 characters. */
+const NOTE_LENGTH = 240;
+
 const THINKING: Status = { state: "thinking", label: "Thinking" };
 const WORKING: Status = { state: "working", label: "Working" };
 const GAP_MS = 30 * 60_000;
@@ -37,7 +43,7 @@ const fieldOf = (input: unknown, name: string): string => {
   return Array.isArray(value) ? value.join(" ") : typeof value === "string" ? value : "";
 };
 
-function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" | "pageCall" | "teammateMessage"> {
+function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" | "pageCall" | "teammateMessage" | "savesFact"> {
   const pageTool = describePageTool(tool, oneLine(fieldOf(input, "title")));
   if (pageTool) return pageTool;
   const path = oneLine(fieldOf(input, "path"));
@@ -52,6 +58,7 @@ function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" 
       return { title: `Run ${oneLine([fieldOf(input, "program"), fieldOf(input, "args")].join(" ").trim())}`, app: "terminal" };
     case "remember":
     case "memory_write":
+      if (typeof input === "object" && input !== null && Reflect.get(input, "share") === true) return { title: "Share a fact with all your Bots", app: "star", savesFact: true };
       return { title: "Remember this", app: "star" };
     case "draft_external_message":
       return { title: "Draft a message", app: "mail" };
@@ -59,6 +66,8 @@ function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" 
       return { title: "Forget a saved fact", app: "star" };
     case "memory_recall":
       return { title: "Search memory", app: "star" };
+    case "memory_look_up":
+      return { title: "Look up where a saved fact came from", app: "star" };
     case "skill_list":
       return { title: "List skills", app: "page" };
     case "skill_load":
@@ -71,6 +80,7 @@ function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" 
       return { title: `Check the weather in ${oneLine(fieldOf(input, "city"))}`, app: "globe" };
     case "web_search":
       return { title: "Search the public web", app: "globe" };
+    case "open_in_browser":
     case "browser_open":
       return { title: `Open ${oneLine(fieldOf(input, "url"))}`, app: "globe" };
     case "browser_read":
@@ -159,6 +169,14 @@ function userMessage(seq: number, text: string, turnId: string): TextItem {
   return replyTo && md ? { ...message, md, replyTo } : { ...message, md: text };
 }
 
+const SHARED = /^Shared with all your Bots: (.+)(?:\nIt replaces: (.+))?/;
+
+/** agentd starts the result of a shared fact with this line. */
+function sharedFact(callId: string, output: string): Pick<ToolItem, "shared"> {
+  const [, text, replaced] = SHARED.exec(output) ?? [];
+  return text === undefined ? {} : { shared: { callId, text, ...(replaced !== undefined && { replaced }) } };
+}
+
 const RUNNING = [{ label: "Running", active: true }];
 
 const runOf = (callId: string) => `${callId}:run`;
@@ -206,6 +224,15 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
   });
   const approvalOwners = new Map(chat.approvalOwners);
   let newTargets: Map<string, string> | undefined;
+  const setTarget = (id: string, row: string) => (newTargets ??= new Map(chat.searchTargets)).set(id, row);
+  const notes = new Map(chat.notes);
+  const showNote = (owner: string) => {
+    const note = notes.get(owner);
+    if (!note) return;
+    notes.delete(owner);
+    items.push(note.row);
+    setTarget(note.row.id, note.row.id);
+  };
   const active = new Map(chat.active?.map(request => [request.turnId, request]));
   function track(id: string, text: string, seq: number, queued: boolean) {
     // A queued turn keeps its original bubble when execution starts.
@@ -227,7 +254,8 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
     if (event.kind === "assistant_draft") {
       if (!active.has(event.turnId)) continue;
       const id = `draft:${event.turnId}`;
-      drafts.set(id, { id, kind: "text", from: "bot", md: event.text });
+      if (event.text.length <= NOTE_LENGTH) drafts.delete(id);
+      else drafts.set(id, { id, kind: "text", from: "bot", md: event.text });
       continue;
     }
     if (event.kind === "assistant_message" || event.kind === "turn_ended" || event.kind === "model_deferred" || event.kind === "request_rejected") {
@@ -273,6 +301,11 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         status = THINKING;
         break;
       }
+      case "limit_reached": {
+        const who = event.limit.kind === "bot" ? "This Bot" : "This routine";
+        items.push({ id: `limit${event.seq}`, kind: "note", label: `${who} reached its weekly limit. ${event.model} on this computer goes on.` });
+        break;
+      }
       case "review_started": {
         const request = active.get(event.turnId);
         if (request) active.set(event.turnId, { ...request, label: "Checking…" });
@@ -280,7 +313,21 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
       }
       case "assistant_message": {
         const md = event.content.flatMap(({ type, text }) => (type === "text" && text?.trim() ? [text] : [])).join("\n\n");
-        if (md) items.push({ id: `t${event.seq}`, kind: "text", from: "bot", md, ...(event.turnId && { turnId: event.turnId }) });
+        const owner = event.turnId ?? turnId ?? "";
+        if (!md) {
+          const note = notes.get(owner);
+          if (note) notes.set(owner, { ...note, isLatest: false });
+          break;
+        }
+        const item: TextItem = { id: `t${event.seq}`, kind: "text", from: "bot", md, ...(event.turnId && { turnId: event.turnId }) };
+        if (isNote(event.content)) {
+          notes.set(owner, { row: item, isLatest: true });
+          const question = active.get(owner)?.messageId;
+          target = question && ((newTargets ?? chat.searchTargets).get(question) ?? question);
+        } else {
+          notes.delete(owner);
+          items.push(item);
+        }
         break;
       }
       case "tool_call": {
@@ -295,10 +342,12 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
           const edit = event.tool === "mcp__orbit-calendar__update_event";
           const calendar = event.tool === "mcp__orbit-calendar__create_event" || (edit && (start || end));
           if (owner) approvalOwners.set(event.callId, owner);
+          if (notes.get(owner ?? "")?.isLatest) showNote(owner ?? "");
           items.push({
             id: event.callId, kind: "approval", at, app: "This computer", icon: about.app, state: "open", title: about.title,
             detail: visible(JSON.stringify(event.input, null, 2)), rule: about.title, expanded: true, ...(event.task?.call && event.turnId && { callTurn: event.turnId }), ...(about.pageCall && { pageCall: about.pageCall }),
             ...(about.teammateMessage && { teammateMessage: about.teammateMessage }),
+            ...(about.savesFact && { savesFact: true }),
             ...(calendar && { calendar: { account: field("account"), target: field("calendarId") || "primary", start, end, edit } }),
             ...vaultFormFields(event.tool, event.input),
           });
@@ -330,6 +379,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
             id: runOf(event.callId), kind: "tool", at, title: approval.title, app: approval.icon, state: "running", steps: RUNNING,
             ...(approval.pageCall && { pageCall: approval.pageCall }),
             ...(approval.teammateMessage && { teammateMessage: approval.teammateMessage }),
+            ...(approval.savesFact && { savesFact: true }),
           });
           status = WORKING;
         }
@@ -344,6 +394,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         const finish = (item: ToolItem): ToolItem => ({
           ...item,
           ...draftCardIn(event),
+          ...(item.savesFact && event.status === "ok" && sharedFact(event.callId, event.output)),
           state: "done",
           took: item.took ?? OUTCOME[event.status],
           ...(event.status === "denied" && item.took === "Blocked"
@@ -381,6 +432,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
       case "call_result": {
         const request = active.get(event.turnId);
         active.delete(event.turnId);
+        notes.delete(event.turnId);
         const at = items.findIndex(({ id }) => id === request?.messageId);
         const row = items[at];
         if (row?.kind === "event" && ![...active.values()].some(({ messageId }) => messageId === row.id)) items[at] = { ...row, working: false };
@@ -390,8 +442,10 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         break;
       }
       case "turn_ended":
+        showNote(event.turnId ?? turnId ?? "");
         if (event.status !== "completed") {
-          items.push({ id: `end${event.seq}`, kind: "note", label: endLabel(event) });
+          const failed = event.turnId ?? turnId;
+          items.push({ id: `end${event.seq}`, kind: "note", label: endLabel(event), ...(event.access && { failure: { access: event.access, turnId: failed, at } }) });
         }
         active.delete(event.turnId ?? turnId ?? "");
         turnId = null;
@@ -400,10 +454,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
     }
     const length = items.length;
     const row = placeQuestionCard(items, event) ?? target;
-    if (row && row !== `t${event.seq}`) {
-      newTargets ??= new Map(chat.searchTargets);
-      newTargets.set(`t${event.seq}`, row);
-    }
+    if (row && row !== `t${event.seq}`) setTarget(`t${event.seq}`, row);
     // Removing a failed question shifts existing positions and frees a slot for the next tool.
     if (event.kind === "tool_result" && items.length < length) lookup = callLookup(items, events);
     // The bar of a voice call shows its own status, and no event here would end one.
@@ -419,6 +470,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
   for (const [callId, owner] of approvalOwners) if (!active.has(owner)) approvalOwners.delete(callId);
   return {
     items, turnId, active: requests, lastAt, searchTargets, waiting: approvalOwners.size > 0,
+    ...(notes.size && { notes }),
     ...(approvalOwners.size && { approvalOwners }),
     status: chatStatus(requests, new Set(approvalOwners.values())),
   };

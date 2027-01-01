@@ -13,7 +13,7 @@ import { cancelActiveRecording, dictate, type Dictation } from "../native/dictat
 import { ask } from "../components/dialogs/form";
 import { closeRoom, team } from "../components/multi-agent/state";
 import { voiceForNewBot } from "./bot-voices";
-import { hangUp, muteCall, offerCall } from "./call";
+import { hangUp, muteCall, startCall } from "./call";
 import { build } from "./build";
 import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
@@ -47,10 +47,15 @@ function openBot(botId: string) {
   core.updateBot({ botId, patch: { unread: false } });
 }
 
+// Search and group expansion belong to the Bot, and expire with this window.
+const libraryViews = new Map<string, Pick<View, "query" | "filter" | "expandedGroups">>();
+
 function showBot(botId: string) {
   closeRoom();
   cancelDictation();
-  view.set({ ...freshChat, selected: botId });
+  const { selected, query, filter, expandedGroups } = view.get();
+  libraryViews.set(selected, { query, filter, expandedGroups });
+  view.set({ ...freshChat, ...libraryViews.get(botId), selected: botId });
   core.open(botId);
 }
 
@@ -124,6 +129,8 @@ export function deleteBot(botId: string) {
     const next = defaultBot(core.snapshot().bots);
     if (next && view.get().selected === botId) selectBot(next.id);
     const { [botId]: _draft, ...drafts } = view.get().drafts;
+    const { [botId]: _reports, ...desktopReports } = view.get().desktopReports ?? {};
+    view.set({ desktopReports });
     const { [botId]: _attempt, ...followUpAttempts } = view.get().followUpAttempts ?? {};
     if (!home) dropPending(botId);
     const { [botId]: _setup, ...routineSetups } = view.get().routineSetups ?? {};
@@ -138,7 +145,8 @@ export function startOver() {
     visits.clear();
     cancelDictation();
     team.set({ drafts: new Map(), outgoing: [] });
-    view.set({ ...startView, ...freshChat, routineSetups: {}, replyTargets: {}, followUpAttempts: {} });
+    libraryViews.clear();
+    view.set({ ...startView, ...freshChat, routineSetups: {}, replyTargets: {}, followUpAttempts: {}, desktopReports: {} });
     dropPending();
     core.open(startView.selected);
     interview.clear();
@@ -264,9 +272,14 @@ export function toggleSidebar() {
 export const closePanes = () => view.set({ drawer: null });
 
 export function openFind(query?: string) {
+  // The chat is inert behind the details drawer, so its find field could not take the focus.
+  if (isNarrow() && view.get().drawer === "details") flushSync(closePanes);
   const input = document.getElementById("find-input");
   if (query !== undefined) view.set({ find: { query, index: 0, moved: true } });
-  else if (input instanceof HTMLInputElement) input.select();
+  else if (input instanceof HTMLInputElement) {
+    input.focus();
+    input.select();
+  }
   else view.set({ find: { query: "", index: 0 } });
 }
 export function closeFind() {
@@ -334,10 +347,10 @@ export function startVoiceChat() {
   const bot = currentBot();
   if (build.simulated && bot) return view.set({ ...NO_CALL, voiceChat: { botId: bot.id, mode: "standard", speech: "off" }, callSince: Date.now() });
   if (!bot || !canStartCall(bot.id)) return toast("Finish the current conversation step first");
-  if (view.get().prefs.offlineCalls) return offerCall(bot);
+  if (view.get().prefs.offlineCalls) return startCall(bot);
   onceModelIsKnown(bot.id, () => {
     const current = currentBot();
-    if (!document.hidden && !view.get().voiceChat && current?.id === bot.id && canStartCall(bot.id)) offerCall(current);
+    if (!document.hidden && !view.get().voiceChat && current?.id === bot.id && canStartCall(bot.id)) startCall(current);
   });
 }
 export function toggleMute() {

@@ -1,5 +1,4 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { flushSync } from "react-dom";
 import { matchSkills } from "../../core/skills/pick";
 import type { SkillSummary } from "../../core/skills/types";
 import type { Bot, World } from "../../core/types";
@@ -10,7 +9,6 @@ import { closeDialog, openDialog } from "../../ui/overlay-state";
 import { core, useCurrentBot, useWorld, view } from "../../ui/session";
 import { skills as skillStore, useBotSkills } from "../../ui/skills";
 import { Avatar } from "../Avatar";
-import { team } from "../multi-agent/state";
 import { askNewSection } from "../sidebar/section-dialogs";
 import { Icon } from "../Icon";
 import { openObsidian } from "../connectors/ObsidianDetail";
@@ -18,8 +16,9 @@ import { openRoutines } from "../routines/Routines";
 import { openApps, openSkills } from "./apps";
 import { openCreateBot } from "./bot-dialogs";
 import { openFile } from "./file";
-import { findMessages, foundInAgentd, jumpToMessage, searchTarget } from "./palette-jump";
-import { openSettings, settingsPages } from "./settings";
+import { findMessages, foundInAgentd, searchTarget } from "./palette-jump";
+import { openMessage } from "./open-message";
+import { openSettings, settingsPages, settingsPlaces } from "./settings";
 import { openShortcuts } from "./shortcuts";
 
 interface Result {
@@ -54,6 +53,9 @@ const COMMANDS: readonly Result[] = [
   ...settingsPages.map(({ id, label, icon }): Result => ({
     key: `page ${id}`, group: "Settings", label, trail: "Settings", face: icon, run: () => openSettings(id),
   })),
+  ...settingsPlaces.map(({ page, find, label, icon }): Result => ({
+    key: `place ${label}`, group: "Settings", label, trail: "Settings", face: icon, run: () => openSettings(page, find),
+  })),
 ];
 
 const GROUP_LIMIT = 5;
@@ -67,44 +69,6 @@ function openSkill(skill: SkillSummary) {
 const skillResult = (skill: SkillSummary): Result => ({
   key: `skill ${skill.slug}`, group: "Skills", label: skill.name, note: skill.description, face: "page", run: () => openSkill(skill),
 });
-
-const JUMP_TIMEOUT_MS = 10_000;
-let stopWaiting: (() => void) | undefined;
-
-function openMessage(botId: string, itemId: string) {
-  stopWaiting?.();
-  /* The new chat scrolls to its end as it renders, so it must render before the jump. */
-  flushSync(() => selectBot(botId));
-  const jump = () => jumpToMessage(searchTarget(core.snapshot().conversations[botId], itemId));
-  if (jump()) return;
-  /* agentd can find a message before its event reaches this window. */
-  let frame: number | undefined;
-  function stop() {
-    if (stopWaiting !== stop) return;
-    stopWaiting = undefined;
-    if (frame !== undefined) cancelAnimationFrame(frame);
-    clearTimeout(timer);
-    unsubscribe();
-    unwatchView();
-    unwatchTeam();
-  }
-  function checkNavigation() {
-    if (view.get().selected !== botId || team.get().open !== null) stop();
-  }
-  function retry() {
-    if (frame !== undefined || core.snapshot().conversations[botId]?.phase !== "ready") return;
-    frame = requestAnimationFrame(() => {
-      frame = undefined;
-      if (stopWaiting === stop && jump()) stop();
-    });
-  }
-  const unsubscribe = core.subscribe(retry);
-  const unwatchView = view.subscribe(checkNavigation);
-  const unwatchTeam = team.subscribe(checkNavigation);
-  const timer = setTimeout(stop, JUMP_TIMEOUT_MS);
-  stopWaiting = stop;
-  retry();
-}
 
 interface Searched extends Pick<World, "bots" | "conversations" | "library"> {
   readonly skills: readonly SkillSummary[];

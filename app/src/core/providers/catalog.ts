@@ -1,25 +1,56 @@
 import { object, oneOf, text } from "../../lib/parse";
 import { EFFORTS, type ApiProvider, type Cli, type CliStatus, type Effort, type ModelChoice, type Overview, type Selection } from "./types";
 
-export type BrandId = "openai" | "anthropic" | "ollama" | "gemini" | "openrouter" | "xai" | "opencode";
-
+/** The product that people look for. Several ways to reach it, such as a sign-in and an API key, share it. */
 export interface Brand {
-  readonly id: BrandId;
+  readonly id: string;
   readonly name: string;
   readonly cli?: Cli;
 }
+export type BrandId = "openai" | "anthropic" | "gemini" | "xai" | "openrouter" | "opencode" | "github-copilot" | "pi" | "ollama";
 
-export const brands: readonly Brand[] = [
-  { id: "openai", name: "OpenAI", cli: "codex-cli" },
-  { id: "anthropic", name: "Anthropic", cli: "claude-cli" },
-  { id: "ollama", name: "Ollama" },
-  { id: "gemini", name: "Gemini" },
-  { id: "openrouter", name: "OpenRouter" },
-  { id: "xai", name: "xAI", cli: "grok-cli" },
-  { id: "opencode", name: "OpenCode", cli: "opencode-cli" },
+/** The brands that come first, in this order. agentd names all others. */
+export const brands: readonly (Brand & { readonly id: BrandId; readonly aliases: string })[] = [
+  { id: "openai", name: "OpenAI", cli: "codex-cli", aliases: "chatgpt gpt" },
+  { id: "anthropic", name: "Anthropic", cli: "claude-cli", aliases: "claude" },
+  { id: "gemini", name: "Gemini", aliases: "google" },
+  { id: "xai", name: "xAI", cli: "grok-cli", aliases: "grok" },
+  { id: "openrouter", name: "OpenRouter", aliases: "" },
+  { id: "opencode", name: "OpenCode", cli: "opencode-cli", aliases: "zen" },
+  { id: "github-copilot", name: "GitHub Copilot", aliases: "" },
+  { id: "pi", name: "Pi", aliases: "" },
+  { id: "ollama", name: "Ollama", aliases: "local" },
 ];
 
-export const brandOf = (provider: string): Brand | undefined => brands.find(({ id, cli }) => id === provider || cli === provider);
+type Way = CliStatus | ApiProvider;
+export const waysOf = ({ cli, api = [] }: Overview): readonly Way[] => [...cli, ...api];
+const brandIdOf = (way: Way) => ("agent" in way ? way.agent?.brand : "brand" in way ? way.brand : undefined);
+
+/** Takes a provider or the ID of a brand. */
+export function brandOf(provider: string, overview?: Overview | null): Brand | undefined {
+  const known = brands.find(({ id, cli }) => id === provider || cli === provider);
+  if (known || !overview) return known;
+  const ways = waysOf(overview);
+  const own = ways.find((way) => way.provider === provider) ?? ways.find((way) => brandIdOf(way) === provider);
+  const id = own && brandIdOf(own);
+  if (!own || id === undefined) return undefined;
+  const named = ways.find((way) => way.provider === id) ?? own;
+  return brands.find((brand) => brand.id === id) ?? { id, name: named.name ?? id };
+}
+
+/** The brands of these providers, once each: the well-known ones first, then the others by name. */
+export function brandsIn(overview: Overview, providers: readonly string[]): readonly Brand[] {
+  const found = new Map(providers.flatMap((provider) => {
+    const brand = brandOf(provider, overview);
+    return brand ? [[brand.id, brand] as const] : [];
+  }));
+  const isKnown = ({ id }: Brand) => brands.some((brand) => brand.id === id);
+  return [...brands.filter(({ id }) => found.has(id)), ...[...found.values()].filter((brand) => !isKnown(brand)).sort((one, other) => one.name.localeCompare(other.name))];
+}
+
+/** What a way to reach a model is called, such as "Codex" or "Groq". */
+export const nameOf = (provider: string, overview?: Overview | null): string | undefined =>
+  (overview && waysOf(overview).find((way) => way.provider === provider)?.name) ?? brandOf(provider)?.name;
 
 export const EFFORT_NAMES: Readonly<Record<Effort, string>> = {
   low: "Low", medium: "Medium", high: "High", extra_high: "Extra High", max: "Max",
@@ -38,6 +69,8 @@ export interface Model {
   readonly selection: Pick<Selection, "provider" | "model"> | null;
   readonly isConfigured: boolean;
   readonly configuredEffort?: Effort | null;
+  /** The effort that fits the plan, on a model that Skydocked picked. */
+  readonly pickedEffort?: Effort | null;
 }
 
 /** What the next message will use. */
@@ -61,12 +94,20 @@ const listedBy = ({ provider, models }: CliStatus | ApiProvider) =>
     isConfigured: false,
   }));
 
-export function modelsOf({ configured, cli, api = [] }: Overview): readonly Model[] {
-  const listed = [...cli, ...api].flatMap(listedBy);
+/** An older agentd does not say, and then every provider stays in sight. */
+export const isConnected = ({ connected }: Overview, provider: string) => connected?.includes(provider) ?? true;
+
+/** The accounts of a provider that somebody has signed in to. */
+export const accountsOf = ({ accounts = [] }: Overview, provider: string | undefined) => accounts.filter((each) => each.provider === provider && !each.isNew);
+
+export function modelsOf(overview: Overview): readonly Model[] {
+  const { configured } = overview;
+  const listed = waysOf(overview).filter(({ provider }) => isConnected(overview, provider)).flatMap(listedBy);
   const configuredKey = listedKeyOf(keyOf(configured.provider, configured.model ?? ""), listed);
   if (listed.some(({ key }) => key === configuredKey)) {
     return listed.map((model) => model.key === configuredKey ? { ...model, isConfigured: true, configuredEffort: configured.effort } : model);
   }
+  if (!isConnected(overview, configured.provider)) return listed;
   const ready: Model = {
     key: configuredKey,
     provider: configured.provider,
@@ -123,9 +164,9 @@ const whyApi = (name: string, { key, problem, modelsProblem }: ApiProvider) =>
   problem ?? modelsProblem ?? (key && !key.configured ? `No ${name} API key is saved.` : `The ${name} API lists no models.`);
 
 export function whyEmpty(brand: Brand, overview: Overview): string {
-  const cli = overview.cli.find(({ provider }) => provider === brand.cli);
-  const api = overview.api?.find(({ provider }) => provider === brand.id);
-  return [cli && whyCli(cli), api && whyApi(brand.name, api)].filter(Boolean).join(" ") || `agentd reports no ${brand.name} models.`;
+  const isOfBrand = ({ provider }: Way) => brandOf(provider, overview)?.id === brand.id;
+  const clis = overview.cli.filter(({ provider, path, agent }) => brand.cli === provider || (agent?.brand === brand.id && path));
+  return [...clis.map(whyCli), ...(overview.api ?? []).filter(isOfBrand).map((api) => whyApi(api.name ?? brand.name, api))].filter(Boolean).join(" ") || `agentd reports no ${brand.name} models.`;
 }
 
 export const parseModelChoice = object<ModelChoice>({ provider: text, model: text, name: text }, { effort: oneOf(EFFORTS), account: text });

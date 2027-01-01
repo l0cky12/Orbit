@@ -123,7 +123,7 @@ it('ignores a rule that the reviewer made up, and still asks when it is unsure a
 });
 
 it('picks Sonnet of the same account to review for a Bot on Haiku, and leaves every other model alone', ({ expect }) => {
-  const reviewerOf = (selection: Selection | null, model?: string) => new Providers({ kind: 'claude-cli', model } as never, [], {} as never, {} as never, {} as never).reviewerFor(selection);
+  const reviewerOf = (selection: Selection | null, model?: string) => new Providers({ kind: 'claude-cli', model } as never, [], {} as never, {} as never, {} as never, '', '').reviewerFor(selection);
   expect(reviewerOf({ provider: 'claude-cli', account: 'primary', model: 'claude-haiku-5-5', effort: 'low' })).toEqual({ provider: 'claude-cli', account: 'primary', model: 'sonnet' });
   expect(reviewerOf({ provider: 'anthropic', model: 'claude-haiku-5-5' })).toEqual({ provider: 'anthropic', model: 'claude-sonnet-5-6' });
   expect(reviewerOf(null, 'haiku')).toEqual({ provider: 'claude-cli', model: 'sonnet' });

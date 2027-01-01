@@ -144,7 +144,7 @@ describe.concurrent('workspace confinement', () => {
   it.runIf(WINDOWS)('does not hang on the name of a device', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const session = await Session.create(api);
-    const devices = ['NUL', 'CON', 'COM1', '\\\\.\\pipe\\orbit', '\\\\?\\C:\\Windows\\win.ini'];
+    const devices = ['NUL', 'CON', 'COM1', '\\\\.\\pipe\\skydocked', '\\\\?\\C:\\Windows\\win.ini'];
     await session.send(devices.map((path) => call('read_file', { path })).join('\n'));
     expect((await session.results()).map(({ status }) => status)).toEqual(devices.map(() => 'error'));
   });

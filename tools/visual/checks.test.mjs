@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
+import { spawn } from "node:child_process";
+import { EventEmitter, once } from "node:events";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { connect } from "./browser.mjs";
-import { runCase } from "./checks.mjs";
+import { runCase, takeSlot } from "./checks.mjs";
 
 function protocol(respond) {
   const child = new EventEmitter();
@@ -85,4 +86,25 @@ test("polling awaits stored values, propagates errors and bounds pending reads",
   }
   await assert.rejects(poll("Promise.reject(Error('read failed'))"), /read failed/);
   await assert.rejects(poll("new Promise(() => {})"), /Never true/);
+});
+
+test("check runs share browser slots, and a killed run gives its slot back", { skip: process.platform !== "linux", timeout: 20_000 }, async () => {
+  const pool = `skydocked-visual-test-${process.pid}`;
+  const other = spawn(process.execPath, ["--input-type=module", "-e", `
+    import { takeSlot } from ${JSON.stringify(new URL("./checks.mjs", import.meta.url).href)};
+    await takeSlot(${JSON.stringify(pool)}, 2);
+    console.log("taken");
+  `], { stdio: ["ignore", "pipe", "inherit"] });
+  await once(other.stdout, "data");
+  const release = await takeSlot(pool, 2);
+  assert.ok(release);
+  assert.equal(await takeSlot(pool, 2), null);
+  other.kill("SIGKILL");
+  await once(other, "close");
+  const freed = await takeSlot(pool, 2);
+  assert.ok(freed);
+  await release();
+  const again = await takeSlot(pool, 2);
+  assert.ok(again);
+  await Promise.all([freed(), again()]);
 });

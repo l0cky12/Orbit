@@ -1,66 +1,110 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { brandOf, currentOf, modelsOf, type BrandId, type Model } from "../../core/providers/catalog";
-import type { CliStatus, Overview } from "../../core/providers/types";
-import { isWindows, type AgentdState } from "../../native/bridge";
-import { useDesktopStatus } from "../../native/desktop";
-import { copyText } from "../../ui/actions";
+import { useEffect, useRef, useState } from "react";
+import { isConnected, isUsable, modelsOf, nameOf, type BrandId, type Model } from "../../core/providers/catalog";
+import { firstModelOf } from "../../core/providers/readiness";
+import type { ApiProvider, CliStatus, Overview } from "../../core/providers/types";
+import { CHIEF_OF_STAFF } from "../../core/fresh";
+import { wordsOf } from "../../core/introduction";
+import { useStore } from "../../lib/store";
 import { build } from "../../ui/build";
-import { chooseModel, providers, useChoice } from "../../ui/models";
-import { mode } from "../../ui/session";
-import { openSettings } from "../dialogs/settings";
-import { CliRow } from "../dialogs/provider-cli";
+import { useLocalAi } from "../../ui/local-ai";
+import { answerWith, chooseModel, providers, useChoice } from "../../ui/models";
+import { introduction } from "../../ui/introduction";
+import { mode, useWorld } from "../../ui/session";
+import { HOME, openSettings } from "../dialogs/settings";
+import { chipOf, CliAction, cliNoteOf, InstallState, LoginState, OtherMethod } from "../dialogs/provider-cli";
 import { keyBrands, ModelKeyForm } from "../dialogs/provider-keys";
-import { Chip, ProviderRow, type Tone } from "../dialogs/provider-row";
-import { useLiveProviders } from "../dialogs/providers";
+import { ProviderRow, type Tone } from "../dialogs/provider-row";
+import { HOME_KEYS, useLiveProviders } from "../dialogs/providers";
+import { cssVars } from "../Avatar";
 import { PickerTrigger } from "../models/PickerTrigger";
-import { firstModelOf, readinessOf, type Readiness } from "../../core/providers/readiness";
+import { About } from "./About";
+import { CommandCheck } from "./CommandCheck";
+import { Host } from "./Host";
+import { LocalAi } from "./LocalAi";
+import { Picked } from "./Picked";
+import { answerOf, moodOf, setupOf, type Setup } from "./setup";
+import { useAgentd } from "./use-agentd";
 
-const SANDBOX_TEST = "bwrap --ro-bind / / --unshare-all true && echo Sandbox ready";
+const isHome = mode.kind === "home";
 
-interface UseRowProps {
-  provider: string;
-  name: string;
-  note: string;
-  status: string;
-  onUse: () => void;
+interface RowProps {
+  readonly overview: Overview;
+  /** The overview is from before a failed check, so a row must not say that its account works. */
+  readonly isStale: boolean;
+  readonly inUse: string | null;
+  readonly onUse: (provider: string) => void;
 }
 
-const UseRow = ({ provider, name, note, status, onUse }: UseRowProps) => (
-  <ProviderRow
-    provider={provider}
-    name={name}
-    note={<small>{note}</small>}
-    tone="good"
-    status={status}
-    action={<button className="pill is-solid" data-use={provider} aria-label={`Use ${name}`} onClick={onUse}>Use</button>}
-  />
+const UseButton = ({ provider, name, onUse }: { provider: string; name: string; onUse: () => void }) => (
+  <button className="pill is-quiet" data-use={provider} aria-label={`Use ${name}`} onClick={onUse}>Use</button>
 );
 
-function CliEntry({ cli, overview, onUse }: { cli: CliStatus; overview: Overview; onUse: (model: Model) => void }) {
-  const model = firstModelOf(cli, overview);
-  if (!model || cli.login?.state === "pending") return <CliRow cli={cli} />;
-  return <UseRow provider={cli.provider} name={cli.name} note={`Starts with ${model.name}`} status="Signed in" onUse={() => onUse(model)} />;
+function CliEntry({ cli, overview, isStale, inUse, onUse, onTry, checking }: RowProps & { cli: CliStatus; checking: boolean; onTry: (model: Model) => void }) {
+  const { provider, name } = cli;
+  const answer = answerOf(provider, overview);
+  const isBusy = cli.login?.state === "pending" || cli.install?.run?.state === "pending";
+  /* The CLI reports a new sign-in only in the next overview, which takes seconds. */
+  const isConfirming = checking && cli.login?.state === "completed" && !cli.signedIn;
+  const isReady = answer.state === "ready" && !isBusy;
+  const isOutdated = isReady && isStale;
+  const model = isReady ? firstModelOf(cli, overview) : undefined;
+  const untested = !isStale && !isBusy && !isConfirming && answer.state === "unknown" ? modelsOf(overview).find((each) => each.provider === provider) : undefined;
+  const [tone, status]: [Tone, string] = isConfirming ? ["wait", "Checking"]
+    : isOutdated ? ["quiet", "Not checked"]
+    : isReady && inUse === provider ? ["good", "In use"]
+    : answer.state === "unknown" && !isBusy ? ["quiet", "Can't tell"]
+    : chipOf(cli);
+  const action = isConfirming || isOutdated || (model && inUse === provider) ? null
+    : model ? <UseButton provider={provider} name={name} onUse={() => onUse(provider)} />
+    : <CliAction cli={cli} install="Set up" />;
+  return (
+    <ProviderRow provider={provider} name={name} note={<><small>{cliNoteOf(cli)}</small>{cli.path && cli.problem && <small className="provider-problem">{cli.problem}</small>}</>} tone={tone} status={status} action={action}>
+      <InstallState cli={cli} />
+      {!isReady && !isConfirming && <OtherMethod cli={cli} />}
+      <LoginState cli={cli} />
+      {isReady && !isStale && !model && inUse !== provider && <p className="onboarding-hint">You are signed in, but {name} lists no models. Check that your plan includes {name}, then choose Check again.</p>}
+      {untested && inUse !== provider && (
+        <p className="onboarding-hint">
+          {name} doesn't say whether you are signed in. Sign in again, or <button className="link-button" data-use={provider} onClick={() => onTry(untested)}>try it as it is</button>.
+        </p>
+      )}
+    </ProviderRow>
+  );
 }
 
-function ConfiguredEntry({ overview, onUse }: { overview: Overview; onUse: (model: Model) => void }) {
-  const { provider } = overview.configured;
-  const model = modelsOf(overview).find(({ isConfigured }) => isConfigured);
-  const isCli = overview.cli.some((cli) => cli.provider === provider);
-  if (!model || isCli || readinessOf(provider, overview).state !== "ready") return null;
-  return <UseRow provider={provider} name={brandOf(provider)?.name ?? provider} note={model.name} status="Ready" onUse={() => onUse(model)} />;
+function ApiEntry({ api: { provider, key, modelsProblem }, overview, isStale, inUse, onUse }: RowProps & { api: ApiProvider }) {
+  const answer = answerOf(provider, overview);
+  const model = firstModelOf({ provider }, overview);
+  // Without a key, most of the list never had a chance to work. Only what somebody set up is worth a row.
+  const isBroken = Boolean(modelsProblem) && (key?.configured || provider === overview.configured.provider);
+  if (!model && !isBroken) return null;
+  const name = nameOf(provider, overview) ?? provider;
+  const isReady = answer.state === "ready";
+  const note = isReady ? <small>{key ? "Uses your API key, billed per use" : "Runs on your own server"}</small> : <small className="provider-problem">{answer.reason}</small>;
+  const [tone, status]: [Tone, string] = isStale ? ["quiet", "Not checked"] : !isReady ? ["bad", "Not working"] : inUse === provider ? ["good", "In use"] : ["good", "Ready"];
+  return (
+    <ProviderRow
+      provider={provider} name={name} note={note} tone={tone} status={status}
+      action={isReady && !isStale && model && inUse !== provider && <UseButton provider={provider} name={name} onUse={() => onUse(provider)} />}
+    />
+  );
 }
 
 function ApiKey({ overview }: { overview: Overview }) {
   const [picked, setPicked] = useState<BrandId | null>(null);
   const keyed = keyBrands.flatMap((brand) => {
     const entry = overview.api?.find(({ provider }) => provider === brand.id);
-    return entry?.key ? [{ brand, status: entry.key, problem: entry.problem }] : [];
+    return entry?.key ? [{ brand, status: entry.key, problem: entry.problem, refused: entry.modelsProblem }] : [];
   });
   const wanted = picked ?? overview.configured.provider;
   const shown = keyed.find(({ brand }) => brand.id === wanted) ?? keyed[0];
-  if (!shown) return <p>{build.simulated ? "The browser preview saves no keys." : "This agentd can't save keys. Update it and check again."}</p>;
+  if (!shown) return <p>{build.simulated ? "The browser preview saves no keys." : "The background service on this computer is too old to save keys. Update Skydocked, then choose Check again."}</p>;
+  const { refused, ...form } = shown;
+  const named = overview.accounts?.find((each) => each.provider === shown.brand.id && each.isDefault && each.id !== "primary");
   return (
     <>
+      <p>You create an API key on the provider's website. The provider bills it per use, separately from a subscription such as ChatGPT Plus or Claude Pro.</p>
+      {isHome && <p role="note">{HOME_KEYS}</p>}
       <div className="onboarding-brands" role="group" aria-label="API key provider">
         {keyed.map(({ brand }) => (
           <button className="pill is-quiet" aria-pressed={brand === shown.brand} key={brand.id} onClick={() => setPicked(brand.id)}>
@@ -68,147 +112,218 @@ function ApiKey({ overview }: { overview: Overview }) {
           </button>
         ))}
       </div>
-      <ModelKeyForm {...shown} key={shown.brand.id} />
+      {named
+        ? <p>{shown.brand.name} uses the key of the account “{named.label}”. <button className="link-button" data-action="open-providers" onClick={() => openSettings("providers")}>Change accounts in Settings</button></p>
+        : <ModelKeyForm {...form} key={form.brand.id} />}
+      {refused && <p className="key-trouble" role="alert">{refused} Check the key, then paste it again.</p>}
     </>
   );
 }
 
-function Connect({ onNext }: { onNext: () => void }) {
-  const { overview, checking, trouble } = useLiveProviders();
-  const use = (model: Model) => {
-    chooseModel(model, null);
-    onNext();
-  };
+const InstallCommands = ({ missing }: { missing: readonly CliStatus[] }) => (
+  <details className="onboarding-more">
+    <summary>What does Set up do?</summary>
+    <p>It adds the provider's own program to your user folder, then opens the sign-in page. These are the commands:</p>
+    <ul>
+      {missing.map(({ provider, name, install }) => install && <li key={provider}>{name}: <code>{install.command}</code></li>)}
+    </ul>
+  </details>
+);
+
+function Accounts({ inUse }: { inUse: string | null }) {
+  const { overview, checking, isStale } = useLiveProviders();
+  // An older agentd cannot set up Ollama. Its row then shows only a server that runs.
+  const hasNoLocalAi = useLocalAi().trouble !== null;
+  const use = (provider: string) => answerWith({ provider });
+  if (!overview) return null;
+  // Settings lists every agent. Here one is worth a row only once it can answer.
+  const clis = isHome ? [] : overview.cli.filter(({ provider, agent }) => !agent || isConnected(overview, provider));
+  const setsUpOllama = !isHome && !hasNoLocalAi;
+  const ollama = firstModelOf({ provider: "ollama" }, overview);
+  const missing = clis.filter((cli) => !isUsable(cli) && cli.install);
   return (
-    <div className="providers" aria-busy={checking}>
-      <header>
-        <h3>Use a plan you already have</h3>
-        <button className="link-button" data-action="check-providers" disabled={checking} onClick={() => void providers.load()}>
-          {checking ? "Checking" : "Check again"}
-        </button>
-      </header>
-      {trouble && <p className="providers-trouble" role="alert">{trouble}</p>}
-      {!overview && !trouble && <p role="status">Looking for CLIs on this computer</p>}
-      {overview && (
-        <>
-          <ul className="setting-card">
-            <ConfiguredEntry overview={overview} onUse={use} />
-            {(mode.kind === "home" ? [] : overview.cli).map((cli) => <CliEntry cli={cli} overview={overview} onUse={use} key={cli.provider} />)}
-          </ul>
-          <details className="onboarding-key">
-            <summary>Use an API key instead</summary>
-            <ApiKey overview={overview} />
-          </details>
-        </>
+    <>
+      {isHome && overview.privateHomeCli && (
+        <button className="link-button" data-action="open-providers" onClick={() => openSettings("providers")}>Manage subscriptions on your private server</button>
+      )}
+      <ul className="setting-card" aria-label="AI accounts">
+        {clis.map((cli) => <CliEntry cli={cli} overview={overview} isStale={isStale} inUse={inUse} onUse={use} onTry={(model) => chooseModel(model, null)} checking={checking} key={cli.provider} />)}
+        {setsUpOllama && <LocalAi isReady={Boolean(ollama)} inUse={inUse === "ollama"} onUse={(model) => answerWith({ provider: "ollama", ...(model && { model }) })} />}
+        {overview.api?.filter(({ provider }) => !setsUpOllama || provider !== "ollama").map((api) => <ApiEntry api={api} overview={overview} isStale={isStale} inUse={inUse} onUse={use} key={api.provider} />)}
+      </ul>
+      {missing.length > 0 && <InstallCommands missing={missing} />}
+      <details className="onboarding-more" open={isHome || undefined}>
+        <summary>Use an API key instead</summary>
+        <ApiKey overview={overview} />
+      </details>
+      {!isHome && <p className="onboarding-hint">Use something else? <button className="link-button" data-action="more-providers" onClick={() => openSettings("providers")}>See every provider</button></p>}
+    </>
+  );
+}
+
+interface Notice {
+  readonly tone: Tone;
+  readonly title: string;
+  readonly text: string;
+  readonly detail?: string;
+}
+
+function noticeOf(setup: Setup, botName: string, subscriptions: boolean): Notice {
+  if (build.simulated) return { tone: "quiet", title: "Browser preview", text: "This preview simulates the answers. No model is connected." };
+  switch (setup.state) {
+    case "starting":
+      return { tone: "wait", title: "Starting Skydocked", text: "The background service that runs your Bots is starting. The first start can take a minute." };
+    case "checking":
+      return { tone: "wait", title: "Checking your AI accounts", text: "Skydocked is looking for accounts that are already set up on this computer." };
+    case "stopped":
+      return {
+        tone: "bad", title: "The background service is not running", detail: setup.reason,
+        text: "Your Bots need it to answer. Skydocked keeps trying to start it. If this message stays, choose Quit Skydocked in the tray menu, then open Skydocked again.",
+      };
+    case "failed":
+      return { tone: "bad", title: "Skydocked couldn't check your AI accounts", text: "Your accounts and settings are unchanged. Check again, or set up later.", detail: setup.reason };
+    case "removed":
+      return { tone: "bad", title: "This Bot's account was removed", text: "Choose Use next to another account, or connect a new one." };
+    case "unconfirmed":
+      return { tone: "quiet", title: "This account is not confirmed", text: `${setup.reason} You can start chatting to try it, or connect another account.` };
+    case "needed":
+      if (subscriptions) return { tone: "quiet", title: "Connect an AI account", text: "Connect a subscription on your server in Settings or add an API key." };
+      return setup.signIn
+        ? { tone: "quiet", title: "One step left", text: `${setup.signIn} is installed on this computer. Sign in to use it.` }
+        : { tone: "quiet", title: "Connect an AI account", text: isHome ? "Your Bots answer through it. Add an API key." : "Your Bots answer through it. Use a Claude, ChatGPT or Grok subscription you already have, or an API key." };
+    case "ready":
+      return { tone: "good", title: "Ready to chat", text: `${botName} answers with this model.` };
+  }
+}
+
+const CheckAgain = ({ look, checking }: { look: "pill is-quiet" | "link-button"; checking: boolean }) => (
+  <button className={look} data-action="check-providers" disabled={checking} onClick={() => void providers.load()}>
+    {checking ? "Checking" : "Check again"}
+  </button>
+);
+
+function Status({ setup, botName, checking, overview }: { setup: Setup; botName: string; checking: boolean; overview: Overview | null }) {
+  const { tone, title, text, detail } = noticeOf(setup, botName, !!overview?.privateHomeCli);
+  return (
+    <div className="onboarding-status" data-tone={tone} data-setup={setup.state}>
+      <div role="status">
+        <div className="onboarding-news" key={setup.state}>
+          <b className={tone === "wait" ? "shimmer" : undefined}>{title}</b>
+          <p>{text}</p>
+        </div>
+      </div>
+      {setup.state === "ready" && <PickerTrigger look="c" />}
+      {setup.state === "ready" && overview && <Picked provider={setup.provider} overview={overview} />}
+      {(setup.state === "failed" || setup.state === "stopped") && <CheckAgain look="pill is-quiet" checking={checking} />}
+      {detail && (
+        <details className="onboarding-more">
+          <summary>Technical details</summary>
+          <code>{detail}</code>
+        </details>
       )}
     </div>
   );
 }
 
-function agentdRow(agentd: AgentdState): [tone: Tone, status: string, note: string] {
-  switch (agentd.state) {
-    case "connected":
-      return ["good", "Connected", "Your conversations run here, on this computer."];
-    case "unavailable":
-      return ["quiet", "Not connected", agentd.reason];
-    case "connecting":
-      return ["wait", "Connecting", "Skydocked is looking for agentd."];
-  }
+interface Words {
+  /** Another kind of title fades in. The same kind only changes its words, such as while the user types a name. */
+  readonly kind: string;
+  readonly title: string;
+  readonly text: string;
 }
 
-const CHECKED = {
-  ready: ["good", "Ready"],
-  missing: ["quiet", "Not ready"],
-  unknown: ["quiet", "Not confirmed"],
-} satisfies Record<Readiness["state"], [Tone, string]>;
+function wordsFor({ isNew, isAbout, isReady, you, bot }: { isNew: boolean; isAbout: boolean; isReady: boolean; you: string; bot: string }): Words {
+  if (isAbout) {
+    const text = `I'm ${bot || "your first Bot"}. Skip what you like, and change it later.`;
+    return you ? { kind: "met", title: `Nice to meet you, ${you}`, text } : { kind: "welcome", title: "Welcome to Skydocked", text };
+  }
+  const text = `${bot || "Your Bot"} can help you plan, write and research${isHome ? "" : ", and can work with files on this computer"}.`;
+  if (!isNew) return { kind: "welcome", title: "Welcome to Skydocked", text };
+  const toYou = you && `, ${you}`;
+  return isReady ? { kind: "set", title: `You're all set${toYou}`, text } : { kind: "next", title: `Almost there${toYou}`, text };
+}
 
-const CheckRow = ({ id, label, tone, status, children }: { id: string; label: string; tone: Tone; status: string; children: ReactNode }) => (
-  <li className="provider" data-check={id}>
-    <div className="setting-row">
-      <span>
-        <b>{label}</b>
-      </span>
-      <Chip tone={tone}>{status}</Chip>
-    </div>
-    <div className="onboarding-note">{children}</div>
-  </li>
-);
+const useChief = () => useWorld(({ bots }) => bots.find(({ id }) => id === CHIEF_OF_STAFF.id)) ?? CHIEF_OF_STAFF;
 
-function Check() {
-  const { overview, trouble } = useLiveProviders();
-  const current = currentOf(useChoice(), overview);
-  const readiness: Readiness = overview && current
-    ? readinessOf(current.provider, overview)
-    : { state: "unknown", reason: trouble ?? "Asking agentd about your providers." };
-  const [tone, status] = CHECKED[readiness.state];
-  const desktop = useDesktopStatus();
-  const [agentdTone, agentdStatus, agentdNote] = agentdRow(desktop?.agentd ?? { state: "connecting" });
+export function Wizard({ isNew, onDemo, onDone }: { isNew: boolean; onDemo: () => void; onDone: () => void }) {
+  const chief = useChief();
+  const given = useStore(introduction, (now) => now);
+  // Closing setup moves the names to where they belong, and the fading wizard still shows them.
+  const [answers, setAnswers] = useState(given);
+  if (!given.given && given !== answers) setAnswers(given);
+  const [page, setPage] = useState<"about" | "accounts">(isNew && !answers.passed ? "about" : "accounts");
+  const [hops, setHops] = useState(0);
+  const [cheers, setCheers] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const isAbout = page === "about";
+  useEffect(() => {
+    if (!isAbout) heading.current?.focus();
+  }, [isAbout]);
+
+  const agentd = useAgentd();
+  const { overview, checking, trouble, isStale } = useLiveProviders();
+  const setup = setupOf({ agentd, overview, trouble, isStale, choice: useChoice() });
+  const inUse = setup.state === "ready" ? setup.provider : null;
+  const isReady = setup.state === "ready";
+  const isBusy = Boolean(overview?.cli.some(({ login, install }) => login?.state === "pending" || install?.run?.state === "pending"));
+
+  // An account that was ready before the user came is no news to somebody who only opened setup again.
+  const wasReady = useRef(!isNew && isReady);
+  useEffect(() => {
+    if (isAbout) return;
+    if (isReady && !wasReady.current) setCheers((count) => count + 1);
+    wasReady.current = isReady;
+  }, [isAbout, isReady]);
+
+  const look = isNew ? { shape: answers.shape ?? chief.shape, color: answers.color ?? chief.color } : { shape: chief.shape, color: chief.color, ...(chief.photo && { photo: chief.photo }) };
+  const bot = isNew ? wordsOf(answers.botName) : chief.name === CHIEF_OF_STAFF.name ? "" : chief.name;
+  const { kind, title, text } = wordsFor({ isNew, isAbout, isReady, you: isNew ? wordsOf(answers.name) : "", bot });
+  const progress = isAbout ? 1 / 3 : isReady ? 1 : 2 / 3;
   return (
-    <div className="providers">
-      <ul className="setting-card">
-        <CheckRow id="model" label="Model" tone={tone} status={status}>
-          <PickerTrigger look="c" />
-          {readiness.state !== "ready" && <p>{readiness.reason}</p>}
-        </CheckRow>
-        {build.simulated ? (
-          <CheckRow id="agentd" label="agentd" tone="quiet" status="Simulated"><p>This preview answers by itself and runs no commands.</p></CheckRow>
+    <div className="onboarding" data-page={page} data-new={isNew || undefined} style={cssVars({ "--tone": `var(--bot-${look.color})`, "--progress": String(progress) })}>
+      {isNew && <span className="onboarding-progress" aria-hidden="true" />}
+      <header>
+        <Host look={look} mood={isAbout ? "idle" : moodOf(setup, isBusy)} hops={hops} cheers={cheers} />
+        <div>
+          <h2 ref={heading} tabIndex={-1}><span className="onboarding-title" key={kind}>{title}</span></h2>
+          <p id="onboarding-lead">{text}</p>
+        </div>
+      </header>
+      <div className="onboarding-body scrolls" key={page}>
+        {isAbout ? (
+          <About answers={answers} look={look} onLook={() => setHops(hops + 1)} onDone={() => { introduction.write({ passed: true }); setPage("accounts"); }} />
         ) : (
           <>
-            <CheckRow id="agentd" label="agentd" tone={agentdTone} status={agentdStatus}><p>{agentdNote}</p></CheckRow>
-            {isWindows() ? (
-              <CheckRow id="sandbox" label="Command sandbox" tone="quiet" status="Built in">
-                <p>Bots run commands only inside a Windows AppContainer, which comes with Skydocked. They can change files in the workspace and nowhere else.</p>
-              </CheckRow>
-            ) : (
-              <CheckRow id="sandbox" label="Command sandbox" tone="quiet" status="Not reported">
-                <p>
-                  Bots run commands only inside bubblewrap. agentd doesn't tell Skydocked whether it works, so test it in a terminal.
-                  If the test fails, install the <code>bubblewrap</code> package and restart agentd. Chat works without it.
+            <Status setup={setup} botName={bot || "Your Bot"} checking={checking} overview={overview} />
+            <section className="providers" aria-busy={checking}>
+              {overview && (
+                <header>
+                  <h3>AI accounts</h3>
+                  {!trouble && <CheckAgain look="link-button" checking={checking} />}
+                </header>
+              )}
+              <Accounts inUse={inUse} />
+              {!build.simulated && !isHome && agentd.state === "connected" && <CommandCheck />}
+              {build.desktopSettings && mode.kind === "local" && (
+                <p className="onboarding-home">
+                  Already have a Skydocked Cloud plan? <button className="link-button" data-action="open-home" onClick={() => openSettings("account", HOME)}>Sign in to Skydocked Home</button>
                 </p>
-                <code className="onboarding-command">{SANDBOX_TEST}</code>
-                <button className="link-button" onClick={() => void copyText(SANDBOX_TEST, "Copied sandbox test")}>Copy test</button>
-              </CheckRow>
-            )}
+              )}
+            </section>
           </>
         )}
-      </ul>
-    </div>
-  );
-}
-
-const STEPS = {
-  connect: { title: "Welcome to Skydocked", text: "Connect a model to start chatting, or look around in the offline demo first." },
-  check: { title: "Check your setup", text: "Here is what your Bots will use." },
-};
-
-export function Wizard({ onDemo, onDone }: { onDemo: () => void; onDone: () => void }) {
-  const [step, setStep] = useState<keyof typeof STEPS>("connect");
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), [step]);
-  const { title, text } = STEPS[step];
-  return (
-    <div className="onboarding" data-step={step}>
-      <header>
-        <h2 ref={heading} tabIndex={-1}><span className="skydocked-mark" aria-hidden="true" />{title}</h2>
-        <p>{text}</p>
-        {step === "connect" && build.desktopSettings && mode.kind === "local" && (
-          <p>
-            Already have a Skydocked Cloud plan? <button className="link-button" onClick={() => openSettings("home")}>Sign in to Skydocked Home</button> to
-            use a shared workspace on all your devices.
-          </p>
-        )}
-      </header>
-      <div className="onboarding-body scrolls">
-        {step === "connect" ? <Connect onNext={() => setStep("check")} /> : <Check />}
       </div>
       <footer>
         <button className="pill is-quiet" data-action="start-demo" onClick={onDemo}>Try the offline demo</button>
-        {step === "connect" ? (
-          <button className="pill is-quiet" data-action="onboarding-next" onClick={() => setStep("check")}>Continue</button>
+        {isAbout ? (
+          <button className="pill is-solid" type="submit" form="about-you" data-action="onboarding-next">Continue</button>
         ) : (
           <>
-            <button className="pill is-quiet" data-action="onboarding-back" onClick={() => setStep("connect")}>Back</button>
-            <button className="pill is-solid" data-action="onboarding-done" onClick={onDone}>Start chatting</button>
+            {isNew && <button className="pill is-quiet" data-action="onboarding-back" onClick={() => setPage("about")}>Back</button>}
+            {/* It comes up where Continue was, so the second half of a double-click must not close setup. */}
+            <button className={isReady ? "pill is-solid" : "pill is-quiet"} data-action="onboarding-done" onClick={({ detail }) => { if (detail < 2) onDone(); }}>
+              {isReady || setup.state === "unconfirmed" ? "Start chatting" : "Set up later"}
+            </button>
           </>
         )}
       </footer>

@@ -4,7 +4,7 @@ This audit covers the Skydocked browser preview (`app/`) as served by Vite. It l
 
 The audit ran on 24 December 2026 against the sample conversation, with Chromium at 1280×800. Dark theme is the default. Light theme was checked by switching `data-theme`.
 
-The original audit recorded a missing focus indicator on the chat message field. The P1 follow-up below covers the fix in both themes.
+The original audit recorded a missing focus indicator on the chat message field. The outline was added, and later removed on purpose. Finding 1 records that exception.
 
 ## How to re-run
 
@@ -37,14 +37,15 @@ The browser preview uses the mock conversation and sample providers. Native desk
 - `Ctrl+,` opens Settings and moves focus to the current page button in the settings nav.
 - Tab stays inside an open Settings dialog.
 - Escape closes Settings, the model picker, and the onboarding wizard. Closing the picker returns focus to the model pill.
-- The onboarding wizard moves focus to the step heading (`tabIndex={-1}`).
+- The onboarding wizard moves focus to the name field on its first page, and to its heading (`tabIndex={-1}`) on the page with the AI accounts. Its status is a live region, so a finished sign-in or a stopped background service is spoken.
 - Start chatting closes the wizard and focuses the composer.
 - The model picker keeps arrow keys inside a pane and wraps Tab inside the picker.
 
 ### Findings
 
-1. **Resolved in P1. The message field now shows keyboard focus.**
-   The composer textarea suppressed the shared `:focus-visible` outline. Tab and Ctrl+I now show the same 2px accent outline as other controls, with a 2px offset. The ring sits inside the composer against its fill. The main chrome test in `e2e/a11y.spec.ts` checks the outline and its contrast in both themes.
+1. **Accepted exception. The message field shows no focus ring.**
+   Browsers match `:focus-visible` on a text field after a click too, so the 2px accent outline was on screen whenever someone typed. The product owner asked to remove it. Instead, the border of the field turns a stronger grey, and the text cursor blinks. This is quieter than the ring that every other control keeps. The picture shows the field at rest and with focus, in both themes. The main chrome test in `e2e/a11y.spec.ts` checks the border and the missing ring.
+   ![The message field at rest and with a stronger grey border while it has focus, in the dark and the light theme](images/message-field.png)
 
 2. **Several other fields also hide the native outline.**  
    Find, palette search, library search, picker search, and some option inputs set `outline: none`. Some of those wrappers change border color on `:focus-within`, which is a weaker but visible cue. Picker search uses that pattern.  
@@ -93,8 +94,6 @@ WCAG AA asks for 4.5:1 for normal text and 3:1 for large text and UI components.
 | Body text `#1c1c1c` on `#fcfcfc` | Light | 16.61:1 |
 | Sidebar preview `#646464` on `#f5f5f5` | Light | 5.43:1 |
 | Faint text `#6f6f6f` on `#fcfcfc` | Light | 4.90:1 |
-| Composer focus ring `#458dfa` on `#1f1f1f` | Dark | 5.06:1 |
-| Composer focus ring `#1a7bf0` on `#ffffff` | Light | 4.09:1 |
 | Accent focus ring `#458dfa` on `#121212` | Dark | 5.75:1 |
 | User bubble white on blue fill `#0f60cc` | Both | 5.89:1 |
 
@@ -119,7 +118,7 @@ axe-core, with WCAG 2 A/AA tags, reported only `color-contrast` violations on th
 - Main chat, light: 9 nodes (green user bubbles and the skipped question card)
 - Model picker: the same conversation nodes behind the picker
 - Settings General, dark: 2 helper-text nodes in the first axe slice; the same token is used on more rows
-- Onboarding: none
+- Onboarding: none. `e2e/onboarding.spec.ts` keeps it at none for the first page and for the trouble, ready and stopped states, in both themes and at 1280 and 420 pixels wide
 - Settings Providers: none
 
 ## Other observations

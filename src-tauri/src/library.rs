@@ -94,6 +94,16 @@ impl Client {
         serde_json::from_slice(&body).map_err(|error| ApiError::Refused(format!("Invalid Library preview: {error}")))
     }
 
+    /// Use the same workspace and permissions as Save, without writing a copy to Downloads.
+    pub async fn library_document(&self, path: &str) -> Result<Vec<u8>, ApiError> {
+        let ext = Path::new(path).extension().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase();
+        if !matches!(ext.as_str(), "pdf" | "xlsx" | "docx" | "pptx" | "zip") {
+            return Err(ApiError::Refused("No document preview for this file type.".into()));
+        }
+        let request = self.request(Method::GET, &route("/content", path))?.timeout(STALLED_AFTER);
+        bounded_body(accepted(request.send().await?).await?, 5_000_000).await
+    }
+
     pub async fn library_video_thumbnail(&self, path: &str) -> Result<VideoThumbnail, ApiError> {
         understood(self.call(Method::GET, &route("/thumbnail", path), None).await?)
     }
@@ -291,7 +301,7 @@ fn download(folder: &Path) -> std::io::Result<NamedTempFile> {
     let mut builder = Builder::new();
     #[cfg(unix)]
     builder.permissions(Permissions::from_mode(0o666));
-    builder.prefix(".orbit-").tempfile_in(folder)
+    builder.prefix(".skydocked-").tempfile_in(folder)
 }
 
 fn keep(mut file: NamedTempFile, wanted: &Path) -> Result<PathBuf, ApiError> {

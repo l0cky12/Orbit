@@ -21,7 +21,7 @@ pub struct BoxHost {
     #[serde(skip_serializing_if = "Option::is_none")]
     settings: Option<HostSettings>,
     status: HostStatus,
-    boxes: Vec<OrbitBox>,
+    boxes: Vec<SkydockedBox>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -65,7 +65,7 @@ enum HostStatus {
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct OrbitBox {
+struct SkydockedBox {
     name: String,
     state: BoxState,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -123,6 +123,12 @@ pub struct Placement {
     default_box: Option<Target>,
     assignments: Vec<Assignment>,
     private_boxes: Vec<Assignment>,
+}
+
+impl Placement {
+    pub(crate) fn runs_locally(&self, bot: &str) -> bool {
+        self.default_box.is_none() && !self.assignments.iter().any(|entry| entry.bot == bot)
+    }
 }
 
 #[derive(Deserialize)]

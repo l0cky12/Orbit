@@ -11,13 +11,14 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use orbit_desktop::voice::{NewRecording, Surroundings, Voice, downloads::Catalog};
 use serde_json::{Value, from_value, json};
+use skydocked_desktop::voice::{NewRecording, Surroundings, Voice, downloads::Catalog};
 use stand_in::Daemon;
 use tempfile::TempDir;
 use tokio::time::{sleep, timeout};
 
-const FRAME: usize = 768;
+const FRAME: usize = 1024;
+const FRAME_MS: i64 = 32;
 const LINK: &str = "https://meet.google.com/abc-defg-hij";
 const CAPTIONS: &str = "POST /v1/meetings/call/captions";
 
@@ -47,6 +48,8 @@ impl Computer {
         let daemon = Daemon::answering(move |line| if line == CAPTIONS { given.lock().unwrap().clone() } else { (200, json!({})) }).await;
         let catalog = from_value(json!({ "host": "", "runtimes": {}, "models": {} })).unwrap();
         let mut voice = Voice::new(place.clone(), catalog, vec![place.clone()], daemon.client.clone());
+        // The tones here are no speech to Silero. The ignored test below uses it.
+        voice.ear = || Box::new(|frame| f32::from(frame.iter().any(|byte| *byte != 0)));
         voice.surroundings = Surroundings { processes: place.join("proc"), grace: Duration::from_millis(900) };
         let computer = Self { home, daemon, voice, orders };
         computer.program(
@@ -76,8 +79,8 @@ impl Computer {
         computer.program(
             "whisper-cli",
             r#"bytes=$(wc -c)
-            if [ "$bytes" -gt 60000 ]; then echo "Private song."
-            elif [ "$bytes" -gt 30000 ]; then echo "We agreed on Friday."
+            if [ "$bytes" -gt 80000 ]; then echo "Private song."
+            elif [ "$bytes" -gt 40000 ]; then echo "We agreed on Friday."
             else echo "I will send it."; fi"#,
         );
         computer.program("xdg-settings", "echo helium.desktop");
@@ -331,14 +334,14 @@ async fn a_line_tells_when_it_was_said_however_late_its_text_is() {
     // A sentence with a short pause inside, and a second one after two seconds.
     let parts = [silence(20), speech(40), silence(20), speech(20), silence(80), speech(40), silence(60)];
     computer.sound("others", &parts.concat());
-    // One piece of four frames each 96 ms, by the clock.
+    // One piece of four frames each 128 ms, by the clock.
     computer.program(
         "parec",
         &format!(
             r#"now() {{ echo $(($(date +%s%N) / 1000000)); }}
             began=$(now); at=0; echo $began > "$0.began"
             while [ $at -lt 70 ]; do
-                at=$((at + 1)); wait=$((began + at * 96 - $(now)))
+                at=$((at + 1)); wait=$((began + at * 128 - $(now)))
                 [ $wait -gt 0 ] && sleep "$(printf 0.%03d $wait)"
                 dd if="$0.others" bs={} skip=$((at - 1)) count=1 2>/dev/null
             done
@@ -355,7 +358,7 @@ async fn a_line_tells_when_it_was_said_however_late_its_text_is() {
         let caption = &captions[line];
         assert_eq!(caption["id"], id);
         for (key, frame) in [("start", first), ("end", last)] {
-            let off = caption[key].as_i64().unwrap() - (sound + 24 * frame);
+            let off = caption[key].as_i64().unwrap() - (sound + FRAME_MS * frame);
             assert!(off.abs() <= 250, "the {key} of line {line} is {off} ms off: {captions:?}");
         }
     }
@@ -435,6 +438,18 @@ async fn a_recording_that_ended_in_agentd_ends_here_too() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_recording_ends_with_its_account() {
+    let computer = Computer::new().await;
+    computer.begin(None).await.unwrap();
+    computer.until("a report", || !computer.reports().is_empty()).await;
+    computer.voice.end_recording();
+    sleep(Duration::from_millis(200)).await;
+    let count = computer.reports().len();
+    sleep(Duration::from_millis(1500)).await;
+    assert_eq!(computer.reports().len(), count);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_refused_report_loses_only_its_own_lines() {
     let computer = Computer::new().await;
     computer.microphones(json!([]));
@@ -454,7 +469,7 @@ async fn a_refused_report_loses_only_its_own_lines() {
 
 /// Uses the sound system and a downloaded speech model of this computer. The speech comes from espeak-ng, and the
 /// speakers and the microphone are virtual, so it plays nothing aloud and never opens a real microphone.
-/// Set ORBIT_VOICE_MODELS to the voice-models folder and ORBIT_VOICE_MODEL to the id of a model in it.
+/// Set SKYDOCKED_VOICE_MODELS to the voice-models folder and SKYDOCKED_VOICE_MODEL to the id of a model in it.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a Linux desktop with PipeWire or PulseAudio and a speech model"]
 async fn a_recording_on_this_desktop() {
@@ -491,8 +506,9 @@ async fn a_recording_on_this_desktop() {
     let daemon = Daemon::answering(move |_| (200, json!({ "muted": false, "stopping": *is_stopping.lock().unwrap() }))).await;
     let programs = std::env::var_os("PATH").unwrap();
     let search = [folder.path().to_owned()].into_iter().chain(std::env::split_paths(&programs)).collect();
-    let voice = Voice::new(std::env::var_os("ORBIT_VOICE_MODELS").unwrap().into(), Catalog::of_the_page(), search, daemon.client.clone());
-    let engine = json!({ "runtime": "model", "id": std::env::var("ORBIT_VOICE_MODEL").unwrap(), "language": "" });
+    let voice =
+        Voice::new(std::env::var_os("SKYDOCKED_VOICE_MODELS").unwrap().into(), Catalog::of_the_page(), search, daemon.client.clone());
+    let engine = json!({ "runtime": "model", "id": std::env::var("SKYDOCKED_VOICE_MODEL").unwrap(), "language": "" });
     let microphones = vec!["skydocked_test_microphone".into()];
     voice.begin_recording(NewRecording { id: "call".into(), link: None, engine: from_value(engine).unwrap(), microphones }).await.unwrap();
     let mut playing = [

@@ -11,7 +11,9 @@ import { connectorsFlow } from '../verify/connectors-flow.mjs';
 import { slackFlow } from '../verify/slack-flow.mjs';
 import { daemonFlows } from '../verify/daemon-flows.mjs';
 import { root } from '../verify/harness.mjs';
+import { memoryFlow } from '../verify/memory-flow.mjs';
 import { pagesFlow } from '../verify/pages-flow.mjs';
+import { providerAccountsFlow } from '../verify/provider-accounts-flow.mjs';
 import { tailscaleFlow } from '../verify/tailscale-flow.mjs';
 import { questionCardsFlow } from '../verify/question-cards-flow.mjs';
 import { usageFlow } from '../verify/usage-flow.mjs';
@@ -23,7 +25,7 @@ const spans = (text) => matches(text, /`([^`]+)`/g);
 
 const rows = read('docs/feature-map.md').split('\n').filter((line) => /^\| (?!Feature )/.test(line)).map((line) => line.split('|').slice(1, -1));
 const listed = new Set(rows.flatMap(([, reachedThrough]) => spans(reachedThrough)));
-const flows = [...daemonFlows, ...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, homeFlow, pagesFlow, tailscaleFlow, questionCardsFlow, slackFlow, usageFlow, vaultFlow].map(({ name }) => name);
+const flows = [...daemonFlows, ...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, homeFlow, memoryFlow, pagesFlow, providerAccountsFlow, tailscaleFlow, questionCardsFlow, slackFlow, usageFlow, vaultFlow].map(({ name }) => name);
 
 const testExists = (file, name) => matches(read(file), /\b(?:describe(?:\.concurrent|\.skipIf\([^)]*\))?|it(?:\.sequential|\.(?:for|skipIf)\([^)]*\))?)\('(.+?)',/g).some((title) => title.includes(name));
 const checksExist = (file, names) => {
@@ -33,6 +35,8 @@ const checksExist = (file, names) => {
 const commands = [
   { form: /^npm --prefix e2e test -- ([\w-]+\.spec\.ts)$/, exists: (file) => existsSync(join(root, 'e2e', file)) },
   { form: /^npm run verify:live -- (\S+)$/, exists: (flow) => flows.includes(flow) },
+  { form: /^npm run (eval:memory) -- \S+ (?:development|holdout)$/, exists: (script) => script in JSON.parse(read('package.json')).scripts },
+  { form: /^node (scripts\/[\w-]+\/check\.mjs)$/, exists: (file) => existsSync(join(root, file)) },
   { form: /^npm run (verify:browser)$/, exists: (script) => script in JSON.parse(read('package.json')).scripts },
   { form: /^cargo test --test (\w+)$/, exists: (name) => existsSync(join(root, 'src-tauri/tests', `${name}.rs`)) },
   { form: /^node (scripts\/meeting-notes\/\w+\.mjs)(?: [\w-]+)*$/, exists: (file) => existsSync(join(root, file)) },
@@ -40,7 +44,7 @@ const commands = [
   { form: /^npm --prefix e2e test -- ([\w-]+\.spec\.ts)$/, exists: (file) => existsSync(join(root, 'e2e', file)) },
   { form: /^npx vitest run (test\/\S+\.test\.ts)$/, exists: (file) => existsSync(join(root, file)) },
   { form: /^npx vitest run (test\/\S+\.test\.ts) -t "([^"]+)"$/, exists: testExists },
-  { form: /^ORBIT_PAGE=app\/dist\/index\.html node (tools\/visual\/interact\.mjs) (".+")$/, exists: checksExist },
+  { form: /^SKYDOCKED_PAGE=app\/dist\/index\.html node (tools\/visual\/interact\.mjs) (".+")$/, exists: checksExist },
   { form: /^node (tools\/visual\/(?:saving|vault-form|home-settings)\.mjs) (".+")$/, exists: checksExist },
 ];
 
@@ -50,6 +54,7 @@ const shipped = {
   'agentctl command': matches(/const USAGE = `([^`]+)`/.exec(read('src/cli.ts'))[1], /(?:^ {2}|\| )((?:cron |memory |skill |home )?[a-z]+)/gm).map((command) => `agentctl ${command}`),
   'Home route': routesIn(read('src/home/profile.ts') + read('src/home/snapshot.ts')),
   'HTTP route': routesIn(read('src/http.ts') + read('src/pages/routes.ts') + read('src/skills/market-routes.ts')),
+  'memory route': routesIn(read('src/memories/routes.ts')),
   'HTTP route of a card': globSync('src/cards/*/routes.ts', { cwd: root }).flatMap((file) => routesIn(read(file))),
   'routine suggestion route': routesIn(read('src/routines/suggestion-routes.ts')),
   'reminder route': routesIn(read('src/reminders/reminders.ts')),
@@ -59,7 +64,7 @@ const shipped = {
   'recording route': routesIn(read('src/meet/recording-routes.ts')),
   'notification route': matches(read('src/notifications/routes.ts'), /'([A-Z]+',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),
   'Vault route': matches(read('src/vault/routes.ts'), /'([A-Z]+',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),
-  'provider kind': matches(read('src/config.ts'), /(?:kind: z\.literal|hosted)\('([^']+)'/g),
+  'provider kind': [...matches(read('src/config.ts'), /(?:kind: z\.literal|hosted)\('([^']+)'/g), ...matches(read('src/hosted-providers.ts'), /^ {2}'?([a-z-]+)'?: \{ name:.*keyName/gm)],
 };
 
 test('every row names a feature, a way to reach it and a check', () => {

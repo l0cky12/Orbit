@@ -109,7 +109,7 @@ export function exportHtml(world: World, botId: string, now = new Date()): Expor
   const name = escapeHtml(bot.name);
   const exported = now.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
   return {
-    name: `orbit-${safeName(bot.name)}-${fileTime(now)}.html`,
+    name: `skydocked-${safeName(bot.name)}-${fileTime(now)}.html`,
     // The app window may open a blob: page with the app's own rights, so this file must not be typed as HTML.
     type: "application/octet-stream",
     text: `<!doctype html>

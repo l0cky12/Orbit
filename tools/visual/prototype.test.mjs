@@ -18,76 +18,76 @@ function prototype(...scripts) {
     documentElement: { dataset: {}, toggleAttribute() {} }, body: { insertAdjacentHTML() {} },
     getElementById: element, addEventListener() {}, createElement: () => ({ content: { children: [] } }),
   };
-  const Orbit = {
+  const Skydocked = {
     config: {}, icon: () => "", avatar: () => "", escape: String, shortcuts: [], settingsPages: [],
     renderSidebar() {}, renderChat() {}, itemOf: (item) => item,
   };
   const context = createContext({
-    Orbit, document, URLSearchParams, location: { search: "?freeze" }, AbortController,
+    Skydocked, document, URLSearchParams, location: { search: "?freeze" }, AbortController,
     CSS: { highlights: new Map() }, NodeFilter: { SHOW_TEXT: 4 }, clearInterval, clearTimeout, setTimeout,
   });
   const load = (name) => runInContext(readFileSync(new URL(`../../prototype/scripts/${name}.js`, import.meta.url), "utf8"), context);
   for (const name of ["data", "store", ...scripts]) load(name);
-  return { Orbit, context, document, element, load };
+  return { Skydocked, context, document, element, load };
 }
 
 test("stop allows a decision to be retried and replacing a run stops only its unfinished work", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { Orbit } = prototype("messages", "simulate");
-  Orbit.select("sprocket");
-  const approval = Orbit.messages().find((item) => item.kind === "approval");
-  const allow = () => Orbit.actions["approval-allow"](approval);
+  const { Skydocked } = prototype("messages", "simulate");
+  Skydocked.select("sprocket");
+  const approval = Skydocked.messages().find((item) => item.kind === "approval");
+  const allow = () => Skydocked.actions["approval-allow"](approval);
   allow();
   assert.equal(approval.state, "processing");
-  Orbit.actions.stop();
+  Skydocked.actions.stop();
   assert.equal(approval.state, "open");
   allow();
   t.mock.timers.tick(1300);
   await flush();
   assert.equal(approval.state, "allowed");
-  Orbit.send("draw a poster");
+  Skydocked.send("draw a poster");
   t.mock.timers.tick(1500);
   await flush();
-  const image = Orbit.messages().at(-1);
+  const image = Skydocked.messages().at(-1);
   assert.ok(image.items.every((item) => item.pending));
-  Orbit.send("run tests");
+  Skydocked.send("run tests");
   assert.match(image.label, /stopped/);
   assert.equal(image.items, undefined);
   t.mock.timers.tick(1300);
   await flush();
-  const tool = Orbit.messages().at(-1);
+  const tool = Skydocked.messages().at(-1);
   assert.equal(tool.state, "running");
-  Orbit.send("hello");
+  Skydocked.send("hello");
   await flush();
   assert.equal(tool.state, "stopped");
   assert.ok(tool.steps.every((step) => !step.active));
-  assert.equal(Orbit.statusOf("sprocket").state, "thinking");
+  assert.equal(Skydocked.statusOf("sprocket").state, "thinking");
   assert.equal(approval.state, "allowed");
-  Orbit.actions.stop();
+  Skydocked.actions.stop();
 });
 
 test("a narrow Library drawer stays interactive after closing wide Details", () => {
-  const { Orbit, context, element, load } = prototype("details");
+  const { Skydocked, context, element, load } = prototype("details");
   const narrow = element("narrow");
   narrow.matches = false;
   context.matchMedia = (query) => query.includes("1099px") ? narrow : element(query);
   load("main");
-  Orbit.actions["toggle-details"]();
+  Skydocked.actions["toggle-details"]();
   assert.equal(element("details").inert, true);
   narrow.matches = true;
   narrow.change();
-  Orbit.actions["toggle-details"]();
+  Skydocked.actions["toggle-details"]();
   element("library-search").nextElementSibling = {};
-  Orbit.actions["set-tab"]({ dataset: { tab: "library" } });
-  Orbit.set({ query: "test" });
+  Skydocked.actions["set-tab"]({ dataset: { tab: "library" } });
+  Skydocked.set({ query: "test" });
   assert.equal(element("library-search").value, "test");
   assert.equal(element("details").inert, false);
-  Orbit.actions["toggle-details"]();
+  Skydocked.actions["toggle-details"]();
   assert.equal(element("details").inert, true);
 });
 
 function findFixture() {
-  const { Orbit, context, document, element } = prototype("messages", "simulate", "chat", "palette");
+  const { Skydocked, context, document, element } = prototype("messages", "simulate", "chat", "palette");
   context.Range = class {
     setStart(node, start) { this.startContainer = node; this.start = start; }
     setEnd(node, end) { assert.ok(end <= node.data.length); this.end = end; }
@@ -95,45 +95,45 @@ function findFixture() {
   };
   context.Highlight = Array;
   const rows = ["İx", "a+b a+b", "another A+B"].map((md, i) => ({ md, id: "m" + i, kind: "text" }));
-  Orbit.data.conversations = { marlow: rows };
+  Skydocked.data.conversations = { marlow: rows };
   document.createTreeWalker = () => {
     const nodes = rows.map(({ md, id }) => ({ data: md, parentElement: { closest: () => ({ dataset: { id } }) } }));
     return { nextNode() { this.currentNode = nodes.shift(); return this.currentNode; } };
   };
   const current = () => context.CSS.highlights.get("find-current")[0];
-  return { Orbit, element, current };
+  return { Skydocked, element, current };
 }
 
 test("Find uses literal source offsets after a lowercase expansion", () => {
-  const { Orbit, current } = findFixture();
+  const { Skydocked, current } = findFixture();
   for (const index of [0, 1]) {
-    Orbit.set({ find: { query: "x", index } });
-    Orbit.renderFind();
+    Skydocked.set({ find: { query: "x", index } });
+    Skydocked.renderFind();
     assert.deepEqual([current().start, current().end], [1, 2]);
   }
 });
 
 test("the palette selects the first literal match in the chosen message once", () => {
-  const { Orbit, element, current } = findFixture();
-  Orbit.dialog = ({ onOpen }) => onOpen({ querySelector: element, close() {} });
-  Orbit.actions["open-palette"]();
+  const { Skydocked, element, current } = findFixture();
+  Skydocked.dialog = ({ onOpen }) => onOpen({ querySelector: element, close() {} });
+  Skydocked.actions["open-palette"]();
   element("input").value = "a+b";
   element("input").input();
   element(".palette-list").click({ target: { closest: () => ({ dataset: { index: "1" } }) } });
-  Orbit.renderFind();
+  Skydocked.renderFind();
   assert.equal(current().startContainer.data, "another A+B");
   assert.equal(element("find-count").textContent, "3/3");
-  Orbit.state.find.index++;
-  Orbit.renderFind();
+  Skydocked.state.find.index++;
+  Skydocked.renderFind();
   assert.equal(element("find-count").textContent, "1/3");
 });
 
 test("only the visible composer action remains enabled", () => {
-  const { Orbit, element } = prototype("chat");
-  Orbit.dockBase = () => 0;
+  const { Skydocked, element } = prototype("chat");
+  Skydocked.dockBase = () => 0;
   for (const value of ["", "send me", "   "]) {
     element("composer-input").value = value;
-    Orbit.fitComposer();
+    Skydocked.fitComposer();
     assert.equal(element(".voice-button").disabled, Boolean(value.trim()));
     assert.equal(element(".send-button").disabled, !value.trim());
   }

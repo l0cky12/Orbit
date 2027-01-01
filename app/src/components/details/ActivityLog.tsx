@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { activityOf, gapIn, matching, runsToRead, type ApprovalOutcome, type Entry, type Shown } from "../../core/activity";
+import { runsOf } from "../../core/routines";
 import { clock, hasChatCard, timeLabel } from "../../core/text";
-import type { Bot } from "../../core/types";
+import type { Bot, Routine } from "../../core/types";
 import { native, useWorld, view } from "../../ui/session";
 import { ToolSteps } from "../chat/cards";
 import { jumpToMessage } from "../dialogs/palette-jump";
@@ -41,7 +43,7 @@ const GAPS = {
   },
 };
 
-function Row({ bot, entry, onFocusLost }: { bot: Bot; entry: Entry; onFocusLost: () => void }) {
+function Row({ bot, entry, onFocusLost, brief = false }: { bot: Bot; entry: Entry; onFocusLost: () => void; brief?: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const { icon, title, outcome } = describe(entry);
   const { at, routine } = entry;
@@ -58,7 +60,8 @@ function Row({ bot, entry, onFocusLost }: { bot: Bot; entry: Entry; onFocusLost:
       });
       return;
     }
-    view.set({ drawer: null });
+    // Release the chat from inert before focusing its message.
+    flushSync(() => view.set({ drawer: null }));
     jumpToMessage(entry.id)?.focus({ preventScroll: true });
   };
   return (
@@ -69,8 +72,9 @@ function Row({ bot, entry, onFocusLost }: { bot: Bot; entry: Entry; onFocusLost:
           <b title={title}>{title}</b>
           <small>{outcome}</small>
           {entry.kind === "tool" && entry.item.policyReason && <small>{entry.item.policyReason}</small>}
-          <small>{[placeOf(entry), ...when].join(" · ")}</small>
+          {!brief && <small>{[placeOf(entry), ...when].join(" · ")}</small>}
         </span>
+        {brief && <Icon name="chevronRight" size={15} />}
         {inline && <Icon name={expanded ? "chevronUp" : "chevronDown"} size={14} />}
       </button>
       {inline && expanded && (entry.kind === "tool" ? <ToolSteps steps={entry.item.steps} /> : <p className="log-rule">Allowed by a rule</p>)}
@@ -203,5 +207,47 @@ function LogEntries({ bot }: { bot: Bot }) {
         </div>
       )}
     </>
+  );
+}
+
+export function Pending({ bot }: { bot: Bot }) {
+  const world = useWorld((state) => state);
+  // Only the expanded log needs the full, sorted history.
+  const waiting: Entry[] = [];
+  const collect = (source: string, routine?: Routine) => {
+    const chat = world.conversations[source];
+    if (chat?.phase !== "ready") return;
+    for (const item of chat.items) {
+      if (item.kind === "approval" && item.state === "open") {
+        waiting.push({ kind: "approval", id: item.id, source, item, ...(routine && { routine }) });
+      }
+    }
+  };
+  collect(bot.id);
+  for (const routine of bot.routines) {
+    for (const run of runsOf(world.runs, routine.id)) collect(run.id, routine);
+  }
+  if (!waiting.length) {
+    if (bot.tasks.length) return null;
+    const status = world.status[bot.id];
+    if (!status) return <p className="idle">No active tasks</p>;
+    const chat = world.conversations[bot.id];
+    const tool = chat?.phase === "ready" && chat.items.findLast((item) => item.kind === "tool" && item.state === "running");
+    const title = tool && tool.kind === "tool" ? tool.title : status.label;
+    return (
+      <Section id="tasks" title="Working on">
+        <div className="task panel-card">
+          <b>{title}</b>
+          {title !== status.label && <small>{status.label}</small>}
+        </div>
+      </Section>
+    );
+  }
+  return (
+    <ul className="log panel-card pending">
+      {waiting.map((entry) => (
+        <Row key={JSON.stringify([entry.source, entry.id])} bot={bot} entry={entry} brief onFocusLost={() => document.getElementById("tab-activity")?.focus()} />
+      ))}
+    </ul>
   );
 }

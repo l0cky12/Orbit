@@ -1,9 +1,9 @@
 import { createRemoteJWKSet } from 'jose';
-import { connectVerifier } from '../../packages/cloud-control-plane/src/connect-token.ts';
+import { connectVerifier } from './connect-token.mjs';
 import { ApiClient } from '../../dist/client.js';
 import { forwardHome } from '../../dist/home/gateway.js';
 
-export function managedHome({ home, accountId, boxId, issuer }) {
+export function managedHome({ home, accountId, boxId, issuer, privateHomeCli }) {
   const origin = new URL(issuer);
   if (!accountId || !boxId || issuer !== origin.origin || (origin.protocol !== 'https:' && !(origin.protocol === 'http:' && origin.hostname === '127.0.0.1'))) {
     throw new Error('The Skydocked Cloud workspace needs its account, box and trusted issuer.');
@@ -16,7 +16,7 @@ export function managedHome({ home, accountId, boxId, issuer }) {
     if (!principal || principal.accountId !== accountId) return response.writeHead(401).end();
     if (response.destroyed) return;
     try {
-      await forwardHome(ApiClient.local(home), request, response, true);
+      await forwardHome(ApiClient.local(home), request, response, true, privateHomeCli);
     } catch {
       if (response.headersSent) response.destroy();
       else response.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Skydocked Cloud is reconnecting to your workspace.' }));

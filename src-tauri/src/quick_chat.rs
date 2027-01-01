@@ -1,6 +1,7 @@
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Runtime, WebviewWindow};
 
 use crate::{
+    accounts::Accounts,
     desktop::Layout,
     windows::{self, QUICK_CHAT},
 };
@@ -69,15 +70,22 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, layout: Layout, bot: Option<&str>) -
 
 fn create<R: Runtime>(app: &AppHandle<R>, layout: Layout, bot: Option<&str>) -> tauri::Result<WebviewWindow<R>> {
     let (width, height) = layout.size();
-    windows::builder(app, QUICK_CHAT, &[("quick", Some(layout.name())), ("bot", bot)])
-        .title("Skydocked Quick Chat")
-        .inner_size(width, height)
-        .resizable(false)
-        .decorations(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .visible(false)
-        .build()
+    let window = windows::builder(
+        app,
+        QUICK_CHAT,
+        &[("quick", Some(layout.name())), ("bot", bot), (windows::ACCOUNT, Some(&app.state::<Accounts>().number()))],
+    )
+    .title("Skydocked Quick Chat")
+    .inner_size(width, height)
+    .resizable(false)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .visible(false)
+    .build()?;
+    // Tao waits for the first configure event, and by then a tiling compositor has already chosen the size.
+    window.set_resizable(false)?;
+    Ok(window)
 }
 
 /// Wayland compositors ignore this and decide for themselves.

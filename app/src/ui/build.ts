@@ -1,4 +1,4 @@
-import { isNative, shell } from "../native/bridge";
+import { isNative } from "../native/bridge";
 import { showsSample } from "./params";
 
 const SAMPLE_RESET = {
@@ -15,7 +15,6 @@ const browser = {
   localVoice: false,
   allowRules: true,
   desktopSettings: false,
-  openQuickChat: null as ((botId: string) => void) | null,
   notes: {
     teach: "Recording a task arrives with the desktop build",
     newWindow: "Separate windows arrive with the desktop build",
@@ -29,7 +28,7 @@ const browser = {
     title: "Start over?",
     text: "Your Bots, messages and settings on this computer are replaced, and only the Chief of Staff and imported copies stay. You can't undo this.",
   },
-  conversationId: (botId: string) => `orbit-demo-${botId}`,
+  conversationId: (botId: string) => `skydocked-demo-${botId}`,
   requestId: (itemId: string) => `demo-${itemId}`,
 };
 
@@ -40,7 +39,6 @@ const desktop: typeof browser = {
   localVoice: true,
   allowRules: false,
   desktopSettings: true,
-  openQuickChat: (botId) => void shell.showQuickChat(botId),
   notes: {
     teach: "Recording a task is not available yet",
     newWindow: "Separate windows are not available yet",

@@ -3,19 +3,25 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createHomeRedactor, readLogLine, type LogEntry } from './diagnostics.js';
+import { createHomeRedactor, readJournalLine, readLogLine, type LogEntry } from './diagnostics.js';
+import { hasJournal, journalFiles, logFolder, readJournal } from './journal.js';
+import { formatEntry } from './report.js';
 
 const TAIL_BYTES = 1_048_576;
 const POLL_MS = 200;
 const ANCHOR_BYTES = 256;
 
-const desktopLog = () => join(process.env.XDG_DATA_HOME || join(homedir(), '.local/share'), 'io.github.l0cky12.Orbit', 'agentd.log');
+const desktopLog = (appId: string) => join(process.env.XDG_DATA_HOME || join(homedir(), '.local/share'), appId, 'agentd.log');
+const APP_ID = 'com.skydocked.Desktop';
+/** The folder keeps this name until the app starts for the first time after the rename. */
+const OLD_APP_ID = 'io.github.l0cky12.Orbit';
 
 /** A log that an older setup left behind must not hide the one that agentd writes now, so the newest file wins. */
 export function findLogFile(home: string, file: string | undefined): string {
   if (file !== undefined) return file;
-  const places = [join(home, 'agentd.log'), desktopLog()];
-  const found = places.flatMap((path) => {
+  if (hasJournal(logFolder(home))) return logFolder(home);
+  const places = [join(home, 'agentd.log'), desktopLog(APP_ID)];
+  const found = [...places, desktopLog(OLD_APP_ID)].flatMap((path) => {
     const stats = statSync(path, { throwIfNoEntry: false });
     return stats ? [{ path, changed: stats.mtimeMs }] : [];
   });
@@ -24,16 +30,34 @@ export function findLogFile(home: string, file: string | undefined): string {
   throw new Error(`found no log at ${places.join(' or ')}. If systemd starts agentd, run: journalctl --user -u agentd`);
 }
 
-const quoted = (value: string | number) => (typeof value === 'string' && /[\s"=]|^$/.test(value) ? JSON.stringify(value) : String(value));
-
-export function formatEntry({ time, level, message, ...fields }: LogEntry): string {
-  const details = Object.entries(fields).flatMap(([name, value]) => (value === undefined ? [] : [`${name}=${quoted(value)}`]));
-  return [time, level, message, ...details].filter((part) => part !== undefined).join(' ');
-}
-
 function readRange(file: number, start: number, end: number): Buffer {
   const buffer = Buffer.alloc(Math.max(0, end - start));
   return buffer.subarray(0, readSync(file, buffer, 0, buffer.length, start));
+}
+
+const sizeOf = (path: string) => statSync(path, { throwIfNoEntry: false })?.size ?? 0;
+
+async function* readFolder(folder: string, show: (line: string) => string[], lines: number, follow: boolean): AsyncGenerator<string> {
+  const read = new Map(journalFiles(folder).map((path) => [path, sizeOf(path)]));
+  yield* readJournal(folder, TAIL_BYTES * 4).flatMap(show).slice(-lines);
+  while (follow) {
+    await sleep(POLL_MS);
+    for (const path of journalFiles(folder)) {
+      const from = read.get(path) ?? 0;
+      const size = sizeOf(path);
+      if (size <= from) continue;
+      const file = openSync(path, 'r');
+      try {
+        const bytes = readRange(file, from, size);
+        // The last line can still be on its way.
+        const whole = bytes.lastIndexOf(10) + 1;
+        read.set(path, from + whole);
+        yield* bytes.subarray(0, whole).toString('utf8').split('\n').flatMap(show);
+      } finally {
+        closeSync(file);
+      }
+    }
+  }
 }
 
 type LogOptions = { home: string; lines: number; follow: boolean };
@@ -44,11 +68,13 @@ type LogOptions = { home: string; lines: number; follow: boolean };
  */
 export async function* readLogLines(path: string, { home, lines, follow }: LogOptions): AsyncGenerator<string> {
   const redact = createHomeRedactor(home);
+  const isFolder = statSync(path).isDirectory();
   const show = (line: string) => {
-    const entry = readLogLine(line);
+    const entry = isFolder ? readJournalLine(line) : readLogLine(line, home);
     if (!entry) return [];
     return [formatEntry(Object.fromEntries(Object.entries(entry).map(([name, value]) => [name, typeof value === 'string' ? redact(value) : value])) as LogEntry)];
   };
+  if (isFolder) return yield* readFolder(path, show, lines, follow);
   const file = openSync(path, 'r');
   try {
     const size = fstatSync(file).size;

@@ -37,6 +37,14 @@ const Result = z.object({
   modelUsage: z.record(z.string(), z.unknown()).default({}),
 });
 
+/** Grok prints no plan, and only its agent protocol tells it. This sends no message to a model. */
+const BILLING_REQUEST = [
+  { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1, clientCapabilities: {} } },
+  { jsonrpc: '2.0', id: 2, method: '_x.ai/billing', params: {} },
+].map((line) => `${JSON.stringify(line)}\n`).join('');
+const BillingReply = z.object({ id: z.literal(2), result: z.object({ subscription_tier: z.string().nullish() }).optional() });
+const billingIn = (output: string) => output.split('\n').flatMap((line) => BillingReply.safeParse(parseJson(line)).data ?? [])[0];
+
 const signedIn = (answer: string) => (/^You are logged in/m.test(answer) ? true : /not authenticated/i.test(answer) ? false : null);
 
 export const grokCli: CliTool = {
@@ -64,6 +72,10 @@ export const grokCli: CliTool = {
       return [{ id, name: info?.name ?? id, efforts, defaultEffort: publicEffort(info?.reasoning_effort) ?? null }];
     });
   },
+  async plan(query) {
+    const { stdout } = await query(['agent', 'stdio'], BILLING_REQUEST, (output) => billingIn(output) !== undefined);
+    return { plan: billingIn(stdout.bytes.toString())?.result?.subscription_tier ?? null, usesApiKey: false };
+  },
   turnArgs({ instructionsFile, schema, image, model, effort }) {
     if (image) {
       throw new Error('Grok cannot take an image: Grok accepts one only on its command line, which other programs on this computer can read. Choose a model of another provider for this conversation');
@@ -78,9 +90,11 @@ export const grokCli: CliTool = {
   readTurn(stdout, stderr) {
     const data = Result.safeParse(parseJson(stdout)).data;
     const failed = data?.type === 'error' || data?.is_error === true;
+    const failure = failed ? (data.message ?? data.text ?? 'no reason given') : undefined;
     return {
       answer: data?.structuredOutput ?? parseJson(data?.text ?? ''),
-      failure: TOOLS_ARE_ON.test(stderr) ? 'this version kept its own tools on, which agentd does not allow' : failed ? (data.message ?? data.text ?? 'no reason given') : undefined,
+      failure: TOOLS_ARE_ON.test(stderr) ? 'this version kept its own tools on, which agentd does not allow' : failure,
+      signIn: failure?.startsWith('Not signed in') ? 'missing' : undefined,
       refused: data?.stopReason === 'refusal',
       outputTokens: data?.usage?.output_tokens ?? 0,
       model: Object.keys(data?.modelUsage ?? {})[0],

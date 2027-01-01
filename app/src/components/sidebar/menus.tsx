@@ -10,9 +10,10 @@ import { openMenu, toast, type Anchor, type MenuEntry } from "../../ui/overlay-s
 import { botComputers, core, mode, view } from "../../ui/session";
 import { bringBack } from "../../native/app-settings";
 import { THEMES, type Theme } from "../../ui/state";
+import { openUpdates } from "../dialogs/updates";
 import { openAbout } from "../dialogs/about";
 import { confirmDelete } from "../dialogs/bot-dialogs";
-import { openSettings } from "../dialogs/settings";
+import { HOME, openSettings } from "../dialogs/settings";
 import { openShare } from "../dialogs/share";
 import { openShortcuts } from "../dialogs/shortcuts";
 import { askDeleteRoom, askRoomTitle, openJoinRoom, openMakeRoom, openNewRoom, openRoomBots, whoRepliesEntry } from "../multi-agent/RoomDialogs";
@@ -76,7 +77,6 @@ export function openBotMenu(anchor: Anchor, bot: Bot) {
       ...stepEntries(botEntry(bot)),
       ...roomEntries(bot),
       ...(place ? [{ label: `Bring back from ${place.box}`, icon: "terminal" as const, run: () => void bringBack(bot.id) }] : []),
-      { label: bot.unread ? "Mark as read" : "Mark as unread", icon: "bell", run: update({ unread: !bot.unread }) },
       { label: "New window", icon: "window", run: () => toast(build.notes.newWindow) },
       "-",
       { label: "Copy conversation ID", icon: "copy", run: () => copyText(build.conversationId(bot.id), "Copied conversation ID") },
@@ -146,6 +146,7 @@ export function openAccountMenu(anchor: Anchor) {
   openMenu(
     anchor,
     [
+      { label: "Updates", icon: "update", run: build.simulated ? () => toast("Updates arrive with the packaged app") : openUpdates },
       { label: "Invite teammates", icon: "people", run: openShare },
       "-",
       { label: "Settings", icon: "gear", run: () => openSettings() },
@@ -160,7 +161,7 @@ export function openAccountMenu(anchor: Anchor) {
       "-",
       { label: "Theme", icon: "moon", sub: THEMES.map(themeEntry) },
       build.desktopSettings
-        ? { label: mode.kind === "home" ? "Skydocked Home settings" : "Sign in to Skydocked Home", icon: "globe", run: () => openSettings("home") }
+        ? { label: mode.kind === "home" ? "Skydocked Home settings" : "Sign in to Skydocked Home", icon: "globe", run: () => openSettings("account", HOME) }
         : { label: "Sign out", icon: "close", run: () => toast("There is no account to sign out of. This profile is fictional.") },
     ],
     { side: "above", width: 212 },

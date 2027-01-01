@@ -5,7 +5,7 @@ import { Chat } from "./components/chat/Chat";
 import { Details } from "./components/details/Details";
 import { openCreateBot } from "./components/dialogs/bot-dialogs";
 import { HomeNotice } from "./components/dialogs/home-settings";
-import { openSettings } from "./components/dialogs/settings";
+import { HOME, openSettings } from "./components/dialogs/settings";
 import { Loading } from "./components/Loading";
 import { Onboarding } from "./components/onboarding/Onboarding";
 import { Overlays } from "./components/overlays/Overlays";
@@ -35,7 +35,7 @@ export function App({ Content = Panes }: { Content?: ComponentType<{ bot: Bot }>
       <AvatarSheen />
       {home ? (
         <div className="home-window">
-          <HomeNotice sync={home} open={() => openSettings("home")} />
+          <HomeNotice sync={home} open={() => openSettings("account", HOME)} />
           {panes}
         </div>
       ) : panes}
@@ -83,7 +83,7 @@ function EmptyHome({ sync }: { sync: NonNullable<typeof home> }) {
           )}
           {state === "saved" && <button className="pill is-solid" onClick={() => openCreateBot()}>Create a bot</button>}
           {state === "offline" && <button className="pill is-solid" onClick={() => void sync.retry()}>Try again</button>}
-          <button className="pill" onClick={() => openSettings("home")}>Skydocked Home settings</button>
+          <button className="pill" onClick={() => openSettings("account", HOME)}>Skydocked Home settings</button>
           <Opened />
         </>
       )}
@@ -101,7 +101,7 @@ function useSidebarFocus({ single, compact, sidebarOpen }: ReturnType<typeof use
 }
 
 /** Closing the details pane around the focus gives it back to the control that had it before the pane opened. */
-function useDetailsFocus(open: boolean) {
+function useDetailsFocus(open: boolean, narrow: boolean) {
   const was = useRef(open);
   const opener = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -110,11 +110,12 @@ function useDetailsFocus(open: boolean) {
     const here = document.activeElement;
     if (open) {
       opener.current = here instanceof HTMLElement && here !== document.body && !here.closest("#details") ? here : null;
+      if (narrow) document.querySelector<HTMLElement>('#details [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
       return;
     }
     if (!here?.closest("#details")) return;
     (opener.current?.isConnected ? opener.current : document.getElementById("call-open") ?? document.getElementById("identity"))?.focus();
-  }, [open]);
+  }, [open, narrow]);
 }
 
 function Panes({ bot }: { bot: Bot }) {
@@ -123,7 +124,7 @@ function Panes({ bot }: { bot: Bot }) {
   const widths = usePaneWidths();
   const resizable = !narrow && !compact;
   useSidebarFocus(layout);
-  useDetailsFocus(detailsOpen);
+  useDetailsFocus(detailsOpen, narrow);
   const [starting, setStarting] = useState(true);
   useEffect(() => {
     const frame = requestAnimationFrame(() => setStarting(false));

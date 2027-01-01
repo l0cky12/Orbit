@@ -22,17 +22,19 @@ import "./styles/overlays.css";
 import "./styles/dialogs.css";
 import "./styles/routines.css";
 import "./styles/responsive.css";
+import "./styles/bot-chat.css";
 import "./styles/app.css";
 import "./styles/quick.css";
 import "./styles/models.css";
 import "./components/point-and-chat/point-and-chat.css";
-import { isNative } from "./native/bridge";
+import { isNative, shell } from "./native/bridge";
 import { runMainWindow } from "./native/desktop";
+import { followDebug, watchErrors } from "./native/log";
 import { watchTemplates } from "./native/templates";
 import { QuickChat } from "./native/QuickChat";
 import { onQuickKeyDown, quickLayout, runQuickChat } from "./native/quick-chat";
 import { keepCallsReady } from "./ui/call-line";
-import { onKeyDown } from "./ui/keyboard";
+import { onKeyDown, stopOnEscape } from "./ui/keyboard";
 import { params } from "./ui/params";
 import { mode, start } from "./ui/session";
 
@@ -45,8 +47,13 @@ const isQuickChat = isNative && quickLayout !== undefined;
 const isPointAndChat = params.point !== null;
 
 if (!isNative) attachInspector();
+else {
+  watchErrors();
+  if (!isQuickChat && !isPointAndChat) void shell.debugLogging().then(followDebug, () => {});
+}
 if (isPointAndChat) void openPointAndChat();
 else if (mode.kind !== "error") {
+  if (!isQuickChat) document.addEventListener("keydown", stopOnEscape, true);
   document.addEventListener("keydown", isQuickChat ? onQuickKeyDown : onKeyDown);
   document.addEventListener("pointermove", followPointer);
   const started = start();

@@ -27,13 +27,17 @@ use tokio::{
 
 use super::{
     Answer, Engine, Recognizer, Voice,
-    call::speech::{Detection, Detector, FRAME_BYTES},
+    call::{
+        self,
+        speech::{Detection, Detector, FRAME_BYTES},
+    },
     child,
     microphones::{Input, open_input},
     on_path,
 };
 use crate::{
     agentd::{ApiError, Client, path_of},
+    journal::{self, Level},
     windows,
 };
 use browser::{Browser, Followed, Sight};
@@ -55,11 +59,11 @@ const REPORTED_LINES: usize = 200;
 const UNHEARD_FOR: Duration = Duration::from_secs(60);
 /// The recording begins without a microphone that takes longer, and it joins later.
 const MICROPHONE_WITHIN: Duration = Duration::from_secs(5);
-/// The detector tells about the end of a sentence up to 240 ms late.
-const TAIL_MS: i64 = 120;
+/// The detector tells about the end of a sentence up to 256 ms late.
+const TAIL_MS: i64 = 128;
 /// The two voiced frames that start a sentence.
-const ONSET_MS: i64 = 48;
-const FRAME_MS: i64 = 24;
+const ONSET_MS: i64 = 64;
+const FRAME_MS: i64 = 32;
 
 pub struct NewRecording {
     pub id: String,
@@ -148,6 +152,12 @@ struct Heard {
     lines: Arc<AtomicU64>,
     has_gap: Arc<AtomicBool>,
     began: Instant,
+    ear: fn() -> call::Ear,
+}
+
+/// Only for the log. Standard error gets nothing, because no rule cleans what goes there.
+fn log(message: &'static str, error: &str) {
+    journal::write(Level::Error, message, json!({ "error": error }));
 }
 
 impl Heard {
@@ -207,9 +217,9 @@ struct Ear {
 impl Ear {
     fn new(heard: Heard, speaker: Speaker) -> Self {
         Self {
+            detector: Detector::new((heard.ear)()),
             heard,
             speaker,
-            detector: Detector::default(),
             line: 0,
             start: 0,
             onset: 0,
@@ -236,7 +246,8 @@ impl Ear {
     /// Also when the source goes away, because the words before that still count.
     fn finish(&mut self) {
         self.filled = 0;
-        let detection = std::mem::take(&mut self.detector).finish();
+        let fresh = Detector::new((self.heard.ear)());
+        let detection = std::mem::replace(&mut self.detector, fresh).finish();
         self.send(detection);
     }
 
@@ -347,7 +358,10 @@ async fn hear_source(parec: PathBuf, target: String, heard: Heard, mut stopped: 
         _ = &mut stopped => return,
         input = Input::follow(&parec, &target) => input,
     };
-    let Ok(mut input) = opened else { return };
+    let mut input = match opened {
+        Ok(input) => input,
+        Err(error) => return log("a recording could not hear the browser", &error),
+    };
     let mut ear = Ear::new(heard, Speaker::Others);
     loop {
         let read = tokio::select! {
@@ -387,7 +401,13 @@ async fn hear_you(
         let Some(current) = &mut input else {
             input = tokio::select! {
                 changed = controls.changed() => if changed.is_err() { break } else { continue },
-                opened = open_input(&search, &microphones, true) => opened.ok(),
+                opened = open_input(&search, &microphones, true) => match opened {
+                    Ok(opened) => Some(opened),
+                    Err(error) => {
+                        log("a recording could not open the microphone", &error);
+                        None
+                    }
+                },
             };
             open.store(input.is_some(), Ordering::Relaxed);
             if input.is_none() {
@@ -409,12 +429,14 @@ async fn hear_you(
             }
             read = current.read(ear.space()) => read,
         };
-        if let Ok(count) = read {
-            ear.take(count);
-        } else {
-            ear.finish();
-            open.store(false, Ordering::Relaxed);
-            input = None;
+        match read {
+            Ok(count) => ear.take(count),
+            Err(error) => {
+                log("a recording lost the microphone", &error);
+                ear.finish();
+                open.store(false, Ordering::Relaxed);
+                input = None;
+            }
         }
     }
     ear.finish();
@@ -435,7 +457,10 @@ async fn write_down(
                 }
             }
             Ok(_) => {}
-            Err(_) => has_gap.store(true, Ordering::Relaxed),
+            Err(error) => {
+                log("a sentence of a recording could not be recognized", &error);
+                has_gap.store(true, Ordering::Relaxed);
+            }
         }
     }
 }
@@ -513,10 +538,16 @@ impl Report {
                 }
                 // agentd knows no such recording any more, or it ended there.
                 Err(ApiError::Missing(_) | ApiError::Busy(_)) => return,
-                Err(_) if answered.elapsed() >= UNHEARD_FOR => return,
+                Err(error) if answered.elapsed() >= UNHEARD_FOR => {
+                    return log("a recording ended, because agentd did not answer", &error.into_message());
+                }
                 // These lines would be refused again. The rest of the call goes on without them.
-                Err(ApiError::Refused(_)) => self.has_gap.store(true, Ordering::Relaxed),
-                Err(_) => {
+                Err(ApiError::Refused(error)) => {
+                    log("agentd refused lines of a recording", &error);
+                    self.has_gap.store(true, Ordering::Relaxed);
+                }
+                Err(error) => {
+                    log("a report of a recording did not arrive", &error.into_message());
                     sleep(REOPENS_AFTER).await;
                     continue;
                 }
@@ -532,6 +563,11 @@ impl Report {
 }
 
 impl Voice {
+    /// Ends a recording without its last words, because its agentd closes.
+    pub fn end_recording(&self) {
+        self.meeting.lock().unwrap_or_else(PoisonError::into_inner).take();
+    }
+
     /// Opens the call and records it until agentd ends the recording. Answers once it records, or once agentd knows why not.
     pub async fn begin_recording(&self, NewRecording { id, link, engine, microphones }: NewRecording) -> Answer {
         if self.client.sessions.is_home() {
@@ -559,6 +595,7 @@ impl Voice {
         let (recognizer, browser, microphone) = match opened {
             Ok(opened) => opened,
             Err(Failure { reason, detail }) => {
+                journal::write(Level::Error, "a recording could not start", json!({ "outcome": reason, "error": detail }));
                 let detail: String = detail.chars().take(500).collect();
                 return tell("fail", json!({ "reason": reason, "detail": detail })).await.map(drop);
             }
@@ -573,7 +610,7 @@ impl Voice {
         let (controls, watching) = watch::channel(Controls::default());
         let (others, seen) = watch::channel(Others::default());
         let has_gap = Arc::new(AtomicBool::new(false));
-        let heard = Heard { sentences, lines: Arc::default(), has_gap: has_gap.clone(), began: Instant::now() };
+        let heard = Heard { sentences, lines: Arc::default(), has_gap: has_gap.clone(), began: Instant::now(), ear: self.ear };
         let hears_you = Arc::new(AtomicBool::new(microphone.is_some()));
         let report = Report {
             client: self.client.clone(),
@@ -644,18 +681,18 @@ mod tests {
     #[test]
     fn a_clock_of_frames_stays_right() {
         let within = |off: &[i64], limit: i64| assert!(off.iter().all(|off| off.abs() <= limit), "{off:?}");
-        let frame = |at: i64| 5_000 + at * 24;
+        let frame = |at: i64| 5_000 + at * FRAME_MS;
         // The computer is busy again and again, and reads up to 0.9 seconds of sound late.
-        within(&off((0..5_000).map(|at| (frame(at), frame(at).max(5_000 + at / 100 * 2_400 + 900)))).split_off(100), 30);
-        // Half a second of sound was lost.
+        within(&off((0..5_000).map(|at| (frame(at), frame(at).max(5_000 + at / 100 * 100 * FRAME_MS + 900)))).split_off(100), 30);
+        // Some sound was lost.
         let lost = off((0..1_000).map(|at| frame(if at < 300 { at } else { at + 20 })).map(|time| (time, time)));
         within(&lost[..300], 0);
-        within(&lost[300 + 2 * 83..], 0);
+        within(&lost[300 + 2 * 62..], 0);
         // The source paused for ten minutes.
         within(&off((0..1_000).map(|at| frame(if at < 300 { at } else { at + 25_000 })).map(|time| (time, time))), 0);
         // Eight hours with a sound card whose clock is too slow or too fast.
         for percent in [99_990, 100_010] {
-            within(&off((0..1_200_000).map(|at| frame(at) * percent / 100_000).map(|time| (time, time))), 5);
+            within(&off((0..900_000).map(|at| frame(at) * percent / 100_000).map(|time| (time, time))), 5);
         }
     }
 }

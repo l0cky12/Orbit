@@ -1,7 +1,7 @@
 mod stand_in;
 
-use orbit_desktop::agentd::ApiError;
 use serde_json::{Value, json};
+use skydocked_desktop::agentd::ApiError;
 use stand_in::{Daemon, TOKEN};
 
 fn connector(server: &Value) -> Value {
@@ -57,6 +57,7 @@ async fn the_overview_shows_every_kind_of_server() {
             },
         ],
         "connectors": servers.iter().map(connector).collect::<Vec<_>>(),
+        "viaHome": true,
     });
     sent["connectors"][5]["login"] = json!({ "state": "pending", "url": null, "error": null, "attempt": "attempt-1" });
     let answer = sent.clone();
@@ -178,7 +179,7 @@ async fn github_app_opens_the_broker_and_keeps_only_public_installation_details(
         pending["preset"] = json!("github");
         pending["login"]["phase"] = json!("authorize");
         pending["server"]["auth"]["installations"] = json!([{
-            "owner": "orbit", "organization": true, "id": 43, "selection": "selected", "token": TOKEN
+            "owner": "skydocked", "organization": true, "id": 43, "selection": "selected", "token": TOKEN
         }]);
         (202, json!({ "connector": pending }))
     })

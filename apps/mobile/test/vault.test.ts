@@ -130,7 +130,7 @@ test('sums up an import and a restore', () => {
   expect(rows.filter(canSave)).toHaveLength(2);
   expect(savedText({ added: 2, updated: 0, unchanged: 1 })).toBe('2 added, 1 already there.');
   expect(savedText({ added: 0, updated: 0, unchanged: 0 })).toBe('Nothing to add.');
-  expect(backupName(new Date(2026, 11, 26, 9, 5, 7))).toBe('orbit-vault-2026-12-26-090507.json');
+  expect(backupName(new Date(2026, 11, 26, 9, 5, 7))).toBe('skydocked-vault-2026-12-26-090507.json');
 });
 
 test.for<[string, { size: number; text: () => Promise<string> }, unknown]>([

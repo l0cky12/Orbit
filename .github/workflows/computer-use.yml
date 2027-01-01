@@ -4,11 +4,19 @@ on:
   pull_request:
     paths:
       - sidecar/computer_use/**
+      - app/src/core/desktop-*.ts
+      - app/src/ui/desktop-chat.ts
+      - src-tauri/src/computer_use.rs
+      - src-tauri/src/user_browser.rs
       - .github/workflows/computer-use.yml
   push:
     branches: [main]
     paths:
       - sidecar/computer_use/**
+      - app/src/core/desktop-*.ts
+      - app/src/ui/desktop-chat.ts
+      - src-tauri/src/computer_use.rs
+      - src-tauri/src/user_browser.rs
       - .github/workflows/computer-use.yml
 
 concurrency:
@@ -28,8 +36,44 @@ jobs:
           persist-credentials: false
       - run: |
           sudo apt-get update
-          sudo apt-get install --yes python3-gi python3-pil python3-xlib python3-pytest gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base xvfb xauth xdotool x11-utils x11-xserver-utils openbox sway
+          sudo apt-get install --yes python3-gi python3-pil python3-xlib python3-pytest gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base xvfb xauth xdotool x11-utils x11-xserver-utils openbox awesome sway xcompmgr mousepad dbus-daemon python3-gi-cairo gir1.2-gtklayershell-0.1
       - run: xvfb-run -a /usr/bin/python3 -m pytest -q sidecar/computer_use/tests
         env:
-          ORBIT_TEST_XVFB: '1'
+          SKYDOCKED_TEST_XVFB: '1'
           PYTHONPATH: sidecar:sidecar/computer_use
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        desktop: [labwc, gnome, kde]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    env:
+      PACKAGES: ${{ matrix.desktop == 'labwc' && 'labwc' || matrix.desktop == 'gnome' && 'mutter xdg-desktop-portal-gnome' || 'kwin-wayland kwin-common xdg-desktop-portal-kde qt6-wayland breeze' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends $PACKAGES python3-gi python3-gi-cairo python3-pil gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-base pipewire wireplumber xdg-desktop-portal dbus-daemon mousepad xwayland libgl1-mesa-dri fonts-dejavu-core grim
+      - if: matrix.desktop == 'kde'
+        run: |
+          sudo modprobe vgem  # A render device without a graphics card.
+          sleep 2; sudo chmod 666 /dev/dri/*; ls -la /dev/dri
+      - run: sidecar/computer_use/tests/desktop.sh ${{ matrix.desktop }}
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          py -3.12 -m pip install Pillow
+          $env:PYTHONPATH = "sidecar"
+          py -3.12 -m unittest discover -s sidecar/computer_use/tests -p test_windows_chat.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          py -3.12 sidecar/computer_use/tests/windows_desktop.py

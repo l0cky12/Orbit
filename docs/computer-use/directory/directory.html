@@ -1,0 +1,34 @@
+<!doctype html><meta charset="utf-8"><title>Test directory</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#17283a;font:17px "DejaVu Sans",sans-serif}
+header{background:#13283e;color:white;padding:25px 8%;display:flex;justify-content:space-between;align-items:center}header b{font-size:22px}header span{color:#b9d8eb;font-size:15px}
+main{margin:50px auto;width:1030px}h1{font-size:34px;letter-spacing:-1px;margin:0 0 10px}p{color:#486077;margin:0 0 30px;line-height:1.5}
+section{background:white;border:1px solid #d5dfe9;border-radius:12px;overflow:hidden}
+.row{display:grid;grid-template-columns:240px 335px 170px 1fr;align-items:center;padding:23px 28px;border-bottom:1px solid #dfe6ee;min-height:89px}
+.row:last-child{border:0}.row:first-child{background:#e8eef5;padding:15px 28px;min-height:0;font-weight:bold;color:#445a70;font-size:14px}
+button{font:600 16px "DejaVu Sans";padding:13px;border:0;border-radius:7px;background:#2056ab;color:#fff;cursor:pointer}
+em{font-style:normal;font-size:15px;color:#596573}strong{color:#086345}aside{margin-top:22px;background:white;padding:25px 28px;border-radius:12px;border:1px solid #d5dfe9;display:flex;align-items:center;justify-content:space-between}aside button{width:230px;background:#087655}aside small{display:block;margin-top:9px;font-size:16px;color:#52657b}footer{color:#51667b;margin-top:24px;font-size:15px}
+</style>
+<header><b>Directory sandbox</b><span>Local test data &nbsp; / &nbsp; Scripted run</span></header>
+<main><h1>User accounts</h1><p>Task &nbsp;·&nbsp; Enable Alex Lin (alex.lin@example.com). Leave Alex Lee unchanged.</p>
+<section><div class=row><div>Name</div><div>Email address</div><div>Status</div><div>Action</div></div><div id=people></div></section>
+<div id=detail></div><footer id=log></footer></main>
+<script>
+const accounts=['Alex Lee','Alex Lin'];
+function email(i){return accounts[i].toLowerCase().replace(' ','.')+'@example.com'}
+function render(){
+ const active=accounts.map((_,i)=>localStorage.getItem(email(i))==='enabled');
+ people.innerHTML=accounts.map((name,i)=>'<div class=row><b>'+name+'</b><div>'+email(i)+'</div>'+(active[i]?'<strong>● Enabled</strong>':'<em>○ Disabled</em>')+'<button onclick="review('+i+')">View account</button></div>').join('');
+ log.textContent='Saved in this browser  ·  '+active.filter(Boolean).length+' of 2 accounts enabled';
+ document.title='Directory '+active.map(Number).join('');
+}
+function review(i){
+ detail.innerHTML='<aside><div><b>'+accounts[i]+'</b><small>'+email(i)+'</small></div><button onclick="enable('+i+')">Enable account</button></aside>';
+}
+function enable(i){
+ localStorage.setItem(email(i),'enabled');
+ detail.innerHTML='<aside><strong>Account enabled</strong><div>'+email(i)+'</div></aside>';
+ render();
+}
+render();
+</script>

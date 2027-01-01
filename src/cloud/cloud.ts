@@ -71,7 +71,7 @@ function connectPage({ url, token }: z.infer<typeof ConnectAnswer>): string {
 
 type CloudOptions = { url: string | undefined; secrets: Secrets; openKeychain: () => Promise<Keychain> };
 
-export class OrbitCloud {
+export class SkydockedCloud {
   readonly #url: string | undefined;
   readonly #secrets: Secrets;
   readonly #openKeychain: () => Promise<Keychain>;

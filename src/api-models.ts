@@ -1,15 +1,18 @@
 import { z } from 'zod';
 import { listAnthropicModels } from './anthropic.js';
 import type { FoundKey } from './api-keys.js';
+import { hostedOf } from './hosted-providers.js';
 import { errorMessage } from './logger.js';
-import { getJson } from './provider.js';
+import { AccessRefused, getJson, postForStatus } from './provider.js';
 import type { ApiProviderConfig } from './providers.js';
 import { EFFORTS, ModelName, publicEffort, publicEfforts, type ListedModel } from './selection.js';
 
 export type ModelList = { models: ListedModel[]; modelsProblem: string | null };
 export const NOT_READ: ModelList = { models: [], modelsProblem: null };
 
-const TIMEOUT_MS = 5_000;
+/** OpenRouter does not cache the list of a key, so a good answer can take several seconds. */
+const TIMEOUT_MS = 15_000;
+const OLLAMA_TIMEOUT_MS = 5_000;
 const KEEP_MS = 5 * 60_000;
 const KEEP_PROBLEM_MS = 30_000;
 const MAX_PAGES = 20;
@@ -38,7 +41,17 @@ const XaiModels = z.object({
     }),
   ),
 });
-const OpenAiModels = z.object({ data: z.array(z.object({ id: z.string(), name: z.string().optional(), shutdown_date: z.string().nullish() })) });
+const OpenAiModel = z.object({
+  id: z.string(),
+  name: z.string().nullish(),
+  shutdown_date: z.string().nullish(),
+  /** Only some services say what a model is for. */
+  type: z.string().nullish().catch(null),
+  output_modalities: z.array(z.string()).nullish().catch(null),
+});
+/** Together AI leaves out the object around the list. */
+const OpenAiModels = z.union([z.object({ data: z.array(OpenAiModel) }), z.array(OpenAiModel).transform((data) => ({ data }))]);
+const CHAT_TYPES = ['chat', 'language', 'text', 'model', 'llm'];
 
 type Source = { url: string; key: FoundKey | undefined; signal: AbortSignal };
 const bearer = (key: string) => ({ authorization: `Bearer ${key}` });
@@ -83,18 +96,37 @@ async function listXai({ url, ...source }: Source): Promise<ListedModel[]> {
 }
 
 /** This API does not say which models can chat, so models for speech or embeddings stay in the list. */
-async function listOpenAi({ url, ...source }: Source): Promise<ListedModel[]> {
-  const { data } = await getJson({ ...source, url: `${url}/models`, authorize: bearer }, OpenAiModels);
-  return data.filter(({ shutdown_date }) => !shutdown_date || !(Date.parse(shutdown_date) <= Date.now())).map(({ id, name }) => plain(id, name));
+async function listOpenAi({ url, ...source }: Source, modelsURL?: string): Promise<ListedModel[]> {
+  const { data } = await getJson({ ...source, url: modelsURL ?? `${url}/models`, authorize: bearer }, OpenAiModels);
+  return data
+    .filter(({ shutdown_date }) => !shutdown_date || !(Date.parse(shutdown_date) <= Date.now()))
+    .filter(({ type, output_modalities }) => (!type || CHAT_TYPES.includes(type)) && (output_modalities?.includes('text') ?? true))
+    .map(({ id, name }) => plain(id, name ?? id));
 }
 
-const LISTS = { ollama: listOllama, openrouter: listOpenRouter, gemini: listGemini, xai: listXai, openai: listOpenAi, 'openai-compatible': listOpenAi };
+/** The model does not exist, so a service that accepts the key refuses the request before it costs anything. */
+async function checkKey({ url, ...source }: Source): Promise<void> {
+  const body = { model: 'skydocked-key-check', messages: [{ role: 'user', content: 'hi' }], max_tokens: 1 };
+  const status = await postForStatus({ ...source, url: `${url}/chat/completions`, authorize: bearer, body });
+  if (status === 401 || status === 403) throw new AccessRefused('api_key', `${new URL(url).host} rejected the API key`);
+}
+
+async function listHosted(kind: string, source: Source): Promise<ListedModel[]> {
+  const hosted = hostedOf(kind);
+  const isStandard = hosted?.baseURL === source.url;
+  const list = listOpenAi(source, isStandard ? hosted.modelsURL : undefined);
+  if (!hosted?.hasOpenModelList || !source.key) return list;
+  const [models] = await Promise.all([list, checkKey(source)]);
+  return models;
+}
+
+const LISTS: Partial<Record<string, (source: Source) => Promise<ListedModel[]>>> = { ollama: listOllama, openrouter: listOpenRouter, gemini: listGemini, xai: listXai };
 
 async function read(config: ApiProviderConfig, key: FoundKey | undefined): Promise<ModelList> {
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const signal = AbortSignal.timeout(config.kind === 'ollama' ? OLLAMA_TIMEOUT_MS : TIMEOUT_MS);
   try {
     const { kind, baseURL = '' } = config;
-    const listed = await (kind === 'anthropic' ? listAnthropicModels(config.baseURL, key, signal) : LISTS[kind]({ url: baseURL, key, signal }));
+    const listed = await (kind === 'anthropic' ? listAnthropicModels(config.baseURL, key, signal) : (LISTS[kind] ?? ((source) => listHosted(kind, source)))({ url: baseURL, key, signal }));
     return { models: listed.filter(({ id }) => ModelName.safeParse(id).success), modelsProblem: null };
   } catch (error) {
     const problem = signal.aborted ? `${config.kind} did not answer in time` : errorMessage(error);

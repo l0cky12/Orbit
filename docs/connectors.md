@@ -7,6 +7,7 @@ Select **Your apps** to see everything you’ve added, including apps that are t
 | Service | Ways to sign in | What the bots can do |
 | --- | --- | --- |
 | GitHub | Browser sign-in when configured, otherwise GitHub CLI or a personal access token | Repositories, issues and pull requests through GitHub’s server |
+| GitLab.com | Browser sign-in | Work with projects, issues, merge requests and pipelines |
 | Gmail | The browser in builds with Google sign-in | Search and read mail, create drafts, and send mail |
 | Google Calendar, Sheets, Docs, Slides, and Tasks | The browser in builds with Google sign-in | Manage events, edit spreadsheets, add text to documents and presentations, and create and complete tasks |
 | Google Drive, Sites, and Contacts | The browser in builds with Google sign-in | Find files and sites, inspect their details, and look up contacts |
@@ -14,6 +15,20 @@ Select **Your apps** to see everything you’ve added, including apps that are t
 | Slack | The tokens of your own Slack app | Read, search, and post messages. Events in Slack can start a routine. |
 | Vercel | Browser sign-in | Work with the teams, projects, and deployments you authorize. Some tools can make changes. |
 | Tailscale | The browser | List the devices in your tailnets, look up names, and check whether Skydocked can reach a device |
+
+## Connect an app through Skydocked Home
+
+When you are signed in to [Skydocked Home](skydocked-home.md#connect-apps), **Apps** shows the apps of the computer that runs Home. You can connect every listed app from any signed-in device.
+
+1. Select **Connect** and sign in on the page that opens in your browser.
+2. If the last page does not load, copy its address. The page belongs to the computer that runs Home, and your browser may not reach it.
+3. Paste the address into the field under the sign-in and select **Finish**. Google can ask a second time. Do the same with the second page.
+
+Treat the address as private. It works once, and only for the sign-in that waits.
+
+You cannot add a custom app or use the sign-in of a command-line program through Home. Set those up on the computer that runs Home. They do not appear in **Apps** on your signed-in devices, but the Bots of Home can use them.
+
+If **Apps** says that Home runs an older version, update Skydocked on the computer that runs Home.
 
 ## Block an app for one Bot
 
@@ -65,17 +80,26 @@ To switch methods or retry a browser connection that failed because the client I
 For repository selection, [register a GitHub App and deploy the broker](../infra/oauth-broker/README.md#set-up-a-provider). Set these public values as GitHub Actions variables for release builds, or export them before `npm run build`. To override the packaged values, set both in the environment of `agentd` and restart it.
 
 ```sh
-ORBIT_GITHUB_BROKER=https://oauth.example.com
-ORBIT_GITHUB_APP_SLUG=your-app-slug
+SKYDOCKED_GITHUB_BROKER=https://oauth.example.com
+SKYDOCKED_GITHUB_APP_SLUG=your-app-slug
 ```
 
 Use the exact HTTPS origin and the slug from `https://github.com/apps/your-app-slug`. Keep the client secret on the broker. The GitHub App takes priority over device sign-in. Existing connections keep their original permissions until you sign in again or disconnect them.
 
 ### Configure the older device sign-in
 
-[Register a GitHub OAuth app](https://github.com/settings/applications/new), enable device flow and set `ORBIT_GITHUB_CLIENT_ID` to its public client ID in the environment of `agentd`. Restart the daemon. This flow uses no client secret or inbound callback. GitHub asks for a callback URL during registration. You can use the app's homepage for this device-only flow.
+[Register a GitHub OAuth app](https://github.com/settings/applications/new), enable device flow and set `SKYDOCKED_GITHUB_CLIENT_ID` to its public client ID in the environment of `agentd`. Restart the daemon. This flow uses no client secret or inbound callback. GitHub asks for a callback URL during registration. You can use the app's homepage for this device-only flow.
 
 Skydocked requests `repo` and `read:org`. These allow access to private repositories and organization membership. Check your organization's OAuth policy before connecting.
+
+## GitLab
+
+1. In **Apps**, select **Connect** next to GitLab and sign in on GitLab.com.
+2. Approve access. Skydocked shows **Connected** when GitLab lists the tools.
+
+GitLab gives this access the `mcp` scope. The top-level group of a project must allow the GitLab MCP server. If GitLab refuses, ask an owner of that group. [GitLab's guide](https://docs.gitlab.com/user/model_context_protocol/mcp_server/) lists the requirements and the tools.
+
+For your own GitLab server, add a [custom app](#your-own-server) with the address `https://gitlab.example.com/api/v4/mcp`.
 
 ## Google
 
@@ -92,7 +116,7 @@ Use **Open the page** if your browser did not open. **Cancel** stops a pending s
 Use **Add another account** to connect another address. **Make default** changes the preferred account for that app alone.
 Use the pencil beside an account to name it. The name follows that Google account across apps. A request such as “Send this from work” uses the account named work. If a name is ambiguous or unavailable, the Bot should ask which account you mean. An unnamed request uses the default for that app. Check the address on each approval before you accept.
 
-If **Connect** is unavailable, your build has no Google sign-in. Install the latest package. Maintainers can check [Set up Google for Skydocked](google-setup.md).
+If **Connect** is unavailable, your build has no Google sign-in. Install the latest package. If you build Skydocked yourself, pull the latest code and build again with a network connection. Maintainers can check [Set up Google for Skydocked](google-setup.md).
 
 Use **Settings > Permissions** to write rules for Google actions. For example, add “Ask before sending Gmail” under **Ask first**.
 

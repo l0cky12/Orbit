@@ -1,5 +1,5 @@
 (function () {
-  const { icon, escape, markdown, avatar } = Orbit;
+  const { icon, escape, markdown, avatar } = Skydocked;
   const LETTERS = "ABCDEFGHIJ";
   const APPS = { mail: "red", terminal: "grey", calendar: "blue", page: "amber" };
 
@@ -94,14 +94,14 @@
   }
 
   const files = (item) => item.items.map((f, i) =>
-    `<button class="file-card" data-action="open-file" data-index="${i}">${Orbit.fileThumb(f)}<span><b>${escape(f.name)}</b><small>${escape([f.type, f.size].filter(Boolean).join(" · "))}</small></span></button>`).join("");
+    `<button class="file-card" data-action="open-file" data-index="${i}">${Skydocked.fileThumb(f)}<span><b>${escape(f.name)}</b><small>${escape([f.type, f.size].filter(Boolean).join(" · "))}</small></span></button>`).join("");
   const images = (item) => `<div class="image-row" data-count="${item.items.length}">${item.items.map((f, i) =>
     f.pending ? '<span class="image-tile is-pending"></span>'
-      : `<button class="image-tile" data-action="open-image" data-index="${i}" aria-label="Open ${escape(f.name)}">${Orbit.picture(f.scene)}</button>`).join("")}</div>`;
+      : `<button class="image-tile" data-action="open-image" data-index="${i}" aria-label="Open ${escape(f.name)}">${Skydocked.picture(f.scene)}</button>`).join("")}</div>`;
 
   function bubble(item) {
     const quote = item.replyTo ? `<span class="quote">${escape(item.replyTo)}</span>` : "";
-    const author = item.author ? Orbit.bot(item.author) : null;
+    const author = item.author ? Skydocked.bot(item.author) : null;
     const byline = author ? `<span class="byline">${avatar(author, { size: "18px" })}${escape(author.name)}</span>` : "";
     return `${byline}${quote}<div class="bubble">${markdown(item.md)}</div>`;
   }
@@ -132,7 +132,7 @@
   const volatile = (item) => (key, value) =>
     key === "expanded" || key === "otherText" || (key === "answer" && item.state === "open") || (key === "body" && item.state === "editing") ? undefined : value;
 
-  Orbit.messageEntry = function (item, prev) {
+  Skydocked.messageEntry = function (item, prev) {
     const gap = gapBefore(item, prev);
     const side = sideOf(item);
     return {
@@ -147,6 +147,6 @@
     };
   };
 
-  Orbit.plainText = (item) =>
+  Skydocked.plainText = (item) =>
     item.kind === "text" ? item.md.replace(/```\w*\n?/g, "").replace(/[*_`#>|]/g, "").trim() : item.title || (item.items || []).map((f) => f.name).join(", ");
 })();

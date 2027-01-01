@@ -12,16 +12,16 @@ The React app is compared with it.
 
 Browsers block ES modules on pages opened from disk, so the scripts are classic scripts.
 They share one global object, `Skydocked`.
-`tools/build-prototype.mjs` joins the styles, scripts, and font into one file, `dist/orbit.html`.
+`tools/build-prototype.mjs` joins the styles, scripts, and font into one file, `dist/skydocked.html`.
 
 ### State and rendering
 
-`scripts/store.js` holds the interface state in `Orbit.state`.
-`scripts/data.js` holds the fictional Bots, conversations, and files in `Orbit.data`.
+`scripts/store.js` holds the interface state in `Skydocked.state`.
+`scripts/data.js` holds the fictional Bots, conversations, and files in `Skydocked.data`.
 
 A change follows one path:
 
-1. An action calls `Orbit.set` with new state, or edits the data and calls `Orbit.touch` with the name of the area it changed.
+1. An action calls `Skydocked.set` with new state, or edits the data and calls `Skydocked.touch` with the name of the area it changed.
 2. The store tells its listeners which keys changed.
 3. `scripts/main.js` uses that list to choose which panes to render again.
 4. Each pane updates a keyed list, and an entry is rebuilt only when its content changes.
@@ -30,7 +30,7 @@ The fourth step keeps running animations alive.
 Without it, a new message would restart every avatar on the page.
 
 All clicks go through one listener, which reads the `data-action` attribute of the element.
-Keyboard shortcuts come from `Orbit.shortcuts` in `scripts/settings.js`.
+Keyboard shortcuts come from `Skydocked.shortcuts` in `scripts/settings.js`.
 The shortcuts dialog reads the same list.
 
 ### Message kinds
@@ -67,7 +67,7 @@ The simulation in `scripts/simulate.js` produces the same items that a real agen
 
 The app in `app/` is the approved prototype as React components in TypeScript.
 It keeps the prototype's style sheets, class names, and `data-` attributes, so the same checks run against both.
-Vite builds it into one file, `app/dist/index.html`, which opens from disk like the prototype. The desktop app gets separate files instead (`ORBIT_PAGE_FILES=1`), because its window then shows the page sooner.
+Vite builds it into one file, `app/dist/index.html`, which opens from disk like the prototype. The desktop app gets separate files instead (`SKYDOCKED_PAGE_FILES=1`), because its window then shows the page sooner.
 The startup animation is plain HTML and CSS in `app/index.html` and `app/src/styles/splash.css`, so it shows before any script has run. `app/src/ui/splash.ts` opens it once Skydocked can be used. It must never delay that.
 In a browser the Bots are simulated, and the app makes no network requests unless the address has the `agentd` option.
 
@@ -95,8 +95,8 @@ React then leaves every other component alone, which keeps the avatars moving wh
 
 ### Saved data
 
-In a browser, the app keeps the `orbit` document in the local storage, next to one for the interview and one for the memory.
-The `orbit` document has two parts.
+In a browser, the app keeps the `skydocked` document in the local storage, next to one for the interview and one for the memory.
+The `skydocked` document has two parts.
 
 | Part | Contents |
 | --- | --- |
@@ -146,7 +146,7 @@ The checks use these options in the page address.
 | `bot=quill` | Opens a Bot |
 | `layout=wide` | Uses the wider right pane and messages of some captures |
 | `freeze` | Stops all motion, and neither reads nor writes saved data |
-| `agentd` | Connects the Connect apps dialog, the BYO Cloud page, and the rooms to an `agentd` behind the same address |
+| `agentd` | Connects the Connect apps dialog, BYO Cloud in Boxes, and the rooms to an `agentd` behind the same address |
 | `slow=1500` | Delays the first load and each conversation by 1500 ms, which shows the loading states |
 
 The page also has a global object, `Skydocked`, that the checks use to set up a scene.
@@ -171,7 +171,7 @@ The edge distance is the pass condition, because the text and the artwork differ
 
 Three scripts need no private files:
 
-- `interact.mjs` runs 64 interaction checks against the prototype, or against the page in `ORBIT_PAGE`.
+- `interact.mjs` runs 64 interaction checks against the prototype, or against the page in `SKYDOCKED_PAGE`.
 - `saving.mjs` runs 87 checks for saving, loading, and Bot editing against the React app. It serves the page on `127.0.0.1` with a random port while it runs.
 - `parity.mjs` puts the prototype and the React app in the same 116 states, and compares the markup, the position of each element, and every pixel.
 
@@ -239,9 +239,18 @@ Before it saves an answer, the interview reads the document again. When another 
 When another tab is still saving an answer to the same question, that answer settles the question, even if the user skips it here.
 The user can skip one question or the whole interview. The first real message to the Chief of Staff, for example from Quick Chat, ends the interview. An answer that is on its way when the interview ends or is skipped is still saved, and the next launch asks nothing more. Until it is saved, a message to the Chief of Staff stays in the composer of the main window. A Skydocked that already has saved data is never interviewed.
 
-`components/onboarding/SetupBars.tsx` shows "No provider set up" above the composer while no provider can answer, with a button that opens the Provider settings. Quick Chat shows the same notice, and its button opens the Provider settings in the main window.
+A new user first sees a page about themselves and their Bot: a name, a name for the Bot, its look, and topics to get help with. Every answer is optional. These two names are the questions of the interview, so the interview starts only when the user closes setup before giving an answer or choosing Continue.
+`core/introduction.ts` keeps the answers in a document under the key `introduction`, because setup can be closed before `agentd` has started. When setup closes, the Bot gets its name and look, and that list goes to the disk before the document says `given`. A crash before that makes the next launch do it again. After it, each name stays in the document until `agentd` has it. A name that `agentd` refuses is taken back and the user is told, and a name that the user gave the Bot in the meantime stays. The topics choose the ideas for the first message in `topics.ts`. They do not go to the memory. Someone who opens setup again, or who uses Skydocked Home, does not see this page.
+`Host.tsx` shows the user's Bot at the top of setup. `moodOf` turns the state of setup into what the Bot does, and only `ready` makes it celebrate. The motion is in `onboarding.css`. It changes only `transform`, `opacity` and colors, and it is off with reduced motion.
+
+The page with the AI accounts follows. `setupOf` in `components/onboarding/setup.ts` turns the state of `agentd`, the latest look at the providers and the chosen model into one `Setup` value, and only `ready` looks like success. A saved key that its provider refused counts as not confirmed. The wizard opens at each start until the user closes it. A look at the offline demo does not count as closing it. Settings, General opens it again.
+`checkCommands` in the same file finds out whether Bots can run commands. `GET /v1/tools` leaves out `run_command` when the sandbox test failed, and the diagnostics have the reason. The result never changes `Setup`, because chat works without commands.
+The first words in the chat come when the wizard closes, so a screen reader does not speak a question that the wizard covers. While a question is open, the composer names the expected answer. `Starters.tsx` offers first messages. It writes one in the composer and skips the interview, but it never sends one.
+
+`components/onboarding/SetupBars.tsx` shows "Connect an AI account to get answers" above the composer while no provider can answer, with a button that opens the wizard. Quick Chat shows the same notice, and its button opens the Provider settings in the main window.
 A signed-in CLI that lists a model counts. A CLI that does not say whether it is signed in counts only when the next message goes to it. An API provider with a key, or a local server that needs none, counts when it lists a model or gets the next message. A rejected key and a server that is off list no model.
-A new Skydocked picks its model by itself: the configured model when its provider is ready, or else the first model of a signed-in CLI, or else the first model of an API provider. It never picks a provider that is not ready, and it picks a model that is turned off only when no other one is left.
+A new Skydocked picks its provider by itself: the one that the user set up, or else the configured one when it is ready, or else a signed-in CLI, or else an API provider. The first provider that answers is kept in `setUp` in the preferences, so another one takes over only when the user chooses **Use**.
+Within that provider, `core/providers/defaults.ts` picks the model and the effort. It is one table by provider, with a list for small plans and one for large plans, and the first model of the list that the account offers wins. The order for Claude comes from [measurements](#model-defaults). `fitsPlan` in the preferences marks a Skydocked that picks this way. One from before it keeps the first model of its provider. It never picks a provider that is not ready, and it picks a model that is turned off only when no other one is left.
 A Bot's own model comes before the one that Skydocked picks. A model that the user picks in the chat bar comes before both.
 `picksModel` in the preferences marks such a Skydocked. The pick itself is not saved. `ui/models.ts` works it out from the latest look at the providers, so the picker, the notice and every message agree in each window.
 A message that has no ready provider makes Skydocked look at the providers once more before it sends. When there is still none, Skydocked sends nothing, says so, and keeps the text in the composer. Point & Chat follows the same rule. When that look fails, Skydocked cannot tell, so it sends the message. A user who picks a model by hand can always send.
@@ -266,29 +275,43 @@ The Quick Chat window can send a message and answer an approval, but it cannot c
 
 ### Connection to agentd
 
-At startup the shell reads its private `home.json` selection. In [Skydocked Home](orbit-home.md) it checks the account with Skydocked Cloud and uses the account's remote daemon. The local daemon stays off. Switching modes restarts the shell so all windows use the same account.
+At startup the shell reads its private `home.json` selection. In [Skydocked Home](skydocked-home.md) it checks the account with Skydocked Cloud and uses the account's remote daemon. The local daemon stays off. Switching modes restarts the shell so all windows use the same account.
 
 In local mode, the shell reads `endpoint.json` and `token` from the home of `agentd` and asks for `/v1/health`.
 If an `agentd` already answers, the shell uses it and leaves it running when Skydocked quits.
 If none answers, the shell starts one, and stops it when Skydocked quits.
 Linux also stops that daemon if Skydocked crashes or is killed, because the shell asks for a parent-death signal.
-The daemon writes its messages to `agentd.log` in the data folder of the app, and each start empties that file.
+The daemon and the desktop app write a log to the `logs` folder in the home of `agentd`. In Skydocked Home, the app uses `logs` in its data folder.
+`agentd.log` in the data folder of the app has only the standard error of the daemon, up to about 1 MB of log lines. Each start empties it, and the shell reads its last line to say why a daemon ended.
 A daemon that ends too early is started again after a delay that grows with each failure.
 
-The shell starts the program in `ORBIT_AGENTD`, or else the `agentd` on the `PATH`.
+The shell starts the program in `SKYDOCKED_AGENTD`, or else the `agentd` on the `PATH`.
 A debug build with neither starts `dist/main.js` from the repository.
+
+### The log
+
+`src/journal.ts` writes the files of the daemon and `src-tauri/src/journal.rs` those of the app. Each writer has its own files, so no two processes share one. A line goes to the disk at once, so it survives a crash.
+
+- **Files**: `<service or app>-<normal or debug>-<time of the first line>.jsonl`. A file holds one day or 2 MB (1 MB for the app), whichever comes first. The oldest files go first, at 20 MB for the daemon and 4 MB (5 MB for debug lines) for the app. No file stays longer than 30 days.
+- **Debug mode**: the file `debug-on` in the folder. Both writers look for it, so the switch needs no restart and works while the daemon is stopped.
+- **Fields**: a line can have only the fields in `src/log-fields.ts`. The type checker refuses other fields and messages that are not fixed text, and the writer drops them.
+- **Text of an error**: only the words in `src/log-words.json` stay. All others become `…`. Add a word there if an error of Skydocked is hard to read, and never one that can be a name.
+- **Attempts**: `startAttempt` in `src/logger.ts` gives the lines of one meeting, call, model request or tool the same `attempt` id.
+
+`test/log-diagnosis.test.ts` breaks one feature at a time and checks that the log names the cause and holds no private words.
 
 ### Saved data in the desktop app
 
-This table describes a local installation. With Skydocked Home the daemon also owns the Bot list, Bot preferences, tasks and chat IDs. The main window keeps the last known revision, its draft changes and the device's settings in an account-specific directory. See [what moves](orbit-home.md#what-moves).
+This table describes a local installation. With Skydocked Home the daemon also owns the Bot list, Bot preferences, tasks and chat IDs. The main window keeps the last known revision, its draft changes and the device's settings in an account-specific directory. See [what moves](skydocked-home.md#what-moves).
 
 | Data | Owner | Place |
 | --- | --- | --- |
 | Messages, approvals, and tool calls | `agentd` | `agentd.sqlite` in the home of `agentd` |
 | The session of each Bot, and the sessions whose work must still stop | Shell | `sessions.json` in the data folder of the app |
-| Names of Bots, settings, theme, and drafts | Shell | `documents/orbit.json` in the data folder of the app |
+| Names of Bots, settings, theme, and drafts | Shell | `documents/skydocked.json` in the data folder of the app |
 
-The data folder is `~/.local/share/io.github.l0cky12.Orbit/`.
+The data folder is `~/.local/share/com.skydocked.Desktop/`.
+Data from before the rename also keeps its old file name, which is a second link to the same document. An older version that you go back to then opens the latest data.
 Only the main window writes the document.
 The Quick Chat window has no permission to write it, so the two windows cannot overwrite each other.
 
@@ -304,7 +327,7 @@ It never sends a command that changes something.
 On other compositors this part is off, and settings do not show the Hyprland section.
 
 The global shortcut for Quick Chat goes through the XDG GlobalShortcuts portal, with the `ashpd` library.
-On a desktop without that portal, a key can run `orbit --quick-chat` instead, and settings say so.
+On a desktop without that portal, a key can run `skydocked --quick-chat` instead, and settings say so.
 Skydocked shows an example for the Hyprland configuration, and never edits the file.
 The example is in Lua when the user has a `hyprland.lua`, and in the older syntax otherwise.
 
@@ -319,8 +342,8 @@ Notifications use the Freedesktop interface, with one notification for each Bot.
 ### Point & Chat
 
 Point & Chat answers a question about the screen, and draws the answer on it.
-The shortcut Super Shift Space, the tray menu, and `orbit --point-and-chat` all open it. A second press closes it.
-On Hyprland, a line such as `bind = SUPER SHIFT, space, exec, orbit --point-and-chat` works without the portal.
+The shortcut Super Shift Space, the tray menu, and `skydocked --point-and-chat` all open it. A second press closes it.
+On Hyprland, a line such as `bind = SUPER SHIFT, space, exec, skydocked --point-and-chat` works without the portal.
 
 1. The shell captures the screen, and only then opens a window over it. The window shows the captured picture, because Wayland does not promise a full-screen window that you can see through.
 2. The question and the picture go to `POST /v1/point-and-chat`. `agentd` asks the chosen model, and checks each drawing in the answer.
@@ -332,7 +355,7 @@ Skydocked keeps the picture in memory only, and it is gone when the window close
 `gnome-screenshot` and `scrot` can only write a file. They write it to a private folder in the runtime directory, and Skydocked deletes it at once.
 The portal picks a place for its own file, which can be on the disk. Skydocked deletes that file as soon as it has read it.
 The picture does go to the model provider of the user, like an attached image would.
-With `ORBIT_SCREEN_CAPTURE=mock`, the shell uses a fixed picture and leaves the screen alone.
+With `SKYDOCKED_SCREEN_CAPTURE=mock`, the shell uses a fixed picture and leaves the screen alone.
 
 The microphone button uses the speech recognition of the web view. WebKitGTK has none, so the desktop app asks the user to type.
 
@@ -363,7 +386,7 @@ The answer stays on the computer and includes whether the offline voice runtime 
 The speed and memory numbers are estimates.
 
 `src/speech.ts` holds the address, the model, and the answer format of each cloud provider. The routes are `/v1/speech-providers` and `/v1/transcriptions`.
-The keys are `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, `OPENAI_API_KEY`, and `XAI_API_KEY`, in `secrets.json` or in the environment of `agentd`. OpenAI and xAI use the same key as their chat models. `agentd` never gives a key back to the shell or the page.
+The keys are `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, `OPENAI_API_KEY`, and `XAI_API_KEY`, in `provider-keys.enc` or in the environment of `agentd`. OpenAI and xAI use the same key as their chat models. `agentd` never gives a key back to the shell or the page.
 
 `whisper-cli` gives no text when it reads from a pipe, and `sherpa-onnx-offline` takes only file names. The worker reads sound from a pipe. For the two command-line programs the shell passes the sound as a temporary file without a name, which is gone when the program ends.
 Models lose their way in long recordings, so sherpa-onnx gets a recording in pieces of up to 28 seconds, cut at the pauses.
@@ -417,9 +440,9 @@ The Conversation filter matches both source and speaker ID. It includes the seve
 - **Sound.** `speak_kokoro` answers with the sample rate as four little-endian bytes, then mono samples of 16 bits. The model speaks at the chosen speed. Playback never changes the speed, because that would shift the pitch.
 - **Recommendation.** `recommendedPack` in `app/src/core/voice/local-speech.ts` uses the physical cores and the memory from `detect_hardware`.
 
-For just the conversation voices, run `cargo test --manifest-path src-tauri/Cargo.toml --test kokoro conversation_voices_install_speak_and_remove -- --ignored --nocapture`. It downloads about 970 MB in a temporary directory. Set `ORBIT_TEST_VOICE_SAMPLES` to an existing output directory to keep the raw PCM files. Each filename includes its sample rate.
+For just the conversation voices, run `cargo test --manifest-path src-tauri/Cargo.toml --test kokoro conversation_voices_install_speak_and_remove -- --ignored --nocapture`. It downloads about 970 MB in a temporary directory. Set `SKYDOCKED_TEST_VOICE_SAMPLES` to an existing output directory to keep the raw PCM files. Each filename includes its sample rate.
 
-No pack uses the graphics card. `cargo test --manifest-path src-tauri/Cargo.toml --test kokoro -- --ignored` downloads each pack and checks every speaker. One of these tests also needs an old Kokoro installation in `ORBIT_TEST_LEGACY_DIR`.
+No pack uses the graphics card. `cargo test --manifest-path src-tauri/Cargo.toml --test kokoro -- --ignored` downloads each pack and checks every speaker. One of these tests also needs an old Kokoro installation in `SKYDOCKED_TEST_LEGACY_DIR`.
 
 ### Quick Chat layouts
 
@@ -451,15 +474,69 @@ The CLI starts in the folder `cli/` in the home folder of `agentd`, with an allo
 
 A session or a message can carry a `selection` with a `provider`, a `model` and an `effort`.
 The selection of the message counts for one turn. Without it, the selection of the session counts, and then the configuration.
-A client can select the configured provider and the two CLI providers.
+A client can select each provider that `agentd` lists.
 The efforts are `low`, `medium`, `high`, `extra_high` and `max`. A CLI model that does not support the effort runs with its own default.
 Without a known model, `agentd` sends the effort only if every listed model supports it.
+
+### Coding agents
+
+`src/acp` runs a coding agent through the Agent Client Protocol, and only as a model. It answers with text and with calls of the tools of `agentd`, as the CLI providers do.
+Each run gets its own `bwrap` sandbox with the program, its account folder and an empty work folder. `agentd` offers the agent no file or terminal access. A permission request or a tool of its own ends the run.
+`src/acp/agents.json` pins each version. `scripts/acp-agents/update.mjs` writes it from the ACP registry.
 
 ### Sign-in
 
 `agentd` starts the sign-in of the program and reports its state, its link and its device code.
 Only `https` links to the domains of the service are reported, and other output is dropped.
 One sign-in runs for each program at a time. It ends after 15 minutes, on cancel, and when `agentd` stops.
+
+### Plans
+
+`GET /v1/providers` says which plan an account has, in the provider's own word. No request here reaches a model.
+
+| Program | Where the plan comes from |
+| --- | --- |
+| Claude Code | `account` in the reply to `initialize`, which also lists the models |
+| Codex | `account/read` of `codex app-server`. Codex leaves when its input ends, so the input stays open until the answer is there |
+| Grok | `_x.ai/billing` over `grok agent stdio`. `grok usage` does not tell it |
+| OpenCode | It has no plan to read |
+
+agentd keeps a plan for ten minutes, and asks again after a sign-in. When a program pays with an API key, `usesApiKey` is true and there is no plan.
+The desktop asks the user for the plan only when the provider does not tell it and the answer would change the model.
+
+### Model defaults
+
+`scripts/model-defaults` measures which model a Bot should start with. It runs 35 tasks through a real `agentd` with a stand-in calendar, and a check reads the calendar, the files and the replies. No model grades anything.
+
+```sh
+npm run build
+node scripts/model-defaults/evaluate.mjs claude-cli claude-haiku-5-5 high holdout 2
+node scripts/model-defaults/summary.mjs fails
+```
+
+This uses your own account, and stops at 20 US dollars. Set `EVAL_LIMIT_USD` for another limit.
+After a new measurement, change the lists in `app/src/core/providers/defaults.ts` and the date above them.
+
+### Install
+
+The CLIs come from npm. On a computer without npm, `src/npm.ts` downloads one version of it, checks its SHA-512, and runs it with the Node that comes with Skydocked.
+
+## Local AI
+
+`src/local-ai/` sets up Ollama, and its routes start with `/v1/local-ai`.
+
+| File | Contents |
+| --- | --- |
+| `computer.ts` | The memory, the graphics cards and the free disk space |
+| `choose.ts` | Which models fit, and when one is quick enough |
+| `program.ts` | One version of Ollama from GitHub, checked with SHA-256 and kept in the home folder of `agentd`. An Ollama that the user installed comes first |
+| `ollama.ts` | The requests to the Ollama server on this computer |
+| `setup.ts` | The steps, their progress, and what is undone after a failure |
+
+agentd reads the models that Ollama recommends from ollama.com, with the video memory that each one needs. It does not ask the Ollama server, which gives an old list until it has reached ollama.com itself. Skydocked tries the largest one that fits. Without a graphics card it tries only the smallest one, and warns first.
+A Bot sends about 18,500 tokens with its first message, and Ollama gives a model 4,096 on most computers and drops the rest without a word. So a model that Skydocked set up answers through `LocalModel`, which asks for enough context and forbids Ollama to cut the prompt. `local-ai.json` in the home folder names that model.
+A model that the user installed runs with the settings of their Ollama. When Ollama refuses a prompt as longer than the context, that model answers through `LocalModel` too, until agentd restarts.
+A model is used only after it has called a tool correctly, writes at least 8 tokens in a second, and can read a first message within 90 seconds. Otherwise the next smaller one gets a try, and what Skydocked downloaded for the last one is deleted.
 
 ## Teammates, rooms and background workers
 
@@ -489,6 +566,7 @@ A call on the desktop runs in a session of its own, a child of the Bot's chat. S
 | `src/voice-calls/words.ts` | The words of calls without a report, in `call-words.sqlite` |
 | `src/voice-calls/sentences.ts` | Cuts a reply into sentences while the model still writes it |
 | `src-tauri/src/voice/call/speech.rs` | Finds speech and pauses |
+| `src-tauri/src/voice/call/silero.rs` | Tells speech from other sound, with the Silero model next to it |
 | `src-tauri/src/voice/resident.rs` | Keeps the recognition model loaded during and between calls, and during dictation |
 | `src-tauri/src/voice/call.rs` | The running call, and the line that waits for the next one |
 | `src-tauri/src/voice/windows.rs` | Capture on Windows, and removes the voice of the Bot from it |
@@ -497,11 +575,13 @@ A call on the desktop runs in a session of its own, a child of the Bot's chat. S
 | `app/src/core/voice/call.ts` | What to send, to join and to cut |
 | `app/src/native/live-speaking.ts` | Speaks sentences as they arrive, over one sound output |
 
-**A turn.** Recognition starts after 120 ms of quiet and its text goes out after 240 ms. When the caller goes on within a second, the whole sentence is recognized again and replaces the message, unless part of an answer was already heard. The engine passes text to `onText` while the model writes, and each finished sentence goes to the voice. Reasoning and tool arguments never do. A command-line provider gives its reply only when it is complete.
+**What counts as speech.** A small model, Silero, gives each 32 ms of sound a score for how much it is like speech. Loudness decides nothing, except that near silence is never speech. So a knock, a click or typing does not show **Hearing you** and is not recognized. Speech must score higher to start than to go on, because the score is still high just after a word. A voice on a television is speech too.
 
-**What cuts an answer off.** Sound alone never stops an answer that the caller already hears. Its words do, unless they are a lone word or only a nod such as “okay, got it”. These wait until the answer ends, and count only when it ends with a question. Another lone word counts unless the Bot said it. “Stop”, “wait” and similar words cut it on their own. Without echo cancellation, words that repeat the answer count as echo. Nothing tells the caller from other people near the microphone.
+**A turn.** Recognition starts after 120 ms of quiet and its text goes out after 240 ms. When the caller goes on within a second, the whole sentence is recognized again and replaces the message, unless part of an answer was already heard. The engine passes text to `onText` while the model writes, and each finished sentence goes to the voice. Reasoning and tool arguments never do. Claude Code gives its answer the same way. After each answer, a new process of it starts and waits for the next words. The first answer of a call has to start its own. The other command-line providers give a reply only when it is complete.
 
-**The line.** Loading the recognizer, the voice and the microphone takes seconds. So they load when the call dialog opens, and after the first call they stay loaded. The microphone is open but stopped, and `start_call` only starts it. The call shows **Listening** after the first sound arrives.
+**What cuts an answer off.** Sound alone never stops an answer that the caller already hears. While the Bot thinks or works, a lone word such as “mm” or “okay” does not start the turn again. Its words do, unless they are a lone word or only a nod such as “okay, got it”. These wait until the answer ends, and count only when it ends with a question. Another lone word counts unless the Bot said it. “Stop”, “wait” and similar words cut it on their own. Without echo cancellation, words that repeat the answer count as echo. Nothing tells the caller from other people near the microphone.
+
+**The line.** Loading the recognizer, the voice and the microphone takes seconds. The first call loads them when it starts, and after it they stay loaded. The microphone is open but stopped, and `start_call` only starts it. The call shows **Listening** after the first sound arrives.
 
 **A question during an action.** While a tool runs or an approval card waits, a new question must not stop it. So the question gets a session of its own next to the call, with `during` in its origin, no tools, and what was said so far. Its answer comes first, and the result of the action follows. Before its next step, the request that runs the action also gets these words, as `turn_steered`, even when the caller has hung up by then. So a change such as “use bullet points instead” is made and not only promised. Speech never settles the card, and "stop" ends a running tool but not a card. Words that only thank or say goodbye, in English, replace nothing while the Bot works. The side session joins the report of the call, and its words are deleted with it.
 
@@ -625,7 +705,7 @@ To publish the image of another branch under its commit tag only, start the work
 | `docker/orbit-box-debian13/` | The image: the desktop, `agentd`, and the bridge |
 | `scripts/proxmox-box-host.sh` | Turns a Debian 13 VM into a host |
 
-`test/box-contract.ts` holds the tests for the contract. They run against a stand-in for the Docker Engine, and against real Docker when `ORBIT_BOX_TEST_HOST` names one. `test/bot-computers-live.test.ts` gives four Bots computers on that host.
+`test/box-contract.ts` holds the tests for the contract. They run against a stand-in for the Docker Engine, and against real Docker when `SKYDOCKED_BOX_TEST_HOST` names one. `test/bot-computers-live.test.ts` gives four Bots computers on that host.
 
 ### How a Bot works in a box
 
@@ -666,7 +746,7 @@ A bug in the namespace code of the kernel is the main risk that this adds. So th
 
 ## Skydocked Cloud
 
-The Skydocked Cloud page asks `agentd`, and `agentd` asks the control plane in [`packages/cloud-control-plane`](../packages/cloud-control-plane/README.md).
+The Skydocked Cloud page asks `agentd`, and `agentd` asks the control plane, which is in the private Skydocked-cloud repository.
 
 | File | Contents |
 | --- | --- |
@@ -714,7 +794,7 @@ It never includes `reference/`, `verification/`, or `tools/`.
 
 ## Open questions
 
-Milestone 3 answered these questions in code, but only a real Hyprland session can confirm the first two:
+Milestone 3 answered these questions in code. A test in a real Hyprland session confirmed the first two:
 
 - The tray does not depend on Tauri's own support, because that needs an appindicator library.
 - The shortcut does not use Tauri's plugin, because the portal is the supported way on Wayland.

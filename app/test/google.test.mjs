@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { load } from "./vite.mjs";
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 globalThis.requestAnimationFrame = setImmediate;
 globalThis.window = globalThis;
 globalThis.open = () => null;
@@ -148,13 +148,14 @@ test("each action calls its agentd route, and a sign-in opens the browser once",
   const client = agentdGoogle(
     async (path, { method, body }) => {
       calls.push([method, path, body && JSON.parse(body)]);
-      return Response.json(overview({ login: method === "POST" && path.endsWith("login") ? { url: page } : null }));
+      return Response.json(overview({ login: method === "POST" && /login(\/code)?$/.test(path) ? { url: page } : null }));
     },
     (url) => opened.push(url),
   );
   await client.overview();
   await client.startLogin("gmail", "first");
   await client.startLogin("gmail", "second", "1002");
+  await client.finishLogin("http://127.0.0.1:7777/callback?code=1");
   await client.cancelLogin("second");
   await client.startLogin("tasks", "third");
   await client.rename("1002", "work");
@@ -165,6 +166,7 @@ test("each action calls its agentd route, and a sign-in opens the browser once",
     ["GET", "/v1/google", undefined],
     ["POST", "/v1/google/login", { service: "gmail", attempt: "first" }],
     ["POST", "/v1/google/login", { service: "gmail", attempt: "second", account: "1002" }],
+    ["POST", "/v1/google/login/code", { callbackUrl: "http://127.0.0.1:7777/callback?code=1" }],
     ["POST", "/v1/google/login/cancel", { attempt: "second" }],
     ["POST", "/v1/google/login", { service: "tasks", attempt: "third" }],
     ["PUT", "/v1/google/accounts/1002/nickname", { nickname: "work" }],
@@ -172,7 +174,7 @@ test("each action calls its agentd route, and a sign-in opens the browser once",
     ["PUT", "/v1/google/tasks/default", { account: "1001" }],
     ["DELETE", "/v1/google/gmail/accounts/1002", undefined],
   ]);
-  assert.deepEqual(opened, [page, page, page]);
+  assert.deepEqual(opened, [page, page, page, page]);
 });
 
 test("a blocked browser still leaves the sign-in link available for retry or cancellation", async (t) => {

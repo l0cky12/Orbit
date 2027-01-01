@@ -16,7 +16,7 @@ interface Flow extends FlowRequest {
 export const FLOW_SECONDS = 600;
 const STATE_TYPE = 'orbit-oauth-state+jwt';
 
-const RETURN_TARGET = /^(?:orbit:\/\/oauth\/callback|http:\/\/(?:127\.0\.0\.1|\[::1\]|localhost):([1-9]\d{3,4})\/oauth\/callback)$/;
+const RETURN_TARGET = /^(?:(?:skydocked|orbit):\/\/oauth\/callback|http:\/\/(?:127\.0\.0\.1|\[::1\]|localhost):([1-9]\d{3,4})\/oauth\/callback)$/;
 const APP_STATE = /^[\w-]{22,128}$/;
 const P256_POINT = /^[\w-]{87}$/;
 
@@ -37,7 +37,7 @@ export async function parseFlowRequest(params: URLSearchParams): Promise<FlowReq
   const invalid = (message: string) => new BrokerError(400, 'invalid_request', message);
 
   const returnTo = single('return_to');
-  if (!isReturnTarget(returnTo)) throw invalid('return_to must be orbit://oauth/callback or a loopback /oauth/callback URL with a port.');
+  if (!isReturnTarget(returnTo)) throw invalid('return_to must be skydocked://oauth/callback or a loopback /oauth/callback URL with a port.');
   const appState = single('app_state');
   if (!APP_STATE.test(appState)) throw invalid('app_state must be 22 to 128 base64url characters.');
   const appKey = single('app_key');

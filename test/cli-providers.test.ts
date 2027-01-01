@@ -73,6 +73,69 @@ it('reads only complete lines while the stub CLI writes its journal', ({ expect 
   expect(stubs.recorded('codex')).toEqual([{ prompt: 'first' }, { prompt: 'second' }]);
 });
 
+describe('Claude Code in a call', () => {
+  const choice = { model: 'claude-opus-5-6', effort: 'low' } as const;
+  const spoken: ModelRequest = { ...request, system: 'Be brief.', spoken: true };
+  const setUp = (reply: Reply) => {
+    const stubs = installStubs(makeHome(), { claude: { replies: [reply] } });
+    const runner = new CliRunner(makeHome().path, [stubs.directory]);
+    onTestFinished(() => runner.close());
+    const models = vi.fn(claudeCli.models);
+    /** Every turn of a call gets a new provider. */
+    const answer = (asked = spoken, onText?: (text: string) => void, signal = AbortSignal.timeout(20_000)) =>
+      new CliProvider({ ...claudeCli, models }, runner, choice).complete(asked, signal, onText && { onText });
+    return { stubs, runner, models, answer };
+  };
+
+  it('gives the text while Claude Code still writes the answer', async ({ expect }) => {
+    const { answer } = setUp({ answer: { text: 'Say "hi" to Zoë 🐕.\nThen leave.', tool_calls: [] }, stalls: true });
+    let heard = '';
+    const stop = new AbortController();
+    const reply = answer(spoken, (text) => { heard += text; }, stop.signal);
+    const stopped = expect(reply).rejects.toThrow();
+    await until('the whole text', () => Promise.resolve(heard === 'Say "hi" to Zoë 🐕.\nThen leave.'));
+    stop.abort();
+    await stopped;
+  });
+
+  it('has the next process waiting before the caller speaks again, and asks for the models only once', async ({ expect }) => {
+    const { stubs, models, answer } = setUp(says('Bring water.'));
+    expect(await answer()).toMatchObject({ content: [{ type: 'text', text: 'Bring water.' }], stopReason: 'end_turn' });
+    await until('the next process to start', () => Promise.resolve(stubs.started('claude') === 2));
+    expect(stubs.recorded('claude')).toHaveLength(1);
+    await answer({ ...spoken, messages: [{ role: 'user', content: [{ type: 'text', text: 'And for the dog?' }] }] });
+    const [first, second] = stubs.recorded('claude');
+    expect(first!.prompt).not.toContain('dog');
+    expect(second!.prompt).toContain('And for the dog?');
+    expect([first, second].map((call) => effortOf(call!))).toEqual(['low', 'low']);
+    expect(models).toHaveBeenCalledTimes(1);
+  });
+
+  it('never answers with a process that has other instructions, and still returns tool calls', async ({ expect }) => {
+    const { stubs, answer } = setUp({ answer: { text: 'Let me look.', tool_calls: [{ name: 'read_file', input: '{"path":"notes"}' }] } });
+    await answer();
+    await until('the next process to start', () => Promise.resolve(stubs.started('claude') === 2));
+    const reply = await answer({ ...spoken, system: 'Speak French.' });
+    expect(stubs.recorded('claude').find(({ prompt, instructions }) => prompt !== '' && instructions.includes('Speak French.'))).toBeDefined();
+    expect(reply).toMatchObject({ stopReason: 'tool_use', content: [{ text: 'Let me look.' }, { type: 'tool_use', name: 'read_file', input: { path: 'notes' } }] });
+  });
+
+  it('speaks no text of a second try, and none that comes after the tools', ({ expect }) => {
+    const read = (blocks: string[]) => {
+      let heard = '';
+      const line = claudeCli.liveText!(true, (text) => { heard += text; });
+      for (const block of blocks) {
+        line(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_start', content_block: { type: 'tool_use' } } }));
+        for (const partial_json of block) line(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { partial_json } } }));
+      }
+      return heard;
+    };
+    expect(read(['{"text":"One.","tool_calls":[]}', '{"text":"Two.","tool_calls":[]}'])).toBe('One.');
+    expect(read(['{"tool_calls":[{"name":"a","input":"{\\"text\\":\\"no\\"}"}],"text":"Late."}'])).toBe('');
+    expect(read(['{"text":"\\ud83d\\udc15 \\u00e9","tool_calls":[]}'])).toBe('🐕 é');
+  });
+});
+
 describe('Claude Code dictation', () => {
   const selection = { provider: 'claude-cli', model: 'claude-opus-5-6', effort: 'low' } as const;
   const spoken = { transcript: 'meet on monday scratch that tuesday', cue: 'scratch that', words: ['Ada'], draft: 'Hi Ada,' };
@@ -295,10 +358,10 @@ describe.concurrent('a turn on a CLI subscription', () => {
       claude: ['--tools', '', '--safe-mode', '--strict-mcp-config'],
       codex: ['--ignore-user-config', 'features.shell_tool=false', 'default_permissions="agentd"'],
       grok: ['--tools', 'todo_write', '--disallowed-tools', 'todo_write,search_tool,use_tool', '--permission-mode', 'dontAsk', '--deny', 'MCPTool'],
-      opencode: ['--standalone', '--agent', 'orbit'],
+      opencode: ['--standalone', '--agent', 'skydocked'],
     };
     expect(call?.args).toEqual(expect.arrayContaining(off[program]));
-    if (program === 'opencode') expect(JSON.parse(call?.instructions ?? '')).toMatchObject({ agents: { orbit: { permissions: [{ action: '*', resource: '*', effect: 'deny' }] } } });
+    if (program === 'opencode') expect(JSON.parse(call?.instructions ?? '')).toMatchObject({ agents: { skydocked: { permissions: [{ action: '*', resource: '*', effect: 'deny' }] } } });
     if (program === 'grok' || program === 'opencode') expect(call?.env.HOME).toMatch(join(home.path, 'cli', 'call-'));
     expect(Object.keys(call?.env ?? {}).filter((name) => /KEY|TOKEN|SECRET/.test(name))).toEqual([]);
     expect(readdirSync(join(home.path, 'cli'))).toEqual([]);
@@ -466,7 +529,7 @@ describe.concurrent('a turn on a CLI subscription', () => {
     const runner = new CliRunner(makeHome().path, []);
     await expect(new CliProvider(claudeCli, runner, {}).complete(request, new AbortController().signal)).rejects.toThrow('cannot find claude: install it, or add its folder to the PATH of the daemon');
     for (const [tool, name] of [[codexCli, 'Codex'], [grokCli, 'Grok'], [openCodeCli, 'OpenCode']] as const) {
-      expect(await readStatus(tool, runner)).toEqual({ provider: tool.kind, name, path: null, version: null, signedIn: null, models: [], problem: null });
+      expect(await readStatus(tool, runner)).toEqual({ provider: tool.kind, name, path: null, version: null, signedIn: null, models: [], problem: null, plan: null, usesApiKey: false });
     }
   });
 });
@@ -567,7 +630,7 @@ describe.concurrent('CLI status and sign-in', () => {
   it('lists each CLI with its version, sign-in state, models and efforts', async ({ expect }) => {
     const { stubs, daemon } = await start({ kind: 'claude-cli', model: 'opus', effort: 'xhigh' }, { codex: { signedIn: false }, opencode: { signedIn: false } });
     const { configured, cli } = await daemon.api.call<Overview>('GET', '/v1/providers');
-    expect(configured).toEqual({ provider: 'claude-cli', model: 'opus', effort: 'extra_high' });
+    expect(configured).toEqual({ provider: 'claude-cli', model: 'opus', effort: 'extra_high', isStock: false });
     expect(cli).toMatchObject([
       { provider: 'claude-cli', name: 'Claude Code', path: stubPath(stubs.directory, 'claude'), version: '2.1.355', signedIn: true, worksSignedOut: false, problem: null, methods: ['browser'], login: null },
       { provider: 'codex-cli', name: 'Codex', path: stubPath(stubs.directory, 'codex'), version: '0.179.0', signedIn: false, worksSignedOut: false, problem: null, methods: ['browser', 'device'], login: null },
@@ -584,6 +647,36 @@ describe.concurrent('CLI status and sign-in', () => {
     ]);
     expect(cli[3]?.models.map(({ id, name }) => [id, name])).toEqual([['ollama/qwen2.5:0.5b', 'ollama/qwen2.5:0.5b'], ['opencode/big-pickle', 'opencode/big-pickle']]);
     expect(stubs.running()).toEqual([]);
+  });
+
+  it('reads the plan of each subscription, and says when an API key pays instead', async ({ expect }) => {
+    const { stubs, daemon } = await start({ kind: 'claude-cli' }, { claude: { plan: 'max' }, codex: { plan: 'plus' }, grok: { plan: 'SuperGrok Plus' } });
+    const plans = async () => (await daemon.api.call<Overview>('GET', '/v1/providers')).cli.map(({ plan, usesApiKey }) => [plan, usesApiKey]);
+    expect(await plans()).toEqual([['max', false], ['plus', false], ['SuperGrok Plus', false], [null, false]]);
+    stubs.set('claude', { plan: 'pro' });
+    expect((await plans())[0], 'a plan is kept for a while').toEqual(['max', false]);
+    stubs.set('claude', { plan: 'pro', login: 'completes' });
+    await daemon.api.call('POST', '/v1/providers/claude-cli/login', { method: 'browser' });
+    await until('the sign-in to end', async () => (await daemon.api.call<{ login: LoginView }>('GET', '/v1/providers/claude-cli/login')).login.state === 'completed');
+    expect((await plans())[0], 'a new sign-in can bring another plan').toEqual(['pro', false]);
+    expect(stubs.running()).toEqual([]);
+  });
+
+  it('never passes on a plan that the program did not state in plain words, or one of a signed-out account', async ({ expect }) => {
+    const home = makeHome();
+    const stubs = installStubs(home);
+    const planWith = async (tool: typeof claudeCli, script: object) => {
+      stubs.set(tool.program as 'claude', script);
+      const { plan, usesApiKey } = await readStatus(tool, new CliRunner(makeHome().path, [stubs.directory]));
+      return [plan, usesApiKey];
+    };
+    expect(await planWith(claudeCli, { plan: 'max', apiKey: true })).toEqual([null, true]);
+    expect(await planWith(codexCli, { apiKey: true })).toEqual([null, true]);
+    expect(await planWith(codexCli, {})).toEqual([null, false]);
+    expect(await planWith(codexCli, { signedIn: false })).toEqual([null, false]);
+    expect(await planWith(grokCli, {})).toEqual([null, false]);
+    expect(await planWith(claudeCli, { plan: '<b>max</b>' })).toEqual([null, false]);
+    expect(await planWith(claudeCli, { plan: 'max', signedIn: false })).toEqual([null, false]);
   });
 
   it('reports only the configured provider when a client asks for that one', async ({ expect }) => {
@@ -715,19 +808,26 @@ describe.concurrent('named CLI accounts', () => {
     const path = '/v1/providers/' + kind + '/accounts';
     const method = program === 'claude' ? 'browser' : 'device';
     const change = (action: object) => daemon.api.call<{ id: string; login: LoginView }>('POST', path, action);
-    const { id } = await change({ action: 'add', label: 'Work', method });
-    const other = await change({ action: 'add', label: 'Personal', method });
-    expect(other.id).not.toBe(id);
-    for (const account of [id, other.id]) {
+    const waiting = await change({ action: 'add', label: 'Work', method });
+    const cancelled = await change({ action: 'add', label: 'Personal', method });
+    expect(cancelled.id).not.toBe(waiting.id);
+    for (const account of [waiting.id, cancelled.id]) {
       await until('the named login link', async () => (await change({ action: 'status', id: account })).login.url !== null);
     }
-    expect((await change({ action: 'cancel', id: other.id })).login.state).toBe('cancelled');
-    expect((await change({ action: 'status', id })).login.state).toBe('pending');
-    await expect(change({ action: 'remove', id })).rejects.toThrow('Cancel');
-    if (program === 'claude') {
-      await change({ action: 'submit', id, code: 'good-code#stub' });
+    expect((await change({ action: 'cancel', id: cancelled.id })).login.state).toBe('cancelled');
+    expect((await change({ action: 'status', id: waiting.id })).login.state).toBe('pending');
+    await expect(change({ action: 'remove', id: waiting.id })).rejects.toThrow('Cancel');
+    await change({ action: 'cancel', id: waiting.id });
+
+    stubs.set(program, { replies: [says('one'), says('two')], login: 'completes' });
+    const signIn = async (label: string) => {
+      const { id } = await change({ action: 'add', label, method });
+      if (program === 'claude') await change({ action: 'submit', id, code: 'good-code#stub' });
       await until('the named login to finish', async () => (await change({ action: 'status', id })).login.state === 'completed');
-    } else await change({ action: 'cancel', id });
+      return id;
+    };
+    const id = await signIn('Work');
+    const other = { id: await signIn('Personal') };
     await change({ action: 'default', id });
     await (await createSession(daemon.api)).send('one');
     await (await createSession(daemon.api, { provider: kind, account: other.id })).send('two');
@@ -735,7 +835,7 @@ describe.concurrent('named CLI accounts', () => {
     const paths = stubs.recorded(program).map(({ env }) => env[variable]);
     expect(paths).toEqual([id, other.id].map((account) => join(home.path, 'provider-accounts', account, program === 'grok' ? 'auth.json' : '')));
     const logins = readFileSync(join(stubs.directory, 'login-paths.jsonl'), 'utf8').trim().split('\n');
-    expect(logins.sort()).toEqual(paths.map((path) => JSON.stringify(path)).sort());
+    expect(logins.slice(-2).sort()).toEqual(paths.map((path) => JSON.stringify(path)).sort());
     await change({ action: 'remove', id: other.id });
     expect(readdirSync(join(home.path, 'provider-accounts'))).not.toContain(other.id);
   });

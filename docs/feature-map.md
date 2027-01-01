@@ -10,7 +10,7 @@ Run the commands from the repository root, after this setup:
 npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 ```
 
-`npm run verify:live` runs all of its flows at once and saves the proof in `artifacts/verify-live/`.
+`npm run verify:live` runs all of its flows at once and saves the proof in `artifacts/verify-live/`. The `home` and `cloud` flows need `SKYDOCKED_CLOUD`, the path of a checkout of the private Skydocked-cloud repository. Without it, a full run skips them.
 
 ## Daemon
 
@@ -18,12 +18,12 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 | Feature | Reached through | Check |
 |---|---|---|
-| Continue work on a second installation with the first one off | Settings, Skydocked Home, `POST /v1/home/login`, `GET /v1/home/account`, `DELETE /v1/home/session` | `npm run verify:live -- home` |
+| Continue work on a second installation with the first one off | Settings, Account, `POST /v1/home/login`, `GET /v1/home/account`, `DELETE /v1/home/session` | `npm run verify:live -- home` |
 | Sign in or out on a headless computer, or initialize a private test host | `agentctl home login`, `agentctl home status`, `agentctl home logout`, `agentctl home init` | `npx vitest run test/cli-home.test.ts` |
 | Load bots and tasks, check for changes and protect newer edits | `GET /v1/home/revision`, `GET /v1/home/profile`, `PUT /v1/home/profile` | `npx vitest run test/home-profile.test.ts` |
 | Generate a bot profile picture from a description with OpenAI | `POST /v1/home/avatar` | `npx vitest run test/home-profile.test.ts` |
 | Move once, recover an interrupted move and restore a retired Home's local copy | `POST /v1/home/move`, `GET /v1/home/import-capabilities`, `POST /v1/home/import`, `POST /v1/home/cancel`, `agentctl home restore` | `npx vitest run test/home-continuity.test.ts` |
-| Keep unsaved changes on this device | Settings, Skydocked Home, On this device | `node tools/visual/home-settings.mjs "bot changes and drafts stay visible"` |
+| Keep unsaved changes on this device | Settings, Account, On this device | `node tools/visual/home-settings.mjs "bot changes and drafts stay visible"` |
 | Keep a conflicting routine edit open | Routines, Edit | `node tools/visual/home-settings.mjs "a refused edit stays in the routine form"` |
 
 ### Sessions and turns
@@ -53,6 +53,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 | Feature | Reached through | Check |
 |---|---|---|
+| Check that the chosen model can control a screen before a session starts | `POST /v1/computer-use/check` | `npx vitest run test/computer-use.test.ts` |
 | Propose one action for a locally approved screen | `POST /v1/computer-use/plan` | `npx vitest run test/computer-use.test.ts` |
 | Ask a question about a screenshot | `POST /v1/point-and-chat` | `npx vitest run test/point-and-chat.test.ts` |
 | Neither the screenshot nor the question is stored | `POST /v1/point-and-chat` | `npx vitest run test/point-and-chat.test.ts -t "shows the model the screen, and stores neither the screen nor the question"` |
@@ -164,6 +165,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Paste the address of a sign-in | `POST /v1/connectors/:name/login/code` | `npx vitest run test/connectors.test.ts -t "finishes from a pasted address when the browser cannot reach the daemon"` |
 | Cancel a sign-in | `POST /v1/connectors/:name/login/cancel` | `npx vitest run test/connectors.test.ts -t "refuses a callback after the sign-in is cancelled or the connector is removed"` |
 | A sign-in renews itself, or asks again | `agentd` | `npx vitest run test/connectors.test.ts -t "renews an access token before it expires"`, `npx vitest run test/connectors.test.ts -t "asks for a new sign-in when the server refuses to renew the old one"` |
+| Connect the listed apps from a device that is signed in to Home | `GET /v1/connectors`, `POST /v1/connectors` | `npx vitest run test/home-apps.test.ts -t "lists the same apps as the daemon does directly"`, `npx vitest run test/home-apps.test.ts -t "starts no program for a new custom server"` |
 | Turn a connector off and on | `PATCH /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "stops the server and takes its tools away when the user turns it off, and brings them back"` |
 | Review connector reads even with a legacy safe flag | `PATCH /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "refuses to mark a tool safe when its server does not list it as read-only"`, `npx vitest run test/connectors.test.ts -t "does not run a safe tool that stopped being listed as read-only while the server was reconnecting"` |
 | Disconnect | `DELETE /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "stops the server and deletes its secrets when the user disconnects it"` |
@@ -173,6 +175,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Uninstall one Google app for every local account | `DELETE /v1/google/:service` | `npx vitest run test/google.test.ts -t "uninstalls every Gmail account"` |
 | Choose a default account for each Google app and keep it across restarts | `PUT /v1/google/:service/default` | `npx vitest run test/google.test.ts` |
 | One Google sign-in for all services of an account | `POST /v1/google/login` | `npx vitest run test/google.test.ts -t "goes on to a sign-in for every service when Google does not merge the scopes"` |
+| Paste the address of a Google sign-in | `POST /v1/google/login/code` | `npx vitest run test/home-apps.test.ts -t "signs in to Google from another computer"` |
 | Cancel a Google sign-in | `POST /v1/google/login/cancel` | `npx vitest run test/google.test.ts -t "forgets a sign-in that the user cancels, and says so when Google refuses one"` |
 | Google tokens renew themselves, or ask for Reconnect | `agentd` | `npx vitest run test/google.test.ts -t "sends one renewal for calls that arrive together"`, `npx vitest run test/google.test.ts -t "asks for a new sign-in while the keychain does not return the token, and recovers when it does"` |
 | Gmail, Calendar, Sheets, Docs, Sites, Drive, Tasks, Slides, and Contacts tools | `mcp__orbit-<service>__<tool>` | `npx vitest run test/google-tools.test.ts` |
@@ -273,6 +276,16 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Search memories | `agentctl memory search`, `GET /v1/memories` | `npm run verify:live -- memory` |
 | Remove a memory | `agentctl memory remove`, `DELETE /v1/memories/:id` | `npm run verify:live -- memory` |
 | A fact a Bot saves stays with that Bot | `memory_write`, `memory_recall`, `memory_forget` | `npx vitest run test/personas.test.ts -t "keep a fact a Bot saves to that Bot"` |
+| Share a fact with every Bot, without a card | `memory_write` with `share` | `npm run verify:live -- memory`, `npx vitest run test/memory-sharing.test.ts -t "shares an ordinary fact without a card"` |
+| Ask before sharing a health, money or legal fact | `memory_write` with `share` | `npx vitest run test/memory-sharing.test.ts -t "sharing a fact"`, `npx vitest run test/memory-sharing.test.ts -t "asking the user"` |
+| Keep a refused, private or doubtful fact with its Bot | `memory_write` with `share` | `npx vitest run test/memory-sharing.test.ts -t "keeps a refused fact"`, `npx vitest run test/memory-sharing.test.ts -t "a request to keep something private"` |
+| Score the sharing checks with a real model | `npm run eval:memory` | `npm run eval:memory -- claude-haiku-5-5 development` |
+| Settle facts that disagree, and keep a history | `memory_write`, `POST /v1/memories` | `npx vitest run test/memory-history.test.ts -t "facts that disagree"` |
+| Take back a shared fact | `POST /v1/memories/undo-share`, `POST /v1/memories/:id/private` | `npx vitest run test/memory-history.test.ts -t "taking a share back"` |
+| List where facts came from, and earlier facts | `GET /v1/memories/sources` | `npx vitest run test/memory-sharing.test.ts -t "other places a fact can come from"` |
+| Check each source against the database | `npm run check:memory` | `npx vitest run test/memory-sharing.test.ts -t "finds a broken link"` |
+| Ask one question about the chat behind a fact | `memory_look_up` | `npx vitest run test/memory-sharing.test.ts -t "reading the original chat"` |
+| Edit a fact and keep its sources | `PATCH /v1/memories/:id` | `npx vitest run test/memory-history.test.ts -t "edits the words in place"` |
 
 ### Voice
 
@@ -411,7 +424,10 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 | Feature | Reached through | Check |
 |---|---|---|
 | Claude | `provider.kind`: `anthropic` | `npx vitest run test/secret-redaction.test.ts -t "keeps secrets out of the database, the wire, the API and the logs while tools receive them"` |
-| Hosted OpenAI-style providers | `provider.kind`: `openai`, `xai`, `openrouter` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"` |
+| Hosted OpenAI-style providers | `provider.kind`: `openai`, `xai`, `openrouter`, `opencode`, `groq`, `mistral`, `deepseek`, `moonshot`, `zai`, `minimax`, `qwen`, `meta`, `cohere`, `perplexity`, `together`, `fireworks`, `cerebras`, `huggingface`, `nvidia`, `vercel`, `deepinfra`, `sambanova`, `nebius`, `novita`, `siliconflow`, `chutes`, `requesty`, `venice`, `poe`, `upstage`, `stepfun`, `ollama-cloud` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"`, `npx vitest run test/api-models.test.ts -t "runs a chat on every hosted provider with its own key"`, `node scripts/hosted-providers/check.mjs` |
+| Coding agents that speak ACP | Settings → Providers, `POST /v1/providers/:provider/install` | `npx vitest run test/acp-agents.test.ts`, `node scripts/acp-agents/check.mjs` |
+| Add or remove an agent of your own | **Add your own agent** in Settings → Providers, `POST /v1/providers/agents`, `DELETE /v1/providers/agents/:provider` | `npx vitest run test/acp-agents.test.ts` |
+| Find a provider, and sign in or save a key without a name | Settings → Providers | `npm --prefix e2e test -- smoke.spec.ts` |
 | Local or custom servers | `provider.kind`: `ollama`, `openai-compatible` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"`, `npx vitest run test/providers.test.ts -t "needs no key for a local server, and says what to set when the server wants one"` |
 | Gemini | `provider.kind`: `gemini` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"` |
 | Claude Code subscription | `provider.kind`: `claude-cli` | `npx vitest run test/cli-providers.test.ts -t "runs the tools of agentd through"` |
@@ -420,6 +436,8 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 | OpenCode and the services it is signed in to | `provider.kind`: `opencode-cli` | `npx vitest run test/cli-providers.test.ts -t "runs the tools of agentd through"` |
 | Read the CLI status, models and efforts | `GET /v1/providers` | `npx vitest run test/cli-providers.test.ts -t "lists each CLI with its version, sign-in state, models and efforts"` |
 | Manage provider accounts, choose a default and pin an account to a chat or Bot | Settings → Providers, `POST /v1/providers/:provider/accounts` | `npx vitest run test/api-keys.test.ts -t "accounts, defaults and explicit selections across restarts"`, `npx vitest run test/cli-providers.test.ts -t "logins and turns in separate profiles"`, `node tools/visual/saving.mjs "provider accounts"` |
+| See an account only after signing in or saving a key, and remove every account | Settings → Providers, `GET /v1/providers` | `npx vitest run test/provider-accounts.test.ts`, `npm run verify:live -- provider-accounts` |
+| Sign in again or paste a new key in the chat after a message failed, then send it again | The card below the message, `access` of `turn_ended` | `npm run verify:live -- provider-accounts` |
 | Sign in to a CLI | `POST /v1/providers/:provider/login`, `GET /v1/providers/:provider/login` | `npx vitest run test/cli-providers.test.ts -t "reports a Codex sign-in that completes and one that fails"` |
 | Paste the code of a sign-in | `POST /v1/providers/:provider/login/code` | `npx vitest run test/cli-providers.test.ts -t "signs in to Claude Code with a pasted code, one sign-in at a time"` |
 | Cancel a sign-in | `POST /v1/providers/:provider/login/cancel` | `npx vitest run test/cli-providers.test.ts -t "shows the link and code of a Codex device sign-in, and cancels it"` |
@@ -429,15 +447,16 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 | Choose the provider, model and effort | `POST /v1/sessions`, `POST /v1/sessions/:id/messages` | `npx vitest run test/cli-providers.test.ts -t "switches for one turn, returns to the choice of the session, and keeps it after a restart"`, `npx vitest run test/api-keys.test.ts -t "sends each turn to the server of its provider, with the key and model of that provider"` |
 | See which providers can run a turn | `GET /v1/providers` | `npx vitest run test/api-keys.test.ts -t "lists every API-key provider, and names the setting that a turn is missing"` |
 | Scripted provider for tests | `provider.kind`: `fake` | `npm run verify:live -- sessions` |
-| Keys come from the environment or a file | `secrets.json`, `GET /v1/providers` | `npx vitest run test/api-keys.test.ts -t "uses the environment first and says that it shadows a saved key"` |
+| Keys come from the environment or an encrypted file | `provider-keys.enc`, `GET /v1/providers` | `npx vitest run test/api-keys.test.ts -t "uses the environment first and says that it shadows a saved key"` |
+| API keys that were saved as text are encrypted | `provider-keys.enc` | `npx vitest run test/saved-keys.test.ts -t "encrypts them at the start"` |
 | Save, replace or delete an API key without a restart | `PUT /v1/providers/:provider/key`, `DELETE /v1/providers/:provider/key` | `npx vitest run test/api-keys.test.ts -t "saves, updates and deletes the key of"` |
 
 ### Speech providers
 
 | Feature | Reached through | Check |
 |---|---|---|
-| See the speech providers and the status of their keys | `GET /v1/speech-providers` | `npx vitest run test/speech.test.ts -t "keeps each key in secrets.json"` |
-| Save or delete the key of a speech provider | `PUT /v1/speech-providers/:provider/key`, `DELETE /v1/speech-providers/:provider/key` | `npx vitest run test/speech.test.ts -t "keeps each key in secrets.json"` |
+| See the speech providers and the status of their keys | `GET /v1/speech-providers` | `npx vitest run test/speech.test.ts -t "keeps each key encrypted"` |
+| Save or delete the key of a speech provider | `PUT /v1/speech-providers/:provider/key`, `DELETE /v1/speech-providers/:provider/key` | `npx vitest run test/speech.test.ts -t "keeps each key encrypted"` |
 | Turn a recording into text | `POST /v1/transcriptions` | `npx vitest run test/speech.test.ts -t "sends the recording and the saved key to each provider"` |
 
 ### Draft & Send cards
@@ -508,6 +527,8 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 | Check the setup, with a fix for each problem | `agentctl doctor` | `npx vitest run test/cli-health.test.ts -t "passes against a running daemon and exits 0"`, `npx vitest run test/cli-health.test.ts -t "fails with a fix and exits 1 when the daemon is stopped"` |
 | Daemon state, address and counts | `agentctl status` | `npx vitest run test/cli-health.test.ts -t "reports the address and the counts of a running daemon"` |
 | Read and follow the daemon log without secrets | `agentctl logs` | `npx vitest run test/cli-logs.test.ts` |
+| Learn from the log why something failed, without private text in it | `agentctl logs`, `agentd report` | `npx vitest run test/log-diagnosis.test.ts` |
+| Keep the log within its size and 30 days | `~/.agentd/logs` | `npx vitest run test/journal.test.ts` |
 | Shell completion for bash, zsh and fish | `agentctl completion` | `npx vitest run test/cli-completions.test.ts` |
 | Back up the database and the skills, without secrets | `agentctl backup` | `npx vitest run test/cli-backup.test.ts -t "saves a snapshot of the running database"` |
 | Check a backup, and restore it while the daemon is stopped | `agentctl restore` | `npx vitest run test/cli-backup.test.ts -t "prints what a restore would put back, and changes nothing"`, `npx vitest run test/cli-backup.test.ts -t "puts back the same memories, routines and skills"`, `npx vitest run test/cli-backup.test.ts -t "refuses while agentd runs, and explains the rule"` |
@@ -524,9 +545,18 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 
 | Feature | Reached through | Check |
 |---|---|---|
-| A new Skydocked has one Bot, which asks for your name and then for its own | First start | `node tools/visual/saving.mjs "a new Skydocked has one Bot"` |
+| A new Skydocked has one Bot, which asks for your name and then for its own when setup did not | First start, when setup is closed on its first page | `node tools/visual/saving.mjs "a new Skydocked has one Bot"` |
 | Skip the interview | Skip interview, above the composer | `node tools/visual/saving.mjs "a skipped interview gives the composer back" "skipping the interview works while"` |
-| See that no provider is set up, and open its settings | Notice above the composer | `node tools/visual/saving.mjs "a notice leads to Provider settings" "a signed-in CLI is used at once, without a notice"` |
+| Tell setup your name, name your Bot, choose its look and pick topics, or skip all of it | First start of the desktop app | `npm --prefix e2e test -- onboarding.spec.ts`, `node --test app/test/introduction.test.mjs` |
+| See whether Skydocked can answer, and connect an AI account on one screen | First start of the desktop app, after Continue | `npm --prefix e2e test -- onboarding.spec.ts` |
+| Set up an AI service with one button, and get a model that fits the plan | Setup, **Set up** next to a service | `npm --prefix e2e test -- onboarding.spec.ts`, `node --test app/test/model-defaults.test.mjs`, `npx vitest run test/cli-providers.test.ts -t "reads the plan of each subscription"` |
+| Set up Ollama with the best model for the computer | Setup, **Set up** next to Ollama, `GET /v1/local-ai`, `POST /v1/local-ai/setup`, `POST /v1/local-ai/cancel` | `npm --prefix e2e test -- onboarding.spec.ts`, `npx vitest run test/local-ai.test.ts` |
+| Open setup again | Settings, General, Set up Skydocked | `npm --prefix e2e test -- onboarding.spec.ts` |
+| See why Bots can't run commands, and chat without them | Setup, below the AI accounts | `npm --prefix e2e test -- onboarding.spec.ts`, `node --test app/test/onboarding.test.mjs` |
+| Look around in the offline demo, then go back to setup | Setup, Try the offline demo | `node tools/visual/saving.mjs "one click opens the offline demo"` |
+| Start with an idea for the first message, which you send yourself | Above the composer of a new Chief of Staff | `npm --prefix e2e test -- onboarding.spec.ts` |
+| See that no provider is set up, and open setup | Notice above the composer | `node tools/visual/saving.mjs "a notice leads to setup" "a signed-in CLI is used at once, without a notice"` |
+| Go from Quick Chat to Provider settings when no provider is set up | Notice in Quick Chat | `node tools/visual/saving.mjs "the notice in Quick Chat leads to the Provider settings"` |
 | Keep a message until a provider is set up | Composer, Enter | `node tools/visual/saving.mjs "a message without a provider stays in the composer" "Point & Chat asks nothing until a provider is set up"` |
 | Keep the Bots of an older Skydocked | Update | `node tools/visual/saving.mjs "a Skydocked from before the Chief of Staff keeps every Bot"` |
 
@@ -536,8 +566,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 |---|---|---|
 | The app opens | `app/dist/index.html` | `npm run verify:live -- app` |
 | [Read the report of a call](google-meet.md), and control a recording | Chat card, Recording, Settings > Meetings | `npm --prefix e2e test -- meetings.spec.ts` |
-| See focus in the message field and tab to the visible voice or Send button | Composer, Ctrl I, Tab and Shift Tab | `npm --prefix e2e test -- a11y.spec.ts`, `npm --prefix e2e test -- keyboard.spec.ts` |
-| Send a message and get an answer | Composer, Enter | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Enter sends, Shift Enter does not, and the Bot thinks then answers"` |
+| Tab from the message field to the visible voice or Send button | Composer, Ctrl I, Tab and Shift Tab | `npm --prefix e2e test -- a11y.spec.ts`, `npm --prefix e2e test -- keyboard.spec.ts` |
+| Send a message and get an answer | Composer, Enter | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "Enter sends, Shift Enter does not, and the Bot thinks then answers"` |
 | Unsent messages are kept for each Bot | Composer | `node tools/visual/saving.mjs "every Bot keeps its own unsent message"` |
 | Choose a model for the next messages | Model selector in the composer, before Dictate | `node tools/visual/saving.mjs "the model picker opens above the composer" "a chosen model survives reload until Use Bot defaults clears the override"` |
 | Find a model by name or provider | Model picker | `node tools/visual/saving.mjs "the picker searches the models of every provider" "the provider rail filters the models"` |
@@ -545,33 +575,32 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Keep favorite models | Model picker, star | `node tools/visual/saving.mjs "favorite models have their own shelf"` |
 | Switch between the first four models | Model picker, Ctrl 1 to Ctrl 4 | `node tools/visual/saving.mjs "Ctrl 1 to 4 choose the first four listed models"` |
 | Choose a model in a narrow or Quick Chat window | Model selector in the composer | `node tools/visual/saving.mjs "the picker fits a narrow window" "the picker fits every Quick Chat window"` |
-| Compare the three looks of the model selector | `?selector=a`, `?selector=b` or `?selector=c` in the address, which Skydocked then remembers. `a` is the logo and name, `b` the logo, `c` the name and level | `node tools/visual/saving.mjs "the model selector sits between the text and Dictate"` |
-| Add files and tools from the plus menu | Composer, plus button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "composer menu opens from the plus button and Escape closes it"` |
+| Compare the three looks of the model selector | `?selector=a`, `?selector=b` or `?selector=c` in the address, which Skydocked then remembers. `a` is the logo and name, `b` the logo, `c` the name and level | `node tools/visual/saving.mjs "the model selector sits below the draft and before Dictate in all three looks"` |
+| Add files and tools from the plus menu | Composer, plus button | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "composer menu opens from the plus button and Escape closes it"` |
 | Attach up to ten files of any type, up to 100 MB each | Drop on the chat, paste, or choose Attach files in the plus menu | `node tools/visual/saving.mjs "files dropped on the chat" "a pasted screenshot" "binary files and whole CSVs" "a waiting file can be removed" "Send does nothing while" "Attach files in the plus menu" "Enter picks a skill after a slash and keeps"` |
-| Send only selected text from a DOCX, XLSX or PPTX | Choose Select Office text in the plus menu, then open the document above the composer | `node --test app/test/office.test.mjs` |
 | Choose a skill for a message | Composer, plus button, Use a skill | `node tools/visual/saving.mjs "the skill picker filters, moves with the arrows" "the skill picker says when nothing matches" "the skill picker says when skills load" "the skill picker fits a narrow window"` |
 | Choose a skill by typing a slash | Composer, / at the start or after a space | `node tools/visual/saving.mjs "a slash opens the skills" "Tab and the mouse pick a skill after a slash" "Escape closes the skills after a slash" "the skills after a slash"` |
-| See when a task is working and copy its code | Composer | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a task runs its steps and ends in a code block that copies"` |
-| Preview an HTML or SVG code block, see its source, copy and download it | Preview on a code block | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a task runs its steps and ends in a code block that copies"` for the code block, and app/test/artifacts.test.mjs for the preview |
+| See when a task is working and copy its code | Composer | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "a task runs its steps and ends in a code block that copies"` |
+| Preview an HTML or SVG code block, see its source, copy and download it | Preview on a code block | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "a task runs its steps and ends in a code block that copies"` for the code block, and app/test/artifacts.test.mjs for the preview |
 | See when a Bot messages a teammate, with background calls kept in Activity | Chat | `node tools/visual/saving.mjs "MCP calls stay in Activity"` |
 | Inspect a task’s steps | Activity log | `node tools/visual/saving.mjs "a running task stays out of chat and its steps open in the Activity log"` |
 | Stop a task | Stop button | `npm run verify:live -- app` |
-| Allow or decline an approval | Approval card | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "settles the approval card"` |
-| Answer or skip a question | Question card | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "answering the open question continues the conversation" "typing a message instead marks the question skipped"` |
-| Edit and send a mail draft | Draft card | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a draft can be edited and sent"` |
-| Images in a reply | Conversation | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "images arrive after their placeholders"` |
-| Reply to or copy a message | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "right-click on a message opens reply, copy and read aloud"` |
-| Copy a message as Markdown | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Copy as Markdown copies the source of a message"` |
-| Send a message again, or ask for a new reply | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Send again" "Ask again"` |
+| Allow or decline an approval | Approval card | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "settles the approval card"` |
+| Answer or skip a question | Question card | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "answering the open question continues the conversation" "typing a message instead marks the question skipped"` |
+| Edit and send a mail draft | Draft card | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "a draft can be edited and sent"` |
+| Images in a reply | Conversation | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "images arrive after their placeholders"` |
+| Reply to or copy a message | Message menu | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "right-click on a message opens reply, copy and read aloud"` |
+| Copy a message as Markdown | Message menu | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "Copy as Markdown copies the source of a message"` |
+| Send a message again, or ask for a new reply | Message menu | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "Send again" "Ask again"` |
 | React to a message | Message menu | `node tools/visual/saving.mjs "a reaction survives a reload, and so does taking it back"` |
-| Find in the conversation | Ctrl F | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "find counts matches, steps through them and closes"` |
-| Dictate a message | Ctrl D | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |
+| Find in the conversation | Ctrl F | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "find counts matches, steps through them and closes"` |
+| Dictate a message | Ctrl D | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |
 | Dictate with the chosen engine | Ctrl D, with a model or a provider chosen in Settings, Voice | `node tools/visual/saving.mjs "a local dictation lands after the words that are already in the composer" "a cancelled local dictation leaves the draft alone, also while it is written" "a local dictation that cannot start or crashes says why and gives the composer back" "Dictate asks for a model until one is chosen"` |
 | Mute the microphone in a call, also while it connects | **Mute** on the call, or Ctrl D | `node --test app/test/call-navigation.test.mjs` |
 | Call a Bot, interrupt it and open the report | Voice button, then **Open** on the call | `node --test app/test/voice-call.test.mjs` |
 | Open a call over the chat, fold it, and take it to other chats and Settings | The island at the top during a call | `npm --prefix e2e test -- voice-call.spec.ts` |
-| Voice chat, simulated in the browser | Voice button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "voice chat starts, mutes and ends"` |
-| Read a reply aloud | Play beside Copy, or the message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "read aloud moves through the words, pauses and stops"`, `node tools/visual/saving.mjs "Copy and Play sit on a reply, and Play turns into Stop until the reply is read"` |
+| Voice chat, simulated in the browser | Voice button | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "voice chat starts, mutes and ends"` |
+| Read a reply aloud | Play beside Copy, or the message menu | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "read aloud moves through the words, pauses and stops"`, `node tools/visual/saving.mjs "Copy and Play sit on a reply, and Play turns into Stop until the reply is read"` |
 | Read a reply aloud with a hosted voice, in the desktop app | Play, on a Bot with a voice from xAI, Gemini, ElevenLabs or Deepgram | `node tools/visual/saving.mjs "a hosted voice gets the text of the reply only, and says why it fails"` |
 | Clean up a dictation, in the desktop app | Dictation, with **Clean up transcripts** on in Settings, Voice, Advanced | `node tools/visual/saving.mjs "cleanup sends the text and the nearby draft, and writes the answer" "a cleanup that is cancelled leaves the draft alone"` |
 
@@ -586,7 +615,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 
 | Feature | Reached through | Check |
 |---|---|---|
-| Ask about the screen and see drawings on it | Super Shift Space, tray menu, `orbit --point-and-chat` | `node tools/visual/saving.mjs "a question about the screen is answered with drawings on it"` |
+| Ask about the screen and see drawings on it | Super Shift Space, tray menu, `skydocked --point-and-chat` | `node tools/visual/saving.mjs "a question about the screen is answered with drawings on it"` |
 | Turn a 3D model | Drag or arrow keys on its card | `node tools/visual/saving.mjs "a 3D model turns with the mouse and the arrow keys"` |
 | Clear the drawings | Clear | `node tools/visual/saving.mjs "Clear removes the drawings and keeps the screen"` |
 | Dismiss Point & Chat | Escape | `node tools/visual/saving.mjs "Escape dismisses Point & Chat at once, also while it answers"` |
@@ -598,19 +627,19 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 |---|---|---|
 | Create a Bot | New Bot, Ctrl N | `npm run verify:live -- app`, `node tools/visual/saving.mjs "a new Bot keeps its look, its question and its place after a reload"` |
 | Change the shape and color of a Bot | Avatar in the details pane | `node tools/visual/saving.mjs "a new shape and color show in every place and survive a reload"` |
-| Edit a Bot and block connected apps across accounts | Manage | `node tools/visual/saving.mjs "Manage saves the name and description without example switches"`, `npx vitest run test/bot-apps.test.ts` |
-| Give a Bot its own instructions and default model | Manage | `npx vitest run test/personas.test.ts -t "follow an edit on the next turn"` |
-| Delete a Bot | Manage | `node tools/visual/saving.mjs "a deleted Bot is gone after a confirmation, also after a reload"` |
+| Edit a Bot and block connected apps across accounts | Bot settings | `node tools/visual/saving.mjs "Bot settings save the name and profile as they are typed"`, `npx vitest run test/bot-apps.test.ts` |
+| Give a Bot its own rules, model and reasoning level | Bot settings | `npx vitest run test/personas.test.ts -t "follow an edit on the next turn"` |
+| Delete a Bot | Bot settings, Bot menu | `node tools/visual/saving.mjs "a deleted Bot is gone after a confirmation, also after a reload"` |
 | Make a Bot the default Bot | Bot menu | `node tools/visual/saving.mjs "a Bot becomes the default Bot from its menu"` |
-| Pin, archive or mark a Bot unread | Bot menu | `node tools/visual/saving.mjs "pinned, archived and unread Bots survive a reload"` |
-| Open the archived Bots and unarchive one | Archived, below the Bots | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a Bot can be pinned, archived and unarchived from its menu" "pinning an archived Bot takes it out of the archive" "the Bot shortcuts reach an archived Bot only while the archive is open"` |
-| A Bot that answers in the background is unread | Sidebar | `node tools/visual/saving.mjs "a Bot that answers in the background marks itself unread"` |
+| Pin or archive a Bot, or mark it unread | Bot menu for pin and archive, Ctrl Shift U for unread | `node tools/visual/saving.mjs "pinned, archived and unread Bots survive a reload"` |
+| Open the archived Bots and unarchive one | Archived, below the Bots | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "a Bot can be pinned, archived and unarchived from its menu" "pinning an archived Bot takes it out of the archive" "the Bot shortcuts reach an archived Bot only while the archive is open"` |
+| A Bot that answers in the background is unread | Notification state | `node tools/visual/saving.mjs "a Bot that answers in the background marks itself unread"` |
 | Group Bots and rooms in sections, and create, rename, move, fold and delete a section | Right-click in the sidebar, Bot menu, room menu, Ctrl K | `node tools/visual/saving.mjs "a new section and its Bots survive a reload"` |
 | Drag a Bot on a Bot or a room, and drag cards into sections or a new order | Sidebar | `npm --prefix e2e test -- sidebar-drag.spec.ts` |
 | Keep the order of Bots and rooms | Sidebar | `node --test app/test/arrangement.test.mjs` |
 | Collapse and expand the sidebar | Sidebar button, Ctrl B, Cmd B | `node tools/visual/saving.mjs "collapses and expands the sidebar" "a collapsed sidebar stays collapsed after a reload, and an expanded one expanded" "the rail of a small window opens over the chat and leaves the saved choice alone" "the drawer of a narrow window opens and closes with every toggle and gives focus back" "focus moves to the toggle when the control that has it leaves the sidebar" "the sidebar toggle works beside open Bot details"` |
-| See how many Bots have unread replies | Count on the sidebar button | `node tools/visual/saving.mjs "a Bot that answers in the background marks itself unread"` for the mark, and app/test/notifications.test.mjs for the count |
-| Find a Bot or a settings page | Ctrl K | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the palette filters, moves with arrows and opens a Bot" "the palette opens a settings page"` |
+| Open pinned Bots on the [Skydocked shelf](images/sidebar-shelf.png) | Pinned, above the list of Bots | `npm --prefix e2e test -- sidebar-avatars.spec.ts` |
+| Find a Bot or a settings page | Ctrl K | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "the palette filters, moves with arrows and opens a Bot" "the palette opens a settings page"` |
 | Find a message and open its conversation there | Ctrl K | `node tools/visual/saving.mjs "the desktop palette shows what agentd found and opens the conversation at that message" "the conversation opened from a search result is open after a reload" "a message that agentd finds before the window has it is opened when it arrives" "the desktop palette searches the loaded conversations while agentd does not answer" "the desktop palette drops an old answer when agentd stops answering" "the desktop palette marks the best message when agentd answers"` |
 | Find a skill or a routine | Ctrl K | `node tools/visual/saving.mjs "the palette finds a skill and shows it in Apps" "the palette finds a routine with its Bot and opens it" "skills that load late join the palette and leave the marked row alone"` |
 
@@ -618,8 +647,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 
 | Feature | Reached through | Check |
 |---|---|---|
-| Open and close the pane | Header button, Ctrl Alt B | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the details pane closes and opens from the header"` |
-| Filter, search and clear the Library | Library tab | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the library filters by type, searches and clears"` |
+| Open and close the pane | Header button, Ctrl Alt B | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "the details pane closes and opens from the header"` |
+| Filter, search and clear the Library | Library tab | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "the library filters by type, searches and clears"` |
 | Search, preview, save and delete workspace files | Library tab in the desktop app | `node tools/visual/saving.mjs "the desktop Library lists, previews, saves and deletes workspace files" "the desktop Library shows the files that a turn left behind"` |
 | Remove and reorder Library items | Library tab | `node tools/visual/saving.mjs "an item removed from the Library stays removed" "the order of the Library survives a reload"` |
 | Add, edit and switch off routines | Routines tab | `node tools/visual/saving.mjs "routines that are added, edited and switched off survive a reload"` |
@@ -662,19 +691,25 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See which API keys are set and how to set up one | Settings, Providers | `node tools/visual/saving.mjs "the API key rows show what agentd uses"` |
 | Switch a model off, so the model picker hides it | Settings, Providers, the models of a provider | `node tools/visual/saving.mjs "a model that is switched off leaves the picker"` |
 | See what used this week's tokens by source, Bot, routine, provider or model, inspect one day, and filter to one provider | Settings, Usage | `npm run verify:live -- usage` |
+| Limit the tokens of a Bot or a routine for each week, and choose the local model that goes on after it | Settings, Usage, `GET /v1/usage-limits`, `PUT /v1/usage-limits` | `npx vitest run test/usage-limits.test.ts`, `npm --prefix e2e test -- usage.spec.ts` |
 | Read what each recorded model call used, and whether you, a routine or a Bot caused it | `GET /v1/usage` | `npx vitest run test/usage.test.ts` |
 | Copy a redacted report for a bug report | Settings, `agentd diagnostics` | `node tools/visual/saving.mjs "Copy Redacted Diagnostics copies the report" "a report that cannot be collected or copied"`, `npx vitest run test/diagnostics.test.ts` |
+| Save a problem report with a description and the log in one file | About Skydocked, Settings, Report a bug | `node tools/visual/saving.mjs "bug report saves the description and the log"` |
+| Keep a more detailed log | Settings, General, Debug mode | `node tools/visual/saving.mjs "Debug mode turns on without a restart"` |
 | Save every conversation in one file, and import a file as read-only copies | Settings, Backup and import | `node tools/visual/saving.mjs "a backup of this Skydocked is all duplicates" "an imported copy cannot run" "a file that is not a good export" "an import that cannot be saved" "only when it is on the disk" "wait for conversations" "imported copies cannot fill" "copy that another tab saves" "the disk may hold a copy" "the import preview follows"` |
-| See your Skydocked Cloud plan and how many boxes it has left, upgrade, and create, open or delete a box | Settings, Skydocked Cloud | `npm run verify:live -- cloud` for the page, and app/test/cloud.test.mjs for its states |
+| See your Skydocked Cloud plan and how many boxes it has left, upgrade, and create, open or delete a box | Settings, Account | `npm run verify:live -- cloud` for the page, and app/test/cloud.test.mjs for its states |
 | Save a conversation as a web page | Settings, Backup and import | `node tools/visual/saving.mjs "a conversation is saved as a web page"` |
 | See the state of this computer and agentd | Details, Computer | `node tools/visual/saving.mjs "the computer view shows this computer and a running agentd" "the computer view says when agentd is stopped"`, `npx vitest run test/diagnostics.test.ts -t "names the workspace that config.json chooses"` |
 | Open on the default Bot after the window closes or Skydocked quits, and choose that Bot | Settings, Bot | `node tools/visual/saving.mjs "closing the desktop window" "the default Bot"` |
-| Chat in a small window in one of four layouts | Super Space, tray menu, `orbit --quick-chat`; the layout is in Settings, Quick Chat | `node tools/visual/saving.mjs "the picker fits every Quick Chat window"` |
+| Chat in a small window in one of four layouts | Super Space, tray menu, `skydocked --quick-chat`; the layout is in Settings, Quick Chat | `node tools/visual/saving.mjs "the picker fits every Quick Chat window"` |
 | Choose whether to send crash and health reports | Settings | `node tools/visual/saving.mjs "crash and health reports are off until the user turns them on"` |
 | Choose the Stable or Nightly update channel, check for an update, read its notes, and update and restart | Settings, Updates | `node tools/visual/saving.mjs "the desktop Updates section shows the installed version" "notes as text and installs with progress" "an update check that fails says why" "updates apply only to the desktop app"` |
 | Add, search and delete saved facts | Settings, Memory | `node tools/visual/saving.mjs "the Memory page adds, finds and deletes a fact"` |
 | Show one category of facts | Settings, Memory | `node tools/visual/saving.mjs "the Memory page shows one category at a time"` |
 | See which Bot reads a fact | Settings, Memory | `npx vitest run test/personas.test.ts -t "keep a fact a Bot saves to that Bot"` |
+| Open the message, call or room that a fact came from | Settings, Memory | `npm --prefix e2e test -- memory.spec.ts`, `npm run verify:live -- memory` |
+| See the sharing rules and earlier facts | Settings, Memory | `npm --prefix e2e test -- memory.spec.ts` |
+| Undo a shared fact from the chat | The line under the message | `npm run verify:live -- memory` |
 | Select several facts and delete them with one confirmation | Settings, Memory, Select | `node tools/visual/saving.mjs "Select mode deletes the chosen facts"` |
 | Find near-duplicate facts and keep one of each group | Settings, Memory, Find duplicates | `node tools/visual/saving.mjs "the duplicate finder keeps the chosen fact"` |
 | Export memory as JSON, and import the new facts of such a file after a preview | Settings, Memory, Export all and Import | `node tools/visual/saving.mjs "memory exports as JSON"` |
@@ -683,7 +718,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Browse an index and preview one skill | `GET /v1/skill-packs`, `POST /v1/skill-packs/refresh`, `POST /v1/skill-packs/preview` | `npx vitest run test/skill-packs.test.ts -t "browses metadata only"` |
 | Keep a downloaded pack offline and review an update before using it | Apps, Skills, Manage or Review update, `POST /v1/skill-packs/decision` | `npx vitest run test/skill-packs.test.ts` |
 | Limit a pack to selected Bots in chats and routines | `skill_list`, `skill_load` | `npx vitest run test/skill-packs.test.ts -t "checks the acting bot"`, `npx vitest run test/skill-packs.test.ts -t "uses the routine owner"` |
-| Add a bundled or newly published Bot template from the website | Apps, Bot templates, `orbit-bot://install/<id>/<version>` | `node --test app/test/live-templates.test.mjs` |
+| Add a bundled or newly published Bot template from the website | Apps, Bot templates, `skydocked-bot://install/<id>/<version>` | `node --test app/test/live-templates.test.mjs` |
 | Edit a Bot template before creating a Bot | Apps, Bot templates | `node --test app/test/native.test.mjs` |
 | Create, edit and delete skills | Apps, Skills | `node tools/visual/saving.mjs "Apps creates, edits and deletes a skill" "a new skill never replaces one with the same folder"` |
 | Turn a category or a provider skill on or off, pick its Bots, read it and move it | Settings, Skills | `node tools/visual/saving.mjs "provider skills are on in Settings" "the Skills page"` |
@@ -692,21 +727,21 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Connect, manage and disconnect MCP servers | Apps | `npm run verify:live -- connectors` |
 | Connect Slack, set up its triggers and delivery channels, and see its health | Apps, Slack | `npm run verify:live -- slack` |
 | Health badges, Check now, Reconnect and recent tool errors | Apps | `npx vitest run test/connector-health.test.ts` |
-| Run Skydocked in your own Fly.io or Hetzner account, with its state and cost | Settings, BYO Cloud | `npm run verify:live -- byo-boxes` |
+| Run Skydocked in your own Fly.io or Hetzner account, with its state and cost | Settings, Boxes, BYO Cloud | `npm run verify:live -- byo-boxes` |
 | See which cloud tokens are stored | Settings, Vault | `npm run verify:live -- byo-boxes` |
 | Find a connector or a Google service, and sign in to Google | Apps, Ctrl Shift M | `node tools/visual/saving.mjs "Apps lists Google and the connectors, and Settings has the installed skills" "the search in Apps filters Google and the connectors" "a Google account signs in and is removed in Apps"` |
-| Share, manage, apps, new Bot and computer dialogs | Their buttons | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |
+| Share, manage, apps, new Bot and computer dialogs | Their buttons | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |
 | Revisit Bots and preview a switch before committing | Ctrl+[ and Ctrl+], hold Ctrl and press Tab or Shift+Tab, Escape cancels | `node --test app/test/visits.test.mjs` |
 | Append selected chat text, send from the header, change unread state or open the catalog | Ctrl+L, Ctrl+Enter, Ctrl+Alt+U, Ctrl+Shift+W | `npm --prefix e2e test -- desktop-shortcuts.spec.ts` |
 | Resize docked panes and remember typing preferences | Drag the edge or focus it and press arrows, double-click to reset. Settings → General → spelling | `npm --prefix e2e test -- desktop-shortcuts.spec.ts` |
 | Open the room form, zoom or enter full screen | Ctrl+Shift+N, Ctrl+plus/minus/0 and F11 in the desktop window | `npm --prefix e2e test -- desktop-shortcuts.spec.ts` for the unavailable state and [native checks](../replica/test-plan.md) for window controls and room creation |
-| Keyboard shortcuts | Ctrl /, ? | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "every listed shortcut runs without an error"` |
-| Layout for narrow windows | Window width | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "below 1100" "below 900" "below 620" "resizing across every width"` |
+| Keyboard shortcuts | Ctrl /, ? | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "every listed shortcut runs without an error"` |
+| Layout for narrow windows | Window width | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "below 1100" "below 900" "below 620" "resizing across every width"` |
 | Everything is saved on this device | Reload | `node tools/visual/saving.mjs "a sent message and its reply survive a reload"` |
 | Damaged saved data is kept, and the sample opens | Reload | `node tools/visual/saving.mjs "opens the sample and keeps the old copy"` |
 | Put the sample data back | Settings, with `?demo` in the address | `node tools/visual/saving.mjs "Settings can put the sample back, and Cancel changes nothing"` |
 | Screen readers hear new messages | Live region | `node tools/visual/saving.mjs "each new message of a Bot is announced once, and the rest of the conversation is not"` |
-| Every button works | All Bots and tabs | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "every button works for"` |
+| Every button works | All Bots and tabs | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "every button works for"` |
 
 ### iPhone app
 

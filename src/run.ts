@@ -1,11 +1,31 @@
 import { defaultHome } from './config.js';
 import { startDaemon } from './daemon.js';
-import { collectDiagnostics } from './diagnostics.js';
-import { errorMessage } from './logger.js';
+import { collectDiagnostics, redactSecrets } from './diagnostics.js';
+import { logFolder, openJournal } from './journal.js';
+import { cleanText, describeError } from './log-fields.js';
+import { createLogger, errorMessage } from './logger.js';
+import { printReport } from './report.js';
+
+/** The default report of Node.js would put the text of the error in a file as it is. */
+function logCrashes() {
+  const journal = openJournal(logFolder(defaultHome()));
+  const logger = createLogger((value) => value, journal);
+  process.on('uncaughtException', (error) => {
+    logger.error('agentd crashed', describeError(error));
+    process.stderr.write(`agentd: ${cleanText(errorMessage(error)) || 'it crashed'}\n`);
+    process.exit(1);
+  });
+  return logger;
+}
 
 async function runDaemon() {
+  const logger = logCrashes();
+
   const managedAccountId = process.env.ORBIT_HOME_ACCOUNT_ID;
-  const daemon = await startDaemon(defaultHome(), managedAccountId === undefined ? {} : { managedAccountId });
+  const daemon = await startDaemon(defaultHome(), managedAccountId === undefined ? {} : { managedAccountId }).catch((error: unknown) => {
+    logger.error('agentd could not start', describeError(error));
+    throw error;
+  });
   let stopping = false;
   const stop = () => {
     if (stopping) return;
@@ -14,7 +34,7 @@ async function runDaemon() {
   };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
-  if (process.platform === 'win32' && process.env.ORBIT_AGENTD_PARENT === '1') {
+  if (process.platform === 'win32' && process.env.SKYDOCKED_AGENTD_PARENT === '1') {
     process.stdin.once('end', stop).resume();
   }
 }
@@ -22,8 +42,10 @@ async function runDaemon() {
 const [command, logFile] = process.argv.slice(2);
 try {
   if (command === 'diagnostics') process.stdout.write(`${JSON.stringify(await collectDiagnostics(logFile === undefined ? {} : { logFile }), null, 2)}\n`);
+  else if (command === 'report') process.stdout.write(await printReport(logFile));
   else await runDaemon();
 } catch (error) {
-  process.stderr.write(`agentd: ${errorMessage(error)}\n`);
+  // The app shows this as the reason, so it names the file and the setting. The next start empties the file that has it.
+  process.stderr.write(`agentd: ${redactSecrets(errorMessage(error))}\n`);
   process.exit(1);
 }

@@ -8,7 +8,7 @@ import { openBotMenu } from "./components/sidebar/menus";
 import type { MockWorld } from "./core/mock";
 import type { Bot, Item, Look } from "./core/types";
 import { capture } from "./ui/capture";
-import { closeMenus, type Anchor } from "./ui/overlay-state";
+import { closeMenus, toast, type Anchor } from "./ui/overlay-state";
 import { core, currentBot, detailsOpen, exposeWorldData, itemsOf, view } from "./ui/session";
 import { providers, sampleProviders } from "./ui/models";
 import { shortcuts } from "./ui/shortcuts";
@@ -77,13 +77,14 @@ const handle = {
     return providers.load();
   },
   closeMenus,
-  openSettings: (page?: SettingsPage) => openSettings(page),
+  openSettings: (page?: SettingsPage, find?: string) => openSettings(page, find),
   openShortcuts: () => openShortcuts(),
   botMenu: (anchor: Anchor, bot: Bot) => openBotMenu(anchor, bot),
   messageMenu(anchor: Anchor, item: Item) {
     const bot = currentBot();
     if (bot) openMessageMenu(anchor, bot.id, item);
   },
+  toast,
   actions: {
     "create-bot": () => openCreateBot(handle.createPreset),
     "open-palette": () => openPalette(),
@@ -92,10 +93,10 @@ const handle = {
 
 declare global {
   interface Window {
-    Orbit?: typeof handle;
+    Skydocked?: typeof handle;
   }
 }
 
 export const attachInspector = () => {
-  window.Orbit = handle;
+  window.Skydocked = handle;
 };

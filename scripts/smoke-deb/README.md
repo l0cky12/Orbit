@@ -8,7 +8,7 @@ To test the daemon from this checkout, build it first with `npm ci && npm run bu
 
 ```sh
 scripts/smoke-deb/run-all.sh                    # bwrap and agentd
-scripts/smoke-deb/run-all.sh path/to/orbit.deb  # the same, and the package without installing it
+scripts/smoke-deb/run-all.sh path/to/skydocked.deb  # the same, and the package without installing it
 ```
 
 `run-all.sh` ends with a `PASS`, `FAIL` or `SKIP` line for each check. A skipped check does not fail the run unless you add `--strict`, which suits CI.
@@ -40,14 +40,14 @@ When `bwrap` cannot start, `agentd` still runs, but it turns `run_command` off.
 ## verify-deb-install.sh
 
 ```sh
-scripts/smoke-deb/verify-deb-install.sh path/to/orbit.deb
+scripts/smoke-deb/verify-deb-install.sh path/to/skydocked.deb
 ```
 
 Reads the package with `dpkg-deb` and checks:
 
 - the name (`skydocked`, `orbit` or `orbit-desktop`), the version and the architecture (`amd64`). Use `--expect-name`, `--expect-version` and `--expect-arch` to require other values.
 - that it depends on `libwebkit2gtk-4.1-0`, and depends on or recommends `bubblewrap`.
-- that it contains `/usr/bin/orbit`, `/usr/bin/agentd` and a desktop entry, and puts files only in `/usr`, `/etc` and `/opt`.
+- that it contains `/usr/bin/skydocked`, `/usr/bin/orbit`, `/usr/bin/agentd` and a desktop entry, and puts files only in `/usr`, `/etc` and `/opt`.
 
 `does not contain /usr/bin/agentd` means the package has the app without its daemon. Skydocked then finds no `agentd` unless the user installs one separately.
 
@@ -67,7 +67,7 @@ It stops before it changes anything if the package is already installed, or if o
 
 Starts `agentd` with a temporary home, a free port and the built-in fake provider, so it needs no API key and does not touch `~/.agentd`. It waits up to 20 seconds for `GET /v1/health` to answer `{"status":"ok"}`, then stops the daemon and checks that it exits cleanly.
 
-It starts `$ORBIT_AGENTD` if that is set, then `agentd` on `PATH`, then `dist/main.js` in this checkout. The first line of the output says which one.
+It starts `$SKYDOCKED_AGENTD` if that is set, then `agentd` on `PATH`, then `dist/main.js` in this checkout. The first line of the output says which one.
 
 To check the daemon you already use, without stopping it:
 

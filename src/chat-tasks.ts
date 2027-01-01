@@ -1,17 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from './db.js';
 import { SHOWN_IN_CHAT, type ChatInput, type EventLog } from './events.js';
-import type { Engine, SessionView, StopResult } from './engine.js';
+import type { Asker, Engine, PostResult, SessionView, StopResult } from './engine.js';
 import type { Roster } from './multi-agent/roster.js';
 import { personaOf } from './multi-agent/roster.js';
-import { routeChat, type Route, type Topic } from './chat-routing.js';
+import { FIND_TOPIC, routeChat, topicQuestion, type Clarification, type Route, type Topic } from './chat-routing.js';
 import type { Recordings } from './meet/recordings.js';
 import type { Secrets } from './secrets.js';
+import { describeError } from './log-fields.js';
+import type { Logger } from './logger.js';
 
 /** Every session of a chat. `requests` leaves out calls, which are no topics that a message could continue. */
 const family = '(SELECT @root UNION ALL SELECT session_id FROM chat_tasks WHERE parent=@root)';
 const requests = '(SELECT @root UNION ALL SELECT session_id FROM chat_tasks WHERE parent=@root AND call=0)';
 type Pointer = { session: string; turnId: string; kind: string };
+type Unclear = Extract<Route, { kind: 'unclear' }>;
+type Settled = Extract<Route, { kind: 'new' | 'continue' }>;
+/** The desktop waits 10 seconds for an answer to a send. */
+const FIND_TOPIC_MS = 6_000;
 
 /** The database belongs to one account. A chat ID also changes on reset, even if the Bot ID survives. */
 export class ChatTasks {
@@ -21,6 +27,7 @@ export class ChatTasks {
     private engine: Engine,
     private roster: Roster,
     private secrets: Secrets,
+    private logger: Logger,
     private recordings: Pick<Recordings, 'message'> | null,
   ) {}
 
@@ -96,7 +103,7 @@ export class ChatTasks {
   private topics(root: string): Topic[] {
     // Never hide an older active job from a Stop decision, even in a long chat.
     const rows = this.db
-      .prepare<{ root: string }, Topic>(
+      .prepare<{ root: string }, Omit<Topic, 'at'> & { at: string }>(
         `
       WITH recent AS (
         SELECT seq FROM events WHERE session_id IN ${requests} AND kind='turn_started'
@@ -104,14 +111,17 @@ export class ChatTasks {
       ), latest AS (
         SELECT max(seq) AS seq FROM events WHERE session_id IN ${requests}
           AND kind IN ('turn_started','turn_ended') GROUP BY session_id
-      )
-      SELECT session_id AS session, json_extract(body,'$.turnId') AS turnId, substr(json_extract(body,'$.text'),1,600) AS request,
-      COALESCE((SELECT substr(json_extract(a.body,'$.content[0].text'),1,600) FROM events a
+      ), topic AS MATERIALIZED (
+      SELECT seq, session_id AS session, json_extract(body,'$.turnId') AS turnId, substr(json_extract(body,'$.text'),1,600) AS request,
+      COALESCE((SELECT json_extract(a.body,'$.content[0].text') FROM events a
         WHERE a.session_id=e.session_id AND a.seq>e.seq AND a.kind='assistant_message' AND json_extract(a.body,'$.turnId')=json_extract(e.body,'$.turnId')
         ORDER BY a.seq DESC LIMIT 1),'') AS answer,
+      COALESCE((SELECT f.created_at FROM events f WHERE f.session_id=e.session_id AND f.seq>e.seq AND f.kind='turn_ended' ORDER BY f.seq LIMIT 1),e.created_at) AS at,
       NOT EXISTS(SELECT 1 FROM events f WHERE f.session_id=e.session_id AND f.seq>e.seq AND f.kind='turn_ended') AS active
       FROM events e WHERE seq IN (SELECT seq FROM recent UNION SELECT seq FROM latest)
-        AND kind='turn_started' AND json_extract(body,'$.from') IS NULL ORDER BY seq DESC`,
+        AND kind='turn_started' AND json_extract(body,'$.from') IS NULL
+      )
+      SELECT session, turnId, request, at, active, substr(answer,1,600) AS answer, substr(rtrim(answer,' '||char(10)),-1)='?' AS asks FROM topic ORDER BY seq DESC`,
       )
       .all({ root });
     return rows.map((row) => ({
@@ -119,6 +129,8 @@ export class ChatTasks {
       active: Boolean(row.active),
       request: this.secrets.redact(row.request),
       answer: this.secrets.redact(row.answer),
+      asks: Boolean(row.asks),
+      at: Date.parse(row.at),
     }));
   }
 
@@ -150,17 +162,39 @@ export class ChatTasks {
     return 'started';
   }
 
-  submit(root: string, input: ChatInput, reply: string | null) {
-    return this.log.transaction(() => {
+  async submit(root: string, input: ChatInput, reply: string | null): Promise<PostResult> {
+    for (let settled: Settled | undefined; ; ) {
+      const placed = this.place(root, input, reply, settled);
+      if (typeof placed === 'string') return placed;
+      // No transaction is open here. The second look sees what happened in the meantime, such as a retry of this message.
+      settled = await this.findTopic(placed.unclear, placed.asker);
+    }
+  }
+
+  /** A new request when no topic fits, or the model does not name one in time. */
+  private async findTopic(route: Unclear, asker: Asker): Promise<Settled> {
+    const { input, read } = topicQuestion(route, Date.now(), (session) => this.engine.canLoseWords(session));
+    const answer = await this.engine.askSmallModel(asker, FIND_TOPIC, input, AbortSignal.timeout(FIND_TOPIC_MS)).catch((error: unknown) => {
+      this.logger.error('could not look for the topic of a message, so it starts a new request', { sessionId: asker.sessionId, ...describeError(error) });
+      return null;
+    });
+    const target = answer === null ? undefined : read(answer);
+    return target ? { kind: 'continue', target } : { kind: 'new' };
+  }
+
+  /** Puts the message where it belongs, or says that this takes a model. `settled` is the outcome of asking one. */
+  private place(root: string, input: ChatInput, reply: string | null, settled?: Settled) {
+    return this.log.transaction((): PostResult | { unclear: Unclear; asker: Asker } => {
       const view = this.engine.view(root);
       if (view?.origin.kind !== 'chat') return 'restricted_run';
       const agent = this.roster.ofSession(root);
+      const selection = input.selection ?? agent?.selection ?? view.selection;
       const previous = agent ? undefined : this.previousPersona(root);
       const persona = agent ? personaOf(agent) : (previous ?? input.persona);
       if (input.persona && persona?.id !== input.persona.id) return 'other_bot';
       if (this.db.prepare('SELECT 1 FROM retired_chat_queues WHERE session_id=?').get(root)) return 'other_bot';
       if (this.find(root, input.turnId)) return 'duplicate';
-      let explicit: Topic | undefined;
+      let explicit: Pointer | undefined;
       let aboutCall = false;
       if (reply) {
         if (!/^[te]?[0-9]+$/.test(reply)) return 'unknown_session';
@@ -173,7 +207,7 @@ export class ChatTasks {
         if (!target) return 'unknown_session';
         // The words of a call are gone, so no session can go on with its result. Every request of the chat knows the result.
         if (target.kind === 'call_result') aboutCall = true;
-        else explicit = { ...target, request: '', answer: '', active: false };
+        else explicit = target;
       }
       const text = input.text.replace(/^> [^\n]+\n\n/, '').trim();
       const latest = this.db
@@ -184,36 +218,42 @@ export class ChatTasks {
         .pluck()
         .get({ root });
       const previousInput = latest ? this.log.read(root, latest - 1, 1)[0] : undefined;
-      const question = previousInput?.seq === latest && previousInput?.kind === 'chat_pending' ? previousInput.clarify : undefined;
+      const question: Clarification | undefined = previousInput?.seq === latest && previousInput?.kind === 'chat_pending' ? previousInput.clarify : undefined;
       let topics: Topic[] | undefined;
       const getTopics = () => (topics ??= this.topics(root));
-      const route: Route = aboutCall ? { stop: false } : routeChat(text, getTopics, explicit, question);
-      if (route.notice || route.stop) {
-        const target = route.target;
+      const route = settled ?? (aboutCall ? { kind: 'new' } : routeChat(text, { getTopics, explicit, question, now: Date.now() }));
+      if (route.kind === 'unclear') return { unclear: route, asker: { sessionId: root, selection, bot: persona?.id } };
+      if (route.kind === 'notice') {
+        const { notice, clarify } = route;
+        this.log.append(root, [{ ...input, kind: 'chat_pending', notice, ...(clarify && { clarify }) }]);
+        return 'started';
+      }
+      if (route.kind === 'stop') {
+        const { target } = route;
         const live =
-          target &&
-          (this.db.prepare('SELECT 1 FROM chat_pending WHERE session_id=? AND turn_id=?').get(target.session, target.turnId) ||
-            getTopics().some((t) => t.turnId === target.turnId && t.active));
-        const notice = route.notice ?? (live ? 'Stop requested.' : 'That request has already ended.');
-        this.log.append(root, [{ ...input, kind: 'chat_pending', notice, ...(route.clarify && { clarify: route.clarify }) }]);
-        if (route.stop && target && live) void this.stop(root, target.turnId);
+          this.db.prepare('SELECT 1 FROM chat_pending WHERE session_id=? AND turn_id=?').get(target.session, target.turnId) ||
+          getTopics().some((t) => t.turnId === target.turnId && t.active);
+        this.log.append(root, [{ ...input, kind: 'chat_pending', notice: live ? 'Stop requested.' : 'That request has already ended.' }]);
+        if (live) void this.stop(root, target.turnId);
         return 'started';
       }
       const session =
-        route.target?.session ??
-        this.engine.createSession(
-          view.title,
-          {
-            kind: 'task',
-            parentSessionId: root,
-            original: input.turnId,
-            ...(persona && { botId: persona.id }),
-          },
-          input.selection ?? agent?.selection ?? view.selection ?? undefined,
-        );
+        route.kind === 'continue'
+          ? route.target.session
+          : this.engine.createSession(
+              view.title,
+              {
+                kind: 'task',
+                parentSessionId: root,
+                original: input.turnId,
+                ...(persona && { botId: persona.id }),
+              },
+              selection ?? undefined,
+            );
       const request = {
         ...input,
-        ...(route.instruction && { instruction: route.instruction }),
+        ...(!reply && { seesUntil: this.log.next() }),
+        ...(route.kind === 'continue' && route.instruction && { instruction: route.instruction }),
         persona: input.persona ?? persona,
         selection: input.selection ?? agent?.selection ?? undefined,
       };
@@ -237,6 +277,8 @@ export class ChatTasks {
       request.skill,
       'user',
       request.instruction,
+      undefined,
+      request.seesUntil,
     );
   }
 

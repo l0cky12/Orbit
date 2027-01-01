@@ -55,7 +55,7 @@ jobs:
           restore-keys: desktop-ubuntu-26.04-${{ env.RUSTUP_TOOLCHAIN }}-
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --no-fail-fast
       - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.cargo.outputs.cache-hit != 'true' }}
-        run: cargo clean --manifest-path src-tauri/Cargo.toml --package orbit-desktop
+        run: cargo clean --manifest-path src-tauri/Cargo.toml --package skydocked-desktop
       - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.cargo.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

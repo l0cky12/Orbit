@@ -6,6 +6,7 @@ import { addFollowUpTables } from './chat-follow-ups.js';
 import { backUpDatabase, removeBackups, removeOldBackups } from './db-backup.js';
 import { factKey } from './facts.js';
 import { errorMessage } from './logger.js';
+import { traceMemories } from './memories/tables.js';
 import { indexCallResults, indexMessages } from './search.js';
 import { addSuggestionTables } from './routines/suggestion-tables.js';
 import { recordTriggerEvents } from './triggers/tables.js';
@@ -187,6 +188,7 @@ const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
   chooseSkillAccess,
   addCallsToChats,
   indexCallResults,
+  traceMemories,
 ];
 
 const versionOf = (db: Db) => Number(db.pragma('user_version', { simple: true }));

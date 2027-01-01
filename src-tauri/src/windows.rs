@@ -1,8 +1,9 @@
+use std::path::PathBuf;
 #[cfg(not(windows))]
 use std::process::{Command, Stdio};
 
 use tauri::{
-    AppHandle, Emitter, Manager, Runtime, Url, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     webview::{Color, NewWindowResponse},
 };
 
@@ -10,12 +11,16 @@ pub const MAIN: &str = "main";
 pub const QUICK_CHAT: &str = "quick-chat";
 pub const POINT_AND_CHAT: &str = "point-and-chat";
 
-pub struct WebviewData(pub std::path::PathBuf);
+/// Names the number of the open account in the address of a page. The first account needs none.
+pub const ACCOUNT: &str = "account";
 
 const LONGEST_LINK: usize = 4096;
 
 /// The sky of the startup animation, so the window does not flash white before the page draws it.
 const NIGHT: Color = Color(0x12, 0x12, 0x12, 0xff);
+
+/// The folder in which the web view saves what the pages store.
+pub struct PageData(pub PathBuf);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
@@ -53,7 +58,7 @@ pub fn route(request: Request, url: &Url) -> Route {
     }
 }
 
-fn is_plain_web_link(url: &Url) -> bool {
+pub(crate) fn is_plain_web_link(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https")
         && url.username().is_empty()
         && url.password().is_none()
@@ -81,14 +86,20 @@ pub fn builder<'a, R: Runtime>(
             address.append_pair(name, value);
         }
     }
-    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(address.finish().into()));
-    if let Some(data) = app.try_state::<WebviewData>() {
-        builder = builder.data_directory(data.0.clone());
-    }
-    builder.on_navigation(|url| route(Request::Navigation, url) == Route::Page).on_new_window(|url, _| {
+    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App(address.finish().into()));
+    let window = match app.try_state::<PageData>() {
+        Some(folder) => window.data_directory(folder.0.clone()),
+        None => window,
+    };
+    window.on_navigation(|url| route(Request::Navigation, url) == Route::Page).on_new_window(|url, _| {
         open_web_page(&url);
         NewWindowResponse::Deny
     })
+}
+
+/// Loads the page again for another account. The old page leaves no history entry, because it can do nothing any more.
+pub fn show_account<R: Runtime>(window: &WebviewWindow<R>, number: u64) -> tauri::Result<()> {
+    window.eval(format!("location.replace('index.html?{ACCOUNT}={number}')"))
 }
 
 pub fn create_main<R: Runtime>(app: &AppHandle<R>, decorated: bool, visible: bool) -> tauri::Result<()> {
@@ -182,10 +193,10 @@ async fn open_with(opener: &std::ffi::OsStr, url: &Url) -> std::io::Result<()> {
 pub fn open_web_page(url: &Url) {
     if route(Request::NewWindow, url) == Route::Browser {
         if let Err(error) = open_in_browser(url) {
-            eprintln!("orbit: cannot open the browser: {error}");
+            crate::journal::error("the browser could not open a link", &error);
         }
     } else {
-        eprintln!("orbit: did not open a link that is not a plain web address");
+        eprintln!("skydocked: did not open a link that is not a plain web address");
     }
 }
 

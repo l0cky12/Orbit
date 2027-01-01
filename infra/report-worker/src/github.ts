@@ -11,7 +11,7 @@ export interface GitHubApp {
 export type Outcome = { number: number } | 'notCreated' | 'maybeCreated';
 
 const API = 'https://api.github.com';
-const REPOSITORY = { owner: 'l0cky12', name: 'Orbit' };
+const REPOSITORY = { owner: 'l0cky12', name: 'Skydocked' };
 const TIMEOUT_MS = 10_000;
 
 const base64url = (data: string | Uint8Array): string =>

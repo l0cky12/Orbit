@@ -1,5 +1,6 @@
 import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../../../core/slack/types";
 import { selectClient, shell } from "../../../native/bridge";
+import { throughHome } from "../../../native/home-apps";
 import { agentdCall } from "../../../native/agentd-call";
 import { sampleSlack } from "./sample";
 
@@ -37,4 +38,4 @@ export function agentdSlack(send?: typeof fetch): SlackClient {
   };
 }
 
-export const slack = selectClient<SlackClient>(desktopSlack, sampleSlack, agentdSlack);
+export const slack = throughHome(selectClient<SlackClient>(desktopSlack, sampleSlack, agentdSlack));

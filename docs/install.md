@@ -37,7 +37,7 @@ A checksum without a valid signature shows only that the download is complete. I
 
 ## Arch Linux
 
-The `orbit-desktop` package contains the Skydocked app, the `agentd` daemon, and the `agentctl` command. It also installs bubblewrap.
+The `skydocked` package contains the Skydocked app, the `agentd` daemon, and the `agentctl` command. It also installs bubblewrap.
 
 ### Build the package from this repository
 
@@ -60,22 +60,24 @@ The `orbit-desktop` package contains the Skydocked app, the `agentd` daemon, and
 	makepkg -si
 	```
 
-Skydocked is now in your application launcher. You can also start it with `orbit`.
+Skydocked is now in your application launcher. You can also start it with `skydocked`. The old command `orbit` still works.
+
+Before the rename, the package was called `orbit-desktop`. When pacman asks to replace or remove `orbit-desktop`, answer yes. Your chats and settings stay.
 
 `makepkg` builds the last commit of your clone. It ignores changes that you have not committed.
 
 ### Try a build without installing it
 
-Each run of the **Package** workflow has an `orbit-desktop` artifact with the Arch package and `skydocked-test-build.sh`. The script runs the package with a separate, empty profile, so your installed Skydocked and its data stay as they are. Web links still open in your default browser.
+Each run of the **Package** workflow has a `skydocked-arch` artifact with the Arch package and `skydocked-test-build.sh`. The script runs the package with a separate, empty profile, so your installed Skydocked and its data stay as they are. Web links still open in your default browser.
 
-1. Download the `orbit-desktop` artifact and extract the ZIP file.
+1. Download the `skydocked-arch` artifact and extract the ZIP file.
 
 2. Quit Skydocked from its tray icon.
 
 3. In the extracted folder, run the script.
 
 	```sh
-	bash skydocked-test-build.sh orbit-desktop-*.pkg.tar.zst
+	bash skydocked-test-build.sh skydocked-*.pkg.tar.zst
 	```
 
 The script prints the folder of the test profile, and the command that opens the same profile again.
@@ -170,11 +172,23 @@ Open **Settings → General → Updates** to see the installed version and choos
 
 ### Linux AppImage updates
 
-The signed [Nightly AppImage](https://github.com/l0cky12/Skydocked/releases/tag/nightly) is for Linux x86_64. Keep it in a writable folder on a filesystem that supports hard links. Use the same file each time. It uses your regular Skydocked profile and starts its bundled service when no service is already running. Back up your profile before switching. A manually installed Arch package, Debian package or development binary needs a one-time switch to this AppImage.
+The signed [Nightly AppImage](https://github.com/l0cky12/Skydocked/releases/tag/nightly) is for Linux x86_64. Keep it in a writable folder on a filesystem that supports hard links. Use the same file each time. It uses your regular Skydocked profile and starts its bundled service when no service is already running. Back up your profile before switching.
+
+An Arch package, a Debian package or a development binary cannot update itself. To get automatic updates, switch to this AppImage once. It keeps your Bots, chats and settings.
+
+1. Quit Skydocked from its tray menu.
+
+2. If you enabled the `agentd` service, turn it off. Otherwise the AppImage keeps using the old `agentd` of the package, also after an update.
+
+	```sh
+	systemctl --user disable --now agentd
+	```
+
+3. [Remove the package](#remove-skydocked), then open the AppImage.
 
 Each AppImage defaults to its own channel. An existing Preview preference becomes Nightly. Switching channels never downgrades the app. With **Download updates automatically** on, the app checks at startup, when the window becomes visible, when connectivity returns and every 15 minutes. Data Saver pauses automatic checks where the system reports it. You can still check and download manually.
 
-- **Update ready** means you can review the notes. Once the download is verified, **Restart to update** works offline. Finish active calls, recordings and bot work first.
+- **Update ready** means you can review the notes. Once the download is verified, **Restart to update** works offline. Finish active calls, recordings and bot work first. If a Bot starts to work after you click, Skydocked does not restart and keeps the download.
 - If another build appears, **Get latest** replaces the pending download only after verification. Leaving it alone keeps your original download.
 - After an update, reopen **Updates** to see the guide. **Use prompt** fills an empty draft for review. You decide whether to send it. When the previous revision is unknown, the guide shows recent changes.
 
@@ -227,7 +241,7 @@ The source configuration contains a placeholder. The Stable and Nightly workflow
 
 2. Quit Skydocked from its tray menu, then remove the package.
 
-	- Arch Linux: `sudo pacman -R orbit-desktop`
+	- Arch Linux: `sudo pacman -R skydocked`
 
 	- Debian and Ubuntu: `sudo apt remove skydocked`
 
@@ -238,7 +252,9 @@ This removes the program. Your own data stays in these directories:
 | Directory | Contents |
 |---|---|
 | `~/.agentd` | Conversations, memories, routines, API keys, and the default workspace |
-| `~/.local/share/io.github.l0cky12.Orbit` | Skydocked's Bots, settings, and `agentd` log |
+| `~/.local/share/com.skydocked.Desktop` | Skydocked's Bots, settings, and `agentd` log |
+
+Before the rename, the second folder was called `io.github.l0cky12.Orbit`. If you had it, the old name is now a link to the new folder, so an older version still finds your data.
 
 Delete these directories only if you no longer want that data. You cannot undo it.
 
@@ -253,10 +269,10 @@ Use a GitHub environment named `preview` restricted to the `main` branch. Store 
 Set `SKYDOCKED_PREVIEW_ENABLED` to `true` for the Package workflow. The existing secret and variable names keep older Preview installations on the same signing key.
 
 - **Merge approved changes** checks open pull requests from this repository after PR checks and every 15 minutes. A non-author with write access must approve the current commit. Drafts, forks, requested changes and incomplete or failing checks block merging. The job squash-merges one eligible PR at a time and starts both checks on `main`. Disable this workflow in Actions to pause auto-merge.
-- **Nightly** starts when CI and Desktop pass for the same commit on `main`. The Package workflow checks again at 3:17 AM Central and skips unchanged builds. Both platforms use one version, such as `0.2.2-nightly.20261231.102`. The suffix is the UTC date and the Package run number. Gaps are normal. The initial 0.2.2 target sorts above earlier Linux Preview builds.
+- **Nightly** starts when CI and Desktop pass for the same commit on `main`. The Package workflow checks again at 3:17 AM Central and skips unchanged builds. If CI or Desktop failed on `main`, this daily run fails too, because no update reaches anyone until `main` passes. Both platforms use one version, such as `0.2.2-nightly.20261231.102`. The suffix is the UTC date and the Package run number. Gaps are normal. The initial 0.2.2 target sorts above earlier Linux Preview builds.
 - **Promote to Stable** from **Actions → Package → Run workflow** on `main` by selecting only **Stable**. The workflow rebuilds the exact revision in the latest shared Nightly, tests both platforms and creates a draft without the Nightly suffix. Review the packages and notes before publishing it as the latest full release. The next Nightly advances the patch number automatically. The version in `src-tauri/Cargo.toml` provides the starting version before the first publication.
 
-The [Nightly release](https://github.com/l0cky12/Skydocked/releases/tag/nightly) has direct downloads and a changelog. Both signed packages must pass before publication. The workflow keeps 64 builds per platform and mirrors the combined `latest.json` to the old Windows and Preview endpoints. Keep the legacy Preview prerelease so older clients can upgrade.
+The [Nightly release](https://github.com/l0cky12/Skydocked/releases/tag/nightly) has direct downloads and a changelog. Both signed packages must pass before publication. The workflow keeps the newest three builds per platform, removes older ones and mirrors the combined `latest.json` to the old Windows and Preview endpoints. Keep the legacy Preview prerelease so older clients can upgrade.
 
 Fill out **What changes**, **Try it**, **Expected result** and optionally **Test prompt** in each pull request. The guide includes up to 500 first-parent changes and uses commit titles when matching instructions are unavailable. Write **Internal only** under **What changes** to hide maintenance entries.
 

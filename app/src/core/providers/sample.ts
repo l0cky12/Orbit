@@ -75,11 +75,29 @@ const cli = (provider: Cli, name: string, methods: readonly LoginMethod[], npmPa
   ...found,
 });
 
-const key = (name: string, configured: boolean): KeyStatus => ({ name, configured, source: configured ? "secrets.json" : null, shadowedBy: null });
+/** An agent that agentd offers. Nobody has installed it yet. */
+const agent = (id: string, brand: string, name: string, description: string, keyName: string | null, methods: readonly LoginMethod[] = []): CliStatus => ({
+  provider: `acp-${id}`, name, path: null, version: null, problem: null, models: [], signedIn: null, worksSignedOut: false, login: null, methods,
+  install: { command: `npm install ${id}`, run: null }, agent: { brand, description, website: null, isCustom: false, keyName },
+});
+
+const key = (name: string, configured: boolean): KeyStatus => ({ name, configured, source: configured ? "provider-keys.enc" : null, shadowedBy: null });
 
 const api = (provider: string, status: KeyStatus | null, found: Partial<ApiProvider> = {}): ApiProvider => ({
   provider, key: status, problem: null, models: [], modelsProblem: null, ...found,
 });
+
+const HOSTED: readonly (readonly [provider: string, name: string, variable: string, brand?: string])[] = [
+  ["opencode", "OpenCode Zen", "OPENCODE_API_KEY"],
+  ["groq", "Groq", "GROQ_API_KEY"],
+  ["mistral", "Mistral", "MISTRAL_API_KEY"],
+  ["deepseek", "DeepSeek", "DEEPSEEK_API_KEY"],
+  ["moonshot", "Moonshot AI (Kimi)", "MOONSHOT_API_KEY"],
+  ["zai", "Z.ai (GLM)", "ZAI_API_KEY"],
+  ["together", "Together AI", "TOGETHER_API_KEY"],
+  ["huggingface", "Hugging Face", "HF_TOKEN"],
+  ["ollama-cloud", "Ollama Cloud", "OLLAMA_API_KEY", "ollama"],
+];
 
 export const sampleOverview: Overview = {
   configured: { provider: "anthropic", model: "claude-opus-5-6", effort: "medium" },
@@ -90,12 +108,18 @@ export const sampleOverview: Overview = {
     api("gemini", key("GEMINI_API_KEY", true), { modelsProblem: "Gemini did not accept the API key." }),
     api("openrouter", key("OPENROUTER_API_KEY", true), { models: OPENROUTER.map(([id, name]) => listed(id, ["low", "medium", "high"], name)) }),
     api("xai", key("XAI_API_KEY", false)),
+    ...HOSTED.map(([provider, name, variable, brand = provider]) => api(provider, key(variable, false), { name, brand })),
   ],
+  takesAgents: true,
   cli: [
     cli("claude-cli", "Claude Code", ["browser"], "@anthropic-ai/claude-code", { ...INSTALLED["claude-cli"], signedIn: true }),
     cli("codex-cli", "Codex", ["browser", "device"], "@openai/codex", { ...INSTALLED["codex-cli"], signedIn: false }),
     cli("grok-cli", "Grok", ["device"], "@xai-official/grok"),
     cli("opencode-cli", "OpenCode", ["device"], "@opencode/cli@2"),
+    agent("gemini", "gemini", "Gemini CLI", "Google's official CLI for Gemini", "Gemini API key", ["browser"]),
+    agent("github-copilot-cli", "github-copilot", "GitHub Copilot", "GitHub's AI pair programmer", null, ["browser"]),
+    agent("pi-acp", "pi", "Pi", "A small coding agent. It answers through OpenRouter.", "OpenRouter API key"),
+    agent("kiro", "kiro", "Kiro", "The Kiro coding agent", "Kiro API key", ["device"]),
   ],
 };
 
@@ -106,7 +130,7 @@ export const signedOutOverview: Overview = {
   cli: sampleOverview.cli.map((cli) => ({ ...cli, signedIn: false })),
 };
 
-const LOGIN_PAGE = "https://example.com/orbit-sample-sign-in";
+const LOGIN_PAGE = "https://example.com/skydocked-sample-sign-in";
 const DEVICE_CHECKS = 5;
 const INSTALL_CHECKS = 5;
 const INSTALL_OUTPUT = [
@@ -122,6 +146,8 @@ const INSTALL_FAILURE = [
   "npm error errno -13",
 ];
 
+const PRIMARY = "primary";
+
 interface SampleProviders extends ProviderService {
   replace(overview: Overview): void;
 }
@@ -129,14 +155,46 @@ interface SampleProviders extends ProviderService {
 const savesNoKey = () => Promise.reject(new Error("The browser preview saves no keys"));
 
 export function createSampleProviders(first = sampleOverview): SampleProviders {
-  const withAccounts = (source: Overview): Overview => ({
-    ...source,
-    accounts: source.accounts ?? [...source.cli, ...(source.api ?? [])].map((entry) => ({
-      provider: entry.provider, id: "primary", label: "Main", isDefault: true, login: null, key: "key" in entry ? entry.key : null,
-    })),
-  });
-  let overview = withAccounts(first);
-  const primarySignIns = new Map(first.cli.map((each) => [each.provider, each.signedIn]));
+  /** Like agentd: an account exists only with a sign-in or a key, and the first one that exists is the default when no other is. */
+  const settled = (source: Overview, saved: readonly ProviderAccount[], setAside = source.setAside ?? []): Overview => {
+    const entries = [...source.cli, ...(source.api ?? [])];
+    const has = (entry: CliStatus | ApiProvider) => ("path" in entry ? entry.path !== null && primarySignIns.get(entry.provider) !== false : primaryKeys.get(entry.provider)?.configured ?? false);
+    const accounts = entries.flatMap((entry) => {
+      const { provider } = entry;
+      const mine = saved.filter((each) => each.provider === provider);
+      const own = mine.find(({ id }) => id === PRIMARY);
+      const others = mine.filter(({ id }) => id !== PRIMARY);
+      const key = primaryKeys.get(provider) ?? null;
+      const primary = has(entry) && !setAside.includes(provider)
+        ? [{ provider, id: PRIMARY, label: own?.label ?? (key ? "Saved key" : "This computer"), isDefault: own?.isDefault ?? !others.some(({ isDefault }) => isDefault), login: null, key }] : [];
+      const all: readonly ProviderAccount[] = [...primary, ...others];
+      const active = all.find((each) => each.isDefault && !each.isNew) ?? all.find(({ isNew }) => !isNew);
+      return all.map((each) => ({ ...each, isDefault: each === active }));
+    });
+    const defaultOf = (provider: string) => accounts.find((each) => each.provider === provider && each.isDefault);
+    return {
+      ...source, accounts,
+      connected: entries.filter((entry) => defaultOf(entry.provider) || (entry.models.length > 0 && ("worksSignedOut" in entry ? entry.worksSignedOut : !entry.key))).map(({ provider }) => provider),
+      setAside: setAside.filter((provider) => entries.some((entry) => entry.provider === provider && has(entry))),
+      cli: source.cli.map((cli) => {
+        const active = defaultOf(cli.provider);
+        return { ...cli, signedIn: !active ? false : active.id === PRIMARY ? primarySignIns.get(cli.provider) ?? null : active.login?.state === "completed" };
+      }),
+      ...(source.api && { api: source.api.map((api) => {
+        const active = defaultOf(api.provider);
+        const own = primaryKeys.get(api.provider);
+        return { ...api, key: active && active.id !== PRIMARY ? key(api.provider, true) : own && { ...own, configured: Boolean(active) } };
+      }) }),
+    } as Overview;
+  };
+  const primarySignIns = new Map<string, boolean | null>();
+  const primaryKeys = new Map<string, KeyStatus>();
+  const read = (source: Overview) => {
+    for (const { provider, signedIn } of source.cli) primarySignIns.set(provider, signedIn);
+    for (const { provider, key } of source.api ?? []) if (key) primaryKeys.set(provider, key);
+    return settled(source, source.accounts ?? []);
+  };
+  let overview = read(first);
   const accountChecks = new Map<string, number>();
   const checks = new Map<Cli, number>();
   const installs = new Map<Cli, number>();
@@ -160,23 +218,26 @@ export function createSampleProviders(first = sampleOverview): SampleProviders {
   };
   const end = (provider: Cli, login: Login, result: Pick<Login, "state" | "error">) => {
     if (result.state === "completed") primarySignIns.set(provider, true);
-    return patch(provider, {
-      login: { ...login, ...result, url: null, code: null, acceptsCode: false },
-      ...(result.state === "completed" && overview.accounts?.some((each) => each.provider === provider && each.id === "primary" && each.isDefault) && { signedIn: true }),
-    });
+    const ended = patch(provider, { login: { ...login, ...result, url: null, code: null, acceptsCode: false } });
+    if (result.state === "completed") overview = settled(overview, overview.accounts ?? [], overview.setAside?.filter((each) => each !== provider));
+    return ended;
   };
 
   return {
     replace(next) {
-      overview = withAccounts(next);
-      for (const cli of next.cli) primarySignIns.set(cli.provider, cli.signedIn);
+      overview = read(next);
     },
     providerOverview: async () => overview,
     async providerAccount(provider, action) {
       const accounts = overview.accounts ?? [];
+      if (action.action === "restore") {
+        overview = settled(overview, accounts, overview.setAside?.filter((each) => each !== provider));
+        return { id: PRIMARY, login: null };
+      }
       const id = action.action === "add" ? crypto.randomUUID() : action.id;
+      const label = action.action === "add" ? action.label ?? `Account ${accounts.filter((each) => each.provider === provider).length + 1}` : action.action === "rename" ? action.label : undefined;
       const current = accounts.find((each) => each.id === id && each.provider === provider);
-      if ("label" in action && accounts.some((each) => each.provider === provider && each.id !== id && each.label.toLowerCase() === action.label.toLowerCase())) {
+      if (label !== undefined && accounts.some((each) => each.provider === provider && each.id !== id && each.label.toLowerCase() === label.toLowerCase())) {
         throw new Error("Choose a different name for this account.");
       }
       const matches = (each: ProviderAccount) => each.provider === provider && each.id === id;
@@ -192,23 +253,16 @@ export function createSampleProviders(first = sampleOverview): SampleProviders {
           login = { ...login, state: action.action === "cancel" ? "cancelled" : "completed", acceptsCode: false, url: null, code: null };
         }
       }
-      const next = accounts.filter((each) => !(matches(each) && action.action === "remove")).map((each) => {
+      const isGone = (each: ProviderAccount) => matches(each) && (action.action === "remove" || (login?.state === "cancelled" && each.isNew));
+      const next = accounts.filter((each) => !isGone(each)).map((each) => {
         if (action.action === "default" && each.provider === provider) return { ...each, isDefault: each.id === id };
-        return matches(each) ? { ...each, login, ...(action.action === "rename" && { label: action.label }) } : each;
+        return matches(each) ? { ...each, login, isNew: Boolean(each.isNew) && login?.state !== "completed", ...(action.action === "rename" && { label: action.label }) } : each;
       });
       // Only labels and simulated status live in this preview. Keys and codes are discarded.
-      if (action.action === "add") next.push({ id, provider, label: action.label, login, key: null, isDefault: false });
-      const active = next.find((each) => each.provider === provider && each.isDefault);
-      const isMain = active?.id === "primary";
-      overview = {
-        ...overview, accounts: next,
-        cli: overview.cli.map((cli) => cli.provider !== provider ? cli : {
-          ...cli, signedIn: isMain ? primarySignIns.get(cli.provider) ?? null : active?.login?.state === "completed",
-        }),
-        ...(overview.api && { api: overview.api.map((api) => api.provider !== provider ? api : {
-          ...api, key: isMain ? active.key : key(provider, true),
-        }) }),
-      };
+      if (label !== undefined && action.action === "add") next.push({ id, provider, label, login, key: null, isDefault: false, isNew: login !== null });
+      const removesPrimary = action.action === "remove" && id === PRIMARY;
+      if (removesPrimary && primaryKeys.get(provider)?.configured) primaryKeys.set(provider, { ...primaryKeys.get(provider)!, configured: false, source: null });
+      overview = settled(overview, next, removesPrimary && primarySignIns.has(provider) ? [...(overview.setAside ?? []), provider] : overview.setAside);
       return { id, login };
     },
     async loginStatus(provider) {
@@ -262,6 +316,15 @@ export function createSampleProviders(first = sampleOverview): SampleProviders {
       const run = statusOf(provider).install?.run;
       if (run?.state !== "pending") throw new Error("There is no install to cancel");
       return patchInstall(provider, { ...run, state: "cancelled" });
+    },
+    async addAgent({ name, command }) {
+      const id = `my-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+      const added = agent(id, `acp-${id}`, name, "You added this agent", null);
+      overview = { ...overview, cli: [...overview.cli, { ...added, install: { command: `npm install ${command}`, run: null }, agent: { ...added.agent!, isCustom: true } }] };
+      return { provider: added.provider };
+    },
+    async removeAgent(provider) {
+      overview = { ...overview, cli: overview.cli.filter((each) => each.provider !== provider) };
     },
     saveProviderKey: savesNoKey,
     deleteProviderKey: savesNoKey,

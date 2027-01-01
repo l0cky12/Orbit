@@ -139,14 +139,15 @@ function CliSignIn({ preset, cli: { program, command } }: { preset: string; cli:
 }
 
 function PresetForm({ preset }: { preset: Preset }) {
-  const redirectUrl = useOverview()?.redirectUrl;
+  const { redirectUrl, viaHome } = useOverview() ?? {};
+  const cli = viaHome ? null : preset.cli;
   return (
     <ConnectForm
       read={(form) => ({ preset: preset.id, values: Object.fromEntries(preset.fields.map(({ name }) => [name, textIn(form, name).trim()])) })}
     >
-      {preset.cli && <CliSignIn preset={preset.id} cli={preset.cli} />}
+      {cli && <CliSignIn preset={preset.id} cli={cli} />}
       <p>
-        {preset.cli && "Or use a token. "}
+        {cli && "Or use a token. "}
         {preset.setup}{" "}
         <a href={preset.setupUrl} target="_blank" rel="noreferrer">
           Open the setup page

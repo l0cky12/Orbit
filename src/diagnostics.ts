@@ -5,9 +5,12 @@ import { join } from 'node:path';
 import { parseEnv, promisify } from 'node:util';
 import Database from 'better-sqlite3';
 import { z } from 'zod';
-import { CONNECTORS_KEY, defaultHome, readEndpoint, workspaceDirectory } from './config.js';
+import { CONNECTORS_KEY, defaultHome, KEYS_FILE, readEndpoint, workspaceDirectory } from './config.js';
 import { MIN_SECRET_LENGTH, Secrets } from './secrets.js';
 import { windowsHelper } from './windows-storage.js';
+import { hasJournal, logFolder, readJournal } from './journal.js';
+import { cleanFields, cleanText, type CleanFields } from './log-fields.js';
+import { ownVersion } from './version.js';
 
 const REDACTED = '[redacted]';
 const LOG_TAIL_BYTES = 262_144;
@@ -105,10 +108,11 @@ const knownSecrets = (home: string): KnownSecret[] => [
   ...namedSecrets(attempt(() => JSON.parse(readText(join(home, 'config.json')) ?? '{}') as unknown), '', false),
 ];
 
-// Zod drops every field that is not listed, so a field that some later log line adds cannot carry conversation text into a report.
-const LogEntry = z.object({
+// Zod drops every field that is not listed. The rules of a new line decide about all others.
+const OldFields = z.object({
   time: z.string().optional(),
   level: z.string().optional(),
+  source: z.string().optional(),
   message: z.string(),
   error: z.string().optional(),
   reason: z.string().optional(),
@@ -123,18 +127,39 @@ const LogEntry = z.object({
   routineId: z.string().optional(),
   scheduledFor: z.string().optional(),
 });
-export type LogEntry = z.infer<typeof LogEntry>;
+export type LogEntry = z.infer<typeof OldFields> & Omit<CleanFields, keyof typeof OldFields.shape>;
 
+const STACK_LINE = /^\s*at .*:\d+:\d+\)?$/;
 const CRASH_LINE = /^agentd: |^\s*(?:✖|→ at|at) |^[\w.]*Error\b.*:|^Node\.js v/;
 // JSON.parse repeats a piece of its input in its error, and that input can be a message.
 const QUOTED_INPUT = /(?:\.\.\.)?"[\s\S]*"(?:\.\.\.)?(?= is not valid JSON)|(?<=Unexpected token )'?[\s\S]'?(?=,)/g;
 const withoutInput = (text: string) => text.replace(QUOTED_INPUT, '[input]');
 
-export function readLogLine(line: string): LogEntry | null {
-  if (!line.startsWith('{')) return CRASH_LINE.test(line) ? { message: withoutInput(line) } : null;
-  const entry = LogEntry.safeParse(attempt(() => JSON.parse(line) as unknown)).data;
-  if (!entry) return null;
-  return { ...entry, ...(entry.error !== undefined && { error: withoutInput(entry.error) }), ...(entry.reason !== undefined && { reason: withoutInput(entry.reason) }) };
+const Head = z.object({ time: z.string(), level: z.string(), source: z.string(), message: z.string() });
+
+/** A line of the log folder. It was clean when it was written, and stays so if something else changed the file. */
+export function readJournalLine(line: string): LogEntry | null {
+  const raw = attempt(() => JSON.parse(line) as unknown);
+  const head = Head.safeParse(raw).data;
+  return head ? { ...head, ...cleanFields(raw as Record<string, unknown>).clean } : null;
+}
+
+/**
+ * A log can come from an older version, which wrote more in the first fields. Such a text can quote a saved API key. A reader of
+ * the log does not open the keychain, so it does not know the keys in the encrypted file, and then an old line gets the rules of a new one.
+ */
+export function readLogLine(line: string, home: string): LogEntry | null {
+  const hasUnknownKeys = existsSync(join(home, KEYS_FILE));
+  if (!line.startsWith('{')) {
+    if (!CRASH_LINE.test(line)) return null;
+    return { message: hasUnknownKeys && !STACK_LINE.test(line) ? cleanText(line) : withoutInput(line) };
+  }
+  const raw = attempt(() => JSON.parse(line) as unknown);
+  const old = OldFields.safeParse(raw).data;
+  if (!old) return null;
+  if (hasUnknownKeys) return { time: old.time, level: old.level, source: old.source, message: cleanText(old.message), ...cleanFields(raw as Record<string, unknown>).clean };
+  const more = Object.fromEntries(Object.entries(raw as object).filter(([name]) => !Object.hasOwn(OldFields.shape, name)));
+  return { ...old, ...(old.error !== undefined && { error: withoutInput(old.error) }), ...(old.reason !== undefined && { reason: withoutInput(old.reason) }), ...cleanFields(more).clean };
 }
 
 function readTail(path: string): string | null {
@@ -155,12 +180,21 @@ function readTail(path: string): string | null {
 
 type LogReport = { path: string; entries: LogEntry[]; omittedLines: number };
 
-function readLog(path: string, maxLines: number): LogReport | null {
+/** The newest lines of ordinary work, with the newest start of agentd, which tells how long it runs. */
+function readFolder(folder: string, maxLines: number): LogReport | null {
+  if (!hasJournal(folder)) return null;
+  const entries = readJournal(folder, LOG_TAIL_BYTES * 4).flatMap((line) => readJournalLine(line) ?? []).filter(({ level }) => level !== 'debug');
+  const start = entries.findLastIndex(({ message }) => message === 'daemon started');
+  const from = Math.max(0, entries.length - maxLines);
+  return { path: folder, entries: [...(start !== -1 && start < from ? entries.slice(start, start + 1) : []), ...entries.slice(from)], omittedLines: 0 };
+}
+
+function readLog(path: string, home: string, maxLines: number): LogReport | null {
   const text = readTail(path);
   if (text === null) return null;
   const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '');
   const recent = lines.slice(Math.max(0, lines.length - maxLines));
-  const entries = recent.flatMap((line) => readLogLine(line) ?? []);
+  const entries = recent.flatMap((line) => readLogLine(line, home) ?? []);
   return { path, entries, omittedLines: recent.length - entries.length };
 }
 
@@ -228,7 +262,7 @@ async function findBwrap(path: string | undefined): Promise<BwrapReport> {
 
 export type DiagnosticsReport = {
   collectedAt: string;
-  orbitVersion: string | null;
+  skydockedVersion: string | null;
   nodeVersion: string;
   os: { platform: string; name: string | null; kernel: string; arch: string };
   bwrap: BwrapReport;
@@ -238,28 +272,26 @@ export type DiagnosticsReport = {
 
 export type DiagnosticsOptions = RedactionOptions & {
   home?: string;
-  /** The desktop app keeps the log in its own data folder, so it must pass the path. The default is `agentd.log` in the daemon home. */
+  /** The default is the log folder of the home, or an `agentd.log` that an older version left there. */
   logFile?: string;
   maxLogLines?: number;
 };
-
-const PackageFile = z.object({ version: z.string() });
 
 /** Collects facts for a bug report. It reads local files and runs `bwrap --version`, and it writes nothing and sends nothing. */
 export async function collectDiagnostics(options: DiagnosticsOptions = {}): Promise<DiagnosticsReport> {
   const { home = defaultHome(), env = process.env, maxLogLines = 100 } = options;
   const report: DiagnosticsReport = {
     collectedAt: new Date().toISOString(),
-    orbitVersion: attempt(() => PackageFile.parse(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))).version),
+    skydockedVersion: ownVersion() ?? null,
     nodeVersion: process.version,
     os: { platform: platform(), name: attempt(() => parseEnv(readFileSync('/etc/os-release', 'utf8')).PRETTY_NAME) ?? null, kernel: release(), arch: arch() },
     bwrap: await findBwrap(env.PATH),
     daemon: describeDaemon(home),
-    log: readLog(options.logFile ?? join(home, 'agentd.log'), maxLogLines),
+    log: (options.logFile === undefined ? readFolder(logFolder(home), maxLogLines) : null) ?? readLog(options.logFile ?? join(home, 'agentd.log'), home, maxLogLines),
   };
   const redact = createRedactor(options, knownSecrets(home));
   return JSON.parse(JSON.stringify(report), (_, value: unknown) => (typeof value === 'string' ? redact(value) : value)) as DiagnosticsReport;
 }
 
-/** Hides what `collectDiagnostics` hides, including the token and the saved secrets of the home. */
+/** Hides what `collectDiagnostics` hides, including the token and the secrets that `secrets.json` and `config.json` hold. */
 export const createHomeRedactor = (home: string, options: RedactionOptions = {}) => createRedactor(options, knownSecrets(home));

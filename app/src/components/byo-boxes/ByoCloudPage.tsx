@@ -131,7 +131,7 @@ export function StoredCloudTokens() {
   if (stored.length === 0) return null;
   return (
     <Section title="Used by Skydocked itself">
-      {stored.map(({ id, label }) => <Fact key={id} label={`${label} API token`} value="Stored" note="Remove it on the BYO Cloud page." />)}
+      {stored.map(({ id, label }) => <Fact key={id} label={`${label} API token`} value="Stored" note="Remove it in Boxes, under BYO Cloud." />)}
     </Section>
   );
 }

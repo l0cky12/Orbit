@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from '../db.js';
 import type { MeetingSource } from '../events.js';
 import type { GoogleApps } from '../google/apps.js';
+import { labelOf } from '../hosted-providers.js';
 import { HttpError } from '../http.js';
-import type { Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
+import { startAttempt, type Attempt, type Logger } from '../logger.js';
 import type { Agent } from '../multi-agent/roster.js';
 import { defaults, reviewAction } from '../permissions.js';
-import { findCliTool, PROVIDER_NAMES, type Providers } from '../providers.js';
+import { findCliTool, type Providers } from '../providers.js';
 import type { Recalled } from '../recalled.js';
 import type { Secrets } from '../secrets.js';
 import type { Selection } from '../selection.js';
@@ -52,8 +54,9 @@ export type FailReason = keyof typeof FAILED;
 type Start = {
   id: string; bot: Agent; session: string; link: string | null; isLocal: boolean; title: string | null; guests: string[];
   isMuted: boolean; startedAt: string; state: 'checking' | 'offered' | 'claimed'; timer?: NodeJS.Timeout;
+  log: Attempt;
 };
-type Live = { meeting: Meeting; recording: Recording; transcript: Transcript };
+type Live = { meeting: Meeting; recording: Recording; transcript: Transcript; log: Attempt };
 
 type Options = {
   db: Db;
@@ -115,6 +118,11 @@ export class Recordings {
       const what = notice === SAYS.gone ? SAYS.gone : SAYS.unwritten;
       this.#options.say(session, head.isLocal ? what : `${what} Choose “Try again” to have it written.`, { meeting: id });
     }
+  }
+
+  /** From the request until the report is there. An update waits for it, because a restart would end the recording. */
+  get isWorking(): boolean {
+    return this.#start !== null || this.#live !== null || this.#writing.size > 0;
   }
 
   get keepLocal(): boolean {
@@ -224,6 +232,7 @@ export class Recordings {
     const start: Start = {
       id: randomUUID(), bot, session: bot.sessionId, link: code && code !== 'calendar' ? linkOf(code) : null, isLocal: isLocal || this.keepLocal,
       title: null, guests: [], isMuted: false, startedAt: new Date().toISOString(), state: 'checking',
+      log: startAttempt(this.#options.logger, 'meeting', { service: 'recorder' }),
     };
     this.#start = start;
     this.#track(this.#prepare(start, code));
@@ -232,15 +241,20 @@ export class Recordings {
 
   async #prepare(start: Start, code: string | null): Promise<void> {
     const { google, tools, say } = this.#options;
-    const stop = (text: string) => {
+    const stop = (text: string, isFault = false) => {
       if (this.#start !== start) return;
+      if (isFault) start.log.failed(text);
+      else start.log.refused(text);
       this.#cancel();
       say(start.session, text);
     };
     const verdict = await this.#isAllowed(start);
     if (verdict !== 'allowed') return stop(verdict);
     // A link already says which call it is. The calendar only adds the title and the names, so nothing waits for it.
-    const calls = callsNow(google, tools).catch(() => null);
+    const calls = callsNow(google, tools).catch((error: unknown) => {
+      this.#options.logger.error('could not read the calendar for a recording', describeError(error));
+      return null;
+    });
     if (code === 'calendar') {
       const found = await calls;
       const [call] = found ?? [];
@@ -259,8 +273,9 @@ export class Recordings {
     }));
     if (this.#start !== start) return;
     start.state = 'offered';
+    start.log.step('offered');
     for (const wake of this.#waiting) wake();
-    start.timer = setTimeout(() => stop(start.state === 'offered' ? SAYS.closed : SAYS.silent), this.#options.claimedWithinMs ?? CLAIMED_WITHIN_MS);
+    start.timer = setTimeout(() => stop(start.state === 'offered' ? SAYS.closed : SAYS.silent, true), this.#options.claimedWithinMs ?? CLAIMED_WITHIN_MS);
   }
 
   /** The user's own rules in words can forbid this. Their request already is the approval, so nothing else asks. */
@@ -274,13 +289,15 @@ export class Recordings {
       const action = { name: 'join_meeting', input: { ...(link && { link }), records: 'the sound of the call and the microphone, on this computer' }, secret: false };
       const verdict = await reviewAction(provider, secrets.redactDeep(settings), action, ['Join this call now and record it.'], AbortSignal.timeout(RULES_WITHIN_MS));
       return verdict === 'unclear' ? SAYS.rules : verdict.match === 'block' ? SAYS.denied : 'allowed';
-    } catch {
+    } catch (error) {
+      this.#options.logger.error('could not check a recording against the rules', describeError(error));
       return SAYS.rules;
     }
   }
 
   #cancel(): void {
     clearTimeout(this.#start?.timer);
+    this.#start?.log.stopped();
     this.#start = null;
   }
 
@@ -304,9 +321,11 @@ export class Recordings {
     // A claimed start is given out again: the app claims the next one only after it began this one, so its page was loaded again.
     if (signal.aborted || !start || start.state === 'checking') return null;
     start.state = 'claimed';
+    start.log.step('claimed');
     clearTimeout(start.timer);
     start.timer = setTimeout(() => {
       if (this.#start !== start) return;
+      start.log.failed(SAYS.silent);
       this.#cancel();
       this.#options.say(start.session, SAYS.silent);
     }, BEGINS_WITHIN_MS);
@@ -316,12 +335,14 @@ export class Recordings {
   #claimed(id: string): Start {
     const start = this.#start;
     if (start?.id !== id || start.state !== 'claimed') throw over();
-    this.#cancel();
+    clearTimeout(start.timer);
+    this.#start = null;
     return start;
   }
 
   fail(id: string, reason: FailReason, detail: string): void {
-    const { session, link } = this.#claimed(id);
+    const { session, link, log } = this.#claimed(id);
+    log.failed(detail, { outcome: reason });
     // With another reason, the browser may not have opened the call either. The detail says it.
     this.#options.say(session, reason === 'other' ? [FAILED.other, detail].filter(Boolean).join(' ') : `${link ? 'I opened the call, but ' : ''}${FAILED[reason]}`);
   }
@@ -329,15 +350,17 @@ export class Recordings {
   begin(id: string, { app, hearsYou }: { app: string | null; hearsYou: boolean }): void {
     const start = this.#claimed(id);
     const { secrets, providers, say } = this.#options;
-    const { bot, session, guests, title, isLocal, isMuted } = start;
+    const { bot, session, guests, title, isLocal, isMuted, log } = start;
+    log.step('recording', { works: hearsYou });
     const provider = this.#providerOf(bot);
     const meeting = this.#store.add({ id, bot: bot.id, session, startedAt: new Date().toISOString() }, { title, isLocal, provider: isLocal ? null : provider }, guests);
     const transcript = new Transcript(secrets);
     const recording = new Recording({
       bot: nameOf(bot), app, transcript, isLocal, isMuted, hearsYou, guests, model: () => providers.resolve(bot.selection),
       save: () => this.#keep(live),
+      failed: (error) => this.#options.logger.error('could not keep the notes of a call', { attempt: log.id, ...describeError(error) }),
     });
-    const live: Live = { meeting, recording, transcript };
+    const live: Live = { meeting, recording, transcript, log };
     this.#live = live;
     this.#track(recording.over.then((reason) => this.#ended(live, reason)));
     say(session, [
@@ -405,7 +428,8 @@ export class Recordings {
     let points: string[];
     try {
       points = recording.isLocal ? latest() : await recording.catchUp();
-    } catch {
+    } catch (error) {
+      if (!recording.isLocal) this.#options.logger.error('could not say what was missed in a call', { attempt: live.log.id, ...describeError(error) });
       // The call turned private in the meantime, or the model failed. The latest words need no model.
       points = latest();
     }
@@ -427,14 +451,16 @@ export class Recordings {
   }
 
   async #ended(live: Live, reason: string): Promise<void> {
-    const { meeting, recording } = live;
+    const { meeting, recording, log } = live;
     await recording.settled();
+    if (recording.isLost) log.failed(reason);
+    else log.finished({ ...(reason && { reason }), works: !recording.hasGap });
     this.#keep(live);
     if (this.#live === live) this.#live = null;
     // The next start of Skydocked finds the row unfinished and tells the user.
     if (this.#closed || !this.#store.get(meeting.id)) return;
     meeting.endedAt = new Date().toISOString();
-    meeting.notice = [reason, recording.hasGap && 'Some words may be missing, because the computer was too slow to write all of them down.'].filter(Boolean).join(' ');
+    meeting.notice = [reason, recording.hasGap && 'Some words of the call may be missing.'].filter(Boolean).join(' ');
     if (recording.isLocal) {
       this.#store.save(meeting);
       this.#options.say(meeting.session, 'The call is over. Its transcript stayed on this computer, so I wrote no report.', { meeting: meeting.id });
@@ -476,10 +502,9 @@ export class Recordings {
       body.report = secrets.redactDeep(report);
       head.outcome = 'ready';
       head.title ??= report.title;
-    } catch {
+    } catch (error) {
       if (closing.signal.aborted) return;
-      // The error can quote the answer of the model, which holds words of the call.
-      logger.error('could not write the report of a call');
+      logger.error('could not write the report of a call', describeError(error));
       head.outcome = 'failed';
     } finally {
       this.#writing.delete(id);
@@ -490,7 +515,8 @@ export class Recordings {
 
   #providerOf(bot: Agent | null): string {
     const kind = bot?.selection?.provider ?? this.#options.providers.configured;
-    return findCliTool(kind)?.name ?? PROVIDER_NAMES[kind as keyof typeof PROVIDER_NAMES] ?? kind;
+    if (kind === 'fake') return 'the test model';
+    return findCliTool(kind)?.name ?? (kind === 'openai-compatible' ? 'your model server' : labelOf(kind).name);
   }
 
   #view({ outcome, takenBackAt: _, ...meeting }: Listed) {
@@ -618,13 +644,13 @@ export class Recordings {
     this.#store.forget(bot);
     try {
       profiles.forget(bot);
-    } catch {
-      logger.error('could not remove the Google profile of a deleted Bot');
+    } catch (error) {
+      logger.error('could not remove the Google profile of a deleted Bot', describeError(error));
     }
   }
 
   #track(work: Promise<void>): void {
-    const done = work.catch(() => this.#options.logger.error('a step of a recording failed')).finally(() => this.#work.delete(done));
+    const done = work.catch((error: unknown) => this.#options.logger.error('a step of a recording failed', describeError(error))).finally(() => this.#work.delete(done));
     this.#work.add(done);
   }
 

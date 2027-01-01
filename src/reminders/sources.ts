@@ -44,8 +44,8 @@ export class Sources {
       const result = await read(watch.google);
       if (!watch.current() || this.binding(source)?.key !== binding) throw unavailable();
       return result;
-    } catch {
-      throw new HttpError(409, 'Could not verify this Google source. Check the connection and try again.');
+    } catch (error) {
+      throw new HttpError(409, 'Could not verify this Google source. Check the connection and try again.', error);
     }
   }
 

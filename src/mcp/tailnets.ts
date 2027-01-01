@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tailnetFolder, type Config } from '../config.js';
 import { errorMessage, type Logger } from '../logger.js';
+import { describeError } from '../log-fields.js';
 import { checkBeforeSend, serverEnv } from '../mcp.js';
 import { ownerEnv } from '../process.js';
 import { SignInNeeded } from './oauth.js';
@@ -53,9 +54,9 @@ function openInBrowser(workspace: string, log: Logger) {
       const root = process.env.SystemRoot;
       if (!root) throw new Error('Windows SystemRoot is missing');
       const powershell = join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-      const command = '$url = $env:ORBIT_SIGN_IN_URL; Remove-Item Env:ORBIT_SIGN_IN_URL; Start-Process -FilePath $url -ErrorAction Stop';
+      const command = '$url = $env:SKYDOCKED_SIGN_IN_URL; Remove-Item Env:SKYDOCKED_SIGN_IN_URL; Start-Process -FilePath $url -ErrorAction Stop';
       const shell = spawn(powershell, ['-NoProfile', '-NonInteractive', '-Command', command], {
-        env: { ...process.env, ORBIT_SIGN_IN_URL: url },
+        env: { ...process.env, SKYDOCKED_SIGN_IN_URL: url },
         windowsHide: true,
         stdio: 'ignore',
         signal,
@@ -152,8 +153,8 @@ export class Tailnets {
     throw new Error(found.length === 0 ? `there is no such Tailscale account; choose one of: ${choices || 'none is connected'}` : `more than one Tailscale account matches ${name}; use the ID of one of: ${choices}`);
   }
 
-  /** Returns when the page is open, before the sign-in ends. An account that is still signed in opens no page. An attempt runs once, so a start that comes again, or after its cancel, opens no other page. */
-  async signIn(id: string = randomBytes(8).toString('hex'), attempt: string = randomBytes(8).toString('hex')): Promise<void> {
+  /** Returns when the page is open, before the sign-in ends. A user at another computer opens the page there, from the view. An account that is still signed in opens no page. An attempt runs once, so a start that comes again, or after its cancel, opens no other page. */
+  async signIn(id: string = randomBytes(8).toString('hex'), attempt: string = randomBytes(8).toString('hex'), isRemote = false): Promise<void> {
     if (this.#signIn?.attempt === attempt && this.#signIn.error === null) return;
     if (this.#usedAttempts.has(attempt)) throw new Error(ENDED);
     if (!this.#isOn) throw new Error('Tailscale is turned off; turn it on first');
@@ -170,7 +171,7 @@ export class Tailnets {
       if (state.status !== 'needs_sign_in' || state.url === null) return this.#endSignIn(signIn);
       if (!isPrivateUrl(state.url)) throw new Error('Tailscale gave a sign-in page without https');
       signal.throwIfAborted();
-      await this.#openPage(state.url, signal);
+      if (!isRemote) await this.#openPage(state.url, signal);
       if (this.#signIn !== signIn) return;
     } catch (error) {
       this.#failSignIn(signIn, errorMessage(error));
@@ -216,7 +217,7 @@ export class Tailnets {
         if (TailnetId.safeParse(id).success && !this.#isSaved(id)) this.#forget(id, true);
       }
     } catch (error) {
-      this.#log.error('could not look for old Tailscale devices', { reason: errorMessage(error) });
+      this.#log.error('could not look for old Tailscale devices', describeError(error));
     }
   }
 
@@ -260,7 +261,7 @@ export class Tailnets {
     try {
       if ('self' in state) this.#signedIn(id, state.self, signIn);
     } catch (error) {
-      this.#log.error('could not save a Tailscale account', { reason: errorMessage(error) });
+      this.#log.error('could not save a Tailscale account', describeError(error));
       if (signIn) this.#failSignIn(signIn, errorMessage(error));
     }
     if (this.#isSaved(id)) this.#deps.changed();
@@ -319,7 +320,7 @@ export class Tailnets {
       await node.stop();
       rmSync(this.#stateFolder(id), { recursive: true, force: true });
     } catch (error) {
-      this.#log.error('a Tailscale device could not sign out; the next start of the daemon tries again', { id, reason: errorMessage(error) });
+      this.#log.error('a Tailscale device could not sign out; the next start of the daemon tries again', describeError(error));
       await node?.stop();
     }
   }

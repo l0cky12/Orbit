@@ -58,12 +58,8 @@ for (const offlineCalls of [false, true]) {
     assert.equal(canSendAgain(botId), false);
 
     startVoiceChat();
-    if (!offlineCalls) {
-      const dialog = overlays.get().dialogs.at(-1);
-      assert.equal(dialog?.body.props.confirm, "Start call");
-      dialog.body.props.onSubmit();
-      overlays.set({ dialogs: [] });
-    }
+    assert.deepEqual(overlays.get().dialogs, []);
+    assert.equal(view.get().callStatus, "Connecting");
     await settled();
     assert.equal(view.get().callStatus, "Listening");
     mic.onmessage({ kind: "transcript", text: "What's the weather in New York?" });
@@ -166,7 +162,7 @@ test("mute works while the call connects, and each fast click counts", async (t)
   assert.deepEqual(turns, ["Hello"]);
 });
 
-/** Starts a standard call from its dialog, and records what the app asked the shell for. */
+/** Starts a standard call, and records what the app asked the shell for. */
 function dialOut(t, more = {}) {
   const asked = [], line = Promise.withResolvers(), session = Promise.withResolvers();
   const before = { ...answers };
@@ -184,14 +180,11 @@ function dialOut(t, more = {}) {
   changeVoice({ engine: "local", model: "moonshine-tiny" });
   view.set({ prefs: { ...view.get().prefs, offlineCalls: false, readyCalls: false, picksModel: false } });
   startVoiceChat();
-  const dialog = overlays.get().dialogs.at(-1);
-  const close = () => { overlays.set({ dialogs: [] }); dialog.onClose?.(); };
-  return { asked, line, session, close, confirm: () => { dialog.body.props.onSubmit(); close(); } };
+  return { asked, line, session };
 }
 
 test("the microphone opens with the click, and what is said waits for agentd", async (t) => {
-  const { asked, line, session, confirm } = dialOut(t);
-  confirm();
+  const { asked, line, session } = dialOut(t);
   assert.equal(view.get().callStatus, "Connecting");
   await settled();
   assert.ok(asked.includes("start"), "agentd has not answered yet");
@@ -209,8 +202,7 @@ test("the microphone opens with the click, and what is said waits for agentd", a
 
 test("a call that agentd refuses ends, and closes the microphone", async (t) => {
   const stopped = [];
-  const { line, session, confirm } = dialOut(t, { stop_voice_call: ({ id }) => stopped.push(id) });
-  confirm();
+  const { line, session } = dialOut(t, { stop_voice_call: ({ id }) => stopped.push(id) });
   line.resolve(true);
   await settled();
   session.reject(new Error("No model"));
@@ -219,24 +211,10 @@ test("a call that agentd refuses ends, and closes the microphone", async (t) => 
   assert.equal(stopped.length, 1);
 });
 
-test("the dialog loads what a call needs, and gives it back unless calls stay ready", async (t) => {
-  const { asked, close } = dialOut(t);
-  await settled();
-  assert.deepEqual(asked, ["prepare"]);
-  close();
-  await settled();
-  assert.deepEqual(asked, ["prepare", "release"]);
-  view.set({ prefs: { ...view.get().prefs, readyCalls: true } });
-  close();
-  await settled();
-  assert.deepEqual(asked, ["prepare", "release", "prepare"]);
-});
-
 test("the first call keeps the next ones ready, unless the user turned that off", async (t) => {
   for (const [before, after] of [[undefined, true], [false, false]]) {
-    const { asked, line, session, confirm } = dialOut(t);
+    const { asked, line, session } = dialOut(t);
     view.set({ prefs: { ...view.get().prefs, readyCalls: before } });
-    confirm();
     line.resolve(true);
     session.resolve(null);
     await settled();
@@ -248,12 +226,16 @@ test("the first call keeps the next ones ready, unless the user turned that off"
   }
 });
 
-test("the sound output is open before the click, because opening it blocks the page", async (t) => {
-  const { line, confirm } = dialOut(t);
+test("a call that was kept ready reuses the open sound output, because opening it blocks the page", async (t) => {
+  const { line, session } = dialOut(t);
+  view.set({ prefs: { ...view.get().prefs, readyCalls: true } });
+  line.resolve(true);
+  session.resolve(null);
+  await settled();
+  endVoiceChat();
   await new Promise((resolve) => setTimeout(resolve, 80));
   const { opened } = AudioContext;
-  confirm();
-  line.resolve(true);
+  startVoiceChat();
   await settled();
   assert.equal(view.get().callStatus, "Listening");
   assert.equal(AudioContext.opened, opened);

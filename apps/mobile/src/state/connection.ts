@@ -7,9 +7,9 @@ import { Selection } from '../api/schema';
 import type { Outgoing } from './chat';
 import { createStore, type Store } from './store';
 
-const SAVED_AS = 'orbit.connection';
-const UNSENT_AS = 'orbit.unsent';
-const CHOICE = 'orbit.choice';
+const SAVED_AS = 'skydocked.connection';
+const UNSENT_AS = 'skydocked.unsent';
+const CHOICE = 'skydocked.choice';
 const Saved = z.object({ url: z.string(), token: z.string(), account: Account.optional(), relayScope: z.string().optional() });
 type Saved = z.infer<typeof Saved>;
 const Retiring = z.object({ retiring: z.string() });
@@ -20,14 +20,14 @@ export class CleanupError extends Error {
 }
 const Delivery = z.object({ draftId: z.string().optional(), turnId: z.string(), text: z.string(), problem: z.string().nullable(), replyTo: z.string().optional(), selection: Selection.optional() });
 const SavedUnsent = z.record(z.string(), Delivery.extend({ more: Delivery.array().optional() }));
-const DRAFTS_AS = 'orbit.drafts';
+const DRAFTS_AS = 'skydocked.drafts';
 const SavedDrafts = z.record(z.string(), z.object({ text: z.string(), replaces: z.string().optional(), id: z.string().optional(), followUpId: z.string().optional(), replyTo: z.string().optional() }));
 /** Typing waits this long before the draft goes to the keychain, and the last words go at once when the app leaves the front. */
 const DRAFT_SAVE_MS = 400;
 const FIRST_RETRY_MS = 1_000;
 const LAST_RETRY_MS = 30_000;
 /** The relay answers with this status when Skydocked on the computer does not. */
-const ORBIT_STOPPED = 502;
+const SKYDOCKED_STOPPED = 502;
 /** Answers about the session itself. A 401 there is handled by whoever asked. */
 const ACCOUNT_PATHS = ['/v1/home/account', '/v1/home/session'];
 
@@ -269,7 +269,7 @@ export function createConnection({ vault, resetDevice, now = Date.now, random = 
       const { current } = store.get();
       const home = current.status === 'connected' && current.client.account;
       const path = new URL(url).pathname;
-      if (reply.status === ORBIT_STOPPED || (home && reply.status === 503)) lost('stopped');
+      if (reply.status === SKYDOCKED_STOPPED || (home && reply.status === 503)) lost('stopped');
       else if (path !== '/identity' && !(home && ACCOUNT_PATHS.includes(path))) found();
       if (reply.status === 401 && !changing && !ACCOUNT_PATHS.includes(path)) void verifySession(mine);
       return reply;

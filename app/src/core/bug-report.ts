@@ -88,3 +88,7 @@ export function describeDetails(details: ReportDetails) {
     details.errors !== undefined && `Recent errors: ${details.errors}`,
   ].filter(Boolean).join(" · ");
 }
+
+/** The words of the user come first, because they say where to look in the log. */
+export const reportHead = (description: string): string =>
+  `Skydocked problem report\n\nWhat went wrong\n${description.trim() || "(not described)"}\n\n`;

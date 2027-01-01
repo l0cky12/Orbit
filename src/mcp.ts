@@ -12,6 +12,7 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import { z } from 'zod';
 import { isInside, mcpFolder, type Config, type McpServerConfig } from './config.js';
 import { errorMessage, type Logger } from './logger.js';
+import { describeError } from './log-fields.js';
 import { renderText } from './output.js';
 import { ownerEnv } from './process.js';
 import type { ToolSpec } from './provider.js';
@@ -161,10 +162,11 @@ export class McpServers {
           return this.#currentListing(entry, connection, signal);
         }),
       );
+      this.#log.debug?.('MCP server listed its tools', { server: name, tools: specs.length });
       return specs;
     } catch (error) {
       if (entry.closing.signal.aborted) return [];
-      this.#log.error('MCP server is unavailable, so its tools are left out', { server: name, error: errorMessage(error) });
+      this.#log.error('MCP server is unavailable, so its tools are left out', { server: name, ...describeError(error) });
       entry.server.failed?.(error);
       return [];
     }
@@ -297,7 +299,7 @@ export class McpServers {
     try {
       return withinTime(() => mismatchOf(result, schema), RESULT_CHECK_MS);
     } catch (error) {
-      this.#log.error('MCP tool has an output schema that cannot be used, so its result is not checked', { server, tool, error: errorMessage(error) });
+      this.#log.error('MCP tool has an output schema that cannot be used, so its result is not checked', { server, tool, ...describeError(error) });
       return null;
     }
   }
@@ -390,14 +392,18 @@ export class McpServers {
       await client.close();
       throw error;
     }
-    client.onclose = onClose;
+    client.onclose = () => {
+      if (!closing.signal.aborted) this.#log.info('MCP server closed the connection', { server: name });
+      onClose();
+    };
+    this.#log.info('MCP server connected', { server: name });
     return connection;
   }
 
   #logStderr(server: string, stderr: Readable): void {
     let text = '';
     let quiet: NodeJS.Timeout | undefined;
-    const write = (clean: string) => clean && this.#log.info('MCP server wrote to stderr', { server, text: clean });
+    const write = (clean: string) => clean && this.#log.info('MCP server wrote to stderr', { server, reason: clean });
     const flush = () => {
       clearTimeout(quiet);
       write(this.#secrets.redact(text));

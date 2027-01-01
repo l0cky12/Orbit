@@ -37,7 +37,7 @@ describe('the shared dictionary', () => {
 
   it('refuses secrets, empty words and too many words, and saves none of them', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
-    await expect(api.call('POST', '/v1/dictionary', { words: ['Orbit', '4242 4242 4242 4242'] })).rejects.toThrow('a payment card number');
+    await expect(api.call('POST', '/v1/dictionary', { words: ['Skydocked', '4242 4242 4242 4242'] })).rejects.toThrow('a payment card number');
     await expect(api.call('POST', '/v1/dictionary', { words: ['...'] })).rejects.toThrow('must contain a letter');
     await expect(api.call('POST', '/v1/dictionary', { words: ['one, two'] })).rejects.toThrow('must not contain a comma');
     await api.call('POST', '/v1/dictionary', { words: Array.from({ length: 500 }, (_, index) => `word${index}`) });

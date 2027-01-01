@@ -14,7 +14,7 @@ import { PIP } from './browsing.js';
 import { makeHome, onFileFinished, startInProcess, until } from './helpers.js';
 
 /** A computer that has what the installation uses and no browser, whatever the one that runs the tests has. */
-const programs = mkdtempSync(join(tmpdir(), 'orbit-programs-'));
+const programs = mkdtempSync(join(tmpdir(), 'skydocked-programs-'));
 if (process.platform === 'linux') {
   for (const name of ['tar', 'xz']) symlinkSync(execFileSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim(), join(programs, name));
   process.env.PATH = programs;
@@ -35,7 +35,7 @@ const member = (name: string, data: Buffer) =>
   Buffer.concat([Buffer.from(`${name.padEnd(16)}${'0'.padEnd(12)}${'0'.padEnd(6)}${'0'.padEnd(6)}${'100644'.padEnd(8)}${String(data.length).padEnd(10)}\`\n`), data, Buffer.alloc(data.length % 2, '\n')]);
 
 function packageOf(program: string): Buffer {
-  const root = mkdtempSync(join(tmpdir(), 'orbit-chrome-'));
+  const root = mkdtempSync(join(tmpdir(), 'skydocked-chrome-'));
   const folder = join(root, 'opt/google/chrome');
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'chrome'), program);
@@ -175,7 +175,7 @@ describe.skipIf(process.platform !== 'linux')('the browser that Skydocked instal
 
   it('uses a browser that is already installed, and downloads none', async ({ expect }) => {
     const source = await startSource({ version: V1, deb: packageOf(FAKE_CHROME) });
-    const installed = join(mkdtempSync(join(tmpdir(), 'orbit-chrome-')), 'google-chrome');
+    const installed = join(mkdtempSync(join(tmpdir(), 'skydocked-chrome-')), 'google-chrome');
     writeFileSync(installed, FAKE_CHROME, { mode: 0o755 });
     process.env.PATH = `${programs}:${dirname(installed)}`;
     try {

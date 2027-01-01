@@ -31,18 +31,25 @@ test.each([
   expect(buildCloudAddress(supplied)).toBe(url);
 });
 
-test('the build can supply the Skydocked Cloud address through EXPO_PUBLIC_ORBIT_CLOUD_URL, and without it nothing is invented', async () => {
-  vi.stubEnv('EXPO_PUBLIC_ORBIT_CLOUD_URL', 'https://cloud.example.com');
+test('the build can supply the Skydocked Cloud address through EXPO_PUBLIC_SKYDOCKED_CLOUD_URL, and without it nothing is invented', async () => {
+  vi.stubEnv('EXPO_PUBLIC_SKYDOCKED_CLOUD_URL', 'https://cloud.example.com');
   vi.resetModules();
   expect((await import('../src/api/cloud')).BUILD_CLOUD_URL).toBe('https://cloud.example.com');
-  vi.stubEnv('EXPO_PUBLIC_ORBIT_CLOUD_URL', '');
+  vi.stubEnv('EXPO_PUBLIC_SKYDOCKED_CLOUD_URL', '');
   vi.resetModules();
   const { BUILD_CLOUD_URL } = await import('../src/api/cloud');
   expect(buildCloudAddress(BUILD_CLOUD_URL)).toBeNull();
 });
 
+test('the build still takes the address from the variable it had before the rename', async () => {
+  vi.stubEnv('EXPO_PUBLIC_SKYDOCKED_CLOUD_URL', undefined);
+  vi.stubEnv('EXPO_PUBLIC_ORBIT_CLOUD_URL', 'https://cloud.example.com');
+  vi.resetModules();
+  expect((await import('../src/api/cloud')).BUILD_CLOUD_URL).toBe('https://cloud.example.com');
+});
+
 test.each([
-  [402, 'no_plan', /no plan yet.*Settings.*Skydocked Cloud/s],
+  [402, 'no_plan', /no plan yet.*Settings, then Account/s],
   [409, 'quota_reached', /no room for another box/],
   [503, 'home_starting', /starting.*few minutes.*try again/s],
 ])('a Cloud sign-in refused with %s %s says what to do, in the words of the app', async (status, error, said) => {
@@ -121,5 +128,5 @@ test.each([402, 409, 503, 429, 500])('a saved Cloud session survives a restart w
   const next = createConnection({ vault, fetch: fakeFetch(() => json({ error: status === 402 ? 'no_plan' : 'later' }, status)).fetch, randomBytes });
   await next.restore();
   expect(next.store.get()).toMatchObject({ current: { status: 'connected' }, ended: false });
-  expect(JSON.parse(vault.saved['orbit.connection'] ?? '{}')).toMatchObject({ token: session.token });
+  expect(JSON.parse(vault.saved['skydocked.connection'] ?? '{}')).toMatchObject({ token: session.token });
 });

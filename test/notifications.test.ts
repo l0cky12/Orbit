@@ -24,7 +24,7 @@ import { call, closeLater, expectPrivateFile, makeHome, onFileFinished, Session,
 type Published = { topic: string; title: string; message: string; click: string; priority: number };
 type Collected = { waiting: { entry: string; message: { kind: string; body: string; link: string } }[] };
 
-const TOPIC = 'orbit-0123456789abcdef';
+const TOPIC = 'skydocked-0123456789abcdef';
 const APNS_TOKEN = 'ab'.repeat(32);
 const usage = { contextTokens: 1, outputTokens: 1 };
 const quietLogger = { info: () => {}, error: () => {} };
@@ -154,7 +154,7 @@ describe.concurrent('device registration', () => {
   });
 
   it.for([
-    ['a guessable topic', { webhook: 'https://ntfy.sh/orbit' }],
+    ['a guessable topic', { webhook: 'https://ntfy.sh/skydocked' }],
     ['a webhook without encryption', { webhook: `http://ntfy.example/${TOPIC}` }],
     ['a webhook with a password', { webhook: `https://me:secret@ntfy.example/${TOPIC}` }],
     ['a token that is not hex', { apnsToken: 'zz'.repeat(32) }],
@@ -659,7 +659,7 @@ describe.concurrent('dispatch', () => {
     try {
       say(create('Chat'));
       await until('the post-send save error', () => error.mock.calls.length > 0);
-      expect(error).toHaveBeenCalledExactlyOnceWith('a notification could not be saved', { error: expect.stringContaining(draft) });
+      expect(error).toHaveBeenCalledExactlyOnceWith('a notification could not be saved', expect.objectContaining({ error: expect.stringContaining(draft) }));
       expect(pushed).toHaveLength(1);
       expect(ntfy.published).toEqual([]);
     } finally {

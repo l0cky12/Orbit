@@ -138,10 +138,10 @@ describe('suspected secrets', () => {
     'The token count is shown as token: none',
     'My password manager crashes on start',
     'commit 4f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b broke it',
-    'see /usr/lib/x86_64-linux-gnu/libstdc++.so.6 and /home/alice/Projects/Orbit/src/Daemon3/Config.ts',
+    'see /usr/lib/x86_64-linux-gnu/libstdc++.so.6 and /home/alice/Projects/Skydocked/src/Daemon3/Config.ts',
     'src/components/SettingsPanel/ProviderList2/index.tsx fails',
     'request 3f2b8c1e-7d4a-4f6b-9a51-0c2d4e6f8a10 timed out',
-    'OrbitDaemonConnectionRetryHandlerFactory is not a constructor',
+    'SkydockedDaemonConnectionRetryHandlerFactory is not a constructor',
     'max_tokens: 4096 and token_count=12',
   ])('accepts ordinary text: %s', async (description) => {
     fakeGitHub();

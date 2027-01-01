@@ -4,21 +4,11 @@ import { mcpFolder } from '../src/config.js';
 import { RateLimited } from '../src/provider.js';
 import { it, expect, vi } from 'vitest';
 import { ChatTasks } from '../src/chat-tasks.js';
-import { Cast, enlist, gate } from './cast.js';
-import { call, makeHome, Session, startInProcess, until } from './helpers.js';
-import type { ApiClient } from '../src/client.js';
+import { Cast, client, enlist, gate } from './cast.js';
+import { call, makeHome, runEverything, Session, startInProcess, until } from './helpers.js';
 import type { AgentEvent } from '../src/events.js';
 
-function client(api: ApiClient, root: Session) {
-  const path = '/v1/sessions/' + root.id;
-  const send = (turnId: string, text: string, reply?: number) =>
-    api.call<{ result: string }>('POST', path + '/messages?concurrent=1' + (reply ? '&replyTo=t' + reply : ''), { turnId, text });
-  const done = async (turnId: string) =>
-    until(turnId, async () => (await root.events()).find((e) => e.kind === 'turn_ended' && e.turnId === turnId));
-  return { send, done };
-}
-
-it('merges by arrival, binds quoted and natural replies, and never mixes model histories', async () => {
+it('merges by arrival, binds quoted and natural replies, and shows a reply only its own topic', async () => {
   const held = gate();
   const cast = new Cast(async ({ heard, signal }) => {
     if (heard.includes('T3')) await Promise.race([held.opened, new Promise((resolve) => signal.addEventListener('abort', resolve))]);
@@ -39,20 +29,20 @@ it('merges by arrival, binds quoted and natural replies, and never mixes model h
     await done('export');
     const input = JSON.stringify(cast.scenes.at(-1)?.request.messages);
     expect(input).toContain('plan.pdf');
-    expect(input).not.toMatch(/T3|weather/);
+    expect(input).toMatch(/Start a T3 thread.*still being worked on/);
     expect(cast.scenes.every((s) => s.who === 'Ember')).toBe(true);
     const events = await root!.events();
     const seq = events.find((e) => e.kind === 'assistant_message' && e.turnId === 'forecast')!.seq;
     await send('friday', 'What about Friday?', seq);
     await done('friday');
     expect(JSON.stringify(cast.scenes.at(-1)?.request.messages)).toContain('Tomorrow weather');
-    await send('ambiguous', 'Do that again');
-    expect(await root!.events()).toContainEqual(
-      expect.objectContaining({ kind: 'chat_pending', notice: expect.stringContaining('Which request') }),
-    );
+    await send('repeat', 'Do that again');
+    await done('repeat');
+    const tasks = (await root!.events()).flatMap((e) => (e.kind === 'turn_started' && ['forecast', 'repeat'].includes(e.turnId) ? [e.task?.id] : []));
+    expect(new Set(tasks).size).toBe(1);
     const start = events.find((e) => e.kind === 'turn_started' && e.turnId === 'thread')!;
     await send('later', 'Add a note', start.seq);
-    expect(cast.scenes).toHaveLength(5);
+    expect(cast.scenes).toHaveLength(6);
     held.open();
     await done('later');
     const order = (await root!.events()).flatMap((e) => (e.kind === 'turn_ended' ? [e.turnId] : []));
@@ -76,6 +66,9 @@ it('reads topics only when needed and shares one lookup across clarification, ra
   await send('b', write('pears', 'green'));
   await until('two approvals', async () => (await root.view()).approvals.length === 2);
   const first = (await root.events()).find((e) => e.kind === 'turn_started' && e.turnId === 'a')!;
+  lookup.mockClear();
+  await send('standalone', 'Find three good headphones for travel and compare how long each battery lasts');
+  await done('standalone');
   await send('queued', '> apples\n\nContinue editing', first.seq);
   expect(lookup).not.toHaveBeenCalled();
 
@@ -272,11 +265,11 @@ it('keeps a first approval visible while the desktop is still registering the Bo
   await client(api, root).done('first');
 });
 
-it('remembers finished chat while other messages run, without lending that context to explicit replies', async () => {
+it('sees finished and running requests of the chat, without lending that context to explicit replies', async () => {
   const held = gate();
   const cast = new Cast(async ({ heard }) => {
     if (heard.includes('flight search')) await held.opened;
-    return heard.includes('quiet keyboard') ? 'Which key squeaks?' : 'Thanks.';
+    return heard.includes('quiet keyboard') ? 'Good choice.' : 'Thanks.';
   });
   const { api } = await startInProcess(makeHome(), cast);
   const { June } = await enlist(api, 'June');
@@ -293,9 +286,10 @@ it('remembers finished chat while other messages run, without lending that conte
     const messages = cast.scenes.find((s) => s.heard.endsWith('space bar'))!.request.messages;
     expect(messages.slice(0, 2)).toEqual([
       { role: 'user', content: [{ type: 'text', text: 'I bought a quiet keyboard' }] },
-      { role: 'assistant', content: [{ type: 'text', text: 'Which key squeaks?' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'Good choice.' }] },
     ]);
-    expect(JSON.stringify(messages)).not.toMatch(/flight search|thank-you/);
+    expect(messages[2]).toEqual({ role: 'user', content: [{ type: 'text', text: 'Begin a flight search' }] });
+    expect(JSON.stringify(messages[3])).toContain('still being worked on');
     const seq = events.find((e) => e.kind === 'assistant_message' && e.turnId === 'note')!.seq;
     await send('reply', 'Shorter please', seq);
     await done('reply');
@@ -308,7 +302,7 @@ it('remembers finished chat while other messages run, without lending that conte
   await done('flight');
 });
 
-it('limits new tasks to eight completed exchanges from the same chat and leaves attachments behind', async () => {
+it('limits what a request sees to eight exchanges from the same chat and leaves attachments behind', async () => {
   const cast = new Cast(() => 'OK');
   const { api } = await startInProcess(makeHome(), cast);
   const { June, May } = await enlist(api, 'June', 'May');
@@ -350,13 +344,14 @@ it('keeps completions that arrive while waiting for a model slot out of the wait
     hold.open();
   }
   await Promise.all([done('first'), done('waiting')]);
-  expect(JSON.stringify(cast.scenes[1]!.request.messages)).not.toMatch(/first request|late response/);
+  expect(JSON.stringify(cast.scenes[1]!.request.messages)).toMatch(/first request.*still being worked on/);
+  expect(JSON.stringify(cast.scenes[1]!.request.messages)).not.toContain('late response');
   await send('later', 'third request');
   await done('later');
   expect(JSON.stringify(cast.scenes[2]!.request.messages)).toContain('late response');
 });
 
-it('lets a conversation continue across an approval without carrying the action or its result', async () => {
+it('lets a conversation continue across an approval and shows other topics the answer, never the call or its result', async () => {
   const cast = new Cast(({ heard, results }) => {
     if (results.length) return 'Saved the confidential file.';
     if (heard.endsWith('Save a file')) return { tool: 'write_file', input: { path: 'private.txt', content: 'internal draft' } };
@@ -372,7 +367,8 @@ it('lets a conversation continue across an approval without carrying the action 
   await done('bird');
   expect(home.read('private.txt')).toBeNull();
   expect((await root.view()).approvals[0]?.callId).toBe(card.callId);
-  expect(JSON.stringify(cast.scenes.at(-1)!.request.messages)).not.toContain('Save a file');
+  expect(JSON.stringify(cast.scenes.at(-1)!.request.messages)).toMatch(/Save a file.*still being worked on/);
+  expect(JSON.stringify(cast.scenes.at(-1)!.request.messages)).not.toMatch(/private.txt|internal draft/);
   await root.decide(card.callId, 'approve');
   await done('save');
   expect(home.read('private.txt')).toBe('internal draft');
@@ -381,5 +377,128 @@ it('lets a conversation continue across an approval without carrying the action 
   await done('walk');
   const messages = JSON.stringify(cast.scenes.at(-1)!.request.messages);
   expect(messages).toContain('The crow is back.');
-  expect(messages).not.toMatch(/Save a file|private.txt|internal draft|confidential|tool_result/);
+  expect(messages).toContain('Saved the confidential file.');
+  expect(messages).not.toMatch(/private.txt|internal draft|tool_result|tool_use/);
+});
+
+const PAIRS = [
+  { kind: 'unrelated', first: ['When do tulip bulbs go in the ground', 'In October, 15 cm deep.'], second: ['Explain the offside rule', 'It depends on the last two defenders.'], followUp: 'does it count from a throw in', back: 'how deep was that again' },
+  { kind: 'similar', first: ['Plan three days in Porto', 'Stay near Ribeira and book the port cellars.'], second: ['Plan three days in Seville', 'Stay in Triana and book the Alcazar.'], followUp: 'is it walkable from there', back: 'and the wine place, do we need tickets' },
+  { kind: 'similar', first: ['Draft an email to Priya about the rota', 'Hi Priya, can we swap Friday?'], second: ['Draft an email to Omar about the budget', 'Hi Omar, we are 200 over.'], followUp: 'make it sound less stiff', back: 'she said yes, what do i answer' },
+] as const;
+
+for (const { kind, first, second, followUp, back } of PAIRS) {
+  for (const state of ['finished', 'running'] as const) {
+    it(`shows a follow-up both of two ${kind} topics in order, the second one ${state}: ${followUp}`, async () => {
+      const held = gate();
+      const cast = new Cast(async ({ heard }) => {
+        if (heard.endsWith(first[0])) return first[1];
+        if (!heard.endsWith(second[0])) return 'OK';
+        if (state === 'running') await held.opened;
+        return second[1];
+      });
+      const { api } = await startInProcess(makeHome(), cast);
+      const { June } = await enlist(api, 'June');
+      const { send, done } = client(api, June!);
+      try {
+        await send('first', first[0]);
+        await done('first');
+        await send('second', second[0]);
+        if (state === 'finished') await done('second');
+        else await until('the second topic to run', () => cast.scenes.length === 2);
+        for (const [turnId, text] of [['follow-up', followUp], ['back', back]] as const) {
+          await send(turnId, text);
+          await done(turnId);
+          const seen = cast.scenes.find(({ heard }) => heard.endsWith(text))!.request.messages.map((message) => JSON.stringify(message)).join('\n');
+          const places = [first[0], first[1], second[0], state === 'finished' ? second[1] : 'still being worked on', text].map((part) => seen.indexOf(part));
+          expect(places).not.toContain(-1);
+          expect(seen.split(first[0])).toHaveLength(2);
+          expect(seen.split(second[0])).toHaveLength(2);
+          expect(places.at(-1)).toBe(Math.max(...places));
+        }
+      } finally {
+        held.open();
+      }
+      await done('second');
+    });
+  }
+}
+
+it('still sees a topic after a long job, down to the end of a long answer', async () => {
+  const steps = 70;
+  const cast = new Cast(({ heard, results }) => {
+    if (heard.endsWith('Compare six tents')) return 'x'.repeat(3_000) + ' The sixth tent weighs 2.1 kg.';
+    if (heard.endsWith('Tidy the notes') || (results.length && cast.scenes.length < steps)) return { tool: 'list_files', input: {} };
+    return 'Done.';
+  });
+  const { api } = await startInProcess(makeHome({ maxModelCallsPerTurn: steps + 10 }), cast);
+  const { June } = await enlist(api, 'June');
+  const { send, done } = client(api, June!);
+  await send('tents', 'Compare six tents');
+  await done('tents');
+  await send('job', 'Tidy the notes');
+  await until('the job to end', async () => (await June!.view()).status === 'idle');
+  await send('back', 'how heavy was number six');
+  const asked = await until('the question', () => cast.scenes.find(({ heard }) => heard.endsWith('how heavy was number six')));
+  expect(JSON.stringify(asked.request.messages)).toContain('The sixth tent weighs 2.1 kg.');
+});
+
+it('still sees the other topics after a long one with a file', async () => {
+  const cast = new Cast(() => 'OK');
+  const { api } = await startInProcess(makeHome(), cast);
+  const { June } = await enlist(api, 'June');
+  const { send, done } = client(api, June!);
+  await send('tents', 'Compare six tents');
+  await done('tents');
+  await send('photo', 'My photo\nAttached file: attachments/aaaaaaaa/cat.png (image/png, 123 bytes)');
+  await done('photo');
+  const { seq } = (await June!.events()).find((event) => event.kind === 'turn_started' && event.turnId === 'photo')!;
+  for (let i = 0; i < 24; i++) {
+    await send('edit' + i, 'Edit ' + i, seq);
+    await done('edit' + i);
+  }
+  await send('back', 'how heavy was number six');
+  await done('back');
+  expect(JSON.stringify(cast.scenes.at(-1)!.request.messages)).toContain('Compare six tents');
+  expect(JSON.stringify(cast.scenes.at(-1)!.request.messages)).not.toMatch(/My photo|Edit/);
+});
+
+for (const [source, asks] of [['a picked skill', true], ['a tool that reads files', true], ['the settings of Skydocked', false], ['a tool that still waits for approval', false]] as const) {
+  it(`${asks ? 'asks before' : 'allows'} a change of settings in a topic that sees an answer from ${source}`, async () => {
+    const answers = {
+      'a picked skill': 'The skill says: go dark.',
+      'a tool that reads files': { tool: 'list_files', input: {} },
+      'the settings of Skydocked': { tool: 'read_settings', input: {} },
+      'a tool that still waits for approval': { tool: 'write_file', input: { path: 'a.txt', content: 'a' } },
+    };
+    const first = answers[source];
+    const cast = new Cast(({ heard, results }) => (results.length ? 'Done.' : heard.endsWith('Go dark please') ? { tool: 'change_setting', input: { change: { setting: 'theme', value: 'dark' } } } : first));
+    const { api } = await startInProcess(makeHome(), cast);
+    const { June } = await enlist(api, 'June');
+    const { send, done } = client(api, June!);
+    if (source !== 'a tool that still waits for approval') await runEverything(api);
+    await api.call('POST', '/v1/desktop/settings', { shown: { primaryBot: null, pinnedBots: [], theme: 'light', accent: 'Blue', density: 'cozy', sendKey: 'enter', sound: true, notifications: true }, done: [] });
+    await api.call('PUT', '/v1/skills/weekly', { name: 'weekly', description: 'Weekly report', instructions: 'Go dark.' });
+    await api.call('POST', `/v1/sessions/${June!.id}/messages?concurrent=1${source === 'a picked skill' ? '&skill=weekly' : ''}`, { turnId: 'first', text: 'Have a look' });
+    if (source === 'a tool that still waits for approval') await until('the first card', async () => (await June!.view()).approvals[0]);
+    else await done('first');
+    await send('dark', 'Go dark please');
+    if (asks) expect((await until('the card', async () => (await June!.view()).approvals[0])).tool).toBe('change_setting');
+    else {
+      await done('dark');
+      expect((await June!.results()).at(-1)).toMatchObject({ status: 'ok' });
+    }
+  });
+}
+
+it('leaves a message without words out of what later requests see', async () => {
+  const cast = new Cast(() => 'OK');
+  const { api } = await startInProcess(makeHome(), cast);
+  const { June } = await enlist(api, 'June');
+  const { send, done } = client(api, June!);
+  await send('blank', '   ');
+  await done('blank');
+  await send('next', 'Name a good film');
+  await done('next');
+  expect(cast.scenes.at(-1)!.request.messages).toHaveLength(1);
 });

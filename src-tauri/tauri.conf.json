@@ -1,11 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Skydocked",
-  "identifier": "io.github.l0cky12.Orbit",
+  "identifier": "com.skydocked.Desktop",
   "build": {
     "frontendDist": "../app/dist",
     "beforeBuildCommand": {
-      "script": "ORBIT_PAGE_FILES=1 npm run build",
+      "script": "SKYDOCKED_PAGE_FILES=1 npm run build",
       "cwd": "../app"
     }
   },
@@ -37,6 +37,7 @@
       "deb"
     ],
     "category": "Utility",
+    "resources": { "src/voice/call/silero/LICENSE": "licenses/silero-vad" },
     "linux": {
       "deb": {
         "recommends": ["ffmpeg"],
@@ -51,7 +52,7 @@
     ]
   },
   "plugins": {
-    "deep-link": { "desktop": { "schemes": ["orbit-bot"] } },
+    "deep-link": { "desktop": { "schemes": ["skydocked-bot", "orbit-bot"] } },
     "updater": {
       "endpoints": [
         "https://github.com/l0cky12/Skydocked/releases/latest/download/latest.json"

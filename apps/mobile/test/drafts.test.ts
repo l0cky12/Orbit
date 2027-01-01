@@ -80,7 +80,7 @@ test('what you type is kept on the phone, comes back after a restart, and goes t
   chat.type('Plan the trip');
   await connection.drafts.flush();
   expect(connection.drafts.store.get()).toMatchObject({ byChat: { s1: { text: 'Plan the trip' } }, saving: 'saved' });
-  expect(Object.keys(vault.saved).filter((key) => key.startsWith('orbit.drafts'))).toHaveLength(1);
+  expect(Object.keys(vault.saved).filter((key) => key.startsWith('skydocked.drafts'))).toHaveLength(1);
   expect(JSON.stringify(vault.saved)).not.toContain('"password"');
 
   sent.length = 0;
@@ -101,7 +101,7 @@ test('typing waits a moment before it is written, and the phone says whether the
   vi.useFakeTimers();
   const vault = memoryVault();
   const drafts = createDrafts(vault, '.test');
-  const key = 'orbit.drafts.test';
+  const key = 'skydocked.drafts.test';
   drafts.keep('s1', { text: 'a' });
   drafts.keep('s1', { text: 'ab' });
   expect(drafts.store.get().saving).toBe('saving');
@@ -320,9 +320,9 @@ test('a session that Cloud ended signs you out without deleting anything, and th
   state.good = false;
   await expect(current.client.sessions()).rejects.toMatchObject({ problem: 'refused', status: 401 });
   await vi.waitFor(() => expect(connection.store.get()).toMatchObject({ current: { status: 'none' }, ended: true }));
-  expect(vault.saved['orbit.connection']).toBeUndefined();
+  expect(vault.saved['skydocked.connection']).toBeUndefined();
   expect(JSON.stringify(vault.saved)).not.toContain('token-one');
-  expect(Object.keys(vault.saved).some((key) => key.startsWith('orbit.drafts'))).toBe(true);
+  expect(Object.keys(vault.saved).some((key) => key.startsWith('skydocked.drafts'))).toBe(true);
 
   state.good = true;
   await connection.signIn(server, 'one@example.com', 'pw');
@@ -367,7 +367,7 @@ test('a message that does not come from the message box, such as one from Siri, 
 test.each(['a', 'b', 'c'])('a failed draft read merges changes to %s without overwriting other chats', async key => {
   for (const damaged of [7, null, { text: 7 }]) {
     const saved = { a: { text: 'A' }, b: { text: 'B' } };
-    const vault = memoryVault({ 'orbit.drafts': JSON.stringify({ ...saved, damaged }) });
+    const vault = memoryVault({ 'skydocked.drafts': JSON.stringify({ ...saved, damaged }) });
     const drafts = createDrafts(vault);
     vi.spyOn(vault, 'read').mockRejectedValueOnce(new Error('locked'));
     await drafts.restore();
@@ -376,7 +376,7 @@ test.each(['a', 'b', 'c'])('a failed draft read merges changes to %s without ove
     await drafts.flush();
     const expected = { ...saved, [key]: { text: 'C' } };
     expect(drafts.store.get().byChat).toEqual(expected);
-    expect(JSON.parse(vault.saved['orbit.drafts']!)).toEqual({ ...expected, damaged });
+    expect(JSON.parse(vault.saved['skydocked.drafts']!)).toEqual({ ...expected, damaged });
   }
 });
 
@@ -385,7 +385,7 @@ test('a failed outbox write stops the post and leaves the draft on disk', async 
   const { chat, fake } = openChat(connection);
   const write = vault.write;
   vault.write = async (key, value) => {
-    if (key.startsWith('orbit.unsent')) throw new Error('outbox unavailable');
+    if (key.startsWith('skydocked.unsent')) throw new Error('outbox unavailable');
     await write(key, value);
   };
   chat.type('Keep me');
@@ -403,7 +403,7 @@ test.each(['Second', 'First', '続き 🐋'])('a new draft (%s) and the original
   const write = vault.write;
   let fail!: (error: Error) => void;
   vault.write = async (key, value) => {
-    if (key.startsWith('orbit.unsent')) {
+    if (key.startsWith('skydocked.unsent')) {
       await new Promise<void>((_, reject) => { fail = reject; });
     }
     await write(key, value);
@@ -429,7 +429,7 @@ test('a second chat queuing a write does not cancel an in-flight outbox handoff'
   const write = vault.write;
   let release!: () => void;
   vault.write = async (key, value) => {
-    if (key.startsWith('orbit.unsent')) {
+    if (key.startsWith('skydocked.unsent')) {
       vault.write = write;
       await new Promise<void>(resolve => { release = resolve; });
     }

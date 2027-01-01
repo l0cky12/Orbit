@@ -1,16 +1,15 @@
 import { Fragment, useEffect, useRef, useState, type ComponentType } from "react";
 import { defaultBot } from "../../core/default-bot";
-import { account } from "../../core/sample";
 import type { IconName } from "../../lib/icon-paths";
-import { openDialog } from "../../ui/overlay-state";
+import { closeDialog, openDialog } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
 import { core, mode, routineSuggestions, useView, useWorld, view } from "../../ui/session";
 import { ACCENTS, type Accent, type Density, type Theme } from "../../ui/state";
 import { Avatar } from "../Avatar";
-import { BoxesPage } from "../boxes/BoxesPage";
-import { ByoCloudPage } from "../byo-boxes/ByoCloudPage";
+import { BoxesPage, BYO_CLOUD } from "../boxes/BoxesPage";
 import { CloudPage } from "../cloud-subscription/CloudPage";
 import { Icon } from "../Icon";
+import { openOnboarding } from "../onboarding/Onboarding";
 import { hasRecordings } from "../recordings/client";
 import { MeetingsPage } from "../recordings/MeetingsPage";
 import { RoutineSuggestionSettings } from "../routines/suggestions/Settings";
@@ -20,7 +19,7 @@ import { openBackup } from "./backup";
 import { confirmReset } from "./bot-dialogs";
 import { Caps } from "./Caps";
 import { DesktopSections } from "./desktop-settings";
-import { HomeCloud, HomeSettings, SharedWorkspaceLink } from "./home-settings";
+import { HomePage, HomeSettings, SharedWorkspaceLink } from "./home-settings";
 import { Memory } from "./memory";
 import { CloudNetwork, Permissions } from "./permissions";
 import { Providers } from "./providers";
@@ -30,7 +29,7 @@ import { Updates } from "./updates";
 import { Usage } from "./usage";
 import { Voice } from "./voice-settings";
 
-export type SettingsPage = "general" | "providers" | "voice" | "meetings" | "home" | "account" | "cloud" | "usage" | "bots" | "memory" | "skills" | "boxes" | "byo-cloud" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "voice" | "meetings" | "account" | "usage" | "bots" | "memory" | "skills" | "boxes" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -76,6 +75,11 @@ const LaterSections = () => (
   </>
 );
 
+function setUpAgain() {
+  closeDialog();
+  openOnboarding();
+}
+
 function General() {
   const theme = useView((v) => v.theme);
   const accent = useView((v) => v.prefs.accent);
@@ -109,6 +113,13 @@ function General() {
           </button>
         </Row>
       </Section>
+      <Section title="Setup">
+        <Row label="Set up Skydocked" note="Connect an AI account and check that your Bots can answer">
+          <button className="pill is-quiet" data-action="open-onboarding" onClick={setUpAgain}>
+            Open
+          </button>
+        </Row>
+      </Section>
       {routineSuggestions && <RoutineSuggestionSettings suggestions={routineSuggestions} />}
       {build.desktopSettings ? (
         <>
@@ -122,12 +133,16 @@ function General() {
   );
 }
 
-const Account = () => (
+/** What `find` calls the Skydocked Home sign-in inside Account. */
+export const HOME = "home";
+
+const LocalAccount = ({ go }: PageProps) => (
   <>
-    <Section title="Profile">
-      <Fact lead={<Icon name="skydocked" size={24} />} label="Name" value={account.name} />
-      <Fact label="Plan" value={account.plan} note="This person is fictional" />
-    </Section>
+    <h2>Account</h2>
+    <h2 className="settings-group">Skydocked Cloud</h2>
+    <CloudPage />
+    <CloudNetwork />
+    {build.desktopSettings && <SharedWorkspaceLink open={() => go("account", HOME)} />}
     <Section>
       <Row label={build.reset.label} note={build.reset.note}>
         <button className="pill is-quiet" onClick={confirmReset}>
@@ -137,6 +152,11 @@ const Account = () => (
     </Section>
   </>
 );
+
+function Account({ go, find }: PageProps) {
+  if (mode.kind === "home") return <><h2>Account</h2><HomeSettings /><CloudNetwork /></>;
+  return build.desktopSettings && find === HOME ? <HomePage back={() => go("account")} /> : <LocalAccount go={go} />;
+}
 
 function Roster() {
   const bots = useWorld((world) => world.bots);
@@ -168,44 +188,38 @@ function Roster() {
 
 /** `go` lets a page point at another page of the same Settings window. */
 interface PageProps {
-  readonly go: (page: SettingsPage) => void;
+  readonly go: (page: SettingsPage, find?: string) => void;
   readonly find?: string | undefined;
 }
-
-/** Skydocked Home keeps its own plan and billing out of reach, because only a local Skydocked can change them. */
-const OrbitCloud = ({ go }: PageProps) =>
-  mode.kind === "home" ? <><HomeCloud go={go} /><CloudNetwork /></> : (
-    <>
-      <CloudPage />
-      <CloudNetwork />
-      {build.desktopSettings && <SharedWorkspaceLink go={go} />}
-    </>
-  );
 
 export const settingsPages: readonly { id: SettingsPage; label: string; title?: string; icon: IconName; Content: ComponentType<PageProps> }[] = [
   { id: "general", label: "General", icon: "gear", Content: General },
   { id: "providers", label: "Providers", title: "", icon: "globe", Content: Providers },
   { id: "voice", label: "Voice", icon: "mic", Content: Voice },
   ...(hasRecordings ? [{ id: "meetings", label: "Meetings", icon: "calendar", Content: MeetingsPage } as const] : []),
-  ...(mode.kind === "local" ? [{ id: "account", label: "Account", icon: "person", Content: Account } as const] : []),
-  { id: "cloud", label: "Skydocked Cloud", icon: "window", Content: OrbitCloud },
-  ...(build.desktopSettings ? [{ id: "home", label: "Skydocked Home", title: "Skydocked Home, shared workspace", icon: "globe", Content: HomeSettings } as const] : []),
+  { id: "account", label: "Account", title: "", icon: "person", Content: Account },
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },
   { id: "memory", label: "Memory", icon: "star", Content: Memory },
   { id: "skills", label: "Skills", title: "", icon: "page", Content: SkillsPage },
   { id: "boxes", label: "Boxes", title: "", icon: "window", Content: BoxesPage },
-  { id: "byo-cloud", label: "BYO Cloud", icon: "globe", Content: ByoCloudPage },
   { id: "permissions", label: "Permissions", icon: "shield", Content: Permissions },
   { id: "vault", label: "Vault", icon: "vault", Content: VaultPage },
 ];
 
+/** Parts of a page that the palette opens by their own name. */
+export const settingsPlaces: readonly { page: SettingsPage; find?: string; label: string; icon: IconName }[] = [
+  { page: "account", label: "Skydocked Cloud", icon: "window" },
+  ...(build.desktopSettings ? [{ page: "account", find: HOME, label: "Skydocked Home", icon: "globe" } as const] : []),
+  { page: "boxes", find: BYO_CLOUD, label: "BYO Cloud", icon: "globe" },
+];
+
 function Settings({ first, find }: { first: SettingsPage; find?: string | undefined }) {
-  const [shown, setShown] = useState(first);
+  const [shown, setShown] = useState({ id: first, find });
   const nav = useRef<HTMLElement>(null);
   const page = useRef<HTMLDivElement>(null);
-  const go = (id: SettingsPage) => {
-    setShown(id);
+  const go = (id: SettingsPage, place?: string) => {
+    setShown({ id, find: place });
     if (page.current) page.current.scrollTop = 0;
   };
   useEffect(() => nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ focusVisible: false }), []);
@@ -216,7 +230,7 @@ function Settings({ first, find }: { first: SettingsPage; find?: string | undefi
           <button
             key={id}
             data-page={id}
-            aria-current={id === shown ? "page" : "false"}
+            aria-current={id === shown.id ? "page" : "false"}
             onClick={() => go(id)}
           >
             <Icon name={icon} size={17} />
@@ -231,10 +245,10 @@ function Settings({ first, find }: { first: SettingsPage; find?: string | undefi
       <div className="settings-page scrolls" tabIndex={-1} ref={page}>
         {settingsPages.map(
           ({ id, label, title = label, Content }) =>
-            id === shown && (
+            id === shown.id && (
               <Fragment key={id}>
                 {title && <h2>{title}</h2>}
-                <Content go={go} find={id === first ? find : undefined} />
+                <Content go={go} find={shown.find} />
               </Fragment>
             ),
         )}

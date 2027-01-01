@@ -5,7 +5,7 @@ import { load } from "./vite.mjs";
 import templates from "../src/core/templates.json" with { type: "json" };
 
 const record = { ...templates[1], schemaVersion: 1, id: "after-release", name: "Published later", version: 2 };
-const link = "orbit-bot://install/after-release/2";
+const link = "skydocked-bot://install/after-release/2";
 
 test("a new catalog bot installs once after restart, keeps edits and opens offline", async () => {
   openWindow("");
@@ -77,12 +77,12 @@ test("a new catalog bot installs once after restart, keeps edits and opens offli
 
   const revised = { ...templates[0], schemaVersion: 1, version: templates[0].version + 1, instructions: "Revised today" };
   answers.download_bot_template = () => revised;
-  const revisedLink = "orbit-bot://install/" + revised.id + "/" + revised.version;
+  const revisedLink = "skydocked-bot://install/" + revised.id + "/" + revised.version;
   await follow(revisedLink);
   assert.equal(overlays.get().dialogs.at(-1).title, "Add Dr. Eggbot?");
   assert.equal(core.snapshot().bots.length, count + 1);
   overlays.set({ dialogs: [] });
   openTemplates();
-  await follow(revisedLink + "?" + catalog.hash.slice(1));
+  await follow(revisedLink.replace("skydocked-bot:", "orbit-bot:") + "?" + catalog.hash.slice(1));
   assert.equal(currentBot().instructions, "Revised today");
 });

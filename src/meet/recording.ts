@@ -28,6 +28,8 @@ type Options = {
   /** Names from the calendar, which help to write the names in the call. */
   guests: readonly string[];
   model(): Provider;
+  /** The running notes could not be written. The report reads all words again. */
+  failed(error: unknown): void;
   save(): void;
 };
 
@@ -46,6 +48,8 @@ export class Recording {
   /** Words of this call may have reached a model. */
   hasAsked = false;
   isMuted = false;
+  /** The recorder went silent, and nobody asked it to stop. */
+  isLost = false;
   isLocal: boolean;
   state: RecordingState = 'recording';
   readonly #options: Options;
@@ -160,6 +164,7 @@ export class Recording {
     if (this.state === 'stopping') {
       if (this.#missed >= FINISHES_WITHIN_CHECKS) this.finish();
     } else if (this.#missed >= MISSED_CHECKS) {
+      this.isLost = true;
       this.stop('Skydocked lost contact with the recorder. The transcript ends there.');
       this.finish();
     } else if (this.#now() >= LONGEST_MS) this.stop('The recording stopped after eight hours.');
@@ -182,7 +187,8 @@ export class Recording {
         if (signal.aborted) return;
         this.notes = notes;
         save();
-      } catch {
+      } catch (error) {
+        if (!signal.aborted) this.#options.failed(error);
         // The report reads all words again, so a part that failed is only late.
         this.#retryAt = Date.now() + RETRY_NOTES_MS;
       } finally {

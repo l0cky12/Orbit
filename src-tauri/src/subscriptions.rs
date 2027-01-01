@@ -14,7 +14,11 @@ pub(crate) enum Followed {
     Browser,
 }
 
-type Tasks = HashMap<(String, Followed), async_runtime::JoinHandle<()>>;
+#[derive(Default)]
+struct Tasks {
+    running: HashMap<(String, Followed), async_runtime::JoinHandle<()>>,
+    stopped: bool,
+}
 
 #[derive(Default)]
 pub(crate) struct Follows(Arc<Mutex<Tasks>>);
@@ -31,20 +35,29 @@ impl Follows {
             work.await;
             if let Some(registry) = registry.upgrade() {
                 let mut tasks = registry.lock().unwrap();
-                if tasks.get(&finished).is_some_and(|task| task.inner().id() == tokio::task::id()) {
-                    tasks.remove(&finished);
+                if tasks.running.get(&finished).is_some_and(|task| task.inner().id() == tokio::task::id()) {
+                    tasks.running.remove(&finished);
                 }
             }
         });
         let subscription = task.inner().id().to_string();
-        if let Some(earlier) = tasks.insert(key, task) {
+        if tasks.stopped {
+            task.abort();
+        } else if let Some(earlier) = tasks.running.insert(key, task) {
             earlier.abort();
         }
         subscription
     }
 
+    /// Ends every subscription, and any that a command of the closed account still begins.
+    pub fn stop_all(&self) {
+        let mut tasks = self.0.lock().unwrap();
+        tasks.stopped = true;
+        tasks.running.drain().for_each(|(_, task)| task.abort());
+    }
+
     pub fn stop(&self, window: &str, subscription: Option<&str>) {
-        self.0.lock().unwrap().retain(|(owner, followed), task| {
+        self.0.lock().unwrap().running.retain(|(owner, followed), task| {
             let matches = subscription
                 .is_none_or(|id| matches!(followed, Followed::Bot(_) | Followed::Run(_)) && task.inner().id().to_string() == id);
             if owner == window && matches {
@@ -74,12 +87,23 @@ mod tests {
 
     async fn drained(follows: &Follows, client: &Arc<Client>) {
         timeout(Duration::from_secs(10), async {
-            while !follows.0.lock().unwrap().is_empty() || Arc::strong_count(client) != 1 {
+            while !follows.0.lock().unwrap().running.is_empty() || Arc::strong_count(client) != 1 {
                 sleep(Duration::from_millis(5)).await;
             }
         })
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_closed_account_begins_no_subscription() {
+        let follows = Follows::default();
+        let (held, mut released) = mpsc::unbounded_channel::<()>();
+        let late = held.clone();
+        follows.begin("main", Followed::Call, async move { held.closed().await });
+        follows.stop_all();
+        follows.begin("main", Followed::Routines, async move { late.closed().await });
+        assert_eq!(timeout(Duration::from_secs(5), released.recv()).await.unwrap(), None);
     }
 
     #[tokio::test]
@@ -145,10 +169,10 @@ mod tests {
         let quick = follows.begin("quick-chat", primary, std::future::pending());
         follows.stop("main", Some(&first));
         follows.stop("main", Some(&quick));
-        assert_eq!(follows.0.lock().unwrap().len(), 2);
+        assert_eq!(follows.0.lock().unwrap().running.len(), 2);
         follows.stop("main", Some(&second));
-        assert_eq!(follows.0.lock().unwrap().len(), 1);
+        assert_eq!(follows.0.lock().unwrap().running.len(), 1);
         follows.stop("quick-chat", None);
-        assert!(follows.0.lock().unwrap().is_empty());
+        assert!(follows.0.lock().unwrap().running.is_empty());
     }
 }

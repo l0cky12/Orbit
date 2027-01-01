@@ -15,18 +15,26 @@ export type Message = { role: 'user'; content: UserBlock[] } | { role: 'assistan
 export type Usage = { contextTokens: number; outputTokens: number; estimated?: true };
 export type StopReason = 'tool_use' | 'end_turn' | 'max_tokens' | 'refusal' | 'unsupported';
 
-export type ModelRequest = { system: string; tools: ToolSpec[]; messages: Message[]; allowTools: boolean; dictation?: 'built-in' | 'custom'; outputSchema?: Record<string, unknown> };
+export type ModelRequest = { system: string; tools: ToolSpec[]; messages: Message[]; allowTools: boolean; dictation?: 'built-in' | 'custom'; /** Someone on a call waits for the first words. */ spoken?: true; outputSchema?: Record<string, unknown> };
 export type ModelReply = { content: AssistantBlock[]; stopReason: StopReason; stopDetail: string; usage: Usage; model: string };
 
 export class RequestRejected extends Error {}
+/** `no_account` means that nobody has signed in or saved a key. The other two mean that the provider did not accept what is saved. */
+export type AccessTrouble = 'no_account' | 'sign_in' | 'api_key';
+/** Only the user can end this failure, by signing in or with another key. */
+export class AccessRefused extends Error {
+  constructor(readonly trouble: AccessTrouble, message: string) { super(message); }
+}
 export class RateLimited extends Error {
   constructor(message: string, readonly retryAfterMs: number = 1000) { super(message); }
 }
 
-/** Only visible text deltas, never reasoning. The returned reply remains authoritative. A command-line provider gives none. */
+/** Only visible text deltas, never reasoning. The returned reply remains authoritative. Of the command-line programs, only Claude Code gives them, and only in a call. */
 export type ModelListener = { onText?: (delta: string) => void };
 
 export interface Provider {
+  /** Does what the first answer of a call would otherwise wait for. It sends nothing to a model. */
+  prepareCall?(): Promise<void>;
   /** Does what a dictation with these instructions can do before its text exists. It sends nothing to a model. */
   prepare?(system: string): Promise<void>;
   complete(request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply>;
@@ -61,7 +69,7 @@ export function parseJson(text: string): unknown {
 
 function failureFrom(host: string, key: ApiKey | undefined, status: number | undefined, message = '', retryAfter: string | null = null): Error {
   if (status === 401 || (status === 400 && BAD_KEY.test(message))) {
-    return new Error(key ? `${host} rejected the API key in ${key.name}` : `${host} needs an API key: set apiKeyName in the provider config`);
+    return key ? new AccessRefused('api_key', `${host} rejected the API key in ${key.name}`) : new AccessRefused('no_account', `${host} needs an API key: set apiKeyName in the provider config`);
   }
   if (status === 402) return new Error(`${host} reported insufficient credits or requires payment`);
   const limited = `is limiting requests${retryAfter === null ? '' : `, retry after ${retryAfter}`}`;
@@ -111,7 +119,7 @@ const lostIn =
   ({ url, signal }: ApiRequest, problem: string) =>
   (error: unknown): never => {
     signal.throwIfAborted();
-    throw new Error(`${problem} ${new URL(url).host} (${NetworkError.safeParse(error).data?.cause.code ?? 'network error'})`);
+    throw new Error(`${problem} ${new URL(url).host} (${NetworkError.safeParse(error).data?.cause.code ?? 'network error'})`, { cause: error });
   };
 
 async function send(request: ApiRequest, init: { method: string; body?: string }, requestFetch: typeof fetch = fetch): Promise<Response> {
@@ -125,6 +133,14 @@ async function send(request: ApiRequest, init: { method: string; body?: string }
   if (response.ok) return response;
   const text = await response.text().catch(lostIn(request, 'lost the connection to'));
   throw failureFrom(new URL(url).host, key, response.status, Failure.safeParse(parseJson(text)).data?.error.message, response.headers.get('retry-after'));
+}
+
+/** For a request whose answer does not matter, only whether the service lets it in. */
+export async function postForStatus({ url, key, authorize, signal, body }: JsonPost): Promise<number> {
+  const headers = { 'content-type': 'application/json', ...(key && authorize(key.value)) };
+  const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal, redirect: 'manual' });
+  await response.body?.cancel();
+  return response.status;
 }
 
 export const malformed = (host: string) => new Error(`${host} sent a malformed reply`);
@@ -173,6 +189,22 @@ export async function* streamJson<T>(request: JsonPost, schema: z.ZodType<T>): A
     const event = schema.safeParse(json);
     if (!event.success) throw malformed(host);
     yield event.data;
+  }
+}
+
+/** Reads a reply with one JSON object on each line. */
+export async function* streamLines<T>(request: JsonPost, schema: z.ZodType<T>): AsyncGenerator<T> {
+  const { host } = new URL(request.url);
+  const response = await post(request);
+  if (!response.body) return;
+  for await (const line of eventLines(response.body, lostIn(request, 'lost the connection to'))) {
+    if (line.trim() === '') continue;
+    const json = parseJson(line);
+    const failure = Failure.safeParse(json).data?.error;
+    if (failure) throw failureFrom(host, request.key, failure.code, failure.message);
+    const part = schema.safeParse(json);
+    if (!part.success) throw malformed(host);
+    yield part.data;
   }
 }
 

@@ -7,7 +7,7 @@ import { launch } from "./browser.mjs";
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const out = join(root, "artifacts/appearance");
 mkdirSync(out, { recursive: true });
-const html = readFileSync(process.env.ORBIT_PAGE || join(root, "app/dist/index.html"));
+const html = readFileSync(process.env.SKYDOCKED_PAGE || join(root, "app/dist/index.html"));
 const server = createServer((_, response) => response.setHeader("Content-Type", "text/html").end(html));
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const page = `http://127.0.0.1:${server.address().port}/?freeze`;
@@ -22,7 +22,7 @@ const until = async (expression) => {
   while (!(await tab.evaluate(`Boolean(${expression})`))) await tab.wait(25);
 };
 await until(`document.querySelector("#sidebar [data-bot]")`);
-await tab.evaluate(`Orbit.openSettings("general")`);
+await tab.evaluate(`Skydocked.openSettings("general")`);
 await until(`document.querySelector('[data-pick="accent"]')`);
 const ACCENTS = await tab.evaluate(`[...document.querySelectorAll('[data-pick="accent"] [role="radio"]')].map((el) => el.ariaLabel)`);
 const shots = [
@@ -33,9 +33,9 @@ const shots = [
 
 const figures = [];
 for (const { group, label, theme, density = "cozy", accent = "Bot color", settings } of shots) {
-  await tab.evaluate(`Orbit.closeMenus(); document.querySelector("dialog[open]")?.close()`);
-  await tab.evaluate(`Orbit.set({ theme: ${JSON.stringify(theme)}, prefs: { ...Orbit.state.prefs, density: ${JSON.stringify(density)}, accent: ${JSON.stringify(accent)} } })`);
-  if (settings) await tab.evaluate(`Orbit.openSettings("general")`);
+  await tab.evaluate(`Skydocked.closeMenus(); document.querySelector("dialog[open]")?.close()`);
+  await tab.evaluate(`Skydocked.set({ theme: ${JSON.stringify(theme)}, prefs: { ...Skydocked.state.prefs, density: ${JSON.stringify(density)}, accent: ${JSON.stringify(accent)} } })`);
+  if (settings) await tab.evaluate(`Skydocked.openSettings("general")`);
   await until(settings ? `document.querySelector("dialog[open]")?.getAnimations().length === 0` : `!document.querySelector("dialog[open]")`);
   await tab.settle();
   const file = `${group}-${label}`.toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".png";

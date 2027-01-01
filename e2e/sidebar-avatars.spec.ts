@@ -3,7 +3,7 @@ import { openApp } from "./helpers";
 
 async function clippedSidebar(page: Page) {
   await openApp(page);
-  await page.addStyleTag({ content: ".sidebar-scroll { height: 220px; }" });
+  await page.addStyleTag({ content: ".sidebar-scroll { max-height: 220px; }" });
 }
 
 test("sidebar avatars pause outside the scrollport and resume the same animation", async ({ page }) => {
@@ -57,8 +57,32 @@ test("removed rows leave the shared observer", async ({ page }) => {
   const row = page.locator("#roster .row").last();
   const removed = await row.evaluateHandle((el) => el);
   await removed.evaluate((el) => {
-    const orbit = window.Orbit!;
-    orbit.data.bots = orbit.data.bots.filter((bot) => bot.id !== el.getAttribute("data-bot"));
+    const skydocked = window.Skydocked!;
+    skydocked.data.bots = skydocked.data.bots.filter((bot) => bot.id !== el.getAttribute("data-bot"));
   });
   await expect.poll(() => removed.evaluate((el) => !el.isConnected && el.hasAttribute("data-unobserved"))).toBe(true);
+});
+
+test("the Skydocked shelf wraps pins without clipping avatars or hiding the roster", async ({ page }) => {
+  await openApp(page);
+  const sidebar = page.locator("#sidebar");
+  await expect(sidebar.locator(".sidebar-brand")).toHaveText("Skydocked");
+  await expect(sidebar.locator(".sidebar-top button:visible")).toHaveCount(1);
+  await expect(sidebar.locator(".unread, .unread-count")).toHaveCount(0);
+  await page.evaluate(() => {
+    const { data } = window.Skydocked!;
+    data.bots = data.bots.map((bot, i) => ({ ...bot, pinned: i < 7 }));
+  });
+  const pins = sidebar.locator("#pinned .pin");
+  await expect(pins).toHaveCount(7);
+  const faces = await pins.locator(".pin-face").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()));
+  expect(faces[3].top).toBe(faces[0].top);
+  expect(faces[4].top).toBeGreaterThan(faces[0].bottom);
+  for (const face of faces) {
+    expect(face.left).toBeGreaterThanOrEqual(0);
+    expect(face.right).toBeLessThanOrEqual(280);
+  }
+  await expect(sidebar.locator("#roster .row").first()).toBeInViewport();
+  await pins.last().click();
+  await expect(pins.last()).toHaveAttribute("aria-current", "true");
 });

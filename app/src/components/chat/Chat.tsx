@@ -5,7 +5,7 @@ import { paths, type IconName } from "../../lib/icon-paths";
 import type { ShownOffer } from "../../native/routine-suggestions";
 import { copyText } from "../../ui/actions";
 import { useChatItems } from "../../ui/interview";
-import { patchReply, useStatus, useView, useWorld, view } from "../../ui/session";
+import { patchReply, useLayout, useStatus, useView, useWorld, view } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
 import { FollowUpNotice } from "../cards/draft-send/DraftSendCard";
 import { Icon } from "../Icon";
@@ -15,6 +15,7 @@ import { RoomPane } from "../multi-agent/RoomPane";
 import { useTeam } from "../multi-agent/state";
 import { Workers } from "../multi-agent/Workers";
 import { SetupBars, useSetup } from "../onboarding/SetupBars";
+import { Starters } from "../onboarding/Starters";
 import { RoutineSetup } from "../routines/RoutineSetup";
 import { RoutineHealthNotice } from "../routines/Routines";
 import { RoutineSuggestion, useChatRoutineOffer } from "../routines/suggestions/Suggestion";
@@ -55,7 +56,7 @@ const actionMasks = cssVars({
   "--action-more": actionMask("more"),
 });
 
-export function Transcript({ bot, items, offer, inert }: { bot: Bot; items: readonly Item[]; offer?: ShownOffer | null; inert?: boolean }) {
+export function Transcript({ bot, items, offer, inert, showEmpty }: { bot: Bot; items: readonly Item[]; offer?: ShownOffer | null; inert?: boolean; showEmpty?: boolean }) {
   const ready = useWorld((world) => world.conversations[bot.id]?.phase === "ready");
   return (
     <div className="chat-scroll" id={SCROLLER_ID} tabIndex={-1} inert={inert}>
@@ -63,6 +64,13 @@ export function Transcript({ bot, items, offer, inert }: { bot: Bot; items: read
         {ready ? <Messages botId={bot.id} items={items} key={bot.id}
           after={offer ? { itemId: offer.replyId, content: <RoutineSuggestion shown={offer} /> } : undefined}
         /> : <Loading label="Loading conversation" bot={bot} />}
+        {ready && showEmpty && !items.length && (
+          <div className="chat-empty">
+            <Avatar bot={bot} size="58px" />
+            <strong>{bot.name}</strong>
+            Send a message or attach a file to start.
+          </div>
+        )}
         {ready && <RoutineSetup botId={bot.id} />}
       </div>
     </div>
@@ -71,6 +79,8 @@ export function Transcript({ bot, items, offer, inert }: { bot: Bot; items: read
 
 function BotChat({ bot }: { bot: Bot }) {
   const fill = useFill(bot);
+  const { narrow, detailsOpen } = useLayout();
+  const accent = useView((v) => v.prefs.accent);
   const items = useChatItems(bot.id);
   const offer = useChatRoutineOffer(bot.id);
   const ready = useWorld((world) => world.conversations[bot.id]?.phase === "ready");
@@ -84,15 +94,15 @@ function BotChat({ bot }: { bot: Bot }) {
   const lastReply = pageId && items.findLast((item) => item.kind === "text" && item.from === "bot");
   const excerpt = lastReply ? firstLine(lastReply) : "";
 
-  useScrolling({ botId: bot.id, items, ready, status, dockKey: `${mode} ${target?.id} ${setup.noProvider} ${setup.question !== null} ${offer?.offer.id}` });
+  useScrolling({ botId: bot.id, items, ready, status, dockKey: `${mode} ${target?.id} ${setup.noProvider} ${setup.question !== null} ${offer?.offer.id}`, rememberPosition: true });
   const matches = useMatches(items);
   useReading();
 
   return (
-    <main className="chat" id="chat" style={fill}>
+    <main className="chat bot-chat" id="chat" inert={narrow && detailsOpen} data-accent={accent} style={fill}>
       <Head bot={bot} inert={isStage} />
       <Find matches={matches} />
-      <Transcript bot={bot} items={items} offer={offer} inert={isStage} />
+      <Transcript bot={bot} items={items} offer={offer} inert={isStage} showEmpty={!setup.noProvider && !setup.question && !bot.routines.length} />
       <div className="dock" id="dock">
         {pageId && (
           <button className="page-return" onClick={closePage} aria-label="Return to chat">
@@ -108,6 +118,7 @@ function BotChat({ bot }: { bot: Bot }) {
         <Workers botId={bot.id} />
         <StatusLine bot={bot} />
         <SetupBars {...setup} />
+        <Starters bot={bot} noProvider={setup.noProvider} />
         <div className="reply-bar" id="reply-bar" hidden={!target}>
           {target && (
             <>

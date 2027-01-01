@@ -13,15 +13,15 @@ async function sample(file, size, rate) {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate });
   await page.evaluate((size) => {
-    const id = Orbit.data.bots.find((bot) => bot.id !== Orbit.state.selected).id;
-    Orbit.data.conversations = {
+    const id = Skydocked.data.bots.find((bot) => bot.id !== Skydocked.state.selected).id;
+    Skydocked.data.conversations = {
       [id]: Array.from({ length: size }, (_, i) => ({
         kind: "text", id: "msg" + i, from: i % 2 ? "bot" : "user",
         md: (i % 2 ? "The **report** is ready for review. We have a few items to discuss today. "
           : "Please check my latest updates from this morning. ") + i,
       })),
     };
-    Orbit.actions["open-palette"]();
+    Skydocked.actions["open-palette"]();
   }, size);
   const input = page.getByRole("combobox", { name: "Search" });
   await input.evaluate((input) => {

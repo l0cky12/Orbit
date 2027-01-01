@@ -15,6 +15,10 @@ const CONTAINER_CLEANUP_MS = 5_000;
 const WORKSPACE_ADMISSION_MS = 120_000;
 const WINDOWS_VARIABLES = ['ComSpec', 'LOCALAPPDATA', 'NUMBER_OF_PROCESSORS', 'OS', 'PATHEXT', 'PROCESSOR_ARCHITECTURE', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'SystemDrive', 'SystemRoot', 'windir'];
 
+const PLAIN_ENV = /^(PATH|HOME|USER|LOGNAME|LANG|LC_\w+|TZ|TMPDIR|TEMP|TMP|SYSTEMROOT|WINDIR|SYSTEMDRIVE|COMSPEC|PATHEXT|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES)$/i;
+/** The environment for a helper program. It leaves out every key and token of agentd. */
+export const plainEnv = (more?: RegExp): Record<string, string> =>
+  Object.fromEntries(Object.entries(process.env).flatMap(([name, value]) => (value !== undefined && (PLAIN_ENV.test(name) || more?.test(name)) ? [[name, value]] : [])));
 export const ownerEnv = (home: string, owner: string) => ({ [MARKER]: `${home}:${owner}` });
 
 function ownedPids(home: string): number[] {
@@ -106,7 +110,7 @@ const server = createServer(client => {
 });
 server.listen(0, '127.0.0.1', () => {
   const proxy = 'http://127.0.0.1:' + server.address().port;
-  const env = { ...JSON.parse(process.env.ORBIT_ROUTED_COMMAND_ENV), http_proxy: proxy, HTTP_PROXY: proxy, https_proxy: proxy, HTTPS_PROXY: proxy,
+  const env = { ...JSON.parse(process.env.SKYDOCKED_ROUTED_COMMAND_ENV), http_proxy: proxy, HTTP_PROXY: proxy, https_proxy: proxy, HTTPS_PROXY: proxy,
     all_proxy: proxy, ALL_PROXY: proxy, no_proxy: '', NO_PROXY: '' };
   const child = spawn(program, args, { env, stdio: 'inherit' });
   child.on('error', error => { console.error(error.message); process.exit(127); });
@@ -136,7 +140,7 @@ export async function runCommand(command: Command): Promise<CommandResult> {
     ? programScript(
         COMMAND_PROXY_NODE,
         ['-e', COMMAND_PROXY, '--', COMMAND_PROXY_PATH, command.program, ...command.args],
-        { ORBIT_ROUTED_COMMAND_ENV: JSON.stringify(commandEnv) },
+        { SKYDOCKED_ROUTED_COMMAND_ENV: JSON.stringify(commandEnv) },
       )
     : programScript(command.program, command.args, commandEnv);
   const { PATH, XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS } = process.env;

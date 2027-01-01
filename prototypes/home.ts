@@ -18,7 +18,7 @@ async function read(api: ApiClient) {
 }
 
 async function exercise(design: Design) {
-  const root = mkdtempSync(join(tmpdir(), 'orbit-handoff-'));
+  const root = mkdtempSync(join(tmpdir(), 'skydocked-handoff-'));
   const live = new Map<string, Daemon>();
   const shared = design === 'shared';
   const replicated = design === 'snapshot';

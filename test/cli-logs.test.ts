@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
-import { formatEntry, readLogLines } from '../src/cli-logs.js';
+import { readLogLines } from '../src/cli-logs.js';
+import { formatEntry } from '../src/report.js';
 import { collectDiagnostics } from '../src/diagnostics.js';
 import { finished, makeHome, onFileFinished, root, runCli, startCli, until, type Home } from './helpers.js';
 
@@ -98,11 +99,11 @@ describe('agentctl logs', () => {
     expect(stdout).not.toContain('f'.repeat(64));
   });
 
-  it('reads the log of the Skydocked app when the daemon home has none', async ({ expect }) => {
+  it.for(['com.skydocked.Desktop', 'io.github.l0cky12.Orbit'])('reads the log of the Skydocked app in %s when the daemon home has none', async (appId, { expect }) => {
     const home = logHome();
     const data = dataFolder();
-    mkdirSync(join(data, 'io.github.l0cky12.Orbit'));
-    writeFileSync(join(data, 'io.github.l0cky12.Orbit', 'agentd.log'), entry('from the app'));
+    mkdirSync(join(data, appId));
+    writeFileSync(join(data, appId, 'agentd.log'), entry('from the app'));
     const { code, stdout } = await finished(startCli(home, ['logs'], { XDG_DATA_HOME: data }));
     expect(code).toBe(0);
     expect(stdout).toBe('2026-01-02T03:04:05.000Z info from the app\n');
@@ -113,8 +114,8 @@ describe('agentctl logs', () => {
     const data = dataFolder();
     writeFileSync(logPath(home), entry('left behind'));
     utimesSync(logPath(home), new Date('2026-01-01'), new Date('2026-01-01'));
-    mkdirSync(join(data, 'io.github.l0cky12.Orbit'));
-    writeFileSync(join(data, 'io.github.l0cky12.Orbit', 'agentd.log'), entry('written now'));
+    mkdirSync(join(data, 'com.skydocked.Desktop'));
+    writeFileSync(join(data, 'com.skydocked.Desktop', 'agentd.log'), entry('written now'));
     const { stdout } = await finished(startCli(home, ['logs'], { XDG_DATA_HOME: data }));
     expect(stdout).toBe('2026-01-02T03:04:05.000Z info written now\n');
   });
@@ -142,7 +143,7 @@ describe('agentctl logs', () => {
     const { code, stderr } = await finished(startCli(home, ['logs'], { XDG_DATA_HOME: data }));
     expect(code).toBe(1);
     expect(stderr).toBe(
-      `agentctl: found no log at ${logPath(home)} or ${join(data, 'io.github.l0cky12.Orbit', 'agentd.log')}. If systemd starts agentd, run: journalctl --user -u agentd\n`,
+      `agentctl: found no log at ${logPath(home)} or ${join(data, 'com.skydocked.Desktop', 'agentd.log')}. If systemd starts agentd, run: journalctl --user -u agentd\n`,
     );
   });
 

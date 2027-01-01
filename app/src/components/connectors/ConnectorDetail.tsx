@@ -105,7 +105,7 @@ export function ConnectorDetail({ presetId, name, openCustom }: { presetId: stri
         {redirectUrl && preset.fields.some(field => field.name === "clientId") && (
           <Row label="Redirect address" source={redirectUrl}>{null}</Row>
         )}
-        {preset.cli && <Row label="Command-line sign-in" note={preset.cli.command}>{null}</Row>}
+        {preset.cli && !overview.viaHome && <Row label="Command-line sign-in" note={preset.cli.command}>{null}</Row>}
       </Section>
     </AppDetail>
   );

@@ -5,7 +5,7 @@ A Bot chats with you, works with files in one workspace folder, runs commands in
 
 Three programs make up Skydocked:
 
-- `orbit` is the desktop app.
+- `skydocked` is the desktop app.
 - `agentd` is the daemon. It keeps the conversations in SQLite, calls the model, and runs the tools. It is a normal process, without Docker or a virtual machine.
 - `agentctl` is a command-line client for the daemon.
 
@@ -31,24 +31,23 @@ On Ubuntu 24.04, Bots cannot run commands until an administrator allows bubblewr
 
 ## Start your first chat
 
-You need an Anthropic API key, or the Claude Code or Codex program with a subscription.
+1. Open Skydocked from your application launcher, or run `skydocked`. Skydocked starts `agentd` for you.
 
-1. Open Skydocked from your application launcher, or run `orbit`. Skydocked starts `agentd` for you.
+2. Choose **Set up** next to the AI service you use, and sign in on the page that opens.
 
-2. Press **Ctrl+,** to open the settings, and choose **Providers**.
+	- **Claude, ChatGPT, Grok or OpenCode**: Skydocked installs the program of the service and picks a model that makes the usage of your plan last.
+	- **Ollama**: Skydocked says what it will download, then sets up the best model that your computer runs well. It needs no account.
+	- **An API key**: choose **Use an API key instead**, paste the key, and choose **Save key**. The provider bills each use.
 
-3. Connect one model service.
+3. Choose **Start chatting**, type a message, and press **Enter**.
 
-	- With an Anthropic API key, open **Anthropic**, paste the key, and choose **Save key**. You do not need to restart anything.
-	- With a Claude or ChatGPT subscription, open **Claude Code** or **Codex**, choose **Sign in**, and follow the steps. Then close the settings and pick one of its models in the message field.
-
-4. Close the settings, type a message, and press **Enter**.
+To use another model, choose it in the message field at any time. Skydocked keeps your choice. To open setup again, choose **Settings > General > Set up Skydocked**.
 
 The Bot answers in the conversation. In **Auto-review** (the default), routine actions can run automatically, including file writes and commands the reviewer considers ordinary. **Run everything** skips risk review. Both modes honor blocks and matching **Ask first** rules. If an approval card appears, read the call before choosing **Allow**. See [how Skydocked decides](SECURITY.md#approvals).
 
-To use OpenAI, xAI, Gemini, OpenRouter, or Ollama:
+To use one of these services for routines too, or a model that `agentd` should use by default:
 
-1. Save the API key under **Providers**. Ollama needs no key.
+1. Save the API key under **Settings > Providers**. Ollama needs no key.
 
 2. Name the service and a model in `~/.agentd/config.json`. The names are `openai`, `xai`, `gemini`, `openrouter`, and `ollama`.
 
@@ -64,21 +63,21 @@ If the chat does not answer, see [Troubleshooting](docs/troubleshooting.md).
 
 In the main window, choose **+** and **Attach files**, or drop files on the chat. You can attach up to ten nonempty files of any type, up to 100 MB each. Skydocked copies each whole file to the Bot's workspace when you attach it. The Bot's tools and model determine which files it can read.
 
-Whole Office files can include hidden sheets, comments, and notes. To share only selected text, choose **+** and **Select Office text**. Pick a DOCX, XLSX, or PPTX, open it above the message field, and choose the excerpts. Select **Apply selection** before sending. The original stays on your device.
+Whole Office files can include hidden sheets, comments, and notes. Attach a cleaned copy when that matters.
 
 ## Use multiple model accounts
 
-Open **Settings → Providers**, choose a service, and select **Add account**. Give it a name such as Work, then sign in or paste its API key. **Main** keeps your existing sign-in or key. You can rename it. CLI subscriptions and API keys have separate accounts, so choose **Codex** for a ChatGPT subscription or **OpenAI** for an API key.
+Open **Settings → Providers**, choose a service, and select **Add account**. Give it a name such as Work, then sign in or paste its API key. A provider you have not signed in to has 0 accounts and stays out of the model picker. A sign-in that this computer already has shows up as **This computer**. CLI subscriptions and API keys have separate accounts, so choose **Codex** for a ChatGPT subscription or **OpenAI** for an API key.
 
 Choose **Set default** to change the account used by chats and Bots that follow this provider’s default. The model list comes from that account. For a specific account, choose a model and **Account** in the chat bar or **Manage Bot**. A chat bar choice takes priority over the Bot setting. A pinned account stays selected when the default changes. If you remove it, choose another account before continuing.
 
-Additional API keys are stored in the private, unencrypted `secrets.json` in the agentd home. Each additional CLI sign-in has its own folder under `provider-accounts`. Removing an account deletes its saved key or local profile. It does not cancel a subscription. Skydocked Cloud boxes support API keys only.
+Additional API keys are encrypted in `provider-keys.enc` in the agentd home. Each additional CLI sign-in has its own folder under `provider-accounts`. Removing an account deletes its saved key or local profile. It does not cancel a subscription. Skydocked Cloud boxes support API keys only.
 
-## Control a local Linux desktop
+## Control a local desktop
 
-Choose a vision model, type a task in a draft and select **Computer Use** from the composer menu.
-Choose one shared Chrome tab, one compatible X11 window or the full desktop. Review the proposed input
-before each step. [Setup, privacy and test recording](docs/computer-use/README.md)
+Choose a vision model, close private content on every monitor and type a task in chat. On [experimental Windows](docs/windows.md#computer-use), send a task such as “open x.com and click Following” and it starts at once in a new browser tab. On Linux, send a clear desktop task directly or choose **+ → Start Computer Use** before typing. Choosing it with a draft starts the task immediately. The session ends when the task is done. On X11, which includes Linux Mint, and on Windows, the bot has its own pointer. On [Wayland](docs/computer-use/README.md#wayland) it shares yours, and on most Wayland desktops touching the mouse or keyboard ends the session. If you click or type, the bot waits until you stop and looks at the screen again. A browser task on Windows shares only that browser window. In a full desktop session the model receives screenshots of all monitors and open window titles so it can switch between apps. Press **Stop** at any time, or **Esc** on Windows. Change the color of the border and the pointer in **Settings → Computer Use**.
+
+For per-input review or, on Linux, a single Chrome tab or X11 window, use **Settings → Computer Use → Open Computer Use**. [Setup, privacy and test recording](docs/computer-use/README.md)
 
 ## Get a Bot template
 
@@ -116,7 +115,7 @@ The words of a call stay out of the chat. After you hang up, the chat shows one 
 
 For the fastest answers, pick a model with an API key, because the Claude Code, Codex, Grok and OpenCode programs give a reply only when it is complete. On a computer without a fast processor, Piper answers sooner than Kokoro.
 
-For a fully local call, download both speech models, select an installed Ollama model on this computer and turn on Offline calls only under Advanced. The Bot needs a downloaded voice. Skydocked disables tools for those turns and refuses a remote model. Offline mode applies to calls. It leaves dictation and manual playback settings alone. Your local model writes the report too. The report belongs to the chat, so switching that chat to a hosted model later can send it the report.
+Desktop voice calls work without Skydocked Home. For a fully local call, use a local Bot, select an installed Ollama chat model, download a speech recognition model and choose a downloaded voice for the Bot. Turn on **Settings > Voice > Advanced > Offline calls only**. Once the models are installed, calls need no internet connection or API key. Skydocked disables tools for those turns and refuses a remote model. Offline mode applies to calls. It leaves dictation and manual playback settings alone. Your local model writes the report too. The report belongs to the chat, so switching that chat to a hosted model later can send it the report.
 
 For hosted speech, [check the provider options and costs](prototypes/orbit-voice/providers.md). Recognition sends audio, playback sends reply text, and the Bot's model receives the conversation. [Compare voice samples and desktop measurements](prototypes/orbit-voice/README.md).
 
@@ -141,15 +140,15 @@ Keep the desktop app running for reminder notifications. Missed checks resume wh
 
 ## Continue on another device
 
-[Skydocked Home](docs/orbit-home.md) keeps your Bots, chats, memories, tasks and schedules on one private box in Skydocked Cloud. The box runs even when both computers are off. It needs a deployed Skydocked Cloud service and one free box on your plan.
+[Skydocked Home](docs/skydocked-home.md) keeps your Bots, chats, memories, tasks and schedules on one private box in Skydocked Cloud. The box runs even when both computers are off. It needs a deployed Skydocked Cloud service and one free box on your plan.
 
-In Settings > Skydocked Home, choose “Move this installation to an empty Skydocked Home” on the computer that has your work. After the move, set up a model provider on the box. On your other computer, sign in to the same account with the move box unchecked. The [iPhone client](apps/mobile/README.md#sign-in-to-skydocked-cloud) and `agentctl home login` can join too.
+On the computer that has your work, open Settings > Account and choose “Sign in to Skydocked Home”. Check “Move this installation to an empty Skydocked Home”. After the move, set up a model provider on the box. On your other computer, sign in to the same account with the move box unchecked. The [iPhone client](apps/mobile/README.md#sign-in-to-skydocked-cloud) and `agentctl home login` can join too.
 
 ## Common questions
 
 **Where do my conversations go?** Local Skydocked keeps them in `~/.agentd` on your computer. Skydocked Home keeps them on your account's Cloud box. In both cases, `agentd` sends the conversation to your chosen model service so it can answer.
 
-**Where are my API keys?** The local Vault encrypts them and keeps its key in your computer's keyring. The local file `~/.agentd/secrets.json` is private to your user and unencrypted. A move leaves both behind. A provider key you add while signed in to Skydocked Home goes to your Cloud box.
+**Where are my API keys?** On your computer, encrypted. The keys you add under **Providers** are in `~/.agentd/provider-keys.enc`, and the keys for your Bots are in the Vault. Your computer's keyring keeps the key to both files. A move leaves both behind. A provider key you add while signed in to Skydocked Home goes to your Cloud box.
 
 **Can a Bot change my files without asking?** Yes. Both **Auto-review** and **Run everything** can allow changes without a card, including through connected tools. To request confirmation, open **Settings > Permissions** and add “Ask before writing or changing any file” to **Ask first**. This applies to every Bot. A model matches the rule and can misunderstand it. See the [decision table](SECURITY.md#approvals).
 

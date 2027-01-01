@@ -2,6 +2,7 @@ import { describe, it, vi } from 'vitest';
 import { listAnthropicModels } from '../src/anthropic.js';
 import type { ModelList } from '../src/api-models.js';
 import type { ApiClient } from '../src/client.js';
+import { HOSTED, HOSTED_KINDS } from '../src/hosted-providers.js';
 import type { SessionView } from '../src/engine.js';
 import { makeHome, Session, spawnDaemon } from './helpers.js';
 import { delta, failing, sse, startServer, type Responder } from './model-server.js';
@@ -65,6 +66,20 @@ const LISTS = [
     models: [{ id: 'z-ai/glm-5', name: 'Z.ai: GLM 5', efforts: ALL, defaultEffort: 'medium' }, plain('qwen/qwen3:free', 'Qwen3 (free)')],
   },
   {
+    kind: 'together',
+    secrets: { TOGETHER_API_KEY: KEY },
+    reply: [{ id: 'moonshotai/Kimi-K2', type: 'chat' }, { id: 'black-forest/flux', type: 'image' }],
+    asked: '/v1/models',
+    models: [plain('moonshotai/Kimi-K2')],
+  },
+  {
+    kind: 'perplexity',
+    secrets: { PERPLEXITY_API_KEY: KEY },
+    reply: { data: [{ id: 'sonar-pro' }] },
+    asked: '/v1/models',
+    models: [plain('sonar-pro')],
+  },
+  {
     kind: 'ollama',
     secrets: {},
     reply: { models: [{ name: 'qwen2.5:0.5b', capabilities: ['completion', 'tools'] }, { name: 'nomic-embed-text:latest', capabilities: ['embedding'] }, { name: 'llama3.2:latest' }] },
@@ -107,6 +122,37 @@ describe.concurrent('the model lists of the API providers', () => {
     expect(server.lists[0]?.url).not.toContain(KEY);
   });
 
+  it.for([401, 403])('refuses a wrong key of a service whose list needs none, with status %i', async (status, { expect }) => {
+    const server = await startServer(failing(status, { error: { message: 'no' } }));
+    server.served.models = failing(200, { data: [{ id: 'open-model' }] });
+    const { api } = await start([{ kind: 'huggingface', baseURL: server.url }]);
+    await api.call('POST', '/v1/providers/huggingface/accounts', { action: 'add', value: KEY });
+    expect(await modelsOf(api, 'huggingface')).toEqual({ models: [], modelsProblem: expect.stringContaining('rejected the API key') });
+  });
+
+  it('keeps a key when the service only misses the model of the check', async ({ expect }) => {
+    const server = await startServer(failing(404, { error: { message: 'no such model' } }));
+    server.served.models = failing(200, { data: [{ id: 'open-model' }] });
+    const { api } = await start([{ kind: 'huggingface', baseURL: server.url }]);
+    await api.call('POST', '/v1/providers/huggingface/accounts', { action: 'add', value: KEY });
+    expect(await modelsOf(api, 'huggingface')).toEqual({ models: [plain('open-model')], modelsProblem: null });
+  });
+
+  it('runs a chat on every hosted provider with its own key', { timeout: 60_000 }, async ({ expect }) => {
+    const server = await startServer(sse(delta({ content: 'hello' }, 'stop')));
+    server.served.models = failing(200, { data: [{ id: 'some-model' }] });
+    const keyOf = (kind: string) => `dummy-key-of-${kind}`;
+    const { api } = await start(HOSTED_KINDS.map((kind) => ({ kind, baseURL: server.url })));
+    for (const kind of HOSTED_KINDS) {
+      await api.call('POST', `/v1/providers/${kind}/accounts`, { action: 'add', value: keyOf(kind) });
+      const session = new Session(api, (await api.call<SessionView>('POST', '/v1/sessions', { selection: { provider: kind, model: 'some-model' } })).id);
+      expect((await session.send('hello')).lastTurn, kind).toMatchObject({ status: 'completed' });
+      const { headers, body } = server.received.at(-1)!;
+      expect(headers.authorization).toBe(`Bearer ${keyOf(kind)}`);
+      expect('stream_options' in body, kind).toBe(!('hasNoStreamOptions' in HOSTED[kind]));
+    }
+  });
+
   it('reads every page of a list', async ({ expect }) => {
     const server = await startServer();
     const page = (name: string, more = {}) => failing(200, { models: [{ name: `models/${name}`, supportedGenerationMethods: ['generateContent'] }], ...more });
@@ -139,6 +185,14 @@ describe.concurrent('the model lists of the API providers', () => {
     expect(await modelsOf(api, 'ollama')).toEqual({ models: [], modelsProblem: 'ollama did not answer in time' });
     expect(await modelsOf(api, 'openai-compatible')).toEqual({ models: [plain('local-model')], modelsProblem: null });
     expect(log.join('\n')).not.toContain(KEY);
+  });
+
+  it('waits for a hosted provider that takes longer than five seconds to list the models of a new account', async ({ expect }) => {
+    const server = await startServer();
+    server.served.models = (response) => void setTimeout(() => failing(200, { data: [{ id: 'qwen/qwen3:free', name: 'Qwen3 (free)', architecture: { output_modalities: ['text'] } }] })(response), 6_000);
+    const { api } = await start([{ kind: 'openrouter', baseURL: server.url }]);
+    await api.call('POST', '/v1/providers/openrouter/accounts', { action: 'add', label: 'main', value: KEY });
+    expect(await modelsOf(api, 'openrouter')).toEqual({ models: [plain('qwen/qwen3:free', 'Qwen3 (free)')], modelsProblem: null });
   });
 
   it('asks once for many views, not at all without a key, and again after the key changes', async ({ expect }) => {

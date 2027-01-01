@@ -26,7 +26,7 @@ const MODE_CHOICES: readonly Choice<PermissionSettings["mode"]>[] = [
 async function exportHistory(format: HistoryFormat) {
   try {
     const text = await client.exportHistory(format);
-    saveFile({ name: `orbit-approvals-${fileTime(new Date())}.${format}`, type: format === "csv" ? "text/csv" : "application/json", text });
+    saveFile({ name: `skydocked-approvals-${fileTime(new Date())}.${format}`, type: format === "csv" ? "text/csv" : "application/json", text });
   } catch (error) {
     toast(troubleOf(error));
   }
@@ -94,7 +94,7 @@ function ReviewerRow({ model, pick }: { model: Reviewer; pick(model: Reviewer): 
   useEffect(() => void providers.load(), []);
   const listed = overview ? enabledOf(modelsOf(overview), disabled) : [];
   const models = listed.flatMap(({ key, name, selection }) => selection ? [{ key, name, selection }] : []);
-  const choices = models.map(({ key, name, selection }) => ({ value: key, label: `${shortNameOf(name)}, ${brandOf(selection.provider)?.name ?? selection.provider}` }));
+  const choices = models.map(({ key, name, selection }) => ({ value: key, label: `${shortNameOf(name)}, ${brandOf(selection.provider, overview)?.name ?? selection.provider}` }));
   if (model && !choices.some(choice => choice.value === keyOf(model.provider, model.model))) {
     choices.push({ value: keyOf(model.provider, model.model), label: model.model });
   }

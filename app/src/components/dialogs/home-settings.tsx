@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useStore } from "../../lib/store";
 import { shell, troubleOf, type MoveFollowUp } from "../../native/bridge";
 import { domainOf, draftsOnDevice, managedCloud, profileOf, syncWords } from "../../native/home";
@@ -6,7 +7,6 @@ import { core, home, mode, saveNow, useView, useWorld } from "../../ui/session";
 import { Icon } from "../Icon";
 import { ask, Field, textIn } from "./form";
 import { Row, Section } from "./setting-rows";
-import type { SettingsPage } from "./settings";
 
 type Sync = NonNullable<typeof home>;
 
@@ -87,11 +87,11 @@ function Connected({ sync, signOut }: { sync: Sync; signOut: () => void }) {
   if (mode.kind !== "home") return null;
   const confirm = () => ask({
     title: "Sign out on this device?",
-    text: "Skydocked will restart in local mode. Your bots stay in Skydocked Home."
+    text: "Skydocked will open your local bots. Your Home bots stay in Skydocked Home."
       + (sync.status.get().unsaved ? " Bot changes that have not saved to Skydocked Home will not appear in local mode." : "")
       + " Message drafts and unsaved bot changes stay on this device for this account, and come back when you sign in to it again."
       + " If you moved this installation, Skydocked keeps the old backup inactive and starts a new local workspace.",
-    confirm: "Sign out and restart",
+    confirm: "Sign out",
     onSubmit: signOut,
   });
   return (
@@ -106,32 +106,18 @@ function Connected({ sync, signOut }: { sync: Sync; signOut: () => void }) {
         <Drafts />
       </Section>
       <p>{PLAN} Conversations and routines run there. Sign in with the same email on your other devices to see the same bots and chats.</p>
+      <p>Plan and billing cannot be changed while you are signed in to Skydocked Home. Sign out of Skydocked Home to manage them in local mode.</p>
     </>
   );
 }
 
-/** The Skydocked Cloud page while signed in to Skydocked Home. It shows no plan or billing controls, because they cannot be changed from here. */
-export function HomeCloud({ go }: { go: (page: SettingsPage) => void }) {
-  if (mode.kind !== "home") return null;
-  return (
-    <div className="home-settings">
-      <Section title="Skydocked Cloud">
-        <Row label="Skydocked Home is on" note={`${mode.account.email} on ${domainOf(mode.server)}`}>
-          <button className="pill" data-action="open-home" onClick={() => go("home")}>Skydocked Home settings</button>
-        </Row>
-      </Section>
-      <p>{PLAN} Plan and billing cannot be changed while you are signed in to Skydocked Home. Sign out of Skydocked Home to manage them in local mode.</p>
-    </div>
-  );
-}
-
-/** Shown under the Skydocked Cloud plan and boxes of a local Skydocked, so the plan page leads to the shared workspace. */
-export function SharedWorkspaceLink({ go }: { go: (page: SettingsPage) => void }) {
+/** Shown under the Skydocked Cloud plan and boxes of a local Skydocked, so the plan leads to the shared workspace. */
+export function SharedWorkspaceLink({ open }: { open: () => void }) {
   return (
     <div className="home-settings home-link">
       <Section title="Skydocked Home">
         <Row label="Shared workspace" note="Use the same bots and chats on every device. It runs on one box from your Skydocked Cloud plan.">
-          <button className="pill" data-action="open-home" onClick={() => go("home")}>Sign in to Skydocked Home</button>
+          <button className="pill" data-action="open-home" onClick={open}>Sign in to Skydocked Home</button>
         </Row>
       </Section>
     </div>
@@ -201,7 +187,7 @@ export function HomeSettings() {
   const [review, setReview] = useState<MoveFollowUp[] | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [restartError, setRestartError] = useState("");
+  const [switchError, setSwitchError] = useState("");
   const cloud = managedCloud(mode);
 
   async function reviewQueues() {
@@ -216,13 +202,13 @@ export function HomeSettings() {
     }
   }
 
-  async function restart() {
-    setRestartError("");
-    setBusy("Restarting Skydocked…");
+  async function open() {
+    setSwitchError("");
+    setBusy("Opening your bots…");
     try {
-      await shell.homeRestart();
+      await shell.homeSwitch();
     } catch (reason) {
-      setRestartError(troubleOf(reason));
+      setSwitchError(troubleOf(reason));
     }
   }
 
@@ -246,7 +232,7 @@ export function HomeSettings() {
           move, bots: move ? core.snapshot().bots.map(profileOf) : [],
         });
       } else await shell.homeLogout();
-      await restart();
+      await open();
     } catch (reason) {
       setError(troubleOf(reason));
       setBusy("");
@@ -286,7 +272,7 @@ export function HomeSettings() {
                 onClick={() => void reviewQueues()}>Review queued messages</button>}
             </Section>
             {move && review && <MoveQueueReview initial={review} close={() => setReview(null)} />}
-            <button className="pill is-solid" type="submit" disabled={!!busy || !!review}>{move ? "Sign in, move and restart" : "Sign in and restart"}</button>
+            <button className="pill is-solid" type="submit" disabled={!!busy || !!review}>{move ? "Sign in and move" : "Sign in"}</button>
           </form>
         </>
       )}
@@ -294,10 +280,28 @@ export function HomeSettings() {
       {busy && (
         <dialog className="dialog dialog-small home-progress" ref={(node) => { if (node && !node.open) node.showModal(); }}
           aria-label="Skydocked Home" onCancel={(event) => event.preventDefault()}>
-          <p role="status">{restartError || busy}</p>
-          {restartError && <button className="pill" onClick={() => void restart()}>Restart Skydocked</button>}
+          <p role="status">{switchError || busy}</p>
+          {switchError && <button className="pill" onClick={() => void open()}>Try again</button>}
         </dialog>
       )}
     </div>
+  );
+}
+
+/** The Skydocked Home sign-in of a local Skydocked, opened from Account. */
+export function HomePage({ back }: { back: () => void }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+  const leave = () => {
+    const page = heading.current?.closest(".settings-page");
+    flushSync(back);
+    page?.querySelector<HTMLElement>('[data-action="open-home"]')?.focus();
+  };
+  return (
+    <>
+      <button className="settings-back" onClick={leave}><Icon name="chevronRight" size={15} />Account</button>
+      <h2 tabIndex={-1} ref={heading}>Skydocked Home, shared workspace</h2>
+      <HomeSettings />
+    </>
   );
 }

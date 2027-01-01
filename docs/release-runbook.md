@@ -42,8 +42,9 @@ Enable these APIs in [Google Cloud](https://console.cloud.google.com/apis/librar
 4. Check that the consent screen describes the apps and permissions in the table.
 5. Create a [Desktop app client](https://console.cloud.google.com/auth/clients). Skydocked uses PKCE and a local callback. Google checks both the client ID and the value it calls a client secret during sign-in and renewal.
 6. Anyone with the package can read both values. Use a dedicated Desktop app client. Never use a Web application client or commit credentials.
-7. Set the GitHub Actions variable `ORBIT_GOOGLE_DESKTOP_CLIENT_ID` and the Actions secret `ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET`. For local builds, export both before you run `npm run build` or `makepkg`. The release workflow sets `ORBIT_REQUIRE_GOOGLE_CLIENT`, so a release build fails when either value is missing.
-8. Check that the package includes `dist/google/desktop-client.json` without printing its contents. Builds with neither value omit the file. A manually configured Google client takes precedence.
+7. Set the GitHub Actions variable `SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID` and the Actions secret `SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET`. Set the same two values as secrets of the [Worker](../infra/oauth-broker/README.md#serve-the-google-desktop-client), and change all four together. A build reads the same names with the prefix `ORBIT_` when a `SKYDOCKED_` one is not set.
+   `npm run build` uses the two `SKYDOCKED_GOOGLE_DESKTOP_CLIENT_` variables when you export them, and otherwise downloads the client from the Worker. To use another address, set `SKYDOCKED_GOOGLE_CLIENT_URL`. Without a client, `npm run build` prints a warning. The packages and `makepkg` set `SKYDOCKED_REQUIRE_GOOGLE_CLIENT`, so they fail.
+8. Check that the package includes `dist/google/desktop-client.json` without printing its contents. The box image omits the file, because Google sign-in does not work in a box. A manually configured Google client takes precedence.
 
 ### Check the package before release
 
@@ -77,8 +78,8 @@ A tag that starts with `v` starts the `Package` workflow in `.github/workflows/r
 
 | Artifact | Contents |
 |---|---|
-| `orbit-desktop` | Arch package and the preview script |
-| `orbit-linux` | The tested `.deb` and `AppImage` |
+| `skydocked-arch` | Arch package and the preview script |
+| `skydocked-linux` | The tested `.deb` and `AppImage` |
 | `updater` | Package signatures and `latest.json` when signing is configured. An unsigned run only supplies `latest.unsigned.json` and cannot be released. |
 
 Maintainers create and sign `SHA256SUMS` after staging the downloads.
@@ -107,7 +108,7 @@ Finish this list before you push the tag.
 
 - [ ] The [smoke checks](#smoke-checks) pass with the packages from that run.
 
-To repeat the checks of `CI` on your computer, use the Node version from `engines` in `package.json`, and install bubblewrap. `npm --prefix app test` and `npm run verify:live` also need Chromium. Set `ORBIT_CHROMIUM` to its path.
+To repeat the checks of `CI` on your computer, use the Node version from `engines` in `package.json`, and install bubblewrap. `npm --prefix app test` and `npm run verify:live` also need Chromium. Set `SKYDOCKED_CHROMIUM` to its path.
 
 ```sh
 npm ci && npm run build
@@ -136,8 +137,8 @@ Use a disposable virtual machine with a desktop for each package. Test the file 
 1. For the `.deb`, check the file, then install and remove it. The second command needs root, and changes the machine.
 
 	```sh
-	scripts/smoke-deb/verify-deb-install.sh path/to/orbit.deb
-	sudo scripts/smoke-deb/verify-deb-install.sh --install path/to/orbit.deb
+	scripts/smoke-deb/verify-deb-install.sh path/to/skydocked.deb
+	sudo scripts/smoke-deb/verify-deb-install.sh --install path/to/skydocked.deb
 	```
 
 2. Install the package as [Install](install.md) describes.
@@ -146,7 +147,7 @@ Use a disposable virtual machine with a desktop for each package. Test the file 
 
 	```sh
 	scripts/smoke-deb/verify-bwrap.sh
-	ORBIT_AGENTD=/usr/bin/agentd scripts/smoke-deb/verify-agentd-health.sh
+	SKYDOCKED_AGENTD=/usr/bin/agentd scripts/smoke-deb/verify-agentd-health.sh
 	```
 
 4. Start Skydocked, and check these points by hand:
@@ -180,7 +181,7 @@ A published tag is final. If you find a mistake after you publish, release a new
 
 	```sh
 	grep -x "version = \"$VERSION\"" src-tauri/Cargo.toml
-	grep -A1 -x 'name = "orbit-desktop"' src-tauri/Cargo.lock | grep -x "version = \"$VERSION\""
+	grep -A1 -x 'name = "skydocked-desktop"' src-tauri/Cargo.lock | grep -x "version = \"$VERSION\""
 	grep -x "pkgver=$VERSION" packaging/arch/PKGBUILD
 	```
 
@@ -202,8 +203,8 @@ A published tag is final. If you find a mistake after you publish, release a new
 	test -n "$run"
 	stage=$(mktemp -d)
 	printf 'Run %s, staging in %s\n' "$run" "$stage"
-	gh run download "$run" --name orbit-desktop --dir "$stage/arch"
-	gh run download "$run" --name orbit-linux --dir "$stage/linux"
+	gh run download "$run" --name skydocked-arch --dir "$stage/arch"
+	gh run download "$run" --name skydocked-linux --dir "$stage/linux"
 	gh run download "$run" --name updater --dir "$stage/updater"
 	```
 
@@ -292,14 +293,14 @@ Tell people to make that copy before they update. It contains API keys, so they 
 	systemctl --user stop agentd
 	```
 
-2. Make a fresh private snapshot for this update. Record the printed path with the installed version. If either copy fails, leave the programs stopped and retry with a new snapshot. Use only a snapshot marked complete.
+2. Make a fresh private snapshot for this update. If `~/.local/share/com.skydocked.Desktop` does not exist, use the old name `io.github.l0cky12.Orbit` in the commands here and in the restore. Record the printed path with the installed version. If either copy fails, leave the programs stopped and retry with a new snapshot. Use only a snapshot marked complete.
 
 	```sh
 	(
 	  set -e
 	  snapshot=$(mktemp -d "$HOME/skydocked-backup.XXXXXXXX")
 	  cp -a "$HOME/.agentd" "$snapshot/agentd"
-	  cp -a "$HOME/.local/share/io.github.l0cky12.Orbit" "$snapshot/desktop"
+	  cp -a "$HOME/.local/share/com.skydocked.Desktop" "$snapshot/desktop"
 	  touch "$snapshot/complete"
 	  printf 'Backup saved in %s\n' "$snapshot"
 	)
@@ -317,9 +318,9 @@ To go back, stop both programs again and install the older package. On Arch Linu
   previous=$(mktemp -d "$HOME/skydocked-before-restore.XXXXXXXX")
   printf 'Saving current data in %s\n' "$previous"
   mv "$HOME/.agentd" "$previous/agentd"
-  mv "$HOME/.local/share/io.github.l0cky12.Orbit" "$previous/desktop"
+  mv "$HOME/.local/share/com.skydocked.Desktop" "$previous/desktop"
   cp -a "$snapshot/agentd" "$HOME/.agentd"
-  cp -a "$snapshot/desktop" "$HOME/.local/share/io.github.l0cky12.Orbit"
+  cp -a "$snapshot/desktop" "$HOME/.local/share/com.skydocked.Desktop"
 )
 ```
 
@@ -332,7 +333,7 @@ To go back, stop both programs again and install the older package. On Arch Linu
 | The tag started no workflow | The name of the tag does not start with `v`. | Before you publish, delete the tag and push the right one. |
 | `makepkg` says that a file did not pass the validity check | `_nodever` and `sha256sums` in the `PKGBUILD` do not belong together, or the download is damaged. | Take the checksum from `SHASUMS256.txt` of that Node version on `nodejs.org`. Do not skip the check. |
 | The Arch package has old code | `makepkg` builds the last commit and ignores other changes. | Commit, then run `makepkg -Csf`. |
-| `does not contain /usr/bin/agentd` | The `.deb` comes from a plain `tauri build`, which packs only the app. | Use the `.deb` from `orbit-linux`. |
+| `does not contain /usr/bin/agentd` | The `.deb` comes from a plain `tauri build`, which packs only the app. | Use the `.deb` from `skydocked-linux`. |
 | `Could not locate the bindings file` | `better-sqlite3` was built for another version of Node. | Use the Node version from `package.json`, and run `npm rebuild better-sqlite3`. |
 | Daemon tests time out in different places | The computer is busy. | Run them again while nothing else runs. A test that fails alone is a real failure. |
 

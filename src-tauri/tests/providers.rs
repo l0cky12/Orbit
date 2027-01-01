@@ -1,11 +1,11 @@
 mod stand_in;
 
-use orbit_desktop::{
+use serde_json::{Value, json};
+use skydocked_desktop::{
     agentd::{ApiError, Message, VoiceCall},
     memories::{Category, NewMemory},
-    providers::{Cli, LoginMethod, Selection},
+    providers::{LoginMethod, Selection},
 };
-use serde_json::{Value, json};
 use stand_in::{Daemon, TOKEN};
 
 fn login(url: &str) -> Value {
@@ -19,16 +19,52 @@ fn install(output: &str) -> Value {
 fn claude(login: &Value, run: &Value) -> Value {
     json!({
         "provider": "claude-cli", "name": "Claude Code", "path": "/usr/bin/claude", "version": "2.1.0", "signedIn": null, "worksSignedOut": false,
+        "plan": "max", "usesApiKey": false,
         "models": [{ "id": "opus", "name": "Opus", "efforts": ["low", "extra_high"], "defaultEffort": null }], "login": login,
         "problem": null, "methods": ["browser"], "install": { "command": "npm install --global --prefix ~/.local @anthropic-ai/claude-code", "run": run },
     })
+}
+
+fn local_run(sign_in_url: &str) -> Value {
+    json!({
+        "state": "pending", "step": "sign_in", "model": null, "received": 0, "total": null, "signInUrl": sign_in_url,
+        "error": null, "result": null, "waitSeconds": null,
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_step_of_local_ai_reaches_its_endpoint() {
+    let view = json!({
+        "memory": 32_000_000_000_u64, "gpu": { "name": "GeForce", "memory": 12_000_000_000_u64 }, "server": "running", "plan": null,
+        "model": "gemma4:12b", "ready": null, "isSlow": false, "download": 9_800_000_000_u64, "hasRoom": true, "run": local_run("https://ollama.com/connect"),
+    });
+    let shown = view.clone();
+    let daemon = Daemon::answering(move |line| match line {
+        "GET /v1/local-ai" => (200, view.clone()),
+        "POST /v1/local-ai/setup" => (202, local_run("http://ollama.example.net/connect")),
+        _ => (409, json!({ "error": "Local AI is not being set up." })),
+    })
+    .await;
+    let client = &daemon.client;
+    assert_eq!(serde_json::to_value(client.local_ai().await.unwrap()).unwrap(), shown);
+    let run = serde_json::to_value(client.set_up_local_ai(true).await.unwrap()).unwrap();
+    assert_eq!(run["signInUrl"], Value::Null, "a link that is not https never reaches the page");
+    assert!(matches!(client.cancel_local_ai().await, Err(ApiError::Busy(_))));
+    assert_eq!(
+        daemon.asked(),
+        [
+            ("GET /v1/local-ai".to_owned(), Value::Null),
+            ("POST /v1/local-ai/setup".to_owned(), json!({ "cloud": true })),
+            ("POST /v1/local-ai/cancel".to_owned(), json!({})),
+        ]
+    );
 }
 
 /// The app can update while the agentd it started before is still running.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_overview_of_an_older_agentd_can_still_be_read() {
     let mut old = claude(&Value::Null, &Value::Null);
-    for field in ["worksSignedOut", "problem", "methods", "install"] {
+    for field in ["worksSignedOut", "problem", "methods", "install", "plan", "usesApiKey"] {
         old.as_object_mut().unwrap().remove(field);
     }
     let sent = json!({ "configured": { "provider": "fake" }, "cli": [old] });
@@ -37,6 +73,7 @@ async fn the_overview_of_an_older_agentd_can_still_be_read() {
     let cli = &overview["cli"][0];
     assert_eq!(cli["models"][0]["name"], "Opus");
     assert_eq!([&cli["worksSignedOut"], &cli["methods"], &cli["install"]], [&json!(false), &json!([]), &Value::Null]);
+    assert_eq!([&cli["plan"], &cli["usesApiKey"], &overview["configured"]["isStock"]], [&Value::Null, &json!(false), &json!(false)]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -48,11 +85,53 @@ async fn the_overview_keeps_what_is_unknown() {
     opencode["worksSignedOut"] = json!(true);
     opencode["problem"] = json!("OpenCode cannot be used: this is version 1.18.4");
     let cli = json!([claude(&Value::Null, &Value::Null), grok, opencode]);
-    let sent = json!({ "configured": { "provider": "fake" }, "cli": cli });
+    let sent = json!({ "configured": { "provider": "fake", "isStock": true }, "cli": cli });
     let daemon = Daemon::answering(move |_| (200, sent.clone())).await;
     let overview = serde_json::to_value(daemon.client.providers(false).await.unwrap()).unwrap();
-    assert_eq!(overview, json!({ "configured": { "provider": "fake", "model": null, "effort": null }, "api": [], "cli": cli }));
+    assert_eq!(
+        overview,
+        json!({ "configured": { "provider": "fake", "model": null, "effort": null, "isStock": true }, "api": [], "cli": cli, "setAside": [] })
+    );
     assert_eq!(daemon.asked(), [("GET /v1/providers".to_owned(), Value::Null)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_overview_keeps_agents_and_the_names_of_new_providers() {
+    let mut agent = claude(&Value::Null, &Value::Null);
+    for (field, value) in [
+        ("provider", json!("acp-kiro")),
+        ("name", json!("Kiro")),
+        ("brand", json!("kiro")),
+        ("description", json!("The Kiro coding agent")),
+        ("website", json!("https://kiro.dev")),
+        ("isCustom", json!(false)),
+        ("keyName", json!("Kiro API key")),
+    ] {
+        agent[field] = value;
+    }
+    let api =
+        json!([{ "provider": "groq", "name": "Groq", "brand": "groq", "key": null, "problem": null, "models": [], "modelsProblem": null }]);
+    let shown = json!({ "configured": { "provider": "fake", "model": null, "effort": null, "isStock": true }, "api": api, "cli": [], "agents": [agent], "setAside": [] });
+    let mut sent = shown.clone();
+    sent["agents"][0]["secret"] = json!("not for the page");
+    let daemon = Daemon::answering(move |_| (200, sent.clone())).await;
+    assert_eq!(serde_json::to_value(daemon.client.providers(false).await.unwrap()).unwrap(), shown);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_of_the_user_can_be_added_and_removed() {
+    let daemon = Daemon::answering(|line| {
+        if line.starts_with("POST") { (201, json!({ "provider": "acp-my-agent" })) } else { (200, json!({ "removed": true })) }
+    })
+    .await;
+    let agent = json!({ "name": "My agent", "command": "my-agent@1.2.3", "args": [] });
+    assert_eq!(serde_json::to_value(daemon.client.add_agent(agent.clone()).await.unwrap()).unwrap(), json!({ "provider": "acp-my-agent" }));
+    daemon.client.remove_agent("acp-my-agent").await.unwrap();
+    daemon.client.start_install("acp-kiro").await.unwrap_err();
+    let asked = daemon.asked();
+    assert_eq!(asked[0], ("POST /v1/providers/agents".to_owned(), agent));
+    assert_eq!(asked[1].0, "DELETE /v1/providers/agents/acp-my-agent");
+    assert_eq!(asked[2].0, "POST /v1/providers/acp-kiro/install");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -69,6 +148,18 @@ async fn a_key_that_the_environment_wins_over_is_reported_without_its_value() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_key_change_waits_for_a_provider_that_is_slow_to_list_its_models() {
+    let slow = |_: &str| {
+        std::thread::sleep(std::time::Duration::from_secs(11));
+        (200, json!({ "provider": "openrouter", "key": null, "problem": null }))
+    };
+    let (saving, deleting) = tokio::join!(Daemon::answering(slow), Daemon::answering(slow));
+    let (saved, deleted) = tokio::join!(saving.client.save_key("openrouter", "fake-key-to-save"), deleting.client.delete_key("openrouter"));
+    saved.unwrap();
+    deleted.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_provider_name_cannot_leave_the_path_of_its_key() {
     let daemon = Daemon::answering(|_| (200, json!({ "provider": "xai", "key": null, "problem": null }))).await;
     daemon.client.delete_key("../routines").await.unwrap();
@@ -79,10 +170,10 @@ async fn a_provider_name_cannot_leave_the_path_of_its_key() {
 async fn each_step_of_a_sign_in_reaches_its_endpoint() {
     let daemon = Daemon::answering(|_| (200, json!({ "login": login("https://claude.com/oauth") }))).await;
     let client = &daemon.client;
-    let started = client.start_login(Cli::CodexCli, LoginMethod::Device).await.unwrap();
-    client.login(Cli::ClaudeCli).await.unwrap();
-    client.submit_login_code(Cli::ClaudeCli, "a#b").await.unwrap();
-    client.cancel_login(Cli::ClaudeCli).await.unwrap();
+    let started = client.start_login("codex-cli", LoginMethod::Device).await.unwrap();
+    client.login("claude-cli").await.unwrap();
+    client.submit_login_code("claude-cli", "a#b").await.unwrap();
+    client.cancel_login("claude-cli").await.unwrap();
     assert_eq!(serde_json::to_value(started).unwrap(), login("https://claude.com/oauth"));
     assert_eq!(
         daemon.asked(),
@@ -104,10 +195,10 @@ async fn each_step_of_an_installation_reaches_its_endpoint() {
     })
     .await;
     let client = &daemon.client;
-    assert!(client.install(Cli::OpencodeCli).await.unwrap().is_none());
-    let started = client.start_install(Cli::GrokCli).await.unwrap();
+    assert!(client.install("opencode-cli").await.unwrap().is_none());
+    let started = client.start_install("grok-cli").await.unwrap();
     assert_eq!(serde_json::to_value(started).unwrap(), install("fetching"));
-    let refusal = client.cancel_install(Cli::GrokCli).await;
+    let refusal = client.cancel_install("grok-cli").await;
     assert!(matches!(refusal, Err(ApiError::Busy(reason)) if reason == "no installation of this provider is running"));
     assert_eq!(
         daemon.asked(),
@@ -121,14 +212,9 @@ async fn each_step_of_an_installation_reaches_its_endpoint() {
 
 #[test]
 fn a_choice_can_name_every_provider_that_agentd_runs() {
-    let clis = ["claude-cli", "codex-cli", "grok-cli", "opencode-cli"];
-    let apis = ["anthropic", "openai", "xai", "openrouter", "ollama", "openai-compatible", "gemini"];
-    for provider in clis.iter().chain(&apis) {
+    for provider in ["claude-cli", "opencode-cli", "acp-kiro", "anthropic", "openai-compatible", "ollama-cloud", "groq"] {
         let choice = json!({ "provider": provider, "model": "z-ai/glm-5:free" });
         assert_eq!(json!(serde_json::from_value::<Selection>(choice.clone()).unwrap()), choice);
-    }
-    for cli in clis {
-        assert_eq!(json!(serde_json::from_value::<Cli>(json!(cli)).unwrap()), cli);
     }
 }
 
@@ -174,7 +260,6 @@ fn a_choice_that_agentd_would_misread_is_refused_at_the_bridge() {
     for selection in refused {
         assert!(serde_json::from_value::<Selection>(selection.clone()).is_err(), "{selection}");
     }
-    assert!(serde_json::from_value::<Cli>(json!("openai")).is_err());
     assert!(serde_json::from_value::<LoginMethod>(json!("password")).is_err());
 }
 
@@ -199,8 +284,8 @@ async fn the_token_goes_to_agentd_and_never_to_the_web_view() {
     })
     .await;
     let overview = serde_json::to_string(&daemon.client.providers(false).await.unwrap()).unwrap();
-    let login = serde_json::to_string(&daemon.client.login(Cli::ClaudeCli).await.unwrap()).unwrap();
-    let install = serde_json::to_string(&daemon.client.install(Cli::ClaudeCli).await.unwrap()).unwrap();
+    let login = serde_json::to_string(&daemon.client.login("claude-cli").await.unwrap()).unwrap();
+    let install = serde_json::to_string(&daemon.client.install("claude-cli").await.unwrap()).unwrap();
     for shown in [overview, login, install] {
         assert!(!shown.contains(TOKEN), "{shown}");
     }
@@ -211,7 +296,7 @@ async fn the_token_goes_to_agentd_and_never_to_the_web_view() {
 async fn a_sign_in_link_that_is_not_https_never_reaches_the_app() {
     for link in ["http://claude.com/oauth", "file:///etc/passwd", "javascript:alert(1)", "not a link"] {
         let daemon = Daemon::answering(move |_| (200, json!({ "login": login(link) }))).await;
-        let shown = serde_json::to_value(daemon.client.login(Cli::ClaudeCli).await.unwrap()).unwrap();
+        let shown = serde_json::to_value(daemon.client.login("claude-cli").await.unwrap()).unwrap();
         assert_eq!(shown["url"], Value::Null, "{link}");
     }
 }
@@ -219,7 +304,7 @@ async fn a_sign_in_link_that_is_not_https_never_reaches_the_app() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_sign_in_step_says_why() {
     let daemon = Daemon::answering(|_| (409, json!({ "error": "no sign-in waits for a code" }))).await;
-    let refusal = daemon.client.submit_login_code(Cli::ClaudeCli, "a#b").await;
+    let refusal = daemon.client.submit_login_code("claude-cli", "a#b").await;
     assert!(matches!(refusal, Err(ApiError::Busy(reason)) if reason == "no sign-in waits for a code"));
 }
 
@@ -239,17 +324,43 @@ async fn searches_adds_and_deletes_memories() {
     assert_eq!((found.len(), found[0].id, found[0].category), (1, 7, Category::Workstream));
     assert_eq!(serde_json::to_value(&found[0]).unwrap(), saved);
     let new = NewMemory { text: "ships in May".into(), category: Category::Workstream, subject: None };
-    assert_eq!(daemon.client.add_memory(&new).await.unwrap(), found[0]);
+    assert_eq!(daemon.client.add_memory(&new, false).await.unwrap(), found[0]);
     daemon.client.delete_memory(7).await.unwrap();
     daemon.client.delete_memory(8).await.unwrap();
     assert_eq!(daemon.asked()[1], ("POST /v1/memories".into(), json!({ "text": "ships in May", "category": "workstream" })));
 }
 
 #[tokio::test]
+async fn passes_on_where_a_memory_comes_from() {
+    let saved = json!({ "id": 7, "text": "works until 3", "category": "user_profile", "subject": null, "scope": null, "createdAt": "2025-12-31", "updatedAt": "2026-01-01",
+        "kind": "said", "saidAt": "2026-01-01", "endsOn": "2026-01-05", "disagreesWith": 3 });
+    let trace = json!({ "sources": [{ "memoryId": 7, "savedBy": "pip" }], "history": [] });
+    let (listed, traced) = (saved.clone(), trace.clone());
+    let daemon = Daemon::answering(move |line| match line {
+        "GET /v1/memories?query=" => (200, json!({ "memories": [listed.clone()] })),
+        "GET /v1/memories/sources" => (200, traced.clone()),
+        "POST /v1/memories?import=1" => (201, listed.clone()),
+        "POST /v1/memories/7/private" => (200, listed.clone()),
+        _ => (404, json!({ "error": "there is no such memory" })),
+    })
+    .await;
+
+    assert_eq!(serde_json::to_value(&daemon.client.memories("").await.unwrap()[0]).unwrap(), saved);
+    assert_eq!(daemon.client.trace_memories().await.unwrap(), trace);
+    daemon.client.add_memory(&NewMemory { text: "x".into(), category: Category::World, subject: None }, true).await.unwrap();
+    daemon.client.make_memory_private(7).await.unwrap();
+    assert!(matches!(daemon.client.make_memory_private(8).await, Err(ApiError::Missing(_))));
+    assert!(matches!(daemon.client.undo_share("nobody", "call").await, Err(ApiError::Missing(_))));
+
+    let older = Daemon::answering(|_| (404, json!({ "error": "there is no such endpoint" }))).await;
+    assert!(older.client.trace_memories().await.unwrap().is_null());
+}
+
+#[tokio::test]
 async fn tells_why_a_memory_was_refused() {
     let daemon = Daemon::answering(|_| (400, json!({ "error": "this looks like it contains a password" }))).await;
     let new = NewMemory { text: "x".into(), category: Category::World, subject: None };
-    let error = daemon.client.add_memory(&new).await.unwrap_err();
+    let error = daemon.client.add_memory(&new, false).await.unwrap_err();
     assert!(matches!(error, ApiError::Refused(why) if why.contains("a password")));
 }
 

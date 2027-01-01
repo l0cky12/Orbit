@@ -32,6 +32,7 @@ const managed = process.env.ORBIT_HOME_ACCOUNT_ID === undefined ? null : managed
   accountId: process.env.ORBIT_HOME_ACCOUNT_ID,
   boxId: process.env.ORBIT_BOX_ID,
   issuer: process.env.ORBIT_CLOUD_ISSUER,
+  privateHomeCli: process.env.ORBIT_PRIVATE_HOME_CLI === '1',
 });
 const screens = managed ? null : botScreens(process.env.ORBIT_RUN);
 const relay = managed ? null : createRelay({ home });

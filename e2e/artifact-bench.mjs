@@ -4,16 +4,16 @@ import { pathToFileURL } from "node:url";
 import { launch } from "../tools/visual/browser.mjs";
 
 async function measure(kind, count) {
-  const id = Orbit.state.selected;
-  const other = Orbit.data.bots.find((bot) => bot.id !== id).id;
+  const id = Skydocked.state.selected;
+  const other = Skydocked.data.bots.find((bot) => bot.id !== id).id;
   const code = kind === "svg"
     ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
       Array.from({ length: count }, (_, i) => `<circle cx="${i % 100}" cy="${Math.floor(i / 100)}" r="0.35" fill="#af9543"/>`).join("") + "</svg>"
     : '<span style="color:#af9543">Skydocked preview</span>'.repeat(count);
   const md = `\`\`\`${kind}\n${code}\n\`\`\``;
-  Orbit.set({ selected: other });
-  Orbit.data.conversations = { [id]: [{ kind: "text", id: "single", from: "bot", md }] };
-  Orbit.set({ selected: id });
+  Skydocked.set({ selected: other });
+  Skydocked.data.conversations = { [id]: [{ kind: "text", id: "single", from: "bot", md }] };
+  Skydocked.set({ selected: id });
   const frame = () => new Promise(requestAnimationFrame);
   await frame();
   await frame();

@@ -1,11 +1,11 @@
 use std::{fs, path::Path, time::Duration};
 
-use orbit_desktop::{
+use serde_json::json;
+use skydocked_desktop::{
     agentd::{ApiError, Client, Launch, Link, supervise},
     browser::{BrowserAction, BrowserView, SiteLogin, SiteLogins},
     store::Sessions,
 };
-use serde_json::json;
 use stand_in::Daemon;
 use tokio::{
     sync::{mpsc, watch},

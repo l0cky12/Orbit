@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { load } from "./vite.mjs";
 
-globalThis.location = new URL("http://orbit.test/?freeze");
+globalThis.location = new URL("http://skydocked.test/?freeze");
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 globalThis.requestAnimationFrame = () => 0;
 const { search } = await load("/src/components/dialogs/palette.tsx");

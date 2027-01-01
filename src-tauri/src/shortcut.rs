@@ -49,7 +49,7 @@ pub async fn run(
             let _ = desktop.wait_for(|desktop| !desktop.shortcut).await;
         };
         if let Err(problem) = hold(switched_off, &actions, &state, refused).await {
-            state.send_replace(Shortcut::Unavailable { reason: format!("{problem} Bind a key to orbit --quick-chat instead.") });
+            state.send_replace(Shortcut::Unavailable { reason: format!("{problem} Bind a key to skydocked --quick-chat instead.") });
             if desktop.wait_for(|desktop| !desktop.shortcut).await.is_err() {
                 return;
             }
@@ -64,7 +64,7 @@ async fn register_app(app_id: &str) -> bool {
         Ok(id) => in_time(ashpd::register_host_app(id)).await,
         Err(error) => Err(error),
     };
-    registered.inspect_err(|error| eprintln!("orbit: the desktop portal did not register the app: {error}")).is_ok()
+    registered.inspect_err(|error| crate::journal::error("the desktop portal did not register the app", error)).is_ok()
 }
 
 async fn in_time<T>(answer: impl Future<Output = ashpd::Result<T>>) -> ashpd::Result<T> {
@@ -78,11 +78,11 @@ async fn hold(
     refused: &'static str,
 ) -> Result<(), &'static str> {
     let portal = in_time(GlobalShortcuts::new()).await.map_err(|error| {
-        eprintln!("orbit: no GlobalShortcuts portal: {error}");
+        crate::journal::error("there is no portal for shortcuts", &error);
         "This desktop cannot register it."
     })?;
     listen(&portal, switched_off, actions, state).await.map_err(|error| {
-        eprintln!("orbit: the desktop portal did not keep the shortcut: {error}");
+        crate::journal::error("the desktop portal did not keep the shortcut", &error);
         refused
     })
 }

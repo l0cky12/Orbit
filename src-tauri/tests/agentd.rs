@@ -6,7 +6,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use orbit_desktop::{
+use serde_json::{Value, json};
+use skydocked_desktop::{
     agentd::{ApiError, Client, Decision, FollowUpAction, Launch, Link, Message, supervise},
     follow::{Update, follow, follow_run},
     library::downloads_folder,
@@ -14,7 +15,6 @@ use orbit_desktop::{
     skills::SkillText,
     store::Sessions,
 };
-use serde_json::{Value, json};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use tokio::{
@@ -210,15 +210,15 @@ struct Squatter {
 }
 
 impl Squatter {
-    /// `ORBIT_TEST_OTHER_USER` is the start of a command that runs a program as another user, with the network of this one.
+    /// `SKYDOCKED_TEST_OTHER_USER` is the start of a command that runs a program as another user, with the network of this one.
     async fn listen(port: u16) -> Option<Self> {
-        let as_other_user = match env::var("ORBIT_TEST_OTHER_USER") {
+        let as_other_user = match env::var("SKYDOCKED_TEST_OTHER_USER") {
             Ok(command) => command,
             #[cfg(unix)]
             Err(_) => "sudo -n -u nobody".to_owned(),
             #[cfg(windows)]
             Err(_) => {
-                eprintln!("another Windows account requires ORBIT_TEST_OTHER_USER");
+                eprintln!("another Windows account requires SKYDOCKED_TEST_OTHER_USER");
                 return None;
             }
         };
@@ -613,17 +613,19 @@ async fn a_key_is_saved_replaced_and_deleted_without_being_shown() {
     let home = home();
     let mut shell = Shell::start(home.path(), Some(daemon()));
     shell.connected().await;
-    let secrets = || fs::read_to_string(home.path().join("agentd/secrets.json")).unwrap_or_default();
+    let secrets = || {
+        let read = |name: &str| fs::read_to_string(home.path().join("agentd").join(name)).unwrap_or_default();
+        read("secrets.json") + &read("provider-keys.enc")
+    };
     let mut replies = String::new();
     for key in ["fake-key-number-one", "fake-key-number-two"] {
         let saved = serde_json::to_value(shell.client.save_key("xai", key).await.unwrap()).unwrap();
-        assert_eq!((&saved["key"]["configured"], &saved["key"]["source"]), (&json!(true), &json!("secrets.json")));
-        assert!(secrets().contains(key));
+        assert_eq!((&saved["key"]["configured"], &saved["key"]["source"]), (&json!(true), &json!("provider-keys.enc")));
+        assert!(!secrets().contains(key));
         let overview = serde_json::to_value(shell.client.providers(false).await.unwrap()).unwrap();
         assert!(overview["api"].as_array().unwrap().contains(&saved));
         replies += &format!("{saved}{overview}");
     }
-    assert!(!secrets().contains("fake-key-number-one"));
     let refused = shell.client.save_key("xai", "fake key with spaces").await.unwrap_err();
     assert!(matches!(refused, ApiError::Refused(_)), "{refused:?}");
     let deleted = serde_json::to_value(shell.client.delete_key("xai").await.unwrap()).unwrap();
@@ -764,6 +766,14 @@ async fn a_workspace_file_is_listed_previewed_saved_and_deleted() {
     let shown = serde_json::to_value(client.preview_library_file(path).await.unwrap()).unwrap();
     assert_eq!(shown, json!({ "file": listed["files"][0], "preview": { "kind": "text", "text": "# Answers", "truncated": false } }));
 
+    let pdf = "reports/q&a 1.pdf";
+    fs::write(workspace.join(pdf), b"%PDF-1.4").unwrap();
+    assert_eq!(client.library_document(pdf).await.unwrap(), b"%PDF-1.4");
+    assert!(client.library_document(path).await.is_err());
+    fs::File::create(workspace.join(pdf)).unwrap().set_len(5_000_001).unwrap();
+    assert!(client.library_document(pdf).await.is_err());
+    fs::remove_file(workspace.join(pdf)).unwrap();
+
     let first = client.save_library_file(path, &downloads).await.unwrap();
     fs::write(&first, "mine now").unwrap();
     let second = client.save_library_file(path, &downloads).await.unwrap();
@@ -841,9 +851,9 @@ async fn diagnostics_are_redacted_and_work_with_and_without_a_running_daemon() {
     let line = json!({ "level": "error", "message": "request failed", "error": format!("it said {FAKE_KEY} and {token}") });
     fs::write(&log, format!("{line}\n")).unwrap();
 
-    let running = daemon().diagnostics(&agentd, &log).await.unwrap();
+    let running = daemon().diagnostics(&agentd, Some(&log)).await.unwrap();
     shell.quit().await;
-    let stopped = daemon().diagnostics(&agentd, &log).await.unwrap();
+    let stopped = daemon().diagnostics(&agentd, Some(&log)).await.unwrap();
     for (text, state) in [(running, "running"), (stopped, "stopped")] {
         let report: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(report["daemon"]["state"], state);
@@ -862,10 +872,10 @@ async fn output_that_is_not_a_finished_report_is_never_passed_on() {
         format!("throw new Error('{FAKE_KEY}')"),
     ] {
         fs::write(&script, body).unwrap();
-        let refused = Launch::at(script.clone()).diagnostics(home.path(), &home.path().join("agentd.log")).await.unwrap_err();
+        let refused = Launch::at(script.clone()).diagnostics(home.path(), Some(&home.path().join("agentd.log"))).await.unwrap_err();
         assert!(matches!(&refused, ApiError::Refused(message) if message == "agentd gave no report"), "{refused:?}");
     }
-    let missing = Launch::at(home.path().join("missing")).diagnostics(home.path(), &home.path().join("agentd.log")).await;
+    let missing = Launch::at(home.path().join("missing")).diagnostics(home.path(), Some(&home.path().join("agentd.log"))).await;
     assert!(matches!(missing, Err(ApiError::Unreachable(_))), "{missing:?}");
 }
 

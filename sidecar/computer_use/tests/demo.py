@@ -49,6 +49,12 @@ class TestSupervisor:
     def checkpoint(self):
         return False
 
+    def announce(self, action):
+        pass
+
+    def finish(self, word):
+        pass
+
     def wait(self, seconds):
         time.sleep(seconds)
 
