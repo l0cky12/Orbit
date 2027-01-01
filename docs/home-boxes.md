@@ -75,8 +75,8 @@ The versions below are adapter requirements. They do not imply testing on each r
 | --- | --- | --- |
 | Docker | Linux containers, Engine API 1.41 or newer, local Unix socket, Windows Docker pipe or SSH. Bridge filtering must support disabling communication between containers. | Live host check and attach on disposable rootless Docker 29.1.3 on Ubuntu 26.04. Creation blocked by missing kernel bridge filtering. Lifecycle integration verified with the simulated engine. |
 | Podman | Docker-compatible socket alone is insufficient | Live host check and image download on 5.7.0. Refused provisioning because the bridge lacked the required isolation setting. |
-| Proxmox VE | 8.4+, HTTPS token, storage, DHCP bridge | Simulated server API. Hardware unverified. |
-| TrueNAS | 25.10, HTTPS API key, IPv4, VM dataset and Debian 13 QCOW2 | Simulated server API. Hardware unverified. |
+| Proxmox VE | 8.4+, HTTPS token, storage, DHCP bridge | Proxmox VE 9.3 in a nested VM, through a managed Home and a connector: create, Bot command, stop, start, restart of Home, lost connection, revoke and delete. |
+| TrueNAS | 25.10, HTTPS API key, IPv4, VM dataset and Debian 13 QCOW2 | TrueNAS 25.10.3 in a nested VM, with the same steps as Proxmox VE. |
 | VMware | vCenter 7.0 Update 3+, VM cloning and tagging, powered-off Debian 13 source VM with open-vm-tools 11.3+ and cloud-init 21.1+. Standalone ESXi unsupported. | Simulated server API. Hardware unverified. |
 | Hyper-V | Windows 10, 11 or Server, Hyper-V Administrators access, virtual switch | Adapter tests. Windows host unverified. |
 | VirtualBox | VirtualBox 7, Python 3.8+, permissions to start VMs | Adapter tests. Hypervisor unverified. |
