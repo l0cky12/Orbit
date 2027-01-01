@@ -6,7 +6,9 @@ import { BoxHosts, type HostView } from '../src/boxes/hosts.js';
 import type { Box, Placement } from '../src/boxes/types.js';
 import type { VmDriver } from '../src/boxes/vm-provider.js';
 import { ApiClient } from '../src/client.js';
+import { initHome } from '../src/home/account.js';
 import { openKeychain } from '../src/keychain.js';
+import { newBoxName } from './box-contract.js';
 import { enlist, type Bots } from './cast.js';
 import { DockerEngine } from './docker-engine.js';
 import * as processes from '../src/process.js';
@@ -207,6 +209,81 @@ describe('who may use a computer', () => {
   });
 });
 
+it('manages a computer through an opted-in private Home across a restart', { timeout: 180_000 }, async () => {
+  const engine = process.env.SKYDOCKED_HOME_BOX_TEST_HOST ? null : await startEngine();
+  const home = makeHome();
+  const email = 'boxes@example.net';
+  const password = 'a disposable test password';
+  await initHome(home.path, email, password, 0);
+  vi.stubEnv('SKYDOCKED_PRIVATE_HOME_BOXES', '1');
+  const connect = async () => {
+    const { daemon } = await startInProcess(home);
+    if (!daemon.homeUrl) throw new Error('Home failed to start');
+    const login = await fetch(daemon.homeUrl + '/v1/home/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    const { token } = await login.json() as { token: string };
+    return { api: ApiClient.at(daemon.homeUrl, token), daemon };
+  };
+  const first = await connect();
+  let api = first.api;
+  const host = { name: 'here', address: engine?.address ?? process.env.SKYDOCKED_HOME_BOX_TEST_HOST };
+  const root = '/v1/boxes/hosts/here';
+  const name = newBoxName();
+  const box = root + '/boxes/' + name;
+  const current = async () => (await boxesOf(api)).find((item) => item.name === name);
+  const running = () => until('running computer', async () => {
+    const state = await current();
+    if (state?.lost) throw new Error(state.detail);
+    return state?.state === 'running';
+  }, 60_000);
+  await api.call('POST', '/v1/boxes/hosts/check', host);
+  expect(await api.call('GET', '/v1/boxes')).toEqual({ hosts: [] });
+  await api.call('POST', '/v1/boxes/hosts', host);
+  await api.call('POST', root + '/provision', { name, bot: null, isPrivate: false });
+  try {
+    await running();
+    const id = engine?.only().id;
+    await api.call('POST', box + '/stop', {});
+    expect(await current()).toMatchObject({ state: 'stopped' });
+    if (engine) expect(engine.only().state).toBe('exited');
+    await first.daemon.stop();
+    api = (await connect()).api;
+    expect(await current()).toMatchObject({ state: 'stopped' });
+    await api.call('POST', box + '/start', {});
+    await running();
+    if (engine) expect(engine.only()).toMatchObject({ id, state: 'running' });
+    await expect(api.call('POST', box + '/connect', {})).rejects.toThrow('404');
+  } finally {
+    await api.call('DELETE', box);
+  }
+  expect(await current()).toBeUndefined();
+  if (engine) expect(engine.containers.size + engine.volumes.size).toBe(0);
+  await api.call('DELETE', root);
+  expect(await api.call('GET', '/v1/boxes')).toEqual({ hosts: [] });
+});
+
+describe('concurrent computer requests', () => {
+  it.for(['same name', 'same private Bot'])('accepts just one setup for the %s', async (collision) => {
+    const engine = await startEngine();
+    const home = makeHome();
+    const hosts = new BoxHosts({
+      home: home.path, source: { image: '', repository: '' }, secrets: { hide: () => {} }, hasBot: () => true,
+      openKeychain: () => openKeychain({ home: home.path, backend: 'encrypted-file' }),
+    });
+    onFileFinished(async () => hosts.close());
+    await hosts.attach({ name: 'lab', address: engine.address });
+    const reserve = (name: string) => hosts.provision('lab', { name, bot: 'bot-ada', isPrivate: collision === 'same private Bot' });
+    const results = await Promise.allSettled([reserve('work'), reserve(collision === 'same name' ? 'work' : 'other')]);
+    expect(results.map((result) => result.status)).toEqual(['fulfilled', 'rejected']);
+    expect(results[1]).toMatchObject({ reason: { kind: 'exists' } });
+    await until('one running computer', async () => (await hosts.provider('lab').status('work')).state === 'running');
+    expect(engine.only().name).toBe('skydocked-box-work');
+    expect(hosts.targetFor('bot-ada')).toEqual({ host: 'lab', box: 'work' });
+    await hosts.assign('bot-ada', null);
+    await hosts.destroy({ host: 'lab', box: 'work' });
+    expect(engine.containers.size + engine.volumes.size).toBe(0);
+  });
+});
+
 describe('setting up a computer in Docker', () => {
   const failed = (box: Box | undefined | false) => (box ? box.detail : undefined);
 
@@ -256,6 +333,37 @@ describe('setting up a computer in Docker', () => {
 });
 
 describe('a server with a token', () => {
+  it('reserves the host during a credential write', async () => {
+    const home = makeHome();
+    const keys = await openKeychain({ home: home.path, backend: 'encrypted-file' });
+    const boxes = new BoxHosts({
+      home: home.path, source: { image: '', repository: '' }, secrets: { hide: () => {} }, hasBot: () => true,
+      openKeychain: async () => keys,
+      driverOf: async () => ({ check: async () => {} }) as VmDriver,
+    });
+    onFileFinished(async () => boxes.close());
+    const host = { name: 'lab', address: 'https://pve.invalid:8006/', platform: 'pve', settings: { certificate: 'AA' } } as const;
+    await boxes.attach({ ...host, token: 'first-secret' });
+    const save = keys.set.bind(keys);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const write = vi.spyOn(keys, 'set').mockImplementationOnce(async (key, value) => {
+      await pending;
+      await save(key, value);
+    });
+    const change = boxes.attach({ ...host, token: 'second-secret' });
+    try {
+      await until('the pending credential write', async () => write.mock.calls.length === 1);
+      await expect(boxes.provision('lab', { name: 'demo', bot: null, isPrivate: false })).rejects.toMatchObject({ kind: 'in_use' });
+      await expect(boxes.createBox('lab', { name: 'demo' })).rejects.toMatchObject({ kind: 'in_use' });
+      await expect(boxes.detach('lab')).rejects.toMatchObject({ kind: 'in_use' });
+    } finally {
+      release();
+      await change;
+    }
+    expect(await keys.get('box-host:lab')).toBe('second-secret');
+  });
+
   it('keeps the token in the keychain only, and takes a new one when the same host is added again', async () => {
     const seen: string[] = [];
     const home = makeHome();
