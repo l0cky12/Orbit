@@ -8,7 +8,7 @@ const { directory, freeName } = await load("/src/components/boxes/placement.ts")
 const { badgeOf, canCreate, noteOf } = await load("/src/components/boxes/words.ts");
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
-const host = (status) => ({ name: "homelab", address: "ssh://orbit@homelab", status, boxes: [] });
+const host = (status) => ({ name: "homelab", address: "ssh://skydocked@homelab", status, boxes: [] });
 const research = { host: "homelab", box: "research" };
 const ready = { state: "ready", engine: "29.0.0", hasImage: true, phoneReady: true };
 
@@ -22,8 +22,8 @@ test("each action calls its agentd route and sends no token of its own", async (
   await client.overview();
   await client.discovery();
   await client.placement();
-  await client.check({ name: "homelab", address: "ssh://orbit@homelab" });
-  await client.attach({ name: "homelab", address: "ssh://orbit@homelab" });
+  await client.check({ name: "homelab", address: "ssh://skydocked@homelab" });
+  await client.attach({ name: "homelab", address: "ssh://skydocked@homelab" });
   await client.provision("homelab", "research", null, false);
   await client.provision("homelab", "ledger", "ada", true);
   await client.setDefault(research);
@@ -40,8 +40,8 @@ test("each action calls its agentd route and sends no token of its own", async (
     ["GET", "/v1/boxes", undefined],
     ["GET", "/v1/boxes/discovery", undefined],
     ["GET", "/v1/boxes/placement", undefined],
-    ["POST", "/v1/boxes/hosts/check", { name: "homelab", address: "ssh://orbit@homelab" }],
-    ["POST", "/v1/boxes/hosts", { name: "homelab", address: "ssh://orbit@homelab" }],
+    ["POST", "/v1/boxes/hosts/check", { name: "homelab", address: "ssh://skydocked@homelab" }],
+    ["POST", "/v1/boxes/hosts", { name: "homelab", address: "ssh://skydocked@homelab" }],
     ["POST", "/v1/boxes/hosts/homelab/provision", { name: "research", bot: null, isPrivate: false }],
     ["POST", "/v1/boxes/hosts/homelab/provision", { name: "ledger", bot: "ada", isPrivate: true }],
     ["PUT", "/v1/boxes/placement/default", { target: research }],
@@ -93,7 +93,7 @@ test("each state of a computer has its own words, and a failed setup is not a co
 test("a simulated computer starts, stops and goes away", async () => {
   const client = sampleClient({ setupMs: 0 });
   const state = async () => (await client.overview())[0].boxes[0]?.state;
-  await client.attach({ name: "homelab", address: "ssh://orbit@homelab", token: "secret" });
+  await client.attach({ name: "homelab", address: "ssh://skydocked@homelab", token: "secret" });
   assert.equal(JSON.stringify(await client.overview()).includes("secret"), false);
   await client.provision("homelab", "research", null, false);
   assert.equal(await state(), "starting");
@@ -109,7 +109,7 @@ test("a simulated computer starts, stops and goes away", async () => {
 test("the simulation refuses what agentd refuses", async () => {
   const client = sampleClient({ setupMs: 0 });
   await assert.rejects(client.check({ name: "attic", address: "ssh://me@offline" }), /No answer/);
-  await client.attach({ name: "homelab", address: "ssh://orbit@homelab" });
+  await client.attach({ name: "homelab", address: "ssh://skydocked@homelab" });
   await client.provision("homelab", "research", null, false);
   await client.provision("homelab", "ledger", "ada", true);
   const ledger = { host: "homelab", box: "ledger" };
@@ -172,7 +172,7 @@ test("a suggested name skips the ones in use", () => {
 test("detaching a simulated host hides its boxes until the same address returns", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const client = sampleClient({ setupMs: 10 });
-  const address = "ssh://orbit@home";
+  const address = "ssh://skydocked@home";
   await client.attach({ name: "old", address });
   await client.provision("old", "live", null, false);
   await client.provision("old", "gone", null, false);
@@ -181,7 +181,7 @@ test("detaching a simulated host hides its boxes until the same address returns"
   await client.provision("old", "booting", null, false);
   await client.detach("old");
   assert.deepEqual(await client.overview(), []);
-  await client.attach({ name: "old", address: "ssh://orbit@other" });
+  await client.attach({ name: "old", address: "ssh://skydocked@other" });
   t.mock.timers.tick(10);
   await client.attach({ name: "new", address });
   const [other, home] = await client.overview();

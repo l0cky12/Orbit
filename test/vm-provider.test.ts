@@ -47,7 +47,7 @@ async function start(hypervisor = new Hypervisor(), home = makeHome().path) {
     const provider = new VmHostProvider({
       host: 'lab', platform: 'pve', home, machines: new MachineFile(home), repository: 'https://example.com/source.git#main', pollMs: 10,
       driver: () => Promise.resolve(hypervisor),
-      dockerAt: () => new DockerHost({ kind: 'ssh', target: 'orbit@vm', port: null }, '', [process.execPath, join(root, 'test/stub-ssh.mjs')]),
+      dockerAt: () => new DockerHost({ kind: 'ssh', target: 'skydocked@vm', port: null }, '', [process.execPath, join(root, 'test/stub-ssh.mjs')]),
     });
     onFileFinished(async () => provider.close());
     return provider;

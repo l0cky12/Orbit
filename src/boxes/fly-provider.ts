@@ -18,7 +18,7 @@ import {
 const API = 'https://api.machines.dev/v1';
 const PORT = 8080;
 const VOLUME_GB = 10;
-const APP = /^orbit-box-(.+)-[0-9a-f]{8}$/;
+const APP = /^(?:skydocked|orbit)-box-(.+)-[0-9a-f]{8}$/;
 const GUESTS: Record<string, { cpus: number; memory_mb: number }> = {
   '1x-1gb': { cpus: 1, memory_mb: 1024 },
   '2x-2gb': { cpus: 2, memory_mb: 2048 },
@@ -118,7 +118,7 @@ export class FlyProvider implements ByoBoxProvider {
     if (!guest) throw new ByoError('invalid', `Fly.io has no size ${size}`);
     if ((await this.#apps()).some((app) => nameOf(app) === name)) throw alreadyExists(name);
     const boxToken = await this.#tokens.create(name);
-    const app = `orbit-box-${name}-${randomBytes(4).toString('hex')}`;
+    const app = `skydocked-box-${name}-${randomBytes(4).toString('hex')}`;
     /* A network of its own keeps the box away from the other apps of the user. */
     await this.#api.call('POST', '/apps', Anything, { name: app, org_slug: await this.#organization(), network: app });
     try {

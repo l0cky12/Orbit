@@ -16,7 +16,7 @@ const host = parseHostAddress(process.env.SKYDOCKED_BOX_TEST_HOST ?? '');
 describe.skipIf(host === null)('a real Docker host', () => {
   let folder: string;
   beforeAll(() => {
-    folder = mkdtempSync(join(tmpdir(), 'orbit-box-'));
+    folder = mkdtempSync(join(tmpdir(), 'skydocked-box-'));
     return () => rm(folder, { recursive: true, force: true });
   });
   const connect = () => {
@@ -90,7 +90,7 @@ describe.skipIf(host === null)('a real Docker host', () => {
     });
 
     describe('inside', () => {
-      const inBox = (...command: string[]) => docker('exec', `orbit-box-${name}`, ...command);
+      const inBox = (...command: string[]) => docker('exec', `skydocked-box-${name}`, ...command);
 
       /* agentd proves the address that a client reached, and an ssh tunnel has a port of its own. */
       it.skipIf(host?.kind !== 'unix')('lets a client with the token use agentd', async () => {
@@ -134,7 +134,7 @@ describe.skipIf(host === null)('a real Docker host', () => {
         const covers = (container: string) => JSON.parse(docker('inspect', '--format', '{{json .HostConfig.MaskedPaths}}', container)) as string[];
         const plain = docker('create', IMAGE);
         try {
-          expect(covers(`orbit-box-${name}`)).toEqual(covers(plain).filter((path) => !path.startsWith('/proc/')));
+          expect(covers(`skydocked-box-${name}`)).toEqual(covers(plain).filter((path) => !path.startsWith('/proc/')));
         } finally {
           docker('rm', '--volumes', plain);
         }

@@ -21,7 +21,7 @@ describe.skipIf(!address)('Bots on real computers', { timeout: 180_000 }, () => 
   let bots: Bots;
 
   const docker = (...command: string[]) => execFileSync('docker', ['--host', address ?? '', ...command], { encoding: 'utf8' }).trim();
-  const inBox = ({ box }: Target, ...command: string[]) => docker('exec', `orbit-box-${box}`, ...command);
+  const inBox = ({ box }: Target, ...command: string[]) => docker('exec', `skydocked-box-${box}`, ...command);
   const boxes = async () => (await api.call<{ hosts: HostView[] }>('GET', '/v1/boxes')).hosts[0]?.boxes ?? [];
   const isRunning = ({ box }: Target) =>
     until(`${box} to run`, async () => {
