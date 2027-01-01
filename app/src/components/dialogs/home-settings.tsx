@@ -4,6 +4,7 @@ import { useStore } from "../../lib/store";
 import { shell, troubleOf, type MoveFollowUp } from "../../native/bridge";
 import { domainOf, draftsOnDevice, managedCloud, profileOf, syncWords } from "../../native/home";
 import { core, home, mode, saveNow, useView, useWorld } from "../../ui/session";
+import { lock } from "../vault/home";
 import { Icon } from "../Icon";
 import { ask, Field, textIn } from "./form";
 import { Row, Section } from "./setting-rows";
@@ -231,7 +232,11 @@ export function HomeSettings() {
           server: cloud?.address ?? textIn(form, "server").trim(), email: textIn(form, "email").trim(), password: textIn(form, "password"),
           move, bots: move ? core.snapshot().bots.map(profileOf) : [],
         });
-      } else await shell.homeLogout();
+      } else {
+        // Signing out must still work offline. The server expires an unreachable grant.
+        await lock().catch(() => {});
+        await shell.homeLogout();
+      }
       await open();
     } catch (reason) {
       setError(troubleOf(reason));

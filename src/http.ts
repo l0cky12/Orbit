@@ -202,6 +202,7 @@ type Request = {
   url: URL;
   origin: string;
   viaHome: boolean;
+  homeDevice: string;
   signal: AbortSignal;
   body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>>;
   bytes: (maxBytes: number) => Promise<Buffer>;
@@ -411,7 +412,8 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
     if (!(await tools.specs()).some((spec) => spec.name === name)) throw new HttpError(404, `there is no tool named ${name}`);
     return name;
   };
-  const limitsView = async () => {
+  const limitsView = async (remote = false) => {
+    if (remote) return { since: usageWeekOf(new Date()).start, limits: usageLimits.list(), model: usageLimits.model, models: [], problem: null };
     const local = await providers.localModels().then((models) => ({ models, problem: null }), (error: unknown) => ({ models: [], problem: errorMessage(error) }));
     return { since: usageWeekOf(new Date()).start, limits: usageLimits.list(), model: usageLimits.model, ...local };
   };
@@ -571,15 +573,16 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
       return ok(permissionsView());
     }],
     ['GET', '/v1/usage', (request) => ok({ calls: usage.calls(UsageWindow.parse(Object.fromEntries(request.url.searchParams))) })],
-    ['GET', '/v1/usage-limits', async () => ok(await limitsView())],
+    ['GET', '/v1/usage-limits', async ({ viaHome }) => ok(await limitsView(viaHome))],
     ['PUT', '/v1/usage-limits', async (request) => {
       const change = await request.body(ChangeLimit);
+      if (request.viaHome && !('kind' in change)) throw new HttpError(403, 'Choose the fallback model on the Home server.');
       if ('kind' in change) usageLimits.set(change);
       else {
         if (change.model !== null && !(await orBadGateway(() => providers.localModels())).includes(change.model)) throw new HttpError(400, `Ollama on this computer has no model ${change.model} that can use tools.`);
         usageLimits.model = change.model;
       }
-      return ok(await limitsView());
+      return ok(await limitsView(request.viaHome));
     }],
     ['GET', '/v1/tools', async () => ok({ tools: await toolRules(tools, policy) })],
     [
@@ -1459,7 +1462,7 @@ export function createApi(deps: ApiDeps): Server {
       response.on('close', () => gone.abort());
       const body: Request['body'] = async (schema, maxBytes = MAX_BODY_BYTES) => schema.parse(await readBody(incoming, maxBytes));
       const bytes = (maxBytes: number) => readBytes(incoming, maxBytes);
-      const reply = await run({ canStoreText, params, url, origin: `http://127.0.0.1:${incoming.socket.localPort}`, viaHome: incoming.headers[VIA_HOME] !== undefined, signal: gone.signal, body, bytes });
+      const reply = await run({ canStoreText, params, url, origin: `http://127.0.0.1:${incoming.socket.localPort}`, viaHome: incoming.headers[VIA_HOME] !== undefined, homeDevice: String(incoming.headers[VIA_HOME] ?? ''), signal: gone.signal, body, bytes });
       return 'content' in reply ? sendFile(response, reply.content) : send(response, reply);
     }
     throw new HttpError(404, 'there is no such endpoint');

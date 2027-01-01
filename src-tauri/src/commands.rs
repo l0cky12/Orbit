@@ -285,6 +285,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         update_slack_trigger,
         update_vault_entry,
         vault_code,
+        home_capabilities,
+        home_vault,
         vault_overview,
         voice_preflight,
         voice_sample,
@@ -748,6 +750,8 @@ client_commands! {
     stop_cloud_box(cloud: String, name: String) -> Answer => stop_cloud_box(&cloud, &name);
     destroy_cloud_box(cloud: String, name: String) -> Answer => destroy_cloud_box(&cloud, &name);
     connect_cloud_box(cloud: String, name: String) -> Answer<CloudBoxConnection> => connect_cloud_box(&cloud, &name);
+    home_capabilities() -> Answer<Value> => call(reqwest::Method::GET, "/v1/home/capabilities", None);
+    home_vault(input: Value) -> Answer<Value> => home_vault(input);
     vault_overview() -> Answer<VaultOverview> => vault();
     add_vault_entry(entry: Value) -> Answer => add_vault_entry(entry);
     update_vault_entry(id: String, change: Value) -> Answer => update_vault_entry(&id, change);

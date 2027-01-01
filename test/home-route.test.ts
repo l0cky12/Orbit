@@ -48,7 +48,7 @@ it.runIf(LINUX)('stops a routed write on disconnect and uses direct egress for s
   const { daemon } = await startInProcess(home, undefined, { managedAccountId: randomUUID() });
   const current = homeRouteFor(daemon.config.home)!;
   const managed = createServer((incoming, outgoing) => {
-    void forwardHome(new ApiClient(daemon.url, daemon.token), incoming, outgoing, true).catch(() => outgoing.destroy());
+    void forwardHome(new ApiClient(daemon.url, daemon.token), incoming, outgoing, { managed: true, cli: false }).catch(() => outgoing.destroy());
   });
   const gateway = await listen(managed, 0);
   onFileFinished(async () => { managed.closeAllConnections(); managed.close(); });

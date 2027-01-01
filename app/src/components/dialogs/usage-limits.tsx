@@ -91,7 +91,7 @@ function Limits() {
       let next = await client.change({ kind: target.kind, id: target.id, tokens });
       setView(next);
       // The first limit starts with a local model, so that a Bot goes on. The user sees it here and can change it.
-      if (tokens !== null && !view.limits.length && next.model === null && first) next = await client.change({ model: first });
+      if (mode.kind !== "home" && tokens !== null && !view.limits.length && next.model === null && first) next = await client.change({ model: first });
       setView(next);
     };
     openDialog({ className: "dialog-small", title: `Weekly limit for ${target.name}`, body: <LimitForm limit={limitOf(target)} save={save} /> });
@@ -106,12 +106,12 @@ function Limits() {
           <button type="button" className="pill" aria-label={`Change the limit for ${target.name}`} onClick={() => edit(target)}>Change</button>
         </Row>
       ))}
-      <PickRow
+      {mode.kind === "home" ? <Row label="At the limit" note={view.model ? `Continue with ${view.model} on Home.` : "Stop until the new week starts."} /> : <PickRow
         label="At the limit" name="limit-model" value={view.model} onPick={pickModel}
         note={models.length ? "A model on this computer is free, but slower and less capable." : missing}
         choices={[{ value: null, label: "Stop" }, ...models.map((model) => ({ value: model, label: `Use ${model}` }))]}
-      />
-      <Row label="Limit a Bot or a routine" note="A reply that is already running can go a little over. Bots on a cloud computer have no limit.">
+      />}
+      <Row label="Limit a Bot or a routine" note={mode.kind === "home" ? "Limits apply across your Home devices. An active reply can go a little over." : "A reply that is already running can go a little over. Bots on a cloud computer have no limit."}>
         <button
           type="button" className="select" data-action="add-limit" aria-haspopup="menu" disabled={!open.length}
           onClick={(event) => openMenu(event.currentTarget, open.map((target) => ({ label: target.kind === "routine" ? `${target.name} (routine)` : target.name, run: () => edit(target) })), { side: "end", width: 240 })}
@@ -123,5 +123,4 @@ function Limits() {
   );
 }
 
-/** A Skydocked Home runs on another computer, where the models of this one are out of reach. */
-export const WeeklyLimits = () => (mode.kind === "home" ? null : <Section title="Weekly limits"><Limits /></Section>);
+export const WeeklyLimits = () => <Section title="Weekly limits"><Limits /></Section>;

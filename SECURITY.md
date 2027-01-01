@@ -192,3 +192,17 @@ The separate Website logins section for `browser_sign_in` saves its entries in t
 - A flaw in the Linux kernel can let a program out of the sandbox.
 
 Read a call before you allow it. [Design](docs/design.md) explains these limits in detail, and the [security audit before v1](docs/security-audit.md) lists each finding with its state.
+
+## Home Vault
+
+The local Vault described above supports Bot tools. Home Vault deliberately excludes them. The main desktop window sends human-entered fields through the signed-in connection. Use trusted HTTPS for remote connections, protect the loopback bridge, and disable request body capture in proxies, diagnostic tools and telemetry. Never share private logs or crash dumps. The desktop, operating system, gateway, account daemon and server operator are trusted.
+
+Each Home account has a separate directory under `home-vault`. The existing Vault store encrypts the records with AES-256-GCM. The backup library derives its key with scrypt from the user's passphrase and a random salt. The salt can be backed up with the ciphertext. A stolen backup permits offline guessing. There is no recovery key. The alternative local keyring can be unavailable on headless machines and the local file fallback would put the key beside the data.
+
+One random grant lasts 15 minutes. It requires a signed-in account and a second random value held by the native client outside the WebView. Private Home also requires the same authenticated device. The managed bridge authenticates only the account. Copying both values and obtaining account access would allow reuse. Unlocking replaces the grant. Lock, expiry and daemon restart drop it. Logout requests a lock first. An offline request cannot confirm server revocation. A request already sent to a provider cannot be withdrawn. The daemon throttles failed unlocks and records successful operation kinds without field values. Clearing the derived key does not guarantee erasure of all heap or swap copies.
+
+The daemon never attaches the Home store to Bot secret lookup. A human can select a saved key for a fixed provider check. The daemon sends it to that provider and returns a status. It never accepts a target URL from a Bot. The desktop receives item metadata, contact details, explicitly requested one-time codes and encrypted exports. Login autofill, payment submission, shell substitution and ACP access to these items are unavailable. A provider or ACP account key is a separate credential entrusted to its runtime.
+
+This separation protects against ordinary model and tool requests. It cannot protect a user who enters secrets into chat, grants control of the desktop, or permits an agent to inspect or modify the credential process, its binaries or its memory. Never run untrusted tools with those privileges. Place them in an isolated execution environment without the daemon's files, desktop session, network credentials or process namespace. A shared-privilege shell or browser with control of the trusted UI falls outside this guarantee.
+
+Private Home flags for provider management, host administration and permission changes delegate those rights to every authenticated device. Docker administration and permissive tool rules can compromise the host. Review [the operator instructions](docs/skydocked-home.md#settings-and-execution-on-home) before enabling them.

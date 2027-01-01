@@ -1,17 +1,18 @@
+import { mode } from "../../ui/session";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { addressLine, hostOf, usageOf, type KeyEntry, type KeyPreset, type KeyTest, type LoginCode, type LoginEntry, type VaultEntry } from "../../core/vault";
 import { copyText } from "../../ui/actions";
 import { closeDialog, openDialog, toast } from "../../ui/overlay-state";
 import { ask } from "../dialogs/form";
 import { Icon } from "../Icon";
-import { vault } from "./client";
 import { openEdit } from "./entry-dialogs";
-import { change, readable } from "./state";
+import { change, readable, vault } from "./state";
 
 const confirmDelete = ({ id, title }: VaultEntry) =>
   ask({
+    className: "dialog-small vault-delete",
     title: `Delete ${title}?`,
-    text: "Your Bots can no longer use it. You can't undo this, unless you have a backup.",
+    text: mode.kind === "home" ? "This removes the item from Home on every device. You’ll need a backup to restore it." : "Your Bots can no longer use it. You can't undo this, unless you have a backup.",
     confirm: "Delete",
     danger: true,
     onSubmit: () => void change(vault.remove(id)).then(() => toast(`Deleted ${title}`), (error: unknown) => toast(readable(error))),
@@ -166,7 +167,7 @@ function EntryDetails({ entry, presets }: EntryProps) {
       {entry.category === "login" && entry.hasTotp && <CodeRow entry={entry} />}
       {entry.category === "api_key" && entry.provider && <KeyCheck entry={entry} />}
       {entry.lastUsed && <p className="vault-used">{usageOf(entry)}</p>}
-      {entry.isWeak && <p className="vault-weak">Too short or too common for Skydocked to hide if a tool prints it</p>}
+      {mode.kind !== "home" && entry.isWeak && <p className="vault-weak">Too short or too common for Skydocked to hide if a tool prints it</p>}
       <footer>
         <button data-action="delete-entry" onClick={() => { closeDialog(); confirmDelete(entry); }}>Remove</button>
         <button className="pill is-quiet" data-action="edit-entry" onClick={() => { closeDialog(); openEdit(entry, presets); }}>Edit</button>
@@ -199,7 +200,7 @@ export function EntryRow({ entry, presets }: EntryProps) {
       <span className="vault-name">
         <span>{name}</span>
         {detail && <small>{service ? <code>{detail}</code> : detail}</small>}
-        {entry.isWeak && <small className="vault-weak">Weak secret</small>}
+        {mode.kind !== "home" && entry.isWeak && <small className="vault-weak">Weak secret</small>}
       </span>
       <Icon name="chevronRight" size={14} />
     </button>

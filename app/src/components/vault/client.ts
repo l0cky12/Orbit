@@ -33,4 +33,4 @@ export function agentdVault(send?: typeof fetch): VaultClient {
   };
 }
 
-export const vault = selectClient<VaultClient>(desktopVault, sampleVault, agentdVault);
+export const localVault = selectClient<VaultClient>(desktopVault, sampleVault, agentdVault);

@@ -119,7 +119,7 @@ pub struct Saved {
     unchanged: u32,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Backup {
     bundle: String,
 }
@@ -172,4 +172,50 @@ impl Client {
     async fn ask_vault(&self, method: Method, path: &[&str], body: Option<Value>) -> Result<Value, ApiError> {
         self.call_within(ANSWERED_WITHIN, method, &path_of(&[&["vault"], path].concat()), body).await
     }
+}
+
+/// Apply the same response projections as the local Vault. Never relay a raw
+/// response, including on writes where the desktop does not use the result.
+fn home_answer(action: &str, value: Value) -> Result<Value, ApiError> {
+    fn project<T: serde::de::DeserializeOwned + Serialize>(value: Value) -> Result<Value, ApiError> {
+        let invalid = || ApiError::Refused("Home returned an invalid Vault response. Update your Home server.".into());
+        let answer: T = serde_json::from_value(value).map_err(|_| invalid())?;
+        serde_json::to_value(answer).map_err(|_| invalid())
+    }
+    #[derive(Deserialize, Serialize)]
+    struct Status {
+        initialized: bool,
+    }
+    #[derive(Deserialize, Serialize)]
+    struct Grant {
+        session: uuid::Uuid,
+    }
+    match action {
+        "status" => project::<Status>(value),
+        "unlock" => project::<Grant>(value),
+        "list" => project::<VaultOverview>(value),
+        "test" => project::<KeyTest>(value),
+        "code" => project::<LoginCode>(value),
+        "preview" => project::<ImportPreview>(value),
+        "import" | "restore" => project::<Saved>(value),
+        "backup" => project::<Backup>(value),
+        "add" | "update" | "remove" | "lock" => Ok(Value::Null),
+        _ => Err(ApiError::Refused("Unknown Home Vault operation.".into())),
+    }
+}
+
+impl Client {
+    pub async fn home_vault(&self, input: Value) -> Result<Value, ApiError> {
+        let action = input["action"].as_str().unwrap_or_default().to_owned();
+        let value = self.call_within(ANSWERED_WITHIN, Method::POST, "/v1/home/vault", Some(json!({ "client": self.vault_client.to_string(), "input": input }))).await?;
+        home_answer(&action, value)
+    }
+}
+
+#[test]
+fn home_vault_drops_unknown_fields_and_never_echoes_invalid_answers() {
+    let answer = json!({"entries": [], "presets": [], "password": "synthetic"});
+    assert_eq!(home_answer("list", answer).unwrap(), json!({"entries": [], "presets": []}));
+    let bad = home_answer("unlock", json!({"session": "synthetic"})).unwrap_err();
+    assert!(!bad.into_message().contains("synthetic"));
 }

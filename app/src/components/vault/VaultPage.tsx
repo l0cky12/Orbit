@@ -1,4 +1,9 @@
 import { useRef, useState } from "react";
+import { useHomeCapabilities } from "../../ui/home-capabilities";
+import { useStore } from "../../lib/store";
+import { toast } from "../../ui/overlay-state";
+import { access, lock } from "./home";
+import { HomeUnlock } from "./HomeUnlock";
 import { isSimulated } from "../../native/bridge";
 import { matches, type KeyPreset, type VaultEntry } from "../../core/vault";
 import { openMenu } from "../../ui/overlay-state";
@@ -49,6 +54,18 @@ const Presets = ({ presets, entries }: { presets: readonly KeyPreset[]; entries:
 );
 
 export function VaultPage() {
+  const support = useHomeCapabilities();
+  const session = useStore(access, (state) => state.session);
+  if (support.kind === "loading") return <p role="status">Checking Home Vault…</p>;
+  if (support.kind === "unavailable") return <p role="alert">{support.message}</p>;
+  if (support.kind === "home") {
+    if (!support.vault) return <p>Update your Home server to use Vault.</p>;
+    if (!session) return <HomeUnlock />;
+  }
+  return <Items home={support.kind === "home"} />;
+}
+
+function Items({ home }: { home: boolean }) {
   const { overview, trouble } = useVault();
   const [tab, setTab] = useState<(typeof TABS)[number]>(TABS[0]);
   const [query, setQuery] = useState<string | null>(null);
@@ -62,6 +79,10 @@ export function VaultPage() {
   };
   return (
     <div className="vault">
+      {home && <div className="vault-toolbar">
+        <span className="vault-aside">Home Vault locks after 15 minutes. Bots have no access.</span>
+        <button className="pill is-quiet" onClick={() => void lock().catch(() => toast("Locked on this device. Home could not confirm the lock. The session expires after 15 minutes."))}>Lock Vault</button>
+      </div>}
       <div className="vault-toolbar">
         <div className="vault-tabs" role="tablist" aria-label="Vault" onKeyDown={moveTab}>
           {TABS.map((item) => (
@@ -106,9 +127,11 @@ export function VaultPage() {
         </div>
         <h3>Service keys</h3>
         {overview && <Presets presets={overview.presets} entries={overview.entries} />}
+        {!home && <>
         <p className="vault-aside">Your Bots use these keys for tools. Manage model keys in Providers.</p>
         <StoredCloudTokens />
         <WebsiteLogins />
+        </>}
       </details>
       {isSimulated && <p>Simulated. Skydocked discards any secrets you enter here.</p>}
     </div>

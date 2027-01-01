@@ -16,7 +16,7 @@ export function managedHome({ home, accountId, boxId, issuer, privateHomeCli }) 
     if (!principal || principal.accountId !== accountId) return response.writeHead(401).end();
     if (response.destroyed) return;
     try {
-      await forwardHome(ApiClient.local(home), request, response, true, privateHomeCli);
+      await forwardHome(ApiClient.local(home), request, response, { managed: true, cli: privateHomeCli });
     } catch {
       if (response.headersSent) response.destroy();
       else response.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Skydocked Cloud is reconnecting to your workspace.' }));

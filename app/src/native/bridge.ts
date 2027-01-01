@@ -597,6 +597,8 @@ export const shell = {
   updateSlackTrigger: (id: string, change: SlackTriggerChange) => invoke<void>("update_slack_trigger", { id, change }),
   removeSlackTrigger: (id: string) => invoke<void>("remove_slack_trigger", { id }),
 
+  homeCapabilities: () => invoke<{ deployment: "private" | "managed"; boxes: boolean; byoBoxes: boolean; vault: boolean; editPermissions: boolean }>("home_capabilities"),
+  homeVault: <T>(input: unknown) => invoke<T>("home_vault", { input }),
   vaultOverview: () => invoke<VaultOverview>("vault_overview"),
   addVaultEntry: (entry: VaultFields & { readonly category: VaultCategory }) => invoke<void>("add_vault_entry", { entry }),
   updateVaultEntry: (id: string, change: VaultFields) => invoke<void>("update_vault_entry", { id, change }),
