@@ -55,8 +55,10 @@
 .pinned:not(:empty) { margin-bottom: 16px; transition: margin var(--grow); }
 .is-compact .pinned:not(:empty) { margin-bottom: 24px; }
 
-.row { position: relative; display: block; width: 100%; height: var(--row-height); border-radius: 14px; transition: height var(--grow); }
-.is-compact .row { height: 48px; }
+/* Only the collapse moves the height. A new density changes it at once. */
+@property --fold { syntax: "<number>"; inherits: false; initial-value: 0; }
+.row { position: relative; display: block; width: 100%; height: calc(var(--row-height) + (48px - var(--row-height)) * var(--fold)); border-radius: 14px; transition: --fold var(--grow); }
+.is-compact .row { --fold: 1; }
 .sidebar .row:focus-visible { outline-offset: -3px; }
 .row-lean { display: flex; align-items: center; height: 100%; padding-left: 16px; transition: transform 220ms var(--ease-out); }
 .row-place { position: relative; flex: none; width: var(--row-avatar); height: var(--row-avatar); scale: .84; pointer-events: none; transition: scale var(--grow), translate 220ms var(--ease-out); }

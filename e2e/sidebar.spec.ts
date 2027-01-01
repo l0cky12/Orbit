@@ -4,7 +4,7 @@ import { openApp } from "./helpers";
 const row = (page: Page, id: string) => page.locator(`#sidebar [data-bot="${id}"]`);
 
 /** What moves in the avatar of a row now, paused or not. */
-const moving = (page: Page, id: string) => row(page, id).evaluate((el) =>
+const moving = (page: Page, id: string) => row(page, id).locator(".row-place").evaluate((el) =>
   [...new Set(el.getAnimations({ subtree: true }).flatMap((one) => (one instanceof CSSTransition ? [] : one instanceof CSSAnimation ? one.animationName : "script")))].toSorted());
 
 const change = (page: Page, id: string, bot: object) => page.evaluate(([id, bot]) => {
@@ -150,3 +150,17 @@ for (const [width, least] of [[1101, 520], [1099, 800], [901, 610], [899, 830], 
     await expect.poll(async () => (await page.locator("#chat").boundingBox())!.width).toBeGreaterThanOrEqual(least);
   });
 }
+
+test("a new density resizes the rows at once, and a collapse moves them", async ({ page }) => {
+  await openApp(page);
+  const change = (apply: string) => row(page, "juno").evaluate((el, apply) => {
+    const before = el.getBoundingClientRect().height;
+    if (apply === "compact") document.documentElement.dataset.density = apply;
+    else document.getElementById("app")!.classList.add(apply);
+    return [before, el.getBoundingClientRect().height];
+  }, apply);
+  expect(await change("compact")).toEqual([42, 38]);
+  // The collapse starts at the height that the row has.
+  expect(await change("is-compact")).toEqual([38, 38]);
+  await expect(row(page, "juno")).toHaveCSS("height", "48px");
+});
