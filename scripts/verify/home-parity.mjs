@@ -191,6 +191,7 @@ try {
   const tour = async state => {
     for (const id of ['general', 'providers', 'voice', 'account', 'usage', 'bots', 'memory', 'skills', 'boxes', 'permissions', 'vault']) {
       await a.tab(id);
+      if (id === 'providers') await a.page.getByRole('button', { name: 'Add provider', exact: true }).waitFor();
       if (id === 'usage') await a.page.getByText('Loading usage…').waitFor({ state: 'hidden' });
       if (id === 'vault') await a.page.getByRole('button', { name: 'Add item' }).waitFor();
       if (id === 'boxes') await a.page.getByText('Nothing attached', { exact: true }).waitFor();
@@ -306,12 +307,58 @@ try {
     await device.shoot('reconciled');
   }
   await home.shutDown();
+  // Two edits to the same setting need a decision. Shut the second
+  // page down offline so the order of publication is deterministic.
+  const accent = color => '[data-pick="accent"] [aria-label="' + color + '"]';
+  for (const [device, color] of [[a, 'Pink'], [b, 'Green']]) {
+    await device.page.locator(accent(color)).click();
+    await device.account();
+    await device.page.getByText('Sync now', { exact: true }).click();
+    await device.page.getByText('Changes waiting to sync', { exact: true }).waitFor();
+  }
+  await b.page.goto('about:blank');
+  await home.boot();
+  await a.page.getByText('Sync now', { exact: true }).click();
+  await a.page.getByText('Up to date', { exact: true }).waitFor();
+  await b.restart();
+  await b.account();
+  await b.page.getByText('Review changes from another device', { exact: true }).waitFor();
+  assert.match(await b.shoot('conflict'), /This device · Green\s+Home · Pink/);
+  await b.page.getByRole('button', { name: 'Use this device' }).click();
+  await b.page.getByText('Up to date', { exact: true }).waitFor();
+  await a.page.getByText('Sync now', { exact: true }).click();
+  await a.page.getByText('Up to date', { exact: true }).waitFor();
+  for (const device of [a, b]) {
+    await device.tab('general');
+    assert.equal(await device.page.locator(accent('Green')).getAttribute('aria-checked'), 'true');
+    const docs = await device.page.evaluate(() => window.bridge('load_documents', {}));
+    assert.equal(JSON.parse(docs['home-preferences']).snapshot.appearance.accent, 'Green');
+    await device.shoot('resolved');
+  }
+  await home.shutDown();
+  const { deviceId } = await b.page.evaluate(() => window.bridge('home_sync_status', {}));
+  assert.match(deviceId, /^[a-f0-9]{16}$/);
+  const devices = await home.runCli('home', 'sync-devices');
+  assert.equal(devices.code, 0);
+  assert(devices.output.includes(deviceId));
+  assert.equal((await home.runCli('home', 'revoke-sync', deviceId)).code, 0);
   const accountFile = join(home.home, `home-sync-devices-${settings.account.id}.json`);
   const expired = JSON.parse(readFileSync(accountFile, 'utf8'));
+  assert.equal(Object.keys(expired).length, 1);
+  assert(!Object.keys(expired).some(id => id.startsWith(deviceId)));
+  await home.boot();
+  await b.account();
+  await b.page.getByText('Sync now', { exact: true }).click();
+  await b.page.getByText('Sign-in expired.', { exact: false }).waitFor();
+  await b.shoot('revoked');
+  await a.account();
+  await a.page.getByText('Sync now', { exact: true }).click();
+  await a.page.getByText('Up to date', { exact: true }).waitFor();
+  await a.shoot('still-connected');
+  await home.shutDown();
   for (const id of Object.keys(expired)) expired[id] = Date.now() - 1;
   writeFileSync(accountFile, JSON.stringify(expired));
   await home.boot();
-  await a.account();
   await a.page.getByText('Sync now', { exact: true }).click();
   await a.page.getByText('Sign-in expired.', { exact: false }).waitFor();
   await a.shoot('expired');
@@ -333,7 +380,7 @@ try {
   await tour('restarted');
   await a.tab('providers');
   await provider.click();
-  await checkAccount('Personal', 'restarted-account');
+  await checkAccount('Personal', 'restarted-personal');
   await checkAccount('Work', 'restarted-work');
   await a.finish();
   await b.finish();

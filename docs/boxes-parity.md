@@ -14,7 +14,7 @@ The local profile keeps host settings in `box-hosts.json`, placement in `box-pla
 
 | Destination | Where it runs and what it needs | Verification |
 | --- | --- | --- |
-| Docker | Local Unix socket or Windows Docker named pipe, or SSH to a Docker host. Image pull or build requires network access. | Simulated engine, local socket and SSH contract tests, Chromium workflow and native restart test. Windows pipe unverified here. |
+| Docker | Local Unix socket or Windows Docker named pipe, or SSH to a Docker host. Image pull or build requires network access. | Live Linux Docker lifecycle and Chromium management. Simulated SSH and native restart tests. Windows pipe unverified here. |
 | VirtualBox | This computer or SSH. VirtualBox 7, Python 3.8 or later, permission to create VMs. | Simulated command and VM lifecycle tests. |
 | Hyper-V | Local Windows or SSH to Windows with Hyper-V, administrator group membership, writable VM folder and a virtual switch. | Simulated command and VM lifecycle tests. |
 | Proxmox VE | HTTPS to version 8.4 or later. Scoped API token, node, disk and image storage, DHCP bridge. | Simulated API and lifecycle tests. |
@@ -40,4 +40,6 @@ See [VM host setup](vm-hosts.md) for permissions and image preparation. For SSH,
 
 The Linux native test in `src-tauri/tests/boxes_sync.rs` uses the real desktop connection and built daemon against a disposable Docker socket and a simulated Home server. It checks and attaches a host locally, provisions and stops a Box while enrolled, restarts the daemon and client, receives an expired session, lists both clouds, starts and connects to the same Box, disconnects sync, deletes the Box and detaches the host. It checks that the gateway receives only Home requests.
 
-The six Vitest suites for Boxes, Bot computers, BYO, desktop VMs, server VMs and VM provisioning exercise the adapters, permissions, placement and recovery. The two repository Chromium flows exercised 17 host steps and 13 BYO steps with a real local daemon, simulated infrastructure and a fake model. Connection dialogs are omitted from the recordings because they display access details. No live cloud purchases, hypervisor installations or production host operations were performed. Live compatibility remains unverified.
+The six Vitest suites for Boxes, Bot computers, BYO, desktop VMs, server VMs and VM provisioning exercise the adapters, permissions, placement and recovery. The two repository Chromium flows exercised 17 host steps and 13 BYO steps with a real local daemon, simulated infrastructure and a fake model. Connection dialogs are omitted from the recordings because they display access details. No live cloud purchases, hypervisor installations or production host operations were performed. Live VM and public cloud compatibility remain unverified.
+
+A separate live Linux run passed seven Docker contract cases. The new-image setup timed out during download. For the recording, the local API created a disposable computer from an existing image. Settings connected to the host, discovered the computer, stopped it, started it again, deleted it and detached the host. The test checked removal of the container and its volumes. The recording does not verify a fresh image install or Bot screen control.
