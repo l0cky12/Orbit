@@ -30,11 +30,17 @@ function device(server) {
   return { state, start, api, docs };
 }
 
+async function seed(sync) {
+  await sync.connect();
+  assert.equal(sync.status.get().phase, "confirm");
+  await sync.resolve("local");
+}
+
 test("two devices merge offline edits, recover a lost acknowledgement and respect deletions after restart", async () => {
   const server = { revision: 0, appearance: null };
   const a = device(server), b = device(server);
   const first = a.start(), second = b.start();
-  await first.connect();
+  await seed(first);
   assert.deepEqual(server.appearance, initial);
   await second.connect();
   a.state.offline = b.state.offline = true;
@@ -63,7 +69,7 @@ test("overlapping edits require a decision tied to the inspected revision, switc
   const server = { revision: 0, appearance: null };
   const { state, start } = device(server);
   const sync = start();
-  await sync.connect();
+  await seed(sync);
   server.appearance = { ...initial, accent: "Pink" };
   server.revision++;
   state.local = { ...initial, accent: "Green", spelling: false };
@@ -91,7 +97,7 @@ test("a late response cannot apply settings after disconnect", async () => {
   const server = { revision: 0, appearance: null };
   const { state, start, api } = device(server);
   const sync = start();
-  await sync.connect();
+  await seed(sync);
   const reply = Promise.withResolvers();
   api.sync = () => reply.promise;
   const pending = sync.refresh();
@@ -106,7 +112,7 @@ test("reverting an edit during a write survives a lost reply and restart", async
   const server = { revision: 0, appearance: null };
   const { state, start, api } = device(server);
   const sync = start();
-  await sync.connect();
+  await seed(sync);
   const send = api.sync;
   api.sync = (session, write) => {
     if (write) state.local = { ...initial };
@@ -126,7 +132,7 @@ test("switching accounts during an unacknowledged initial upload never republish
   const server = { revision: 0, appearance: null };
   const { state, start } = device(server);
   state.loseReply = true;
-  await start().connect();
+  await seed(start());
   state.loseReply = false;
   state.key = "second";
   state.session = "two";
@@ -155,7 +161,7 @@ test("a lost reply cannot cause a device to overwrite another device's later und
   const server = { revision: 0, appearance: null };
   const a = device(server), b = device(server);
   const first = a.start(), second = b.start();
-  await first.connect();
+  await seed(first);
   await second.connect();
   a.state.local = { ...initial, theme: "dark" };
   a.state.loseReply = true;
@@ -176,7 +182,7 @@ test("an undo survives two outages on opposite sides of a PUT", async () => {
   const server = { revision: 0, appearance: null };
   const { state, start, api } = device(server);
   const sync = start();
-  await sync.connect();
+  await seed(sync);
   state.local = { ...initial, theme: "dark" };
   state.loseReply = true;
   await sync.refresh();
@@ -195,7 +201,7 @@ for (const damaged of ["", "{"]) {
   test("a damaged checkpoint is backed up before reconnecting to an empty account " + JSON.stringify(damaged), async () => {
     const server = { revision: 0, appearance: null };
     const { docs, state, start } = device(server);
-    await start().connect();
+    await seed(start());
     state.key = "second";
     docs.set("home-preferences", damaged);
     server.revision = 0;
@@ -215,7 +221,7 @@ test("retrying a mixed merge does not send a stale copy of a peer's edit", async
   const server = { revision: 0, appearance: null };
   const { state, start, api } = device(server);
   const sync = start();
-  await sync.connect();
+  await seed(sync);
   state.local = { ...initial, theme: "dark" };
   server.appearance = { ...initial, accent: "Green" };
   server.revision++;
@@ -242,4 +248,18 @@ test("a manual sync waits for the new response even if the last result was curre
   reply.resolve(server);
   await check;
   assert.equal(sync.status.get().phase, "current");
+});
+
+test("a lost checkpoint never grants permission to seed another account", async () => {
+  const server = { revision: 1, appearance: initial };
+  const { docs, state, start } = device(server);
+  await start().connect();
+  docs.delete("home-preferences");
+  state.key = "other";
+  server.revision = 0;
+  server.appearance = null;
+  const next = start();
+  await next.connect();
+  assert.equal(server.appearance, null);
+  assert.equal(next.status.get().phase, "confirm");
 });

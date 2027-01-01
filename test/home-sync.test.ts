@@ -1,6 +1,9 @@
+import { hash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { z } from 'zod';
 import { expect, it } from 'vitest';
-import { initHome } from '../src/home/account.js';
+import { initHome, loadAccount } from '../src/home/account.js';
 import { makeHome, startInProcess } from './helpers.js';
 
 const email = 'local@example.test';
@@ -58,4 +61,21 @@ it('syncs through the authenticated gateway without exposing device services or 
   await first('/v1/home/session', 'DELETE');
   expect((await first()).status).toBe(401);
   expect((await second()).status).toBe(200);
+});
+
+it('keeps sync grants outside the device list understood by older workspace servers', async () => {
+  const home = makeHome();
+  await initHome(home.path, email, password, 0);
+  const owner = loadAccount(home.path);
+  const credentials = { email, password };
+  const signal = new AbortController().signal;
+  const sync = await owner?.login(credentials, signal, true);
+  const workspace = await owner?.login(credentials, signal);
+  if (!sync || !workspace) throw new Error('Expected both grants');
+  const legacy = z.object({ devices: z.record(z.string(), z.number()) }).parse(JSON.parse(readFileSync(join(home.path, 'home-account.json'), 'utf8')));
+  expect(legacy.devices[hash('sha256', sync.token)]).toBeUndefined();
+  expect(legacy.devices[hash('sha256', workspace.token)]).toBeDefined();
+  const reopened = loadAccount(home.path);
+  expect(reopened?.authenticate('Bearer ' + sync.token)?.syncOnly).toBe(true);
+  expect(reopened?.authenticate('Bearer ' + workspace.token)?.syncOnly).toBe(false);
 });

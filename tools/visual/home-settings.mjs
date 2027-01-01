@@ -155,6 +155,8 @@ check("default Home sign-in keeps the device workspace open, including after res
     await t.type(value);
   }
   await t.click('.home-settings [type="submit"]');
+  await t.see(".home-settings", "Upload settings");
+  await t.click("[data-action=use-local]");
   await t.see(".home-settings", "Up to date");
   assert.equal(await t.evaluate("calls.some(c => c.command === 'home_switch')"), false);
   assert.equal(await t.evaluate("calls.find(c => c.command === 'home_login').args.bots.length"), 0);
@@ -164,7 +166,7 @@ check("default Home sign-in keeps the device workspace open, including after res
   await t.until('document.querySelector("[data-action=open-home]") || document.querySelector(".settings-back")');
   if (await t.evaluate('Boolean(document.querySelector("[data-action=open-home]"))')) await t.click('[data-action="open-home"]');
   await t.see(".home-settings", "Up to date");
-  await t.click(".home-settings section:last-of-type button");
+  await t.click("[data-action=disconnect-sync]");
   await t.see(".home-settings", "Sign in");
   assert.equal(await t.evaluate("calls.some(c => c.command === 'home_switch')"), false);
 }, { query: "", width: 420, height: 820 });

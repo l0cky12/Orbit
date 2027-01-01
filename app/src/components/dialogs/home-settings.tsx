@@ -216,14 +216,14 @@ function SyncSettings({ disconnect }: { disconnect: () => void }) {
             <Row label={remote ? "Which version should win when both changed?" : "Upload settings from this device?"}
               note={remote ? "Changes to different settings are combined automatically." : "Sync waits for your choice. You can also disconnect."}>
               {remote && <button className="pill" onClick={() => void preferences.resolve("remote")}>Use Home</button>}
-              <button className="pill" onClick={() => void preferences.resolve("local")}>{remote ? "Use this device" : "Upload settings"}</button>
+              <button className="pill" data-action="use-local" onClick={() => void preferences.resolve("local")}>{remote ? "Use this device" : "Upload settings"}</button>
             </Row>
           </>
         )}
       </Section>
       <Section title="Connected account">
         <Row label={account.email} note={domainOf(account.server)}>
-          <button className="pill" onClick={disconnect}>Disconnect</button>
+          <button className="pill" data-action="disconnect-sync" onClick={disconnect}>Disconnect</button>
         </Row>
       </Section>
       <p>Disconnecting stops sync and keeps your settings on this device.</p>

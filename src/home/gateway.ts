@@ -210,7 +210,7 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
     if (!device) return answer(response, 401, { error: 'Sign in to Skydocked Home.' });
     if (method === 'GET' && url === '/v1/home/account') return answer(response, 200, { account: owner.account });
     if (method === 'DELETE' && url === '/v1/home/session') {
-      owner.revoke(device.id);
+      owner.revoke(device.id, device.syncOnly);
       for (const [open, id] of active) if (id === device.id) open.destroy();
       if (!device.syncOnly) await api.call('POST', '/v1/sessions/follow-ups/pause').catch(() => {});
       return answer(response, 200, { ok: true });

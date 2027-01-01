@@ -32,6 +32,7 @@ test("sync never adopts another account's settings before ownership reaches disk
   const { view, preferences } = await load("/src/ui/session.ts");
   view.set({ theme: "light" });
   await preferences.connect();
+  await preferences.resolve("local");
   assert.equal(preferences.status.get().phase, "current");
   await preferences.disconnect();
   owner = "second";
@@ -90,6 +91,7 @@ test("an undo with an unchanged checkpoint must reach disk before reporting succ
   const { view, preferences, saveNow } = await load("/src/ui/session.ts?disk=undo");
   view.set({ theme: "light" });
   await preferences.connect();
+  await preferences.resolve("local");
   view.set({ theme: "dark" });
   await saveNow();
   refuse = true;
@@ -101,4 +103,37 @@ test("an undo with an unchanged checkpoint must reach disk before reporting succ
   await preferences.refresh();
   assert.equal(JSON.parse(disk.skydocked).value.view.theme, "light");
   assert.equal(preferences.status.get().phase, "current");
+});
+
+test("a failed local preimage save cannot turn an old disk value into an edit after downloading", async () => {
+  const disk = {};
+  let refuse = false;
+  let server = { revision: 0, appearance: null };
+  answers.load_documents = () => ({ ...disk });
+  answers.save_document = ({ key, text }) => {
+    if (refuse && key === "skydocked") throw Error("Disk full");
+    disk[key] = text;
+  };
+  answers.home_sync_status = () => ({ session: "one", key: "owner" });
+  answers.home_sync = ({ snapshot }) => {
+    if (snapshot) server = { ...snapshot, revision: server.revision + 1 };
+    return structuredClone(server);
+  };
+  const { view, preferences, saveNow } = await load("/src/ui/session.ts?disk=download");
+  view.set({ theme: "light" });
+  await preferences.connect();
+  await preferences.resolve("local");
+  view.set({ theme: "dark" });
+  await saveNow();
+  refuse = true;
+  view.set({ theme: "light" });
+  await saveNow();
+  server = { revision: 2, appearance: { ...server.appearance, theme: "system" } };
+  await preferences.refresh();
+  assert.equal(preferences.status.get().phase, "storage");
+  refuse = false;
+  const reopened = await load("/src/ui/session.ts?disk=download-restart");
+  await reopened.preferences.connect();
+  assert.equal(server.appearance.theme, "system");
+  assert.equal(reopened.preferences.status.get().phase, "conflict");
 });

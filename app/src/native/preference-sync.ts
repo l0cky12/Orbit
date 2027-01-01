@@ -146,7 +146,7 @@ export function preferenceSync(device: Device) {
       if (restored && !decision) return compare("restored");
       if (!remote.appearance && decision !== "local") {
         if (remote.revision > 0) return compare("deleted");
-        if (switched) return compare("confirm");
+        if (switched || !previous) return compare("confirm");
       }
       const { merged, conflicts } = remote.appearance
         ? reconcile(base?.appearance ?? null, local, remote.appearance, remote.revision, decision, restored ? undefined : attempt)
@@ -155,11 +155,12 @@ export function preferenceSync(device: Device) {
       let agreed = remote;
       const upload = !same(merged, remote.appearance);
       if (upload || !same(merged, local)) {
-        if (upload) {
-          dirty = true;
-          if (!await device.save()) throw "storage";
-          if (generation !== epoch) return;
-        }
+        if (upload) dirty = true;
+        // A retry compares the current document with this exact local value.
+        // Even a download must never journal an edit that exists only in RAM.
+        if (!await device.save()) throw "storage";
+        if (generation !== epoch) return;
+        if (!same(local, device.read())) return status.set({ phase: "pending" });
         // Bind the device to this owner before publishing or adopting any
         // changed settings. A crash or a lost response leaves a replay point.
         await record({ owner: account.key, snapshot: remote, attempt: { revision: remote.revision, local, merged } });

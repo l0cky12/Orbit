@@ -139,12 +139,13 @@ try {
       await tab('account');
       await page.locator('[data-action=open-home]').click();
     };
-    const enroll = async () => {
+    const enroll = async (seed = false) => {
       await account();
       await page.locator('[name=server]').fill(server);
       await page.locator('[name=email]').fill(email);
       await page.locator('.home-settings [name=password]').fill(password);
       await page.locator('.home-settings [type=submit]').click();
+      if (seed) await page.getByRole('button', { name: 'Upload settings', exact: true }).click();
       await page.getByText('Up to date', { exact: true }).first().waitFor();
       await shoot('sync');
     };
@@ -198,7 +199,7 @@ try {
   await a.shoot('locked');
   await a.page.getByRole('button', { name: 'Unlock Vault' }).click();
   await a.page.locator('[data-entry="Training login"]').waitFor();
-  await a.enroll();
+  await a.enroll(true);
   await b.enroll();
   // The history event stream is a fixture. Encryption, IPC, storage and
   // transfer to the second profile go through the production code.
@@ -259,9 +260,9 @@ try {
     await device.shoot('reconciled');
   }
   await home.shutDown();
-  const accountFile = join(home.home, 'home-account.json');
+  const accountFile = join(home.home, `home-sync-devices-${settings.account.id}.json`);
   const expired = JSON.parse(readFileSync(accountFile, 'utf8'));
-  for (const id of Object.keys(expired.devices)) expired.devices[id] = Date.now() - 1;
+  for (const id of Object.keys(expired)) expired[id] = Date.now() - 1;
   writeFileSync(accountFile, JSON.stringify(expired));
   await home.boot();
   await a.account();

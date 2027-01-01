@@ -104,7 +104,16 @@ export function loadAccount(home: string) {
   if (!settings) return null;
   const { account, port, salt, passwordHash } = settings;
 
-  const save = (devices: Record<string, number>) => {
+  // A downgraded workspace gateway accepts every grant in settings.devices.
+  // Keep sync grants in a separate, account-bound file it never reads.
+  const syncFile = join(home, `home-sync-devices-${account.id}.json`);
+  let syncDevices = readPrivate(syncFile, Settings.shape.devices) ?? {};
+  const save = (devices: Record<string, number>, syncOnly: boolean) => {
+    if (syncOnly) {
+      writePrivateJson(syncFile, devices);
+      syncDevices = devices;
+      return;
+    }
     writePrivateJson(path, { ...settings, devices });
     settings.devices = devices;
   };
@@ -119,9 +128,9 @@ export function loadAccount(home: string) {
       const matches = timingSafeEqual(await derive(password, salt), Buffer.from(passwordHash, 'hex'));
       if (signal.aborted || !matches || email.trim().toLowerCase() !== account.email) return null;
       const token = (syncOnly ? 'os_' : 'oh_') + randomBytes(32).toString('base64url');
-      const devices = Object.fromEntries(Object.entries(settings.devices).filter(([, expires]) => expires > Date.now()));
+      const devices = Object.fromEntries(Object.entries(syncOnly ? syncDevices : settings.devices).filter(([, expires]) => expires > Date.now()));
       devices[hash('sha256', token)] = Date.now() + SESSION_MS;
-      save(devices);
+      save(devices, syncOnly);
       return { account, token };
     },
     authenticate(authorization: string | undefined) {
@@ -129,13 +138,14 @@ export function loadAccount(home: string) {
       // The scope prefix is bound to the stored digest along with the random token.
       const token = authorization.slice(7);
       const id = hash('sha256', token);
-      const expires = settings.devices[id];
-      return expires && expires > Date.now() ? { id, expires, syncOnly: token.startsWith('os_') } : null;
+      const syncOnly = token.startsWith('os_');
+      const expires = (syncOnly ? syncDevices : settings.devices)[id];
+      return expires && expires > Date.now() ? { id, expires, syncOnly } : null;
     },
-    revoke(id: string) {
-      const devices = { ...settings.devices };
+    revoke(id: string, syncOnly = false) {
+      const devices = { ...(syncOnly ? syncDevices : settings.devices) };
       delete devices[id];
-      save(devices);
+      save(devices, syncOnly);
     },
   };
 }
