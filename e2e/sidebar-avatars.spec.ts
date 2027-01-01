@@ -63,10 +63,10 @@ test("removed rows leave the shared observer", async ({ page }) => {
   await expect.poll(() => removed.evaluate((el) => !el.isConnected && el.hasAttribute("data-unobserved"))).toBe(true);
 });
 
-test("the Skydive shelf wraps pins without clipping avatars or hiding the roster", async ({ page }) => {
+test("the Skydocked shelf wraps pins without clipping avatars or hiding the roster", async ({ page }) => {
   await openApp(page);
   const sidebar = page.locator("#sidebar");
-  await expect(sidebar.locator(".sidebar-brand")).toHaveText("Skydive");
+  await expect(sidebar.locator(".sidebar-brand")).toHaveText("Skydocked");
   await expect(sidebar.locator(".sidebar-top button:visible")).toHaveCount(1);
   await expect(sidebar.locator(".unread, .unread-count")).toHaveCount(0);
   await page.evaluate(() => {
