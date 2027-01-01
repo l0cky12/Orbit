@@ -14,7 +14,7 @@ checks that GET /v1/health answers {"status":"ok"}, then stops it. Your own
 ~/.agentd is not used.
 
 It starts the first of these that exists, in the same order as the Skydocked app:
-  1. $ORBIT_AGENTD (a program, or a .js file to run with node)
+  1. $SKYDOCKED_AGENTD (a program, or a .js file to run with node)
   2. agentd on PATH
   3. dist/main.js in this checkout
 
@@ -72,9 +72,9 @@ check_running() {
 
 find_agentd() {
   local built="$here/../../dist/main.js" found
-  if [[ -n ${ORBIT_AGENTD-} ]]; then
-    found=$ORBIT_AGENTD
-    [[ -f $found ]] || usage_error "ORBIT_AGENTD is not a file: $found"
+  if [[ -n ${SKYDOCKED_AGENTD-} ]]; then
+    found=$SKYDOCKED_AGENTD
+    [[ -f $found ]] || usage_error "SKYDOCKED_AGENTD is not a file: $found"
   elif found=$(command -v agentd); then
     :
   elif [[ -f $built ]]; then

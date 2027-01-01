@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 const { ACCENTS, COMPUTER_USE_COLOR, firstView, parseView } = await load("/src/ui/state.ts");
 const { COLORS } = await load("/src/core/types.ts");
 const reopened = (view) => parseView(JSON.parse(JSON.stringify(view)));

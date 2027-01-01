@@ -87,7 +87,7 @@ const memory = (id, text, extra = {}) => ({
   updatedAt: `2026-01-0${id}T00:00:00.000Z`,
   ...extra,
 });
-const exported = (memories) => JSON.stringify({ format: "orbit-memories", version: 1, memories });
+const exported = (memories) => JSON.stringify({ format: "skydocked-memories", version: 1, memories });
 const idsOf = (groups) => groups.map((group) => group.map(({ id }) => id));
 
 test("a bulk delete tries every fact and says how many went and why the others did not", async () => {
@@ -161,10 +161,10 @@ test("a fact that matches two groups joins them into one", () => {
 test("an export holds the text, category, subject and dates of each fact", () => {
   const now = new Date(2026, 11, 25, 9, 30, 5);
   const file = exportMemories([memory(1, "Standup is at ten", { subject: "Sample team", scope: "pip" })], now);
-  assert.equal(file.name, "orbit-memories-2026-12-25-093005.json");
+  assert.equal(file.name, "skydocked-memories-2026-12-25-093005.json");
   assert.equal(file.type, "application/json");
   assert.deepEqual(JSON.parse(file.text), {
-    format: "orbit-memories",
+    format: "skydocked-memories",
     version: 1,
     exportedAt: now.toISOString(),
     memories: [{ text: "Standup is at ten", category: "world", subject: "Sample team", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }],
@@ -187,10 +187,10 @@ test("a file that is not a memory export is refused as a whole", () => {
   const refusals = [
     ["{", /not complete JSON/],
     [JSON.stringify([]), /not a memory export/],
-    [JSON.stringify({ format: "orbit-backup", version: 1, memories: [] }), /not a memory export/],
-    [JSON.stringify({ format: "orbit-memories", version: 2, memories: [] }), /has version 2. This Skydocked reads only version 1/],
-    [JSON.stringify({ format: "orbit-memories", memories: [] }), /an unknown version/],
-    [JSON.stringify({ format: "orbit-memories", version: 1, memories: {} }), /no list of facts/],
+    [JSON.stringify({ format: "skydocked-backup", version: 1, memories: [] }), /not a memory export/],
+    [JSON.stringify({ format: "skydocked-memories", version: 2, memories: [] }), /has version 2. This Skydocked reads only version 1/],
+    [JSON.stringify({ format: "skydocked-memories", memories: [] }), /an unknown version/],
+    [JSON.stringify({ format: "skydocked-memories", version: 1, memories: {} }), /no list of facts/],
     [exported([]), /has no facts/],
     [exported(tooMany), /more than 1000 facts/],
   ];
@@ -237,6 +237,14 @@ test("the preview counts new, duplicate and invalid entries", () => {
     ],
   );
   assert.deepEqual(read.entries[8], { state: "new", fact: { text: "Reads at night", category: "behavior" } });
+});
+
+test("a memory export that Orbit made can be read back", async () => {
+  const facts = exported([{ text: "Likes tea", category: "world" }]);
+  const read = (text) => readMemoryFile(new Blob([text]), []);
+  const expected = await read(facts);
+  assert.equal(expected.ok, true);
+  assert.deepEqual(await read(facts.replace("skydocked-memories", "orbit-memories")), expected);
 });
 
 test("a file that is too large or not text is refused before it is read as JSON", async () => {

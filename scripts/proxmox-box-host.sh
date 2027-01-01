@@ -23,7 +23,9 @@ step() { echo "==> $*"; }
 
 readonly REPO=https://github.com/l0cky12/grok-bot-clone.git
 readonly IMAGE=orbit-box:debian13
-readonly BOX_USER=orbit
+# A host from before the rename keeps its user, because saved addresses name it.
+if id orbit >/dev/null 2>&1; then BOX_USER=orbit; else BOX_USER=skydocked; fi
+readonly BOX_USER
 ssh_key='' ts_authkey=${TS_AUTHKEY:-} lan_only=false allow_lan=false ref=main image_context=''
 
 while (($#)); do

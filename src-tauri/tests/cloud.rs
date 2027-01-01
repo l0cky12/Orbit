@@ -1,7 +1,7 @@
 mod stand_in;
 
-use orbit_desktop::agentd::ApiError;
 use serde_json::{Value, json};
+use skydocked_desktop::agentd::ApiError;
 use stand_in::Daemon;
 
 fn signed_in() -> Value {

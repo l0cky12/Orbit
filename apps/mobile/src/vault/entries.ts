@@ -171,4 +171,4 @@ export function savedText({ added, updated, unchanged }: Saved): string {
 }
 
 export const MIN_PASSPHRASE = 8;
-export const backupName = (now = new Date()) => `orbit-vault-${fileTime(now)}.json`;
+export const backupName = (now = new Date()) => `skydocked-vault-${fileTime(now)}.json`;

@@ -358,10 +358,10 @@ describe.concurrent('a turn on a CLI subscription', () => {
       claude: ['--tools', '', '--safe-mode', '--strict-mcp-config'],
       codex: ['--ignore-user-config', 'features.shell_tool=false', 'default_permissions="agentd"'],
       grok: ['--tools', 'todo_write', '--disallowed-tools', 'todo_write,search_tool,use_tool', '--permission-mode', 'dontAsk', '--deny', 'MCPTool'],
-      opencode: ['--standalone', '--agent', 'orbit'],
+      opencode: ['--standalone', '--agent', 'skydocked'],
     };
     expect(call?.args).toEqual(expect.arrayContaining(off[program]));
-    if (program === 'opencode') expect(JSON.parse(call?.instructions ?? '')).toMatchObject({ agents: { orbit: { permissions: [{ action: '*', resource: '*', effect: 'deny' }] } } });
+    if (program === 'opencode') expect(JSON.parse(call?.instructions ?? '')).toMatchObject({ agents: { skydocked: { permissions: [{ action: '*', resource: '*', effect: 'deny' }] } } });
     if (program === 'grok' || program === 'opencode') expect(call?.env.HOME).toMatch(join(home.path, 'cli', 'call-'));
     expect(Object.keys(call?.env ?? {}).filter((name) => /KEY|TOKEN|SECRET/.test(name))).toEqual([]);
     expect(readdirSync(join(home.path, 'cli'))).toEqual([]);

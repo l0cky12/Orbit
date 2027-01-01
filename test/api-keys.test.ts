@@ -35,7 +35,7 @@ const VARIABLES = [
   { kind: 'openai', variable: 'OPENAI_API_KEY', text: FIRST, keyName: 'OPENAI_API_KEY', answer: says },
   { kind: 'anthropic', variable: 'ANTHROPIC_API_KEY', text: FIRST, keyName: 'ANTHROPIC_API_KEY', answer: claude },
   { kind: 'anthropic', variable: 'ANTHROPIC_AUTH_TOKEN', text: FIRST, keyName: 'ANTHROPIC_API_KEY', answer: claude },
-  { kind: 'anthropic', variable: 'ANTHROPIC_CUSTOM_HEADERS', text: `X-Team: orbit\nX-Api-Key: ${FIRST}`, keyName: 'ANTHROPIC_API_KEY', answer: claude },
+  { kind: 'anthropic', variable: 'ANTHROPIC_CUSTOM_HEADERS', text: `X-Team: skydocked\nX-Api-Key: ${FIRST}`, keyName: 'ANTHROPIC_API_KEY', answer: claude },
 ];
 
 type Server = Awaited<ReturnType<typeof startServer>>;

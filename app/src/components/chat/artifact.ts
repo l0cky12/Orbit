@@ -29,5 +29,5 @@ function titleOf(code: string) {
 export function artifactFile({ kind, code }: Artifact, now = new Date()): ExportFile {
   const title = titleOf(code);
   const name = /[\p{L}\p{N}]/u.test(title) ? safeName(title) : "artifact";
-  return { name: `orbit-${name}-${fileTime(now)}.${kind}`, type: TYPES[kind], text: code };
+  return { name: `skydocked-${name}-${fileTime(now)}.${kind}`, type: TYPES[kind], text: code };
 }

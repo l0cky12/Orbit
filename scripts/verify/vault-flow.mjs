@@ -64,7 +64,7 @@ async function useTab(tab, { agent, step, folder, other }) {
   const { client } = agent;
 
   await step('Settings shows an empty Vault', async () => {
-    await tab.evaluate('Orbit.openSettings("vault")');
+    await tab.evaluate('Skydocked.openSettings("vault")');
     await shows('.vault-empty');
     await shoot('1-empty');
   });
@@ -106,7 +106,7 @@ async function useTab(tab, { agent, step, folder, other }) {
     assert.match(code, /^\d{6}$/);
     await client.call('PUT', '/v1/permissions', permissions);
     await client.call('DELETE', '/v1/library?path=typed.txt');
-    await tab.evaluate('Orbit.openSettings("vault")');
+    await tab.evaluate('Skydocked.openSettings("vault")');
     await click('[data-entry="STRIPE_SECRET_KEY"]');
     await says('.vault-view', 'Last used by Scout');
     await shoot('5-last-used');
@@ -125,7 +125,7 @@ async function useTab(tab, { agent, step, folder, other }) {
     await tab.click('.vault-tools summary');
     await click('[data-action="restore-vault"]');
     await shows('.dialog-small [name="passphrase"]');
-    await chooseFile('orbit-vault.json', bundle);
+    await chooseFile('skydocked-vault.json', bundle);
     await tab.click('.dialog-small [name="passphrase"]');
     await tab.type('a wrong passphrase');
     await click('.dialog-small [type="submit"]');

@@ -130,7 +130,7 @@ export const signedOutOverview: Overview = {
   cli: sampleOverview.cli.map((cli) => ({ ...cli, signedIn: false })),
 };
 
-const LOGIN_PAGE = "https://example.com/orbit-sample-sign-in";
+const LOGIN_PAGE = "https://example.com/skydocked-sample-sign-in";
 const DEVICE_CHECKS = 5;
 const INSTALL_CHECKS = 5;
 const INSTALL_OUTPUT = [

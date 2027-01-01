@@ -23,7 +23,7 @@ import { cardsIn, InvalidAnswer, Settlement } from './cards/question/card.js';
 import { settleCard } from './cards/question/settle.js';
 import type { AgentInstallRefusal } from './acp/agents.js';
 import type { LoginRefusal } from './cli-login.js';
-import { CloudAction, CloudProblem, type OrbitCloud } from './cloud/cloud.js';
+import { CloudAction, CloudProblem, type SkydockedCloud } from './cloud/cloud.js';
 import { InvalidSchedule, type CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
@@ -146,7 +146,7 @@ export type ApiDeps = {
   /** A Home on the user's own server, whose owner decides with `privateHomeCli` whether other devices may change its accounts. */
   isPrivateHome?: boolean;
   privateHomeCli?: boolean;
-  cloud: OrbitCloud;
+  cloud: SkydockedCloud;
   engine: Engine;
   providers: Providers;
   log: EventLog;

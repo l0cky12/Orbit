@@ -4,6 +4,7 @@ import { openSettings } from "../components/dialogs/settings";
 import { closePage } from "../components/pages/state";
 import { runRoutineSuggestions } from "../components/routines/suggestions/scope";
 import { openRoutines } from "../components/routines/Routines";
+import { movedKey } from "../lib/storage";
 import { createStore, useStore } from "../lib/store";
 import { cancelDictation, focusComposer, returnToDefaultBot, selectBot } from "../ui/actions";
 import { hangUp } from "../ui/call";
@@ -44,7 +45,7 @@ export async function watchStatus() {
   await refreshStatus();
 }
 
-const READS = "orbit-quick-chat-reads";
+const READS = "skydocked-quick-chat-reads";
 
 /**
  * Each window has its own core, so Quick Chat tells the main window which Bot somebody reads there.
@@ -196,7 +197,7 @@ export async function runMainWindow(started = Promise.resolve()) {
     const { notify, sound } = view.get().prefs;
     if (!notify || (document.hasFocus() && onScreen(news))) return;
     const generation = kind === "finished" && run?.routine.changeAlerts ? run.alertGeneration : undefined;
-    const resultKey = run && generation ? `orbit-routine-alert-${run.routine.id}` : undefined;
+    const resultKey = run && generation ? movedKey(() => localStorage, `orbit-routine-alert-${run.routine.id}`, `skydocked-routine-alert-${run.routine.id}`) : undefined;
     if (resultKey && generation) {
       try {
         if (localStorage.getItem(resultKey) === generation) return;

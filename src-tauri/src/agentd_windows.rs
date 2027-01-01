@@ -48,7 +48,7 @@ pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, OwnedHandle)> {
     {
         return Err(io::Error::last_os_error());
     }
-    let mut child = command.creation_flags(CREATE_NO_WINDOW).env("ORBIT_AGENTD_PARENT", "1").stdin(Stdio::piped()).spawn()?;
+    let mut child = command.creation_flags(CREATE_NO_WINDOW).env("SKYDOCKED_AGENTD_PARENT", "1").stdin(Stdio::piped()).spawn()?;
     // SAFETY: both handles stay open throughout assignment.
     if unsafe { AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) } == 0 {
         let error = io::Error::last_os_error();

@@ -1330,7 +1330,7 @@ mod home_commands {
             let status: Value = call("home_status", json!({})).unwrap().deserialize().unwrap();
             assert_eq!(status, json!({"kind":"local"}));
             if label == "main" {
-                let home = json!({"generation":1,"target":{"Home":{"server":"https://orbit.test","device":{
+                let home = json!({"generation":1,"target":{"Home":{"server":"https://skydocked.test","device":{
                     "account":{"id":"test","email":"me@example.test"},"token":"test-token"
                 }}}});
                 crate::home::write_settings(&root.path().join("home.json"), &home.to_string()).unwrap();
@@ -1366,18 +1366,18 @@ mod home_commands {
                 error: CallbackFn(1),
                 url: if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" }.parse().unwrap(),
                 body: InvokeBody::Json(args),
-                headers: [("x-orbit-account".parse().unwrap(), page.into())].into_iter().collect(),
+                headers: [("x-skydocked-account".parse().unwrap(), page.into())].into_iter().collect(),
                 invoke_key: INVOKE_KEY.to_owned(),
             };
             get_ipc_response(&window, request).map(|answer| answer.deserialize::<Value>().unwrap())
         };
-        let save = |page, text: &str| call(page, "save_document", json!({"key":"orbit","text":text}));
+        let save = |page, text: &str| call(page, "save_document", json!({"key":"skydocked","text":text}));
         let accounts = app.state::<Accounts>();
         let switch = || tauri::async_runtime::block_on(accounts.switch());
 
         save(0, "local").unwrap();
         let running = accounts.current();
-        let home = json!({"generation":0,"target":{"Home":{"server":"https://orbit.test","device":{
+        let home = json!({"generation":0,"target":{"Home":{"server":"https://skydocked.test","device":{
             "account":{"id":"test","email":"me@example.test"},"token":"test-token"
         }}}});
         crate::home::write_settings(&selection, &home.to_string()).unwrap();
@@ -1388,13 +1388,13 @@ mod home_commands {
         assert_eq!(call(1, "home_status", json!({})).unwrap()["kind"], "home");
         assert_eq!(call(1, "load_documents", json!({})).unwrap(), json!({}));
         save(1, "home").unwrap();
-        running.documents.save("orbit", "local, saved during the switch").unwrap();
-        assert_eq!(call(1, "load_documents", json!({})).unwrap(), json!({"orbit":"home"}));
+        running.documents.save("skydocked", "local, saved during the switch").unwrap();
+        assert_eq!(call(1, "load_documents", json!({})).unwrap(), json!({"skydocked":"home"}));
 
         std::fs::remove_file(&selection).unwrap();
         assert_eq!(switch().unwrap(), 2);
         assert!(save(1, "late home").is_err());
-        assert_eq!(call(2, "load_documents", json!({})).unwrap(), json!({"orbit":"local, saved during the switch"}));
+        assert_eq!(call(2, "load_documents", json!({})).unwrap(), json!({"skydocked":"local, saved during the switch"}));
 
         crate::home::write_settings(&selection, "damaged").unwrap();
         assert!(switch().is_err());

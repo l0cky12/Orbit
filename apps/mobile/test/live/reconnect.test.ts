@@ -13,7 +13,7 @@ import { createConnection } from '../../src/state/connection';
 import { memoryVault, randomBytes } from '../helpers';
 
 const entry = fileURLToPath(new URL('../../../../dist/main.js', import.meta.url));
-const home = mkdtempSync(join(tmpdir(), 'orbit-mobile-reconnect-'));
+const home = mkdtempSync(join(tmpdir(), 'skydocked-mobile-reconnect-'));
 const wait = { timeout: 20_000, interval: 25 };
 const connection = createConnection({ vault: memoryVault(), fetch: (url, init) => fetch(url, init), randomBytes, random: () => 0 });
 const reach = () => connection.store.get().reach;

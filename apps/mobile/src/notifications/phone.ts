@@ -5,6 +5,7 @@ import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import * as TaskManager from 'expo-task-manager';
 import { DaemonClient } from '../api/client';
+import { withOldNames } from '../state/renamed';
 import { createAlerts, type Phone } from './alerts';
 import { notificationsApi } from './api';
 import { parseLink, pathOf } from './links';
@@ -39,11 +40,11 @@ const phone: Phone = {
 };
 
 export const alerts = createAlerts({
-  vault: {
+  vault: withOldNames({
     read: (key) => SecureStore.getItemAsync(key, options),
     write: (key, value) => SecureStore.setItemAsync(key, value, options),
     remove: (key) => SecureStore.deleteItemAsync(key, options),
-  },
+  }),
   phone,
   api: ({ url, token, account }) => notificationsApi(new DaemonClient({ url, token, account, fetch: (url, init) => fetch(url, init), randomBytes: getRandomBytes })),
   newId: randomUUID,

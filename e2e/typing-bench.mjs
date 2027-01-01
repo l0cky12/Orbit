@@ -22,11 +22,11 @@ async function sample(file) {
   const field = page.locator("#composer-input");
   await field.waitFor();
   await page.evaluate(n => {
-    const id = Orbit.state.selected;
-    Orbit.data.conversations = { [id]: Array.from({ length: n }, (_, i) => ({
+    const id = Skydocked.state.selected;
+    Skydocked.data.conversations = { [id]: Array.from({ length: n }, (_, i) => ({
       kind: "text", id: "msg" + i, from: i % 2 ? "bot" : "user", md: "Short message " + i,
     })) };
-    Orbit.set({ selected: id });
+    Skydocked.set({ selected: id });
   }, n);
   await page.locator('[data-id="msg' + (n - 1) + '"]').waitFor({ state: "attached" });
   await page.waitForTimeout(500);
@@ -52,7 +52,7 @@ async function sample(file) {
   }
   const result = await field.evaluate(input => ({
     text: input.value, start: input.selectionStart, end: input.selectionEnd,
-    draft: JSON.parse(localStorage.getItem("orbit")).value.view.drafts[Orbit.state.selected],
+    draft: JSON.parse(localStorage.getItem("skydocked")).value.view.drafts[Skydocked.state.selected],
     count: document.querySelectorAll("#messages article").length,
   }));
   assert.deepEqual(result, { text: phrase, start: phrase.length, end: phrase.length, draft: phrase, count: n });

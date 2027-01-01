@@ -103,7 +103,7 @@ function open(url: URL, lookup: LookupFunction, signal: AbortSignal): Promise<In
       lookup,
       signal,
       agent: false,
-      headers: { accept: 'text/html,application/xhtml+xml', 'accept-encoding': 'identity', 'user-agent': 'Mozilla/5.0 (compatible; OrbitLinkPreview/1.0)' },
+      headers: { accept: 'text/html,application/xhtml+xml', 'accept-encoding': 'identity', 'user-agent': 'Mozilla/5.0 (compatible; SkydockedLinkPreview/1.0)' },
     });
     request.once('response', resolve);
     request.once('error', reject);

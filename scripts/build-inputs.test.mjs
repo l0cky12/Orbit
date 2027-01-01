@@ -48,8 +48,8 @@ test('npm rejects incompatible engines before running install scripts', t => {
 
 test('every way to package agentd fails without a Google client', () => {
   for (const [file, build] of [
-    ['packaging/arch/PKGBUILD', /^ +ORBIT_REQUIRE_GOOGLE_CLIENT=1 npm run build$/m],
-    ['app/scripts/build-windows.mjs', /execSync\("npm run build", .*ORBIT_REQUIRE_GOOGLE_CLIENT: "1"/],
-    ['.github/workflows/release.yml', /^env:\n(?: .*\n)* +ORBIT_REQUIRE_GOOGLE_CLIENT: 1$/m],
+    ['packaging/arch/PKGBUILD', /^ +SKYDOCKED_REQUIRE_GOOGLE_CLIENT=1 npm run build$/m],
+    ['app/scripts/build-windows.mjs', /execSync\("npm run build", .*SKYDOCKED_REQUIRE_GOOGLE_CLIENT: "1"/],
+    ['.github/workflows/release.yml', /^env:\n(?: .*\n)* +SKYDOCKED_REQUIRE_GOOGLE_CLIENT: 1$/m],
   ]) assert.match(readFileSync(join(root, file), 'utf8').replaceAll('\r\n', '\n'), build, file);
 });

@@ -122,7 +122,7 @@ pub fn requested() -> bool {
         run(Path::new(&folder), pack)
     })();
     if let Err(error) = result {
-        eprintln!("orbit: {error}");
+        eprintln!("skydocked: {error}");
         process::exit(1);
     }
     true

@@ -97,7 +97,7 @@ export function Providers({ find }: { find?: string | undefined }) {
       <div className="providers">
         <h2>Providers</h2>
         <p className="providers-home" role="note">
-          The owner of this Home server hasn't allowed other devices to change its providers. On the server, start agentd with <code>ORBIT_PRIVATE_HOME_CLI=1</code>, then check again.
+          The owner of this Home server hasn't allowed other devices to change its providers. On the server, start agentd with <code>SKYDOCKED_PRIVATE_HOME_CLI=1</code>, then check again.
           Everyone signed in to this Home can then add and use its accounts.
         </p>
         <button className="link-button" data-action="check-providers" disabled={checking} onClick={() => void providers.load()}>{checking ? "Checking" : "Check again"}</button>

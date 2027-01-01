@@ -1,7 +1,7 @@
 import type { Conversation } from './items';
 
-export const CONVERSATION_FORMAT = 'orbit-conversation';
-export const WORKSPACE_FORMAT = 'orbit-workspace';
+export const CONVERSATION_FORMAT = 'skydocked-conversation';
+export const WORKSPACE_FORMAT = 'skydocked-workspace';
 export const EXPORT_VERSION = 1;
 
 export type ExportFile = { name: string; text: string };
@@ -20,6 +20,6 @@ export function safeName(name: string): string {
 
 /** The same file as "Back up all conversations" on the desktop. */
 export const backupFile = (conversations: readonly Conversation[], now = new Date()): ExportFile => ({
-  name: `orbit-backup-${fileTime(now)}.json`,
+  name: `skydocked-backup-${fileTime(now)}.json`,
   text: `${JSON.stringify({ format: WORKSPACE_FORMAT, version: EXPORT_VERSION, exportedAt: now.toISOString(), conversations }, null, 2)}\n`,
 });

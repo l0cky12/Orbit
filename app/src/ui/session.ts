@@ -6,7 +6,7 @@ import { parseCachedWorld, parseWorld, type SavedWorld } from "../core/saved";
 import type { Bot, Item, Mood, Status, World } from "../core/types";
 import { newAnnouncements } from "../core/text";
 import { number, object } from "../lib/parse";
-import { openDocument, type StorageTrouble } from "../lib/storage";
+import { movedKey, openDocument, type StorageTrouble } from "../lib/storage";
 import { createStore, useStore } from "../lib/store";
 import { firstVoice } from "../core/voice/config";
 import { isNative, isWindows, shell, troubleOf } from "../native/bridge";
@@ -45,7 +45,7 @@ export function exposeWorldData<T>(value: T): T {
   return value;
 }
 
-function serializeBrowserOrbit(value: Saved, version: number) {
+function serializeForBrowser(value: Saved, version: number) {
   if (worldExposed) return JSON.stringify({ version, value });
   const { world, view } = value;
   if (world !== encodedWorld?.world) {
@@ -75,17 +75,21 @@ export const uiStorage = () => shellStorage ?? localStorage;
 /** The desktop app writes to disk after `setItem` returns, so a write that must not get lost waits for this. */
 export const savedToDisk = async (key: string) => shellStorage?.settled(key) ?? true;
 
-const orbit = params.frozen || mode.kind === "error"
+/** On the desktop, `Documents` in store.rs moves the old names. */
+export const movedDocument = (from: string, to: string) => isNative ? to : movedKey(() => localStorage, from, to);
+
+const APP_KEY = movedDocument("orbit", "skydocked");
+const appDocument = params.frozen || mode.kind === "error"
   ? null
   : openDocument<Saved>({
       storage: uiStorage,
-      key: "orbit",
+      key: APP_KEY,
       version: 1,
       parse: object<Saved>({ view: parseView }, { world: shared ? parseCachedWorld : parseWorld, draftRevision: number }),
       onTrouble,
-      ...(!isNative && { serialize: serializeBrowserOrbit }),
+      ...(!isNative && { serialize: serializeForBrowser }),
     });
-const saved = orbit?.read() ?? null;
+const saved = appDocument?.read() ?? null;
 export const hadSavedData = shared || saved !== null;
 
 const ownsProfile = shared && isMainWindow && params.point === null;
@@ -237,15 +241,15 @@ function content(): Saved {
   const draftRevision = home?.draftRevision();
   return { ...(world && { world }), view: savedPart(view.get()), ...(draftRevision !== undefined && { draftRevision }) };
 }
-export const saveViewToDisk = async () => Boolean(orbit?.write(content())) && await savedToDisk("orbit");
-orbit?.markCurrent(content());
+export const saveViewToDisk = async () => Boolean(appDocument?.write(content())) && await savedToDisk(APP_KEY);
+appDocument?.markCurrent(content());
 let saving = false;
 function save() {
-  if (!orbit || saving || (home && !home.loaded())) return;
+  if (!appDocument || saving || (home && !home.loaded())) return;
   saving = true;
   queueMicrotask(() => {
     saving = false;
-    orbit.writeIfChanged(content());
+    appDocument.writeIfChanged(content());
   });
 }
 view.subscribe(save);
@@ -266,8 +270,8 @@ if (isNative && isMainWindow && isWindows()) {
 
 /** Writes the Bots list even when it did not change, because the disk can have refused the same list before. */
 export async function saveNow() {
-  if (orbit && !orbit.write(content())) return false;
-  return savedToDisk("orbit");
+  if (appDocument && !appDocument.write(content())) return false;
+  return savedToDisk(APP_KEY);
 }
 
 const selector = SELECTORS.find((each) => each === params.selector);
@@ -275,7 +279,7 @@ if (selector) view.set({ prefs: { ...view.get().prefs, selector } });
 
 export async function refreshSaved() {
   await shellStorage?.refresh();
-  const next = orbit?.read();
+  const next = appDocument?.read();
   if (!next) return;
   if (next.world) {
     world = next.world;
@@ -390,6 +394,6 @@ export async function start() {
   const bot = currentBot();
   if (!bot) return;
   view.set({ selected: bot.id });
-  orbit?.markCurrent(content());
+  appDocument?.markCurrent(content());
   core.open(bot.id);
 }

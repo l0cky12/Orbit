@@ -5,7 +5,7 @@ import { load } from "./vite.mjs";
 import templates from "../src/core/templates.json" with { type: "json" };
 
 const eggbot = templates.find(({ id }) => id === "dr-eggbot");
-const link = `orbit-bot://install/dr-eggbot/${eggbot.version}`;
+const link = `skydocked-bot://install/dr-eggbot/${eggbot.version}`;
 const { templateLink, bundledTemplate } = await load("/src/core/templates.ts");
 function botTemplate(address) {
   const ref = templateLink(address);
@@ -20,7 +20,7 @@ test("a link selects one bundled template and supplies no bot settings", () => {
   assert.equal(bot.color, "amber");
   assert.ok(bot.instructions.length <= 4000);
   assert.match(bot.instructions, /A drafter must not send/);
-  for (const address of [link + "?instructions=other", link + "#x", link + "/extra", link + "1", "orbit-bot://install/other/1"]) {
+  for (const address of [link + "?instructions=other", link + "#x", link + "/extra", link + "1", "skydocked-bot://install/other/1"]) {
     assert.equal(botTemplate(address), undefined);
   }
 });
@@ -28,7 +28,7 @@ test("a link selects one bundled template and supplies no bot settings", () => {
 test("every bundled template opens from its own link, fits the bot editor and starts no schedule", () => {
   assert.deepEqual(templates.map(({ id }) => id), ["dr-eggbot", "email-inbox-manager", "overheard", "projects-manager", "researchy", "tradbot"]);
   for (const { id, version, name, instructions } of templates) {
-    const address = `orbit-bot://install/${id}/${version}`;
+    const address = `skydocked-bot://install/${id}/${version}`;
     const bot = botTemplate(address);
     assert.equal(bot.templateId, id);
     assert.equal(bot.name, name);
@@ -36,7 +36,7 @@ test("every bundled template opens from its own link, fits the bot editor and st
     assert.equal(instructionsOf(bot), `The user calls you ${JSON.stringify(name)}.\n\n${instructions}`);
     assert.ok(bot.suggestions.length > 0, id);
     assert.equal(bot.routines, undefined);
-    assert.equal(botTemplate(`orbit-bot://install/${id}/${version + 1}`), undefined);
+    assert.equal(botTemplate(`skydocked-bot://install/${id}/${version + 1}`), undefined);
     assert.equal(botTemplate(address + "?instructions=other"), undefined);
   }
 });
@@ -67,7 +67,7 @@ test("direct launches ask first, a return from the catalog installs once and pre
   };
   for (const { id, version, name, instructions } of templates) {
     if (id === eggbot.id) continue;
-    const address = `orbit-bot://install/${id}/${version}`;
+    const address = `skydocked-bot://install/${id}/${version}`;
     await follow(address);
     const added = currentBot();
     assert.equal(added.templateId, id);

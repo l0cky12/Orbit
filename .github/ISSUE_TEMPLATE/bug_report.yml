@@ -28,7 +28,7 @@ body:
     id: version
     attributes:
       label: Skydocked version or commit
-      description: On Arch, run `pacman -Q orbit-desktop`. For a build from source, run `git rev-parse --short HEAD` in your clone.
+      description: On Arch, run `pacman -Q skydocked`. For a build from source, run `git rev-parse --short HEAD` in your clone.
     validations:
       required: true
   - type: dropdown

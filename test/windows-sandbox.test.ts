@@ -106,7 +106,7 @@ describe.runIf(process.platform === 'win32').concurrent('the Windows sandbox', (
 
   it('writes only to the workspace and to a TEMP folder that is deleted afterwards', async ({ expect }) => {
     const home = await openHome();
-    const name = `orbit-write-${uniqueNap()}`;
+    const name = `skydocked-write-${uniqueNap()}`;
     const outside = [home.path, homedir(), 'C:\\', 'C:\\Windows\\Temp', 'C:\\ProgramData', 'C:\\Users\\Public', tmpdir()].map((folder) => join(folder, name));
     const { stdout } = await js(home, `${tryEach(`${JSON.stringify(outside)}.map((path) => [path, (file) => fs.writeFileSync(file, 'x')])`)} const own = require('path').join(require('os').tmpdir(), 'own'); fs.writeFileSync(own, 'x'); fs.writeFileSync('kept', 'x'); console.log(own);`);
     const printed = lines(stdout);
@@ -130,7 +130,7 @@ describe.runIf(process.platform === 'win32').concurrent('the Windows sandbox', (
   it('has no network, no service of this computer and no named pipe of another program', async ({ expect }) => {
     const home = await openHome();
     let reached = 0;
-    const pipe = `\\\\.\\pipe\\orbit-test-${uniqueNap()}`;
+    const pipe = `\\\\.\\pipe\\skydocked-test-${uniqueNap()}`;
     const [tcp, named] = [createServer(), createServer()];
     for (const server of [tcp, named]) server.on('connection', (socket) => (reached++, socket.end()));
     await Promise.all([once(tcp.listen(0, '127.0.0.1'), 'listening'), once(named.listen(pipe), 'listening')]);
@@ -202,14 +202,14 @@ describe.runIf(process.platform === 'win32').concurrent('the Windows sandbox', (
 
   it('passes arguments and variables on unchanged, and nothing else of the daemon', async ({ expect }) => {
     const home = await openHome();
-    vi.stubEnv('ORBIT_TEST_SECRET', 'of the daemon');
+    vi.stubEnv('SKYDOCKED_TEST_SECRET', 'of the daemon');
     const args = ['', ' ', "it's", '"', '\\', 'a\\"b\\\\', '%PATH%', '$HOME `id` $(id)', '*', '-n', 'a\nb\r\n', '\u0001 \u20ac \u{1f600}', '^&|<>', ';'];
     const env = { PATH, EMPTY: '', QUOTED: `it's "%PATH%"\n#;=` };
     const { stdout } = await js(home, 'console.log(JSON.stringify([process.argv.slice(1), process.env]));', args, { env });
     const [received, variables] = JSON.parse(stdout) as [string[], Record<string, string>];
     expect(received).toEqual(args);
     expect(variables).toMatchObject(env);
-    expect(variables).not.toHaveProperty('ORBIT_TEST_SECRET');
+    expect(variables).not.toHaveProperty('SKYDOCKED_TEST_SECRET');
     vi.unstubAllEnvs();
   });
 
@@ -280,9 +280,9 @@ describe.runIf(process.platform === 'win32').concurrent('the Windows sandbox', (
 
   it('may use half of the memory and 1,024 processes', async ({ expect }) => {
     const { stdout, stderr } = await powershell(await openHome(), `
-      Add-Type -Namespace Orbit -Name Job -MemberDefinition '[DllImport("kernel32", SetLastError = true)] public static extern bool QueryInformationJobObject(IntPtr job, int kind, byte[] info, int size, IntPtr needed);'
+      Add-Type -Namespace Skydocked -Name Job -MemberDefinition '[DllImport("kernel32", SetLastError = true)] public static extern bool QueryInformationJobObject(IntPtr job, int kind, byte[] info, int size, IntPtr needed);'
       $info = New-Object byte[] 144
-      if (-not [Orbit.Job]::QueryInformationJobObject(0, 9, $info, 144, 0)) { throw 'no job' }
+      if (-not [Skydocked.Job]::QueryInformationJobObject(0, 9, $info, 144, 0)) { throw 'no job' }
       "$([BitConverter]::ToUInt32($info, 40)) $([BitConverter]::ToUInt64($info, 120))"`);
     expect(stderr).toBe('');
     const [processes, memory] = stdout.trim().split(' ').map(Number);

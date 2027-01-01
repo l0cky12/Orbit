@@ -14,7 +14,7 @@ const { changeOf, placeListing } = await load("/src/native/routines.ts");
 const tasks = "mcp__orbit-tasks__list_tasks";
 const calendar = "mcp__orbit-calendar__list_events";
 const at = "2026-12-15T15:00:00.000Z";
-const account = "orbit-fixture@example.test";
+const account = "skydocked-fixture@example.test";
 const schedule = { kind: "cron", expression: "0 9 * * 1-5", timezone: "America/Chicago" };
 const offer = {
   id: "offer-1", kind: "starter", service: "tasks", title: "Friday task review",

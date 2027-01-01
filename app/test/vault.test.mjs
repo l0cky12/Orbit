@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 globalThis.requestAnimationFrame = setImmediate;
 const { agentdVault } = await load("/src/components/vault/client.ts");
 const { sampleVault } = await load("/src/components/vault/sample.ts");

@@ -349,11 +349,11 @@ test("review and edit a Dr. Eggbot proposal before creating the bot", async ({ p
   await page.goto("/?demo");
   await expect(page.locator("#composer-input")).toBeVisible();
   await page.evaluate(() => {
-    const orbit = window.Orbit!;
-    const id = orbit.current()!.id;
-    orbit.data.bots = orbit.data.bots.map((bot) => bot.id === id ? { ...bot, templateId: "dr-eggbot", name: "Dr. Eggbot" } : bot);
-    orbit.data.conversations = {
-      [id]: [{ kind: "text", id: "proposal", from: "bot", md: "````orbit-bot\nNotes bot\nSummarizes notes.\nReport tasks and owners.\n```\nTask: owner\n```\nNever guess.\n````" }],
+    const skydocked = window.Skydocked!;
+    const id = skydocked.current()!.id;
+    skydocked.data.bots = skydocked.data.bots.map((bot) => bot.id === id ? { ...bot, templateId: "dr-eggbot", name: "Dr. Eggbot" } : bot);
+    skydocked.data.conversations = {
+      [id]: [{ kind: "text", id: "proposal", from: "bot", md: "````skydocked-bot\nNotes bot\nSummarizes notes.\nReport tasks and owners.\n```\nTask: owner\n```\nNever guess.\n````" }],
     };
   });
   await page.getByRole("button", { name: "Review bot: Notes bot" }).click();
@@ -364,7 +364,7 @@ test("review and edit a Dr. Eggbot proposal before creating the bot", async ({ p
   await form.getByLabel("Instructions").fill("List open tasks. Never assign an owner.");
   await form.getByRole("button", { name: "Create", exact: true }).click();
   await expect(form).not.toBeVisible();
-  const created = await page.evaluate(() => window.Orbit!.current());
+  const created = await page.evaluate(() => window.Skydocked!.current());
   expect(created?.name).toBe("Notes bot");
   expect(created?.instructions).toBe("List open tasks. Never assign an owner.");
   expect(created?.templateId).toBeUndefined();

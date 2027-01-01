@@ -15,7 +15,7 @@ Depends: bubblewrap, libwebkit2gtk-4.1-0
 Description: test package
 `;
 const FOLDERS = ['usr', 'usr/bin', 'usr/share', 'usr/share/applications'];
-const FILES = ['usr/bin/orbit', 'usr/bin/agentd', 'usr/share/applications/Skydocked.desktop'];
+const FILES = ['usr/bin/skydocked', 'usr/bin/orbit', 'usr/bin/agentd', 'usr/share/applications/Skydocked.desktop'];
 
 /* The tar and ar files are written by hand, because GNU tar always ends a folder name with a slash and Tauri never does. */
 function tarEntry(name, type, content = '') {
@@ -45,9 +45,9 @@ function ar(members) {
 }
 
 function verify(t, { folders, files }, expected) {
-  const directory = mkdtempSync(join(tmpdir(), 'orbit-smoke-deb-'));
+  const directory = mkdtempSync(join(tmpdir(), 'skydocked-smoke-deb-'));
   t.after(() => rmSync(directory, { recursive: true }));
-  const deb = join(directory, 'orbit.deb');
+  const deb = join(directory, 'skydocked.deb');
   writeFileSync(
     deb,
     ar({
@@ -71,7 +71,7 @@ const STYLES = {
 
 for (const [style, { folder, file }] of Object.entries(STYLES)) {
   test(`accepts a good package that lists folders like ${style}`, (t) => {
-    verify(t, { folders: FOLDERS.map(folder), files: FILES.map(file) }, { status: 0, output: /files: 3$/m });
+    verify(t, { folders: FOLDERS.map(folder), files: FILES.map(file) }, { status: 0, output: /files: 4$/m });
   });
 
   test(`rejects only the misplaced file in a package that lists folders like ${style}`, (t) => {

@@ -89,12 +89,12 @@ fn example(syntax: Syntax, layout: Layout, shortcut: Option<&str>) -> String {
     match syntax {
         Syntax::Hyprlang => match shortcut {
             Some(name) => format!("bind = SUPER, SPACE, global, {name}"),
-            None => "bind = SUPER, SPACE, exec, orbit --quick-chat".to_owned(),
+            None => "bind = SUPER, SPACE, exec, skydocked --quick-chat".to_owned(),
         },
         Syntax::Lua => {
             let action = match shortcut {
                 Some(name) => format!("hl.dsp.global(\"{name}\")"),
-                None => "hl.dsp.exec_cmd(\"orbit --quick-chat\")".to_owned(),
+                None => "hl.dsp.exec_cmd(\"skydocked --quick-chat\")".to_owned(),
             };
             let place = match layout {
                 Layout::Palette => "center = true",
@@ -104,7 +104,7 @@ fn example(syntax: Syntax, layout: Layout, shortcut: Option<&str>) -> String {
             };
             format!(
                 "hl.bind(\"SUPER + SPACE\", {action})\n\
-                 hl.window_rule({{\n  name = \"orbit-quick-chat\",\n  match = {{ title = \"^(Skydocked Quick Chat)$\" }},\n  float = true,\n  pin = true,\n  {place},\n}})"
+                 hl.window_rule({{\n  name = \"skydocked-quick-chat\",\n  match = {{ title = \"^(Skydocked Quick Chat)$\" }},\n  float = true,\n  pin = true,\n  {place},\n}})"
             )
         }
     }
@@ -172,7 +172,7 @@ mod tests {
 
         let report = Hyprland::at(home.path(), home.path()).unwrap().report(Layout::Card).await;
         assert_eq!(report.shortcut, None);
-        assert!(report.example.starts_with("hl.bind(\"SUPER + SPACE\", hl.dsp.exec_cmd(\"orbit --quick-chat\"))"));
+        assert!(report.example.starts_with("hl.bind(\"SUPER + SPACE\", hl.dsp.exec_cmd(\"skydocked --quick-chat\"))"));
         assert_eq!(std::fs::read_to_string(config).unwrap(), "-- mine");
     }
 

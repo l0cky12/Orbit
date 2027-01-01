@@ -89,7 +89,7 @@ export function sampleVault(): VaultClient {
     },
     async backUp(passphrase) {
       passphraseLength = passphrase.length;
-      return JSON.stringify({ format: "orbit-vault", simulated: true });
+      return JSON.stringify({ format: "skydocked-vault", simulated: true });
     },
     async restore(_, passphrase) {
       if (passphrase.length !== passphraseLength) throw new Error("This passphrase does not open the backup. Nothing was changed.");

@@ -2,7 +2,7 @@
 
 ## Open the desktop preview
 
-Open the release folder and double-click **orbit.exe**. Keep **node.exe** and the **agentd** folder beside it. Skydocked starts its own local daemon. You can close the provider setup prompt and open **Library** without a model account. To chat, add a provider under **Settings**.
+Open the release folder and double-click **skydocked.exe**. Keep **node.exe** and the **agentd** folder beside it. Skydocked starts its own local daemon. You can close the provider setup prompt and open **Library** without a model account. To chat, add a provider under **Settings**.
 
 Closing the window normally puts Skydocked in the notification area. Right-click its icon and choose **Quit Skydocked** to stop the app and the daemon it started. With **Show in system tray** off, closing the window quits.
 
@@ -36,7 +36,7 @@ The build embeds the interface, compiles the daemon and Go helpers, and installs
 
 To rebuild just the Tailscale helper, run `npm.cmd run build:tailnet:windows`.
 
-To check the Windows build on GitHub, open **Actions**, choose **Windows**, and select **Run workflow**. Pull requests do not start it. It runs the tests on Windows, and its `orbit-windows` artifact holds the installer. For a quick build, select **Build and check only the installer**. It skips the other tests, so run them before you share the installer.
+To check the Windows build on GitHub, open **Actions**, choose **Windows**, and select **Run workflow**. Pull requests do not start it. It runs the tests on Windows, and its `skydocked-windows` artifact holds the installer. For a quick build, select **Build and check only the installer**. It skips the other tests, so run them before you share the installer.
 
 For development, run `npm.cmd --prefix app run tauri -- dev --no-watch -- --locked`. It builds and loads the local interface. Quit and restart to pick up edits.
 
@@ -44,9 +44,9 @@ For development, run `npm.cmd --prefix app run tauri -- dev --no-watch -- --lock
 
 The tray menu should say **agentd: connected**. To check a real read, save a short text file in `%USERPROFILE%\.agentd\workspace` and open it in **Library**. The daemon serves the local API at the loopback address in `%USERPROFILE%\.agentd\endpoint.json`. Keep the adjacent token private.
 
-If Bots cannot run commands, look for `run_command is off` in the [log](troubleshooting.md#read-the-log), or in `%APPDATA%\io.github.l0cky12.Orbit\agentd.log`. The same line gives the reason.
+If Bots cannot run commands, look for `run_command is off` in the [log](troubleshooting.md#read-the-log), or in `%APPDATA%\com.skydocked.Desktop\agentd.log`. The same line gives the reason.
 
-If the daemon cannot start, quit Skydocked and check that `agentd\dist` contains `main.js`, `orbit-storage.exe` and `orbit-tailnet.exe`. Check `%APPDATA%\io.github.l0cky12.Orbit\agentd.log` for the first startup error. Rebuild the whole folder if a file is missing or SQLite reports a Node version mismatch. Use the same Windows account that created the data.
+If the daemon cannot start, quit Skydocked and check that `agentd\dist` contains `main.js`, `orbit-storage.exe` and `orbit-tailnet.exe`. Check `%APPDATA%\com.skydocked.Desktop\agentd.log` for the first startup error. Rebuild the whole folder if a file is missing or SQLite reports a Node version mismatch. Use the same Windows account that created the data.
 
 ## Keep the launch fast
 

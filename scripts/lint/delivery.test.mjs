@@ -101,7 +101,7 @@ test('shutdown waits for delayed log writes and reports the last line or write f
       clearInterval(handle);
     };
     process.on('SIGTERM', stop);
-    if (process.env.ORBIT_AGENTD_PARENT === '1') process.stdin.once('end', stop).resume();
+    if (process.env.SKYDOCKED_AGENTD_PARENT === '1') process.stdin.once('end', stop).resume();
     const handle = setInterval(() => {}, 1000);
     console.log('"daemon started"');`);
   const { daemonFlow, runFlow: run } = await import(pathToFileURL(harness));

@@ -79,7 +79,7 @@ check_metadata() {
   # The checks below know a folder by its last slash, which packages built by Tauri leave out.
   paths=$(dpkg-deb --contents "$deb" | sed -E -e '/^d/s/\/*$/\//' -e '/^l/s/ -> .*//' -e '/^h/s/ link to .*//' -e 's/^([^ ]+ +){5}//' -e 's/^\.?\/?/\//')
   note "files: $(grep -vc '/$' <<<"$paths" || true)"
-  for file in /usr/bin/orbit /usr/bin/agentd; do
+  for file in /usr/bin/skydocked /usr/bin/orbit /usr/bin/agentd; do
     if ships "$file"; then pass "contains $file"; else fail "does not contain $file"; fi
   done
   if grep -qE '^/usr/share/applications/[^/]+\.desktop$' <<<"$paths"; then
@@ -108,7 +108,7 @@ installed_packages() {
 exists() { [[ -e $1 || -L $1 ]]; }
 
 # Finds what maintainer scripts and systemd create, which the package does not list.
-orbit_paths() {
+skydocked_paths() {
   find /etc /usr /opt /var -xdev \( -name "*$package*" -o -name '*agentd*' -o -name '*agentctl*' -o -name '*l0cky12.Orbit*' \) 2>/dev/null | sort || true
 }
 
@@ -138,7 +138,7 @@ check_install() {
     [[ $path == */ ]] || skip "$path already exists, and this test would replace and delete it; nothing was changed"
     existed[$path]=1
   done <<<"$paths"
-  named_before=$(orbit_paths)
+  named_before=$(skydocked_paths)
   packages_before=$(installed_packages)
 
   export DEBIAN_FRONTEND=noninteractive
@@ -149,7 +149,7 @@ check_install() {
   # --no-remove stops apt from removing other packages to make room for this one.
   if apt-get install --yes --no-remove "$deb" && [[ $(package_state) == installed ]]; then
     pass "installed $package"
-    ORBIT_AGENTD=/usr/bin/agentd bash "$here/verify-agentd-health.sh" || health=$?
+    SKYDOCKED_AGENTD=/usr/bin/agentd bash "$here/verify-agentd-health.sh" || health=$?
     case $health in
       0) pass 'the installed agentd is healthy' ;;
       "$EXIT_SKIP") note 'the health of the installed agentd was not checked' ;;
@@ -169,7 +169,7 @@ check_install() {
     while IFS= read -r path; do
       if exists "$path" && [[ -z ${existed[$path]-} ]] && ! dpkg-query --search "${path%/}" >/dev/null 2>&1; then echo "$path"; fi
     done <<<"$paths"
-    comm -13 <(echo "$named_before") <(orbit_paths)
+    comm -13 <(echo "$named_before") <(skydocked_paths)
   )
   if [[ -z $leftovers ]]; then
     pass 'the purge left no files'

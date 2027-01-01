@@ -19,5 +19,5 @@ const leftover = page.match(/<link [^>]*href|<script src|url\("(?!data:)[^"]*"\)
 if (leftover) throw new Error(`Still points outside the file: ${leftover[0]}`);
 
 mkdirSync(resolve(root, "dist"), { recursive: true });
-writeFileSync(resolve(root, "dist/orbit.html"), page);
-console.log(`dist/orbit.html, ${(Buffer.byteLength(page) / 1024).toFixed(0)} KB`);
+writeFileSync(resolve(root, "dist/skydocked.html"), page);
+console.log(`dist/skydocked.html, ${(Buffer.byteLength(page) / 1024).toFixed(0)} KB`);

@@ -1343,11 +1343,11 @@ describe('presets', () => {
   const builtIn = (id: string, values: Record<string, string>) => presets.find((preset) => preset.id === id)?.build(values);
 
   it('lists setup fields and browser presets with categories', async ({ expect }) => {
-    vi.stubEnv('ORBIT_GITHUB_CLIENT_ID', 'orbit-test');
+    vi.stubEnv('SKYDOCKED_GITHUB_CLIENT_ID', 'skydocked-test');
     onTestFinished(() => { vi.unstubAllEnvs(); });
     const { api } = await startInProcess(makeHome());
     const listed = (await overview(api)).presets;
-    expect(JSON.stringify(listed)).not.toContain('orbit-test');
+    expect(JSON.stringify(listed)).not.toContain('skydocked-test');
     expect(listed.find(({ id }) => id === 'github')).toMatchObject({ cli: null, fields: [], setupUrl: 'https://github.com/login/device' });
     const special = ['github', 'google-workspace', 'tailscale'];
     expect(listed.filter(({ id }) => special.includes(id)).map(({ id, fields }) => [id, fields.filter((field) => field.secret).map((field) => field.name)])).toEqual([

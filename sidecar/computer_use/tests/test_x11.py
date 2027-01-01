@@ -1045,18 +1045,18 @@ def test_window_scope_actions_do_not_pause_themselves(stage):
 # --------------------------------------------------------------------------- Skydocked protection
 
 
-def orbit_pair(stage, *, orbit_title="Skydocked Approval", orbit_cls="probeapp"):
+def skydocked_pair(stage, *, skydocked_title="Skydocked Approval", skydocked_cls="probeapp"):
     app = stage.probe("notes", 80, 80, 300, 250)
-    orbit = stage.probe(orbit_title, 450, 300, 300, 250, cls=orbit_cls)
-    return app, orbit
+    skydocked = stage.probe(skydocked_title, 450, 300, 300, 250, cls=skydocked_cls)
+    return app, skydocked
 
 
-def test_pointer_actions_on_orbit_windows_are_refused(stage):
-    app, orbit = orbit_pair(stage)
-    ox, oy, ow, oh = orbit.mapped_geometry()
+def test_pointer_actions_on_skydocked_windows_are_refused(stage):
+    app, skydocked = skydocked_pair(stage)
+    ox, oy, ow, oh = skydocked.mapped_geometry()
     stage.run("xdotool", "mousemove", "20", "20")
     time.sleep(0.2)
-    orbit.clear()  # the stage parked the pointer inside it while it was being created
+    skydocked.clear()  # the stage parked the pointer inside it while it was being created
     with desk(stage) as x:
         x.show_desktop_border()
         for kind in ("move", "click", "doubleClick", "rightClick", "scroll"):
@@ -1072,56 +1072,56 @@ def test_pointer_actions_on_orbit_windows_are_refused(stage):
             x.perform({"kind": "drag", **norm(ox + 20, oy + 20), "toX": 0.1, "toY": 0.1})
         assert x.interrupted() is None
     time.sleep(0.3)
-    assert orbit.events(INPUT_EVENTS) == [] and orbit.events(("enter",)) == []
+    assert skydocked.events(INPUT_EVENTS) == [] and skydocked.events(("enter",)) == []
     assert S.pointer_state(stage)["x"] == 20
 
 
-def test_orbit_window_is_not_reachable_even_when_it_appears_under_the_pointer(stage):
+def test_skydocked_window_is_not_reachable_even_when_it_appears_under_the_pointer(stage):
     """The window shows up after the plan was made: the press-time check stops the click."""
     app = stage.probe("notes", 80, 80, 600, 500)
     gx, gy, gw, gh = app.mapped_geometry()
     target = (gx + 300, gy + 250)
     with desk(stage) as x:
         x.perform({"kind": "move", **norm(*target)})
-        orbit = stage.probe("Skydocked Approval", target[0] - 100, target[1] - 100, 300, 300)
+        skydocked = stage.probe("Skydocked Approval", target[0] - 100, target[1] - 100, 300, 300)
         time.sleep(0.4)
         with pytest.raises(X11Error, match="protected"):
             x.perform({"kind": "click", **norm(*target)})
         with pytest.raises(X11Error, match="protected"):
             x.perform({"kind": "scroll", **norm(*target), "dy": 3})
     time.sleep(0.3)
-    assert orbit.events(("press", "release")) == []
+    assert skydocked.events(("press", "release")) == []
     assert S.pointer_state(stage)["mask"] & 0x1F00 == 0
 
 
-def test_keyboard_input_is_refused_while_an_orbit_window_has_focus(stage):
-    app, orbit = orbit_pair(stage)
+def test_keyboard_input_is_refused_while_a_skydocked_window_has_focus(stage):
+    app, skydocked = skydocked_pair(stage)
     with desk(stage) as x:
-        orbit.focus()
+        skydocked.focus()
         for act in ({"kind": "type", "text": "yes"}, {"kind": "key", "keys": ["Return"]},
                     {"kind": "key", "keys": ["Control", "a"]}):
             with pytest.raises(X11Error, match="protected"):
                 x.perform(act)
         time.sleep(0.2)
-        assert orbit.events(("key",)) == []
+        assert skydocked.events(("key",)) == []
         assert S.pointer_state(stage)["keys"] == []
         app.focus()
         x.perform({"kind": "type", "text": "ok"})
     time.sleep(0.3)
     assert [k for k in keysyms(app)] == [ord("o"), ord("k")]
-    assert orbit.events(("key",)) == []
+    assert skydocked.events(("key",)) == []
 
 
-def test_clicking_an_orbit_window_cannot_be_done_by_clicking_through_the_app_window(stage):
+def test_clicking_a_skydocked_window_cannot_be_done_by_clicking_through_the_app_window(stage):
     """Clicking an ordinary window never hands focus to Skydocked's window, and typing follows focus."""
-    app, orbit = orbit_pair(stage)
+    app, skydocked = skydocked_pair(stage)
     ax, ay, aw, ah = app.mapped_geometry()
     with desk(stage) as x:
         x.perform({"kind": "click", **norm(ax + 30, ay + 30)})
         time.sleep(0.3)
         x.perform({"kind": "type", "text": "k"})
     time.sleep(0.3)
-    assert orbit.events(("key", "press")) == []
+    assert skydocked.events(("key", "press")) == []
     assert keysyms(app) == [ord("k")]
 
 
@@ -1129,7 +1129,7 @@ def test_clicking_an_orbit_window_cannot_be_done_by_clicking_through_the_app_win
     "how",
     ["title", "legacy_title", "class", "pid_arg", "pid_env", "text_arg", "window_id", "own_process", "parent_process"],
 )
-def test_orbit_windows_are_recognised_by_every_rule(stage, monkeypatch, how):
+def test_skydocked_windows_are_recognised_by_every_rule(stage, monkeypatch, how):
     kw, pid = {}, None
     title, cls = "Calendar", "probeapp"
     if how == "title":
@@ -1145,42 +1145,42 @@ def test_orbit_windows_are_recognised_by_every_rule(stage, monkeypatch, how):
             pytest.skip("no parent process to claim")
         pid = os.getppid()
     app = stage.probe("notes", 80, 80, 300, 250)
-    orbit = stage.probe(title, 450, 300, 300, 250, cls=cls, pid=pid)
+    skydocked = stage.probe(title, 450, 300, 300, 250, cls=cls, pid=pid)
     if how == "pid_arg":
-        kw["protected"] = [orbit.proc.pid]
+        kw["protected"] = [skydocked.proc.pid]
     elif how == "pid_env":
-        monkeypatch.setenv("ORBIT_X11_PROTECTED", f"1,{orbit.proc.pid}")
+        monkeypatch.setenv("ORBIT_X11_PROTECTED", f"1,{skydocked.proc.pid}")
     elif how == "text_arg":
         kw["protected"] = ["calend"]
     elif how == "window_id":
-        kw["protected"] = [orbit.wid]
-    ox, oy, ow, oh = orbit.mapped_geometry()
-    assert all(w["id"] != orbit.wid for w in x11.windows(stage.display, **kw))
+        kw["protected"] = [skydocked.wid]
+    ox, oy, ow, oh = skydocked.mapped_geometry()
+    assert all(w["id"] != skydocked.wid for w in x11.windows(stage.display, **kw))
     assert any(w["id"] == app.wid for w in x11.windows(stage.display, **kw))
     with pytest.raises(X11Error, match="protected|not a visible"):
-        scoped(stage, orbit.wid, **kw)
+        scoped(stage, skydocked.wid, **kw)
     with desk(stage, **kw) as x:
         with pytest.raises(X11Error, match="protected"):
             x.perform({"kind": "click", **norm(ox + 30, oy + 30)})
     time.sleep(0.2)
-    assert orbit.events(INPUT_EVENTS) == []
+    assert skydocked.events(INPUT_EVENTS) == []
 
 
-def test_dialogs_transient_for_an_orbit_window_are_protected_too(stage):
+def test_dialogs_transient_for_a_skydocked_window_are_protected_too(stage):
     app = stage.probe("notes", 80, 80, 300, 250)
-    orbit = stage.probe("Skydocked Approval", 450, 300, 300, 250)
+    skydocked = stage.probe("Skydocked Approval", 450, 300, 300, 250)
     child = stage.probe("Are you sure?", 500, 400, 250, 150, cls="dialogapp")
     stage.run("xprop", "-id", str(child.id), "-f", "WM_TRANSIENT_FOR", "32x", "-set", "WM_TRANSIENT_FOR",
-              f"{orbit.id:#x}")
+              f"{skydocked.id:#x}")
     time.sleep(0.2)
-    assert all(w["id"] not in (orbit.wid, child.wid) for w in x11.windows(stage.display))
+    assert all(w["id"] not in (skydocked.wid, child.wid) for w in x11.windows(stage.display))
     cx, cy, cw, ch = child.mapped_geometry()
     with desk(stage) as x:
         with pytest.raises(X11Error, match="protected"):
             x.perform({"kind": "click", **norm(cx + 20, cy + 20)})
 
 
-def test_a_window_becoming_orbit_after_selection_is_refused(stage):
+def test_a_window_becoming_skydocked_after_selection_is_refused(stage):
     p = stage.probe("notes")
     with scoped(stage, p.wid) as x:
         x.capture()
@@ -1196,10 +1196,10 @@ def test_a_window_becoming_orbit_after_selection_is_refused(stage):
 
 
 def test_window_scope_cannot_select_a_protected_window_by_id(stage):
-    orbit = stage.probe("Skydocked Approval")
+    skydocked = stage.probe("Skydocked Approval")
     with pytest.raises(X11Error):
-        scoped(stage, orbit.wid)
+        scoped(stage, skydocked.wid)
     with pytest.raises(X11Error):
-        scoped(stage, str(orbit.id))
+        scoped(stage, str(skydocked.id))
     with pytest.raises(X11Error):
-        scoped(stage, f"0X{orbit.id:X}")
+        scoped(stage, f"0X{skydocked.id:X}")

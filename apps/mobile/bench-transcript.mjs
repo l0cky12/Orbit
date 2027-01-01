@@ -1,7 +1,7 @@
 // From the repo root after npm ci here and in apps/mobile:
 // base=$(mktemp apps/mobile/src/state/baseline-XXXXXX.ts)
 // git show 3a2e11e:apps/mobile/src/state/transcript.ts > "$base"
-// flock /tmp/orbit-hunt.lock node --import tsx apps/mobile/bench-transcript.mjs "$base" 5000
+// flock /tmp/skydocked-hunt.lock node --import tsx apps/mobile/bench-transcript.mjs "$base" 5000
 // rm "$base"
 // For the full client path, use a baseline of state/chat.ts instead and append --chat.
 // Both modes exclude network and rendering. The default starts with decoded SSE text.

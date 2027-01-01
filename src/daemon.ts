@@ -32,7 +32,7 @@ import { Vault } from './cards/vault-form/vault.js';
 import { addChatFollowUpRoutes, addLocalQueueRoutes } from './chat-follow-up-routes.js';
 import { ChatTasks } from './chat-tasks.js';
 import { ChatFollowUps } from './chat-follow-ups.js';
-import { OrbitCloud } from './cloud/cloud.js';
+import { SkydockedCloud } from './cloud/cloud.js';
 import { loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
 import { CronScheduler } from './cron.js';
 import { lockHome, openDatabase } from './db.js';
@@ -207,7 +207,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   releases.push(() => void db.close());
   const owner = bindAccount(config.home, db, override.managedAccountId);
   const accountId = override.managedAccountId ?? owner?.account.id;
-  const privateHomeCli = !!accountId && process.env.ORBIT_PRIVATE_HOME_CLI === '1';
+  const privateHomeCli = !!accountId && (process.env.SKYDOCKED_PRIVATE_HOME_CLI ?? process.env.ORBIT_PRIVATE_HOME_CLI) === '1';
   const words = new CallWords(db, join(config.home, 'call-words.sqlite'));
   const log = new EventLog(db, secrets, words);
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
@@ -384,7 +384,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const draftCards = new DraftCards({ db, secrets, google, policy, connectors: { gmail: sendWithGmail(google), slack: sendWithSlack(slack) } });
   tools.add([draftTool(draftCards.create.bind(draftCards), secrets, (wanted) => google.draftAddress(wanted))]);
 
-  const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
+  const cloud = new SkydockedCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
   const tasks = new ChatTasks(db, log, engine, team.roster, secrets, logger);
   const profile = new HomeProfile({ db, team, engine, tasks, secrets, selection: providers.selection });
   const storage = { db, profile, log, secrets };

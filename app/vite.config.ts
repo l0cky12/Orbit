@@ -9,16 +9,16 @@ const licences = ["fonts/Inter-OFL.txt", "fonts/BricolageGrotesque-OFL.txt", "pr
 licences.push(readFileSync(new URL("node_modules/pdfjs-dist/LICENSE", import.meta.url), "utf8").trim());
 
 const keepLicences: Plugin = {
-  name: "orbit-licences",
+  name: "skydocked-licences",
   transformIndexHtml: (html) => html.replace("<!doctype html>\n", (line) => `${line}${licences.map((licence) => `<!--\n${licence}\n-->\n`).join("")}`),
 };
 
 /** One big file opens from disk. The desktop app has separate ones, because it reads and runs them sooner. */
-const inFiles = process.env.ORBIT_PAGE_FILES === "1";
+const inFiles = process.env.SKYDOCKED_PAGE_FILES === "1";
 
 /** Otherwise the text would first show in another font. */
 const loadFontEarly: Plugin = {
-  name: "orbit-early-font",
+  name: "skydocked-early-font",
   transformIndexHtml: {
     order: "post",
     handler: (_html, { bundle }) => Object.keys(bundle ?? {}).filter((file) => file.includes("InterVariable")).map((file) => ({

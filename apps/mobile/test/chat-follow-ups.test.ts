@@ -17,7 +17,7 @@ test('keeps a Send next attempt through a lost response and waits for an explici
     }
     return json(host, 202);
   });
-  const client = new DaemonClient({ url: 'https://orbit.example.net', token: 'test-token', fetch, randomBytes });
+  const client = new DaemonClient({ url: 'https://skydocked.example.net', token: 'test-token', fetch, randomBytes });
   drafts.keep(host.sessionId, { text: 'A queued follow-up' });
   await expect(enqueueDraftFollowUp(client, drafts, host.sessionId, null, () => 'stable-id')).rejects.toThrow();
   const reopened = createDrafts(vault, 'account-a', 0);
@@ -37,7 +37,7 @@ test('sends the revision seen when the edit began and surfaces a conflicting sav
   const { fetch, sent } = fakeFetch(({ method }) => method === 'GET'
     ? json({ sessionId: 'chat', paused: true, messages: [message] })
     : json({ error: 'This message changed.' }, 409));
-  const client = new DaemonClient({ url: 'https://orbit.example.net', token: 'test-token', fetch, randomBytes });
+  const client = new DaemonClient({ url: 'https://skydocked.example.net', token: 'test-token', fetch, randomBytes });
   const [seen] = (await client.followUps('chat')).messages;
   expect(seen).toEqual(message);
   await expect(client.editFollowUp('chat', seen!.id, 'my edit', seen!.revision!)).rejects.toMatchObject({ status: 409 });

@@ -124,7 +124,7 @@ describe('collectDiagnostics', () => {
     const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string };
     expect(report).toEqual({
       collectedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
-      orbitVersion: version,
+      skydockedVersion: version,
       nodeVersion: process.version,
       os: { platform: process.platform, name: expect.toBeOneOf([expect.any(String), null]), kernel: expect.any(String), arch: process.arch },
       bwrap: WINDOWS_SANDBOX || { available: true, version: '1.2.3' },
@@ -159,8 +159,8 @@ describe('collectDiagnostics', () => {
     const home = makeHome({ workspace: 'projects/../files' });
     mkdirSync(join(home.path, 'files'));
     expect((await collectDiagnostics({ home: home.path, userHome: home.path })).daemon.workspace).toBe(join('~', 'files'));
-    writeFileSync(join(home.path, 'config.json'), JSON.stringify({ workspace: '/srv/orbit' }));
-    expect((await collectDiagnostics({ home: home.path, userHome: home.path })).daemon.workspace).toBe(resolve(home.path, '/srv/orbit'));
+    writeFileSync(join(home.path, 'config.json'), JSON.stringify({ workspace: '/srv/skydocked' }));
+    expect((await collectDiagnostics({ home: home.path, userHome: home.path })).daemon.workspace).toBe(resolve(home.path, '/srv/skydocked'));
   });
 
   it('tells a running daemon from a stopped one', async ({ expect }) => {

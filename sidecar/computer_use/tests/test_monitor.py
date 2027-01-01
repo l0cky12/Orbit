@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 
-@unittest.skipUnless(os.environ.get("ORBIT_TEST_XVFB") == "1", "requires isolated Xvfb")
+@unittest.skipUnless(os.environ.get("SKYDOCKED_TEST_XVFB") == "1", "requires isolated Xvfb")
 class MonitorTest(unittest.TestCase):
     def test_tab_pause_indicates_where_to_resume_without_moving_the_controls(self):
         from computer_use.session import Monitor, Tab

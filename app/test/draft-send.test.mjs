@@ -6,7 +6,7 @@ import { settled } from "./shell.mjs";
 import { load } from "./vite.mjs";
 
 Object.assign(globalThis, {
-  location: new URL("http://orbit.test/"), document: { getElementById: () => null }, matchMedia: () => ({ matches: false }), requestAnimationFrame: (run) => setTimeout(run),
+  location: new URL("http://skydocked.test/"), document: { getElementById: () => null }, matchMedia: () => ({ matches: false }), requestAnimationFrame: (run) => setTimeout(run),
 });
 
 const { createDraftEditors, sharedEditor } = await load("/src/components/cards/draft-send/editor.ts");

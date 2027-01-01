@@ -20,7 +20,7 @@ describe('valid reports', () => {
   it('stores a crash report with its stack signature', async () => {
     const { response, points } = await send(crash);
     expect(response.status).toBe(202);
-    const stack = 'readConfig (config.ts:42)\norbit::agent::{{closure}} (agent.rs:7)\nmain';
+    const stack = 'readConfig (config.ts:42)\nskydocked::agent::{{closure}} (agent.rs:7)\nmain';
     expect(points).toEqual([{ indexes: ['76'], blobs: ['crash', '1.2.0', 'linux', 'x86_64', 'TypeError', stack], doubles: [3600] }]);
   });
 
@@ -108,15 +108,15 @@ describe('personal data', () => {
     ['a hostname', 'alice-laptop.local'],
     ['a hostname that looks like a method', 'db.corp.example.com'],
     ['a URL', 'https://example.com/a'],
-    ['a Unix path', '/home/alice/orbit'],
-    ['a Windows path', 'C:\\Users\\Alice\\orbit'],
+    ['a Unix path', '/home/alice/skydocked'],
+    ['a Windows path', 'C:\\Users\\Alice\\skydocked'],
     ['a GitHub token', `ghp_${'aB3dE6gH9j'.repeat(4)}`],
     ['a token without digits', `sk_live_${'abcdefgh'.repeat(3)}`],
     ['an API key', `sk-ant-${'aB3dE6gH9j'.repeat(4)}`],
     ['a JSON Web Token', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbGljZSJ9.c2lnbmF0dXJl'],
     ['part of a JSON Web Token', 'eyJhbGciOiJIUzI'],
     ['a hexadecimal key', 'a3f09b7c41d2e85f'],
-    ['a token inside a Rust path', `orbit::ghp_${'aB3dE6gH9j'.repeat(4)}`],
+    ['a token inside a Rust path', `skydocked::ghp_${'aB3dE6gH9j'.repeat(4)}`],
     ['a phone number', '_15551234567'],
     ['a line break', 'main\nalice@example.com'],
     ['a name in another script', 'Алиса'],
@@ -129,10 +129,10 @@ describe('personal data', () => {
   });
 
   it.each([
-    ['/home/alice/orbit/src/config.ts', 'config.ts'],
-    ['C:\\Users\\Alice\\orbit\\agent.rs', 'agent.rs'],
+    ['/home/alice/skydocked/src/config.ts', 'config.ts'],
+    ['C:\\Users\\Alice\\skydocked\\agent.rs', 'agent.rs'],
     ['tauri://localhost/assets/index-Bx3Kf9.js', 'index-Bx3Kf9.js'],
-    ['file:///Users/alice/orbit/start-over.tsx', 'start-over.tsx'],
+    ['file:///Users/alice/skydocked/start-over.tsx', 'start-over.tsx'],
     ['/home/alice', R],
     ['/home/alice/notes.txt', R],
     ['/srv/john.smith.js', R],

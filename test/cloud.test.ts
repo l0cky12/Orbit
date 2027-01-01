@@ -25,7 +25,7 @@ const ACCOUNT = {
 
 type Answer = [status: number, body: unknown];
 
-async function orbitCloud(answers: Record<string, Answer> = {}) {
+async function skydockedCloud(answers: Record<string, Answer> = {}) {
   const seen: { line: string; authorization: string | undefined; body: unknown }[] = [];
   const routes: Record<string, Answer> = {
     'POST /v1/sessions': [201, { token: TOKEN, account: ACCOUNT }],
@@ -81,7 +81,7 @@ describe.concurrent('Skydocked Cloud', () => {
   });
 
   it('keeps the session in the keychain over a restart, and never as plain text or in an answer', async ({ expect }) => {
-    const cloud = await orbitCloud();
+    const cloud = await skydockedCloud();
     const home = makeHome({ cloudUrl: cloud.url });
     const first = await daemonFor(home);
     expect(await first.view()).toEqual({ status: 200, body: { state: 'signed_out' } });
@@ -97,14 +97,14 @@ describe.concurrent('Skydocked Cloud', () => {
 
   it('keeps the payment block on a failed creation in the desktop account', async ({ expect }) => {
     const account = { ...ACCOUNT, standing: 'past_due', boxes: [{ ...ACCOUNT.boxes[0], status: 'failed', paymentDue: true }] };
-    const cloud = await orbitCloud({ 'GET /v1/account': [200, account] });
+    const cloud = await skydockedCloud({ 'GET /v1/account': [200, account] });
     const daemon = await daemonFor(makeHome({ cloudUrl: cloud.url }));
     await daemon.act(signIn);
     expect((await daemon.view()).body).toEqual({ state: 'signed_in', account });
   });
 
   it('gives the pages for a plan and for a box, with the box token in the fragment', async ({ expect }) => {
-    const cloud = await orbitCloud();
+    const cloud = await skydockedCloud();
     const daemon = await daemonFor(makeHome({ cloudUrl: cloud.url }));
     await daemon.act(signIn);
     expect((await daemon.act({ kind: 'choose_plan', plan: 'pro' })).body.open).toBe('https://checkout.stripe.com/c/pay/cs_1#fragment');
@@ -114,7 +114,7 @@ describe.concurrent('Skydocked Cloud', () => {
 
   it('shows the account that an action on a box returns, also when Skydocked Cloud then goes away', async ({ expect }) => {
     const boxes = [...ACCOUNT.boxes, { id: 'b2', name: 'Box 2', status: 'a_status_from_the_future', createdAt: '2026-12-25T10:05:00.000Z' }];
-    const cloud = await orbitCloud({ 'POST /v1/boxes': [202, { ...ACCOUNT, plan: 'enterprise', boxes }] });
+    const cloud = await skydockedCloud({ 'POST /v1/boxes': [202, { ...ACCOUNT, plan: 'enterprise', boxes }] });
     const daemon = await daemonFor(makeHome({ cloudUrl: cloud.url }));
     await daemon.act(signIn);
     cloud.routes['GET /v1/account'] = [503, {}];
@@ -124,14 +124,14 @@ describe.concurrent('Skydocked Cloud', () => {
   });
 
   it('opens no page that is not on the web', async ({ expect }) => {
-    const cloud = await orbitCloud({ 'POST /v1/billing/checkout': [201, { url: 'file:///etc/passwd' }] });
+    const cloud = await skydockedCloud({ 'POST /v1/billing/checkout': [201, { url: 'file:///etc/passwd' }] });
     const daemon = await daemonFor(makeHome({ cloudUrl: cloud.url }));
     await daemon.act(signIn);
     expect((await daemon.act({ kind: 'choose_plan', plan: 'pro' })).status).toBe(502);
   });
 
   it('passes on the reason of a refusal, and says when Skydocked Cloud is away', async ({ expect }) => {
-    const cloud = await orbitCloud({ 'POST /v1/boxes': [409, { error: 'quota_reached', message: 'Your plan includes 3 boxes.' }] });
+    const cloud = await skydockedCloud({ 'POST /v1/boxes': [409, { error: 'quota_reached', message: 'Your plan includes 3 boxes.' }] });
     const daemon = await daemonFor(makeHome({ cloudUrl: cloud.url }));
     await daemon.act(signIn);
     expect(await daemon.act({ kind: 'create_box', name: 'Box 4' })).toEqual({ status: 400, body: { error: 'Your plan includes 3 boxes.' } });
@@ -140,7 +140,7 @@ describe.concurrent('Skydocked Cloud', () => {
   });
 
   it('signs out here even when Skydocked Cloud does not answer, and when it ended the session', async ({ expect }) => {
-    const cloud = await orbitCloud({ 'DELETE /v1/sessions/current': [503, {}] });
+    const cloud = await skydockedCloud({ 'DELETE /v1/sessions/current': [503, {}] });
     const daemon = await daemonFor(makeHome({ cloudUrl: cloud.url }));
     await daemon.act(signIn);
     expect((await daemon.act({ kind: 'sign_out' })).body.view).toEqual({ state: 'signed_out' });

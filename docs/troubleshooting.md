@@ -179,7 +179,7 @@ Open the settings with **Ctrl+,** and look at **General**, **About this build**,
 
 | Reason | What to do |
 |---|---|
-| "agentd is not running and was not found on this computer" | Install a package that contains `agentd`, or set `ORBIT_AGENTD` to its full path before you start Skydocked. |
+| "agentd is not running and was not found on this computer" | Install a package that contains `agentd`, or set `SKYDOCKED_AGENTD` to its full path before you start Skydocked. |
 | "Unrecognized key", or a line that names `config.json` | Correct `~/.agentd/config.json`. `agentd` does not start with an unknown key or with JSON that is not valid. |
 | A line that says that `secrets.json` or `token` "is readable by other users" | Run the `chmod 600` command from the message. |
 | "another daemon is already running with home" | Another `agentd` uses the same folder. Quit the other Skydocked, or stop the service with `systemctl --user stop agentd`. |
@@ -241,10 +241,10 @@ The icon is tested in the Xfce panel. It is not tested in a Hyprland bar yet.
 
 ## Skydocked does not open at login
 
-**General**, **Open at login** in the settings writes the file `~/.config/autostart/io.github.l0cky12.Orbit.desktop`, or the same file under `$XDG_CONFIG_HOME` if you set it. Your desktop reads that file when you log in.
+**General**, **Open at login** in the settings writes the file `~/.config/autostart/com.skydocked.Desktop.desktop`, or the same file under `$XDG_CONFIG_HOME` if you set it. Your desktop reads that file when you log in.
 
 - After a login, Skydocked starts in the tray and opens no window. If there is no tray after 10 to 15 seconds, the window opens minimized. A compositor that cannot minimize windows, such as Sway, shows it as a normal window.
-- On Hyprland and other compositors without a desktop environment, nothing may read the autostart folder. Start Skydocked from the configuration of the compositor instead, with the command `orbit --at-login`.
+- On Hyprland and other compositors without a desktop environment, nothing may read the autostart folder. Start Skydocked from the configuration of the compositor instead, with the command `skydocked --at-login`.
 - If you move the AppImage or replace it with a new version, start it once yourself. Skydocked then writes the new location into the file.
 
 ## Quick Chat on Wayland
@@ -252,7 +252,7 @@ The icon is tested in the Xfce panel. It is not tested in a Hyprland bar yet.
 **The shortcut does nothing.** Skydocked asks the desktop portal for a global shortcut. Some desktops have no portal for shortcuts, and some refuse a program without an installed desktop file. The note under **General**, **Keyboard shortcut** has the reason. Bind a key to this command in the settings of your desktop instead:
 
 ```sh
-orbit --quick-chat
+skydocked --quick-chat
 ```
 
 **The window opens in the wrong place.** A Wayland program cannot choose the position of its window. On Hyprland, **General** in the settings has an example that you can copy. Skydocked never changes your Hyprland configuration. With a `hyprland.lua` file, the example has the key and a window rule. With the older `hyprland.conf` syntax, it has only the key, so write a rule yourself that makes the window with the title `Skydocked Quick Chat` floating and pinned.
@@ -266,7 +266,7 @@ On Hyprland, the main window has no title bar. That is intended.
 Some NVIDIA drivers have problems with the way that WebKitGTK shares graphics memory. Start Skydocked with that turned off:
 
 ```sh
-WEBKIT_DISABLE_DMABUF_RENDERER=1 orbit
+WEBKIT_DISABLE_DMABUF_RENDERER=1 skydocked
 ```
 
 ## Report a problem
@@ -292,4 +292,4 @@ Open **My reports** in **About Skydocked** to see your last 20 issue numbers for
 
 If Skydocked cannot confirm delivery, leave the description and diagnostics unchanged. Wait a minute and try again. Skydocked checks for the original issue. You can close and reopen the dialog to retry while Skydocked is running. **Discard report** or quitting Skydocked clears the failed attempt. Use **Find this report** before starting over, since a new report can create a duplicate.
 
-If you see **Copy report**, this build has no [reporting service](../infra/report-worker/README.md). Copy the text, choose **Open GitHub**, sign in and paste it into a new issue. If Skydocked will not open, use the [GitHub bug report form](https://github.com/l0cky12/Orbit/issues/new?template=bug_report.yml).
+If you see **Copy report**, this build has no [reporting service](../infra/report-worker/README.md). Copy the text, choose **Open GitHub**, sign in and paste it into a new issue. If Skydocked will not open, use the [GitHub bug report form](https://github.com/l0cky12/Skydocked/issues/new?template=bug_report.yml).

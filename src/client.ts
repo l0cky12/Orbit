@@ -107,8 +107,8 @@ export class ApiClient {
     return new ApiClient(readEndpoint(home), readFileSync(join(home, 'token'), 'utf8').trim());
   }
 
-  async call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const response = await this.#request(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  async call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+    const response = await this.#request(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }), ...(signal ? { signal } : {}) });
     return (await json(response)) as T;
   }
 

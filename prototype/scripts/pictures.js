@@ -20,9 +20,9 @@
   };
 
   const lines = `<rect x="7" y="8" width="26" height="4" rx="2" fill="currentColor" opacity=".32"/><rect x="7" y="16" width="18" height="4" rx="2" fill="currentColor" opacity=".32"/>`;
-  Orbit.fileThumb = (item) =>
+  Skydocked.fileThumb = (item) =>
     item.scene
       ? `<span class="file-thumb">${scenes[item.scene]()}</span>`
       : `<span class="file-thumb is-doc" style="--tone:var(--bot-${item.tone || "blue"})"><svg viewBox="0 0 40 34" aria-hidden="true">${lines}<rect y="25" width="40" height="9" fill="var(--tone)"/></svg></span>`;
-  Orbit.picture = (name) => (scenes[name] || scenes.coast)();
+  Skydocked.picture = (name) => (scenes[name] || scenes.coast)();
 })();

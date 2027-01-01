@@ -95,7 +95,7 @@ export function AvatarSheen() {
   return (
     <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true">
       <defs>
-        <radialGradient id="orbit-sheen" cx="36%" cy="22%" r="85%">
+        <radialGradient id="skydocked-sheen" cx="36%" cy="22%" r="85%">
           <stop offset="0" stopColor="#fff" stopOpacity=".2" />
           <stop offset=".5" stopColor="#fff" stopOpacity="0" />
           <stop offset="1" stopColor="#000" stopOpacity=".12" />

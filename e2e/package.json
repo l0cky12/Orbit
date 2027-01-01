@@ -1,5 +1,5 @@
 {
-  "name": "orbit-e2e",
+  "name": "skydocked-e2e",
   "version": "0.1.0",
   "private": true,
   "description": "Isolated Playwright smoke tests and accessibility audit for the Skydocked browser preview",

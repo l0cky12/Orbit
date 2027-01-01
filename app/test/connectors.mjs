@@ -8,7 +8,7 @@ export async function testConnectors(load) {
   const { agentdClient } = await load("/src/components/connectors/agentd.ts");
   const { sampleClient } = await load("/src/components/connectors/sample.ts");
   const { readAuth, readLines, readPairs, statusOf, summaryOf, titleOf } = await load("/src/components/connectors/words.ts");
-  globalThis.location = new URL("http://orbit.test/");
+  globalThis.location = new URL("http://skydocked.test/");
   globalThis.requestAnimationFrame = setImmediate;
   const { client: pageClient } = await load("/src/components/connectors/client.ts");
   const { change, titleFor } = await load("/src/components/connectors/state.ts");

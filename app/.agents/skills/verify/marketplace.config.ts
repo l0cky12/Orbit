@@ -1,4 +1,4 @@
-const port = Number(process.env.ORBIT_E2E_PORT ?? 4173);
+const port = Number(process.env.SKYDOCKED_E2E_PORT ?? 4173);
 const baseURL = `http://127.0.0.1:${port}`;
 
 export default {

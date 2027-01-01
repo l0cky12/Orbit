@@ -27,9 +27,9 @@ function topLevelFolder(path: string): string[] {
   return stats.isSymbolicLink() ? ['--symlink', readlinkSync(path), path] : ['--ro-bind', path, path];
 }
 
-export const COMMAND_PROXY_NODE = '/tmp/orbit-command-node';
-export const COMMAND_PROXY_PATH = '/tmp/orbit-command-egress.sock';
-export const COMMAND_CA_PATH = '/etc/orbit-command-ca.pem';
+export const COMMAND_PROXY_NODE = '/tmp/skydocked-command-node';
+export const COMMAND_PROXY_PATH = '/tmp/skydocked-command-egress.sock';
+export const COMMAND_CA_PATH = '/etc/skydocked-command-ca.pem';
 
 export function sandboxOptions({ home, workspace, cwd, env, network = false, proxySocket }: Sandbox, caBundle?: string): string {
   const options = [

@@ -12,16 +12,16 @@ The React app is compared with it.
 
 Browsers block ES modules on pages opened from disk, so the scripts are classic scripts.
 They share one global object, `Skydocked`.
-`tools/build-prototype.mjs` joins the styles, scripts, and font into one file, `dist/orbit.html`.
+`tools/build-prototype.mjs` joins the styles, scripts, and font into one file, `dist/skydocked.html`.
 
 ### State and rendering
 
-`scripts/store.js` holds the interface state in `Orbit.state`.
-`scripts/data.js` holds the fictional Bots, conversations, and files in `Orbit.data`.
+`scripts/store.js` holds the interface state in `Skydocked.state`.
+`scripts/data.js` holds the fictional Bots, conversations, and files in `Skydocked.data`.
 
 A change follows one path:
 
-1. An action calls `Orbit.set` with new state, or edits the data and calls `Orbit.touch` with the name of the area it changed.
+1. An action calls `Skydocked.set` with new state, or edits the data and calls `Skydocked.touch` with the name of the area it changed.
 2. The store tells its listeners which keys changed.
 3. `scripts/main.js` uses that list to choose which panes to render again.
 4. Each pane updates a keyed list, and an entry is rebuilt only when its content changes.
@@ -30,7 +30,7 @@ The fourth step keeps running animations alive.
 Without it, a new message would restart every avatar on the page.
 
 All clicks go through one listener, which reads the `data-action` attribute of the element.
-Keyboard shortcuts come from `Orbit.shortcuts` in `scripts/settings.js`.
+Keyboard shortcuts come from `Skydocked.shortcuts` in `scripts/settings.js`.
 The shortcuts dialog reads the same list.
 
 ### Message kinds
@@ -67,7 +67,7 @@ The simulation in `scripts/simulate.js` produces the same items that a real agen
 
 The app in `app/` is the approved prototype as React components in TypeScript.
 It keeps the prototype's style sheets, class names, and `data-` attributes, so the same checks run against both.
-Vite builds it into one file, `app/dist/index.html`, which opens from disk like the prototype. The desktop app gets separate files instead (`ORBIT_PAGE_FILES=1`), because its window then shows the page sooner.
+Vite builds it into one file, `app/dist/index.html`, which opens from disk like the prototype. The desktop app gets separate files instead (`SKYDOCKED_PAGE_FILES=1`), because its window then shows the page sooner.
 The startup animation is plain HTML and CSS in `app/index.html` and `app/src/styles/splash.css`, so it shows before any script has run. `app/src/ui/splash.ts` opens it once Skydocked can be used. It must never delay that.
 In a browser the Bots are simulated, and the app makes no network requests unless the address has the `agentd` option.
 
@@ -95,8 +95,8 @@ React then leaves every other component alone, which keeps the avatars moving wh
 
 ### Saved data
 
-In a browser, the app keeps the `orbit` document in the local storage, next to one for the interview and one for the memory.
-The `orbit` document has two parts.
+In a browser, the app keeps the `skydocked` document in the local storage, next to one for the interview and one for the memory.
+The `skydocked` document has two parts.
 
 | Part | Contents |
 | --- | --- |
@@ -171,7 +171,7 @@ The edge distance is the pass condition, because the text and the artwork differ
 
 Three scripts need no private files:
 
-- `interact.mjs` runs 64 interaction checks against the prototype, or against the page in `ORBIT_PAGE`.
+- `interact.mjs` runs 64 interaction checks against the prototype, or against the page in `SKYDOCKED_PAGE`.
 - `saving.mjs` runs 87 checks for saving, loading, and Bot editing against the React app. It serves the page on `127.0.0.1` with a random port while it runs.
 - `parity.mjs` puts the prototype and the React app in the same 116 states, and compares the markup, the position of each element, and every pixel.
 
@@ -275,7 +275,7 @@ The Quick Chat window can send a message and answer an approval, but it cannot c
 
 ### Connection to agentd
 
-At startup the shell reads its private `home.json` selection. In [Skydocked Home](orbit-home.md) it checks the account with Skydocked Cloud and uses the account's remote daemon. The local daemon stays off. Switching modes restarts the shell so all windows use the same account.
+At startup the shell reads its private `home.json` selection. In [Skydocked Home](skydocked-home.md) it checks the account with Skydocked Cloud and uses the account's remote daemon. The local daemon stays off. Switching modes restarts the shell so all windows use the same account.
 
 In local mode, the shell reads `endpoint.json` and `token` from the home of `agentd` and asks for `/v1/health`.
 If an `agentd` already answers, the shell uses it and leaves it running when Skydocked quits.
@@ -285,7 +285,7 @@ The daemon and the desktop app write a log to the `logs` folder in the home of `
 `agentd.log` in the data folder of the app has only the standard error of the daemon, up to about 1 MB of log lines. Each start empties it, and the shell reads its last line to say why a daemon ended.
 A daemon that ends too early is started again after a delay that grows with each failure.
 
-The shell starts the program in `ORBIT_AGENTD`, or else the `agentd` on the `PATH`.
+The shell starts the program in `SKYDOCKED_AGENTD`, or else the `agentd` on the `PATH`.
 A debug build with neither starts `dist/main.js` from the repository.
 
 ### The log
@@ -302,15 +302,16 @@ A debug build with neither starts `dist/main.js` from the repository.
 
 ### Saved data in the desktop app
 
-This table describes a local installation. With Skydocked Home the daemon also owns the Bot list, Bot preferences, tasks and chat IDs. The main window keeps the last known revision, its draft changes and the device's settings in an account-specific directory. See [what moves](orbit-home.md#what-moves).
+This table describes a local installation. With Skydocked Home the daemon also owns the Bot list, Bot preferences, tasks and chat IDs. The main window keeps the last known revision, its draft changes and the device's settings in an account-specific directory. See [what moves](skydocked-home.md#what-moves).
 
 | Data | Owner | Place |
 | --- | --- | --- |
 | Messages, approvals, and tool calls | `agentd` | `agentd.sqlite` in the home of `agentd` |
 | The session of each Bot, and the sessions whose work must still stop | Shell | `sessions.json` in the data folder of the app |
-| Names of Bots, settings, theme, and drafts | Shell | `documents/orbit.json` in the data folder of the app |
+| Names of Bots, settings, theme, and drafts | Shell | `documents/skydocked.json` in the data folder of the app |
 
-The data folder is `~/.local/share/io.github.l0cky12.Orbit/`.
+The data folder is `~/.local/share/com.skydocked.Desktop/`.
+Data from before the rename also keeps its old file name, which is a second link to the same document. An older version that you go back to then opens the latest data.
 Only the main window writes the document.
 The Quick Chat window has no permission to write it, so the two windows cannot overwrite each other.
 
@@ -326,7 +327,7 @@ It never sends a command that changes something.
 On other compositors this part is off, and settings do not show the Hyprland section.
 
 The global shortcut for Quick Chat goes through the XDG GlobalShortcuts portal, with the `ashpd` library.
-On a desktop without that portal, a key can run `orbit --quick-chat` instead, and settings say so.
+On a desktop without that portal, a key can run `skydocked --quick-chat` instead, and settings say so.
 Skydocked shows an example for the Hyprland configuration, and never edits the file.
 The example is in Lua when the user has a `hyprland.lua`, and in the older syntax otherwise.
 
@@ -341,8 +342,8 @@ Notifications use the Freedesktop interface, with one notification for each Bot.
 ### Point & Chat
 
 Point & Chat answers a question about the screen, and draws the answer on it.
-The shortcut Super Shift Space, the tray menu, and `orbit --point-and-chat` all open it. A second press closes it.
-On Hyprland, a line such as `bind = SUPER SHIFT, space, exec, orbit --point-and-chat` works without the portal.
+The shortcut Super Shift Space, the tray menu, and `skydocked --point-and-chat` all open it. A second press closes it.
+On Hyprland, a line such as `bind = SUPER SHIFT, space, exec, skydocked --point-and-chat` works without the portal.
 
 1. The shell captures the screen, and only then opens a window over it. The window shows the captured picture, because Wayland does not promise a full-screen window that you can see through.
 2. The question and the picture go to `POST /v1/point-and-chat`. `agentd` asks the chosen model, and checks each drawing in the answer.
@@ -354,7 +355,7 @@ Skydocked keeps the picture in memory only, and it is gone when the window close
 `gnome-screenshot` and `scrot` can only write a file. They write it to a private folder in the runtime directory, and Skydocked deletes it at once.
 The portal picks a place for its own file, which can be on the disk. Skydocked deletes that file as soon as it has read it.
 The picture does go to the model provider of the user, like an attached image would.
-With `ORBIT_SCREEN_CAPTURE=mock`, the shell uses a fixed picture and leaves the screen alone.
+With `SKYDOCKED_SCREEN_CAPTURE=mock`, the shell uses a fixed picture and leaves the screen alone.
 
 The microphone button uses the speech recognition of the web view. WebKitGTK has none, so the desktop app asks the user to type.
 
@@ -439,9 +440,9 @@ The Conversation filter matches both source and speaker ID. It includes the seve
 - **Sound.** `speak_kokoro` answers with the sample rate as four little-endian bytes, then mono samples of 16 bits. The model speaks at the chosen speed. Playback never changes the speed, because that would shift the pitch.
 - **Recommendation.** `recommendedPack` in `app/src/core/voice/local-speech.ts` uses the physical cores and the memory from `detect_hardware`.
 
-For just the conversation voices, run `cargo test --manifest-path src-tauri/Cargo.toml --test kokoro conversation_voices_install_speak_and_remove -- --ignored --nocapture`. It downloads about 970 MB in a temporary directory. Set `ORBIT_TEST_VOICE_SAMPLES` to an existing output directory to keep the raw PCM files. Each filename includes its sample rate.
+For just the conversation voices, run `cargo test --manifest-path src-tauri/Cargo.toml --test kokoro conversation_voices_install_speak_and_remove -- --ignored --nocapture`. It downloads about 970 MB in a temporary directory. Set `SKYDOCKED_TEST_VOICE_SAMPLES` to an existing output directory to keep the raw PCM files. Each filename includes its sample rate.
 
-No pack uses the graphics card. `cargo test --manifest-path src-tauri/Cargo.toml --test kokoro -- --ignored` downloads each pack and checks every speaker. One of these tests also needs an old Kokoro installation in `ORBIT_TEST_LEGACY_DIR`.
+No pack uses the graphics card. `cargo test --manifest-path src-tauri/Cargo.toml --test kokoro -- --ignored` downloads each pack and checks every speaker. One of these tests also needs an old Kokoro installation in `SKYDOCKED_TEST_LEGACY_DIR`.
 
 ### Quick Chat layouts
 
@@ -704,7 +705,7 @@ To publish the image of another branch under its commit tag only, start the work
 | `docker/orbit-box-debian13/` | The image: the desktop, `agentd`, and the bridge |
 | `scripts/proxmox-box-host.sh` | Turns a Debian 13 VM into a host |
 
-`test/box-contract.ts` holds the tests for the contract. They run against a stand-in for the Docker Engine, and against real Docker when `ORBIT_BOX_TEST_HOST` names one. `test/bot-computers-live.test.ts` gives four Bots computers on that host.
+`test/box-contract.ts` holds the tests for the contract. They run against a stand-in for the Docker Engine, and against real Docker when `SKYDOCKED_BOX_TEST_HOST` names one. `test/bot-computers-live.test.ts` gives four Bots computers on that host.
 
 ### How a Bot works in a box
 

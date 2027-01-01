@@ -17,7 +17,7 @@ async function measure(browser, file, size) {
     await page.goto(pathToFileURL(file).href + "?demo&bot=marlow");
     await page.locator("#composer-input").waitFor();
     await page.evaluate(async (size) => {
-      Orbit.data.conversations = {
+      Skydocked.data.conversations = {
         sprocket: Array.from({ length: size }, (_, i) => ({
           kind: "text", id: "msg" + i, from: i % 2 ? "bot" : "user",
           md: i % 2 ? `New **report** on last week’s review. Check the latest status within team. ${i}?`

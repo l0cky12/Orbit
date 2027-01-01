@@ -10,7 +10,7 @@ test("a saved return survives a restart, expires and stays in its original profi
   openWindow("");
   Object.assign(document, { querySelectorAll: () => [], getElementById: () => ({}) });
   const code = crypto.randomUUID();
-  const address = `orbit-bot://install/dr-eggbot/${eggbot.version}?from=${code}`;
+  const address = `skydocked-bot://install/dr-eggbot/${eggbot.version}?from=${code}`;
   const key = "template-return";
   const saved = { code, profile: "local", expires: Date.now() + 60_000 };
   answers.load_documents = () => ({ [key]: JSON.stringify(saved) });

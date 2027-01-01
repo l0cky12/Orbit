@@ -145,7 +145,7 @@ describe.concurrent('the library API', () => {
   });
 
   it('sends the whole content of a file that is too large to preview', async ({ expect }) => {
-    const big = Buffer.alloc(20_000_000, 'orbit');
+    const big = Buffer.alloc(20_000_000, 'skydocked');
     const { raw, content } = await start((home) => {
       writeFileSync(home.file('big.bin'), big);
       writeFileSync(home.file('empty.txt'), '');

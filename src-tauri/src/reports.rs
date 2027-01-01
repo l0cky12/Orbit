@@ -9,10 +9,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
-const ORIGIN: Option<&str> = option_env!("ORBIT_REPORT_ORIGIN");
+const ORIGIN: Option<&str> = match option_env!("SKYDOCKED_REPORT_ORIGIN") {
+    None => option_env!("ORBIT_REPORT_ORIGIN"),
+    named => named,
+};
 const REPORTS: &str = "/v1/reports";
 const GITHUB: &str = "https://api.github.com";
-const ISSUES: &str = "repos/l0cky12/Orbit/issues";
+const ISSUES: &str = "repos/l0cky12/Skydocked/issues";
 const WITHIN: Duration = Duration::from_secs(35);
 const LONGEST_ANSWER: usize = 256 * 1024;
 const LONGEST_DESCRIPTION: usize = 4000;

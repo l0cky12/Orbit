@@ -29,7 +29,7 @@ The CLI has its own device session in `$AGENTD_HOME/home-session.json`. It works
 
 ## Providers on a private Home
 
-A single-account server initialized with `agentctl home init` can opt in with `ORBIT_PRIVATE_HOME_CLI=1` on the daemon. Its devices can then save API keys, sign in to Codex, Claude Code and Grok, and install and sign in to coding agents. Without it, **Settings → Providers** says that the owner has not allowed this. Install the Codex, Claude Code and Grok executables on the server's PATH before starting it. Use a dedicated unprivileged user with a persistent private `AGENTD_HOME`, no personal CLI profiles or API keys, and a trusted HTTPS connection. Every signed-in device can manage and use the accounts, including any existing server sign-ins. Only enable this on a server and devices you control.
+A single-account server initialized with `agentctl home init` can opt in with `SKYDOCKED_PRIVATE_HOME_CLI=1` on the daemon. Its devices can then save API keys, sign in to Codex, Claude Code and Grok, and install and sign in to coding agents. Without it, **Settings → Providers** says that the owner has not allowed this. Install the Codex, Claude Code and Grok executables on the server's PATH before starting it. Use a dedicated unprivileged user with a persistent private `AGENTD_HOME`, no personal CLI profiles or API keys, and a trusted HTTPS connection. Every signed-in device can manage and use the accounts, including any existing server sign-ins. Only enable this on a server and devices you control.
 
 On a Skydocked Cloud that you run yourself, the operator allows Codex, Claude Code and Grok sign-ins for every new Home. API keys always work there, and coding agents do not. Build the box image with the three CLIs and set `HOME_CLI=1` on the control plane. Each account has its own box, so its sign-ins stay apart from those of other accounts. The setting is off by default, and boxes that are not a Home ignore it.
 
@@ -70,7 +70,7 @@ To go back to the snapshot taken at the move, first have the operator permanentl
 
 1. Sign out on the original desktop and quit Skydocked. Stop any independent local `agentd` service. Back up the original daemon directory and desktop data folder together. Keep each pair together if you have made several moves.
 2. On the original machine run `agentctl home restore --server-retired` with `AGENTD_HOME` pointing at the paused source. The first installation normally uses `~/.agentd`. The command requires exclusive access. The flag records your confirmation. It cannot retire a remote box for you.
-3. For the first move, with Skydocked still closed, rename the signed-out `home.json` in `${XDG_DATA_HOME:-$HOME/.local/share}/io.github.l0cky12.Orbit` to an unused backup name. Without a selection file the desktop opens the original documents and session map. Keep the separate `local-1` folder. Later local generations use `local-N/agentd` and their matching `local-N` documents. For a later move, restore the signed-out selection for that generation together with its directories.
+3. For the first move, with Skydocked still closed, rename the signed-out `home.json` in `${XDG_DATA_HOME:-$HOME/.local/share}/com.skydocked.Desktop` to an unused backup name. Without a selection file the desktop opens the original documents and session map. Keep the separate `local-1` folder. Later local generations use `local-N/agentd` and their matching `local-N` documents. For a later move, restore the signed-out selection for that generation together with its directories.
 4. Reopen Skydocked and check the expected Bot and chat before enabling routines. The restore pauses routines and advances cron jobs to their next future occurrence. It skips work that the old server may already have run.
 
 ## Check a schedule before leaving your computer off
@@ -95,7 +95,7 @@ For the packaged path, build the same image that runs on the host. This test use
 ```sh
 npm --prefix apps/mobile ci
 docker build --tag orbit-box:home-test --file docker/orbit-box-debian13/Dockerfile .
-ORBIT_HOME_TEST_IMAGE=orbit-box:home-test ORBIT_HOME_TEST_MOBILE=1 npm run verify:live -- home
+SKYDOCKED_HOME_TEST_IMAGE=orbit-box:home-test SKYDOCKED_HOME_TEST_MOBILE=1 npm run verify:live -- home
 ```
 
 Look for `PASS home` and inspect `artifacts/verify-live/report.json`. The test checks a fresh login, task progress, search, memory, Bot ownership, an unattended run, event history, a stale edit, a service outage and restart, revocation and a second account. A headless CLI checks the same chat and memory. The daemon tests also drop an import reply, restart both ends and retry. They exercise rollback and an approval handed to another device.
@@ -105,7 +105,7 @@ With the mobile flag, the iPhone client pairs, checks for empty history and lose
 By default the test advances the slot in the database. To wait for an actual one-minute interval with a local test host, run the following after installing the root and mobile dependencies. The report includes the marker, run ID, scheduled time, start time and reconnect time.
 
 ```sh
-ORBIT_HOME_TEST_REAL_SLOT=1 ORBIT_HOME_TEST_MOBILE=1 npm run verify:live -- home
+SKYDOCKED_HOME_TEST_REAL_SLOT=1 SKYDOCKED_HOME_TEST_MOBILE=1 npm run verify:live -- home
 ```
 
 For the client checks, build the daemon first. The desktop tests need Chromium and the [Linux desktop build dependencies](install.md). The mobile tests run the iPhone client code under Node.

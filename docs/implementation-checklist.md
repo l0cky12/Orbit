@@ -110,10 +110,10 @@ The other 13 are 2 or 3 pixels.
 
 | Task | Command |
 | --- | --- |
-| Open the prototype | Open `prototype/index.html` or `dist/orbit.html` in a browser |
+| Open the prototype | Open `prototype/index.html` or `dist/skydocked.html` in a browser |
 | Build the single file | `node tools/build-prototype.mjs` |
 | Run the interaction checks | `node tools/visual/interact.mjs` |
-| Check the single file | `ORBIT_PAGE=dist/orbit.html node tools/visual/interact.mjs` |
+| Check the single file | `SKYDOCKED_PAGE=dist/skydocked.html node tools/visual/interact.mjs` |
 | Compare all scenes | `tools/visual/run.sh` |
 | Compare one scene | `tools/visual/run.sh main-dark` |
 
@@ -224,11 +224,11 @@ These points are new:
 | Open the app and reload it on each change | `cd app && npm run dev` |
 | Check the types and build `app/dist/index.html` | `cd app && npm run build` |
 | Run the two check suites that CI runs, after a build | `cd app && npm test` |
-| Run the interaction checks | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs` |
+| Run the interaction checks | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs` |
 | Run the checks for saving, loading, and Bot editing | `node tools/visual/saving.mjs` |
 | Compare the app with the prototype | `node tools/visual/parity.mjs` |
 | Run only the checks whose name contains a text | `node tools/visual/saving.mjs "deleted"` |
-| Compare all scenes | `ORBIT_PAGE=app/dist/index.html tools/visual/run.sh` |
+| Compare all scenes | `SKYDOCKED_PAGE=app/dist/index.html tools/visual/run.sh` |
 
 ## Milestone 3: Native Linux application
 
@@ -277,9 +277,9 @@ A stand-in is a small test program that answers in place of the real service.
 - Routines are saved in the window only and cannot run, because the desktop app has no commands for the routines in `agentd`.
 - The Library, apps, and the computer view are still simulated.
 - The desktop app does not update itself.
-- A release build needs `agentd` on the `PATH`, or its location in `ORBIT_AGENTD`. Milestone 6 packages both.
+- A release build needs `agentd` on the `PATH`, or its location in `SKYDOCKED_AGENTD`. Milestone 6 packages both.
 - GTK 3 does not support the Wayland protocol for fractional scaling. The compositor scales the window, so text can look soft.
-- Some versions of the desktop portal refuse the Quick Chat shortcut until Skydocked is installed with a desktop file. A key that runs `orbit --quick-chat` works without the portal.
+- Some versions of the desktop portal refuse the Quick Chat shortcut until Skydocked is installed with a desktop file. A key that runs `skydocked --quick-chat` works without the portal.
 - On Wayland an application cannot place its own window. Quick Chat needs the example window rules to appear where its layout belongs.
 - A click on a notification may not bring Skydocked to the front on Wayland, because no activation token is passed on.
 - When a Bot is deleted or Skydocked starts over, the old sessions stay in `agentd`. Starting over also keeps the saved facts.
@@ -295,7 +295,7 @@ A stand-in is a small test program that answers in place of the real service.
 | Build the daemon and the interface | `npm ci && npm run build && cd app && npm ci && npm run build` |
 | Build the desktop app and a Debian package for debugging | `npm --prefix app run tauri -- build --debug` |
 | Run the Rust tests | `cd src-tauri && cargo test` |
-| Start the built app and check it | `src-tauri/tests/launch.sh "${CARGO_TARGET_DIR:-src-tauri/target}/debug/orbit" launch.png` |
+| Start the built app and check it | `src-tauri/tests/launch.sh "${CARGO_TARGET_DIR:-src-tauri/target}/debug/skydocked" launch.png` |
 
 ## Milestone 4: Model services
 

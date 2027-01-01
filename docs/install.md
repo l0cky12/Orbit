@@ -37,7 +37,7 @@ A checksum without a valid signature shows only that the download is complete. I
 
 ## Arch Linux
 
-The `orbit-desktop` package contains the Skydocked app, the `agentd` daemon, and the `agentctl` command. It also installs bubblewrap.
+The `skydocked` package contains the Skydocked app, the `agentd` daemon, and the `agentctl` command. It also installs bubblewrap.
 
 ### Build the package from this repository
 
@@ -60,22 +60,24 @@ The `orbit-desktop` package contains the Skydocked app, the `agentd` daemon, and
 	makepkg -si
 	```
 
-Skydocked is now in your application launcher. You can also start it with `orbit`.
+Skydocked is now in your application launcher. You can also start it with `skydocked`. The old command `orbit` still works.
+
+Before the rename, the package was called `orbit-desktop`. When pacman asks to replace or remove `orbit-desktop`, answer yes. Your chats and settings stay.
 
 `makepkg` builds the last commit of your clone. It ignores changes that you have not committed.
 
 ### Try a build without installing it
 
-Each run of the **Package** workflow has an `orbit-desktop` artifact with the Arch package and `skydocked-test-build.sh`. The script runs the package with a separate, empty profile, so your installed Skydocked and its data stay as they are. Web links still open in your default browser.
+Each run of the **Package** workflow has a `skydocked-arch` artifact with the Arch package and `skydocked-test-build.sh`. The script runs the package with a separate, empty profile, so your installed Skydocked and its data stay as they are. Web links still open in your default browser.
 
-1. Download the `orbit-desktop` artifact and extract the ZIP file.
+1. Download the `skydocked-arch` artifact and extract the ZIP file.
 
 2. Quit Skydocked from its tray icon.
 
 3. In the extracted folder, run the script.
 
 	```sh
-	bash skydocked-test-build.sh orbit-desktop-*.pkg.tar.zst
+	bash skydocked-test-build.sh skydocked-*.pkg.tar.zst
 	```
 
 The script prints the folder of the test profile, and the command that opens the same profile again.
@@ -227,7 +229,7 @@ The source configuration contains a placeholder. The Stable and Nightly workflow
 
 2. Quit Skydocked from its tray menu, then remove the package.
 
-	- Arch Linux: `sudo pacman -R orbit-desktop`
+	- Arch Linux: `sudo pacman -R skydocked`
 
 	- Debian and Ubuntu: `sudo apt remove skydocked`
 
@@ -238,7 +240,9 @@ This removes the program. Your own data stays in these directories:
 | Directory | Contents |
 |---|---|
 | `~/.agentd` | Conversations, memories, routines, API keys, and the default workspace |
-| `~/.local/share/io.github.l0cky12.Orbit` | Skydocked's Bots, settings, and `agentd` log |
+| `~/.local/share/com.skydocked.Desktop` | Skydocked's Bots, settings, and `agentd` log |
+
+Before the rename, the second folder was called `io.github.l0cky12.Orbit`. If you had it, the old name is now a link to the new folder, so an older version still finds your data.
 
 Delete these directories only if you no longer want that data. You cannot undo it.
 

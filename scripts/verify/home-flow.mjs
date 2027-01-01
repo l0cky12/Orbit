@@ -19,7 +19,7 @@ const bot = {
     tasks: [task], suggestions: [],
   },
 };
-const password = 'temporary orbit cloud account';
+const password = 'temporary skydocked cloud account';
 const keyPath = '/v1/providers/openai/key';
 const testKey = 'test-only-cloud-key-012345';
 const configured = async (api) => (await api.call('GET', '/v1/providers')).api.find(({ provider }) => provider === 'openai').key.configured;
@@ -56,7 +56,7 @@ async function container(home, url, env, image) {
 async function startBox(context, env) {
   const agent = new Agent({ ...context, managedAccountId: env.ORBIT_HOME_ACCOUNT_ID });
   const url = 'http://127.0.0.1:' + env.ORBIT_BOX_PORT;
-  if (process.env.ORBIT_HOME_TEST_IMAGE) return container(agent.home, url, env, process.env.ORBIT_HOME_TEST_IMAGE);
+  if (process.env.SKYDOCKED_HOME_TEST_IMAGE) return container(agent.home, url, env, process.env.SKYDOCKED_HOME_TEST_IMAGE);
   await agent.boot();
   const bridge = spawn(process.execPath, [join(root, 'docker/orbit-box-debian13/bridge.mjs')], {
     env: { ...env, HOME: agent.home, AGENTD_HOME: agent.home, ORBIT_RUN: agent.home },
@@ -229,7 +229,7 @@ async function roundTrip(context, cloud) {
     assert.deepEqual(await first.call('GET', '/v1/home/revision'), { revision: 0 });
     assert.deepEqual((await first.call('GET', profile)).bots, []);
   });
-  const realSlot = process.env.ORBIT_HOME_TEST_REAL_SLOT === '1';
+  const realSlot = process.env.SKYDOCKED_HOME_TEST_REAL_SLOT === '1';
   const marker = 'overnight-' + crypto.randomUUID();
   let chat, plan, event, previous;
   await step('desktop moves its chat, memory, task and routines, then shuts down', async () => {
@@ -260,7 +260,7 @@ async function roundTrip(context, cloud) {
     assert.equal(JSON.stringify(saved).includes(testKey), false);
   });
   const history = '/v1/routines/' + plan.id + '/runs';
-  const mobile = process.env.ORBIT_HOME_TEST_MOBILE === '1' && await step('pair the iPhone client before the slot', () => pairPhone(cloud.server, email));
+  const mobile = process.env.SKYDOCKED_HOME_TEST_MOBILE === '1' && await step('pair the iPhone client before the slot', () => pairPhone(cloud.server, email));
   if (mobile) {
     assert.equal((await mobile.client.overview()).configured.provider, 'fake');
     assert.deepEqual(await mobile.client.runs(plan.id), []);

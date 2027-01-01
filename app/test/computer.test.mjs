@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 const { describeComputer, readDiagnostics } = await load("/src/components/dialogs/computer-status.ts");
 
 const NOW = new Date("2026-12-24T15:30:00.000Z");
@@ -11,13 +11,13 @@ const UNAVAILABLE = { state: "unavailable", reason: "agentd stopped" };
 
 const report = (patch = {}) => ({
   collectedAt: NOW.toISOString(),
-  orbitVersion: "0.2.0",
+  skydockedVersion: "0.2.0",
   nodeVersion: "v24.24.0",
   os: { platform: "linux", name: "Debian GNU/Linux 13 (trixie)", kernel: "6.6.87.2-microsoft-standard-WSL2", arch: "x64" },
   bwrap: { available: true, version: "0.11.0" },
   daemon: { home: "~/.agentd", state: "running", url: "http://127.0.0.1:7717", workspace: "~/.agentd/workspace", config: "readable", provider: "claude-cli" },
   log: {
-    path: "~/.local/share/orbit/agentd.log",
+    path: "~/.local/share/skydocked/agentd.log",
     entries: [{ time: "2026-12-24T12:15:00.000Z", level: "info", message: "daemon started", url: "http://127.0.0.1:7717" }],
     omittedLines: 0,
   },
@@ -102,6 +102,12 @@ test("diagnostics that fail show no facts, say why, and claim no state the deskt
   assert.equal(describeComputer(null, failed, NOW).health, "unknown");
 });
 
+test("an older computer reports its version under the old name", async () => {
+  const { skydockedVersion, ...older } = report();
+  const view = describeComputer(CONNECTED, await collected({ ...older, orbitVersion: "0.1.9" }), NOW);
+  assert.equal(facts(view)["Skydocked version"], "0.1.9");
+});
+
 test("after a crash the trouble is the error, not its stack or the Node.js version", async () => {
   const crashed = report({
     daemon: { ...report().daemon, state: "stopped" },
@@ -136,7 +142,7 @@ test("Windows names its own sandbox instead of bubblewrap", async () => {
 
 test("an older agentd, missing settings and no sandbox still read plainly", async () => {
   const sparse = report({
-    orbitVersion: null,
+    skydockedVersion: null,
     os: { platform: "linux", name: null, kernel: "6.1.0", arch: "arm64" },
     bwrap: { available: false, version: null },
     daemon: { home: "~/.agentd", state: "stopped", url: null, config: "missing", provider: null },

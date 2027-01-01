@@ -167,7 +167,7 @@ pub fn image<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, Problem> {
 }
 
 pub fn cache<R: Runtime>(app: &AppHandle<R>, channel: ReleaseChannel) -> Result<PathBuf, Problem> {
-    let folder = app.path().app_cache_dir().map_err(io::Error::other)?;
+    let folder = crate::folder_in_use(app.path().app_cache_dir().map_err(io::Error::other)?);
     fs::create_dir_all(&folder)?;
     Ok(folder.join(match channel {
         ReleaseChannel::Stable => "stable.pending",
@@ -265,7 +265,7 @@ pub fn cached(updater: &Updater, path: &Path) -> Result<Option<Offer>, Problem> 
 #[cfg(target_os = "linux")]
 pub fn rehearse(database: Option<std::ffi::OsString>) -> bool {
     let Ok(running) = std::env::current_exe() else { return false };
-    let library = running.parent().unwrap().join("../lib/orbit");
+    let library = running.parent().unwrap().join("../lib/skydocked");
     std::process::Command::new(library.join("node"))
         .arg(library.join("scripts/preview-check.mjs"))
         .args(database)

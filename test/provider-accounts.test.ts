@@ -6,7 +6,7 @@ import type { LoginView } from '../src/cli-login.js';
 import type { Selection } from '../src/selection.js';
 import { makeHome, Session, spawnDaemon, until, type Home } from './helpers.js';
 import { claude, delta, failing, sse, startServer, type Responder } from './model-server.js';
-import { installStubs, type Program, type Script } from './stubs.js';
+import { installNodeStub, installStubs, type Program, type Script } from './stubs.js';
 
 type Account = { provider: string; id: string; label: string; isDefault: boolean; isNew: boolean; login: LoginView | null };
 type Overview = { accounts: Account[]; connected: string[]; setAside: string[]; api: { provider: string; models: { id: string }[] }[]; cli: { provider: string; signedIn: boolean | null }[] };
@@ -86,8 +86,9 @@ describe.concurrent('an account exists only with a sign-in or a key', () => {
   it('keeps a program that does not say whether it is signed in', async ({ expect }) => {
     const home = makeHome({ providers: [NO_OLLAMA] });
     const { api, stubs } = await start(home);
-    writeFileSync(join(stubs.directory, 'claude'), '#!/bin/sh\necho surprise\n', { mode: 0o755 });
-    writeFileSync(join(stubs.directory, 'codex'), '#!/bin/sh\nexec /nonexistent/codex\n', { mode: 0o755 });
+    installNodeStub(stubs.directory, 'claude', "console.log('surprise'); process.exit();");
+    // Windows cannot start this .exe, which agentd finds before the stub.
+    writeFileSync(join(stubs.directory, process.platform === 'win32' ? 'codex.exe' : 'codex'), '#!/bin/sh\nexec /nonexistent/codex\n', { mode: 0o755 });
     expect(await accountsOf(api, 'claude-cli')).toEqual(['This computer*']);
     expect(await accountsOf(api, 'codex-cli')).toEqual(['This computer*']);
   });

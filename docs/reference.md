@@ -197,7 +197,7 @@ A server with a token or a sign-in must use `https`, unless it runs on this comp
 
 | Preset | Fields | Program | Server |
 |---|---|---|---|
-| `github` | `{}` for browser sign-in with `ORBIT_GITHUB_BROKER` and `ORBIT_GITHUB_APP_SLUG`, or device sign-in with `ORBIT_GITHUB_CLIENT_ID`, or `token` for a personal access token | `gh` | The server that GitHub hosts |
+| `github` | `{}` for browser sign-in with `SKYDOCKED_GITHUB_BROKER` and `SKYDOCKED_GITHUB_APP_SLUG`, or device sign-in with `SKYDOCKED_GITHUB_CLIENT_ID`, or `token` for a personal access token | `gh` | The server that GitHub hosts |
 | `google-workspace` | `service`, `clientId`, `clientSecret` | | The server that Google hosts for `gmail`, `drive`, or `calendar` |
 | `vercel` | `{}` for browser sign-in, or `token` for a read-only connection | `vercel` | Vercel MCP for browser sign-in, or the Vercel API for token and CLI connections |
 | `tailscale` | | | The daemon, with one device in each tailnet |
@@ -410,7 +410,7 @@ Follow the [catalog authoring guide](https://github.com/l0cky12/Orbal-market#pub
 
 To add another source, give readers access to its repository. Add a field such as `"skillCatalogs": ["your-team/your-catalog"]` to the daemon’s `config.json` and restart the daemon. The official catalog stays available. The Skills and Bot templates views offer catalog and category filters when there is more than one choice. Removing a source keeps its approved copies until you remove them.
 
-Each workspace keeps its own downloads and approvals. A [move to Skydocked Home](orbit-home.md#what-moves) leaves them on the original device. Home can read a private catalog only if its own daemon already has GitHub access.
+Each workspace keeps its own downloads and approvals. A [move to Skydocked Home](skydocked-home.md#what-moves) leaves them on the original device. Home can read a private catalog only if its own daemon already has GitHub access.
 
 ### Skills from your providers
 
@@ -503,7 +503,7 @@ If a Hetzner box starts with `run_command` unavailable, see [Recover command exe
 | `agentctl skill review <id>` | Prints the `SKILL.md`, the helper files, and the folder of a provider skill. The start of the id is enough, if no other skill has the same start. |
 | `agentctl skill on <slug>` | Turns a provider skill on again. |
 | `agentctl skill off <slug>` | Keeps a provider skill from every Bot. |
-| `agentctl doctor [--json]` | Checks Node, the daemon home, `config.json`, the daemon, the token file, bubblewrap, and the provider. Prints `PASS`, `WARN`, or `FAIL` for each check, with a fix. Exits with 1 when a check fails. Prints no secret. |
+| `agentctl doctor [--json]` | Checks Node, the daemon home, `config.json`, the daemon, the token file, whether bubblewrap can start a sandbox, and the provider. Prints `PASS`, `WARN`, or `FAIL` for each check, with a fix. Exits with 1 when a check fails. Prints no secret. |
 | `agentctl status [--json]` | Prints whether the daemon runs, its address, and the installed Skydocked version. While the daemon runs, also prints the number of sessions (up to 50), calls that wait for you, and routines. Exits with 1 when the daemon does not run or does not answer. |
 | `agentctl logs [--follow] [--lines <n>] [--file <path>]` | Prints the newest 100 entries of the [log](troubleshooting.md#read-the-log) of the daemon and the desktop app. Reads `--file`, else the `logs` folder in the daemon home, else an `agentd.log` of an older version. With `--follow`, prints new entries until you press Ctrl+C. |
 | `agentctl completion <bash\|zsh\|fish>` | Prints a completion script for the commands and flags. For example, add `source <(agentctl completion bash)` to `~/.bashrc`, or run `agentctl completion fish > ~/.config/fish/completions/agentctl.fish`. |
@@ -848,7 +848,7 @@ Skydocked can also suggest the time you usually check. It looks for three checks
 
 The daemon uses a 21-day window of read metadata. It makes no extra Google or model request to find a pattern. Turning suggestions off clears that history and open offers. Saved routines keep running. Use Reset dismissals to allow previously dismissed suggestions again.
 
-Scheduled reads need a supported API provider. Each run can use the provider's paid model and may wait for approval. Editing the instructions cannot add tools or change the Google source. If Skydocked pauses a routine after a connection or model change, open the routine editor, review the access details, choose Update access, then Resume. A move to [Skydocked Home](orbit-home.md) keeps the history but leaves Google access on the original device.
+Scheduled reads need a supported API provider. Each run can use the provider's paid model and may wait for approval. Editing the instructions cannot add tools or change the Google source. If Skydocked pauses a routine after a connection or model change, open the routine editor, review the access details, choose Update access, then Resume. A move to [Skydocked Home](skydocked-home.md) keeps the history but leaves Google access on the original device.
 
 ### Triggers
 
