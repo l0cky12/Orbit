@@ -1,0 +1,44 @@
+import { expect, it } from 'vitest';
+import { initHome } from '../src/home/account.js';
+import { makeHome, startInProcess } from './helpers.js';
+
+const email = 'local@example.test';
+const password = 'test sync account only';
+const appearance = { theme: 'light', density: 'cozy', accent: 'Blue', wordWrap: true, spelling: false, modifierSend: true };
+
+it('syncs through the authenticated gateway without exposing device services or accepting executable configuration', async () => {
+  const home = makeHome();
+  await initHome(home.path, email, password, 0);
+  const { daemon } = await startInProcess(home);
+  const server = daemon.homeUrl;
+  if (!server) throw new Error('Missing Home gateway');
+  async function device() {
+    const login = await fetch(server + '/v1/home/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    const { token } = await login.json();
+    return (path = '/v1/home/sync', method = 'GET', body?: unknown) => fetch(server + path, {
+      method, headers: { authorization: 'Bearer ' + token }, body: JSON.stringify(body),
+    });
+  }
+  const first = await device();
+  const second = await device();
+  for (const path of ['/v1/vault', '/v1/boxes', '/v1/byo-boxes']) {
+    expect(await (await first(path)).json()).toEqual({ error: 'No such Home endpoint.' });
+  }
+  expect((await fetch(server + '/v1/home/sync')).status).toBe(401);
+  expect(await (await first()).json()).toEqual({ revision: 0, appearance: null });
+  const put = (revision: number, next: unknown) => first(undefined, 'PUT', { revision, appearance: next });
+  for (const key of ['command', 'vault', 'token', 'permissions', 'agent', 'path']) {
+    expect((await put(0, { ...appearance, [key]: 'test' })).status).toBe(400);
+  }
+  expect((await put(0, appearance)).ok).toBe(true);
+  // The first response was lost. Replay cannot increment the version.
+  expect(await (await put(0, appearance)).json()).toEqual({ revision: 1, appearance });
+  expect(await (await second()).json()).toEqual({ revision: 1, appearance });
+  expect((await second(undefined, 'PUT', { revision: 0, appearance: { ...appearance, theme: 'dark' } })).status).toBe(409);
+  expect((await put(1, null)).ok).toBe(true);
+  expect((await put(1, appearance)).status).toBe(409);
+  expect(await (await second()).json()).toEqual({ revision: 2, appearance: null });
+  await first('/v1/home/session', 'DELETE');
+  expect((await first()).status).toBe(401);
+  expect((await second()).status).toBe(200);
+});

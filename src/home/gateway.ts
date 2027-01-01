@@ -16,7 +16,7 @@ const WORKSPACE = new Set([
   'sessions', 'approvals', 'rooms', 'subagents', 'memories', 'cron', 'routines', 'skills', 'pulled-skills', 'skill-packs',
   'library', 'attachments', 'pages', 'draft-cards', 'notifications', 'dictionary', 'transcriptions', 'voice',
 ]);
-const HOME = new Set(['POST /v1/home/avatar', 'GET /v1/home/revision', 'GET /v1/home/profile', 'PUT /v1/home/profile', 'GET /v1/home/import-capabilities', 'POST /v1/home/import', 'POST /v1/home/cancel']);
+const HOME = new Set(['GET /v1/home/sync', 'PUT /v1/home/sync', 'POST /v1/home/avatar', 'GET /v1/home/revision', 'GET /v1/home/profile', 'PUT /v1/home/profile', 'GET /v1/home/import-capabilities', 'POST /v1/home/import', 'POST /v1/home/cancel']);
 
 const APPS = [
   'GET connectors', 'POST connectors', 'PATCH connectors/:', 'DELETE connectors/:', 'POST connectors/:/reconnect', 'POST connectors/:/check',
