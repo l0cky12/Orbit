@@ -151,8 +151,8 @@ export class BoxHosts {
     if (isPrivate && this.#placement.current.privateBoxes.some((each) => each.bot === bot)) throw new BoxError('exists', 'this Bot has a private computer already');
     const target = { host, box: name };
     const owner = isPrivate ? bot : null;
-    return this.#reserve(target, { kind: 'create', owner }, () => this.provider(host).provision(name, owner ?? undefined, () => {
-      if (bot !== null) this.#placement.assign(bot, target, isPrivate);
+    return this.#reserve(target, { kind: 'create', owner }, () => this.provider(host).provision(name, owner ?? undefined, (instanceId) => {
+      if (bot !== null) this.#placement.assign(bot, target, isPrivate, instanceId);
     }));
   }
 
@@ -201,8 +201,9 @@ export class BoxHosts {
   async setDefault(target: Target | null): Promise<void> {
     if (!target) return this.#placement.setDefault(null);
     await this.#reserve(target, { kind: 'assign' }, async () => {
-      if ((await this.#ownerOf(target)) !== undefined) throw new BoxError('host_denied', `${target.box} is private to one Bot, so it cannot be the default computer`);
-      this.#placement.setDefault(target);
+      const box = await this.provider(target.host).status(target.box);
+      if (box.privateBot !== undefined) throw new BoxError('host_denied', `${target.box} is private to one Bot, so it cannot be the default computer`);
+      this.#placement.setDefault(target, box.instanceId);
     });
   }
 
@@ -210,9 +211,9 @@ export class BoxHosts {
     this.#refuseUnknown(bot);
     if (!target) return this.#placement.assign(bot, null);
     await this.#reserve(target, { kind: 'assign' }, async () => {
-      const owner = await this.#ownerOf(target);
-      if (owner !== undefined && owner !== bot) throw new BoxError('host_denied', `${target.box} is private to another Bot`);
-      this.#placement.assign(bot, target);
+      const box = await this.provider(target.host).status(target.box);
+      if (box.privateBot !== undefined && box.privateBot !== bot) throw new BoxError('host_denied', `${target.box} is private to another Bot`);
+      this.#placement.assign(bot, target, false, box.instanceId);
     });
   }
 
@@ -232,10 +233,6 @@ export class BoxHosts {
 
   close(): void {
     for (const { provider } of this.#attached) provider.close();
-  }
-
-  async #ownerOf(target: Target): Promise<string | undefined> {
-    return (await this.provider(target.host).status(target.box)).privateBot;
   }
 
   #refuseChanging(name: string): void {
@@ -311,7 +308,7 @@ export class BoxHosts {
     }
     const parsed = parseHostAddress(address);
     if (!parsed) throw new Error(`${address} is not the address of a Docker host`);
-    return new DockerHostProvider(new DockerHost(parsed, home), source, placements);
+    return new DockerHostProvider(new DockerHost(parsed, home), source, placements, (box) => this.#placement.instanceOf({ host: name, box }));
   }
 
   get #path(): string {

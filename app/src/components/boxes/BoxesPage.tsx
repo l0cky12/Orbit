@@ -153,7 +153,10 @@ function Computer({ data, open, host, box }: Shown & { host: BoxHost; box: Box }
           {(state === "running" || (state === "unhealthy" && !failed)) && (
             <button className="pill" data-connect={name} aria-label={`Connect to ${name}`} disabled={data.inHome || busy !== null} onClick={() => openConnect(host.name, name)}>Connect</button>
           )}
-          {failed ? (
+          {box.conflict && isDefault && (
+            <button className="box-text" onClick={() => open({ kind: "default", target: null })}>Stop using as default</button>
+          )}
+          {box.conflict ? null : failed ? (
             <button className="pill" data-delete={name} aria-label={`Delete ${name}`} disabled={busy !== null} onClick={remove}>Delete</button>
           ) : <button className="box-more" data-more={name} aria-label={`More actions for ${name}`} aria-haspopup="menu" disabled={busy !== null} onClick={(event) => more(event.currentTarget)}>
             <Icon name="more" size={17} />

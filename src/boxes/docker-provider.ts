@@ -25,7 +25,7 @@ const PUBLISH_LABEL = /^orbit\.publish=(100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\
 const Info = z.object({ ServerVersion: z.string(), Labels: z.array(z.string()).nullish() });
 const Row = z.object({
   Id: z.string(), State: z.string(), Status: z.string(),
-  Labels: z.object({ 'orbit.box': z.string(), 'orbit.port': z.coerce.number().int().min(FIRST_PORT).max(LAST_PORT), 'orbit.owner': z.string().min(1).optional() }),
+  Labels: z.object({ 'orbit.box': z.string(), 'orbit.port': z.coerce.number().int().min(FIRST_PORT).max(LAST_PORT), 'orbit.owner': z.string().min(1).optional(), 'skydocked.setup': z.string().optional() }),
   Mounts: z.array(z.object({ Type: z.string(), Name: z.string().optional() })).nullish(),
 });
 type Row = z.infer<typeof Row>;
@@ -51,6 +51,7 @@ function parsed<T>(schema: z.ZodType<T>, { body }: EngineAnswer): T {
   return answer.data;
 }
 const ownerConflict = 'The Docker owner label differs from the private reservation. Ask the host administrator to restore the original computer or back up and remove the replacement before clearing the assignment.';
+const replaced = 'The assigned computer was replaced. Move the Bots and clear the default before assigning the replacement. For a private computer, ask the host administrator to restore the original.';
 const changed = (name: string) => new BoxError('in_use', `${name} changed on the Docker host. Refresh the list and check the computer before trying again.`);
 const missing = (name: string) => new BoxError('missing', `there is no box named ${name}`);
 const imageMissing = () => new BoxError('image_missing', `the host has no ${IMAGE} image. Run scripts/proxmox-box-host.sh there, or build the image.`);
@@ -72,12 +73,12 @@ const containerName = (name: string) => `skydocked-box-${name}`;
 /* A volume that has the name already is mounted as it is, so the name is new each time and only the label says whose it is. */
 const newVolume = (name: string, target: string) => ({ Type: 'volume', Source: `${containerName(name)}-${randomBytes(6).toString('hex')}`, Target: target, VolumeOptions: { Labels: { 'orbit.box': name } } });
 
-function containerFor(name: string, port: number, token: string, publishOn: string[], defaultMasks: string[], privateBot?: string) {
+function containerFor(name: string, port: number, token: string, publishOn: string[], defaultMasks: string[], privateBot?: string, setupId?: string) {
   return {
     Image: IMAGE,
     Hostname: name,
     Env: [`ORBIT_BOX_TOKEN=${token}`, `ORBIT_BOX_PORT=${port}`],
-    Labels: { 'orbit.box': name, 'orbit.port': String(port), ...(privateBot && { 'orbit.owner': privateBot }) },
+    Labels: { 'orbit.box': name, 'orbit.port': String(port), ...(privateBot && { 'orbit.owner': privateBot }), ...(setupId && { 'skydocked.setup': setupId }) },
     ExposedPorts: { [`${port}/tcp`]: {} },
     HostConfig: {
       NetworkMode: NETWORK,
@@ -111,15 +112,17 @@ export class DockerHostProvider implements BoxProvider {
   readonly #tunnels = new Map<number, Tunnel>();
   readonly #source: ImageSource | undefined;
   readonly #placements: () => ReadonlyMap<string, string | undefined>;
+  readonly #assignedInstance: (name: string) => string | undefined;
   readonly #setups = new Map<string, Setup>();
   readonly #creating = new Set<string>();
   #imageWork: ImageWork | null = null;
   #isClosed = false;
 
-  constructor(host: DockerHost, source?: ImageSource, placements: () => ReadonlyMap<string, string | undefined> = () => new Map()) {
+  constructor(host: DockerHost, source?: ImageSource, placements: () => ReadonlyMap<string, string | undefined> = () => new Map(), assignedInstance: (name: string) => string | undefined = () => undefined) {
     this.#host = host;
     this.#source = source;
     this.#placements = placements;
+    this.#assignedInstance = assignedInstance;
   }
 
   async health(): Promise<HostHealth> {
@@ -133,7 +136,8 @@ export class DockerHostProvider implements BoxProvider {
     const made = rows.map((row): Box => {
       const name = row.Labels['orbit.box'];
       const privateBot = placements.get(name);
-      if (privateBot && privateBot !== row.Labels['orbit.owner']) return { name, instanceId: row.Id, state: 'unhealthy', privateBot, detail: ownerConflict };
+      if (privateBot && privateBot !== row.Labels['orbit.owner']) return { name, instanceId: row.Id, state: 'unhealthy', privateBot, conflict: true, detail: ownerConflict };
+      if (this.#replaced(row)) return { ...boxOf(row), state: 'unhealthy', conflict: true, detail: replaced };
       return this.#view(row);
     });
     const pending = [...this.#setups.values()].map(({ box }) => box).filter(({ name }) => made.every((box) => box.name !== name));
@@ -154,17 +158,19 @@ export class DockerHostProvider implements BoxProvider {
     this.#creating.add(name);
   }
 
-  async provision(name: string, privateBot?: string, commitPlacement?: () => void): Promise<Box> {
+  async provision(name: string, privateBot?: string, commitPlacement?: (instanceId: string) => void): Promise<Box> {
     this.#claim(name);
+    // Placement must be durable before creation. Docker labels are immutable for the life of the container.
+    const instanceId = `setup-${randomBytes(16).toString('hex')}`;
     try {
       if ((await this.#rows(name)).length > 0) throw new BoxError('exists', `there is already a box named ${name}`);
       if (this.#isClosed) throw new BoxError('missing', 'this host is not attached any more');
-      commitPlacement?.();
+      commitPlacement?.(instanceId);
     } catch (error) {
       this.#creating.delete(name);
       throw error;
     }
-    const setup: Setup = { box: { name, instanceId: `setup-${randomBytes(16).toString('hex')}`, state: 'starting', ...(privateBot !== undefined && { privateBot }), detail: 'Looking for the Skydocked image' }, isCancelled: false };
+    const setup: Setup = { box: { name, instanceId, state: 'starting', ...(privateBot !== undefined && { privateBot }), detail: 'Looking for the Skydocked image' }, isCancelled: false };
     this.#setups.set(name, setup);
     this.#setUp(name, setup, privateBot).catch((error: unknown) => {
       setup.box = { ...setup.box, state: 'unhealthy', lost: true, detail: `Setup failed: ${errorMessage(error)}` };
@@ -244,7 +250,7 @@ export class DockerHostProvider implements BoxProvider {
     const used = new Set(rows.map((row) => row.Labels['orbit.port']));
     for (let port = FIRST_PORT; port <= LAST_PORT; port++) {
       if (used.has(port)) continue;
-      const spec = containerFor(name, port, token, publishOn, defaultMasks, privateBot);
+      const spec = containerFor(name, port, token, publishOn, defaultMasks, privateBot, setup?.box.instanceId);
       const result = await this.#run(name, spec);
       if (typeof result === 'string') {
         const row = await this.#row(name);
@@ -418,12 +424,19 @@ export class DockerHostProvider implements BoxProvider {
       throw new BoxError('engine_failed', `boxes could reach each other on the Docker network ${NETWORK}. Remove it with "docker network rm ${NETWORK}", then try again.`);
   }
 
+  #replaced(row: Row): boolean {
+    const assigned = this.#assignedInstance(row.Labels['orbit.box']);
+    if (!assigned) return false;
+    return assigned.startsWith('setup-') ? assigned !== row.Labels['skydocked.setup'] : assigned !== row.Id;
+  }
+
   /** The label keeps every action away from containers that Skydocked did not create. */
   async #rows(name?: string): Promise<Row[]> {
     const rows = parsed(z.array(Row), await this.#call('GET', `/containers/json?all=true&filters=${ownedBy(name)}`));
     // Check the whole response before a targeted action can inspect, change or delete any container.
     const owner = name === undefined ? undefined : this.#placements().get(name);
     if (owner && rows.some((row) => row.Labels['orbit.owner'] !== owner)) throw new BoxError('host_denied', ownerConflict);
+    if (name !== undefined && rows.some((row) => this.#replaced(row))) throw new BoxError('in_use', replaced);
     return rows;
   }
 

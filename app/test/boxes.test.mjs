@@ -87,6 +87,7 @@ test("a hypervisor without its image cannot create computers, because nothing do
 });
 
 test("each state of a computer has its own words, and a failed setup is not a computer that went quiet", () => {
+  assert.equal(badgeOf({ state: "unhealthy", detail: "The machine changed", conflict: true }), "Assignment conflict");
   const boxes = ["starting", "running", "unhealthy", "stopped"].map((state) => ({ name: "research", state }));
   assert.equal(new Set([...boxes, { name: "research", state: "unhealthy", detail: "No image" }].map(badgeOf)).size, 5);
 });

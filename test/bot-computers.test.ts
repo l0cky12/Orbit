@@ -381,6 +381,60 @@ describe('recovering private computers', () => {
     expect(boxes.placement().privateBoxes).toEqual([]);
   });
 
+  it('keeps legacy placement readable and records the instance only on deliberate reassignment', async () => {
+    const engine = await startEngine();
+    const { path } = makeHome();
+    const initial = open(path);
+    await initial.attach({ name: target.host, address: engine.address });
+    await initial.createBox(target.host, { name: target.box });
+    initial.close();
+    const legacy = { defaultBox: target, assignments: [], privateBoxes: [] };
+    const file = join(path, 'box-placement.json');
+    config.writePrivateJson(file, legacy);
+    const reopened = open(path);
+    expect(reopened.placement()).toEqual(legacy);
+    await expect(reopened.runtime(target, 'ada')).resolves.toHaveProperty('url');
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(legacy);
+    await reopened.setDefault(target);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ ...legacy, instances: [{ ...target, instanceId: engine.only().id }] });
+    expect(reopened.placement()).toEqual(legacy);
+  });
+
+  it.for(['default', 'assigned', 'provisioned', 'private'])('keeps Bots off a same-owner Docker replacement after restart (%s)', async (mode) => {
+    const engine = await startEngine();
+    const { path } = makeHome();
+    const first = open(path);
+    const other = open(makeHome().path);
+    for (const boxes of [first, other]) await boxes.attach({ name: target.host, address: engine.address });
+    if (mode === 'private' || mode === 'provisioned') {
+      await first.provision(target.host, { ...request, isPrivate: mode === 'private' });
+      await until('a running computer', async () => (await first.provider(target.host).status(target.box)).state === 'running');
+    } else {
+      await first.createBox(target.host, { name: target.box });
+      if (mode === 'default') await first.setDefault(target);
+      else await first.assign('ada', target);
+    }
+    await expect(first.runtime(target, 'ada')).resolves.toHaveProperty('url');
+    first.close();
+    await other.destroy(target, engine.only().id);
+    await other.provider(target.host).createBox({ name: target.box }, mode === 'private' ? 'ada' : undefined);
+    const reopened = open(path);
+    const replacement = engine.only().id;
+    const before = engine.asked.length;
+    await expect(reopened.runtime(target, 'ada')).rejects.toMatchObject({ kind: 'in_use' });
+    await expect(reopened.screen('ada')).rejects.toMatchObject({ kind: 'in_use' });
+    expect((await reopened.overview())[0]?.boxes).toMatchObject([{ state: 'unhealthy', conflict: true, detail: expect.stringContaining('replaced') }]);
+    expect(engine.asked.slice(before).some((line) => line.includes('/containers/' + replacement))).toBe(false);
+    expect(reopened.targetFor('ada')).toEqual(target);
+    if (mode === 'default') await reopened.setDefault(null);
+    else await reopened.assign('ada', null);
+    if (mode === 'private') await expect(reopened.assign('ada', target)).rejects.toMatchObject({ kind: 'in_use' });
+    else {
+      await reopened.assign('ada', target);
+      await expect(reopened.runtime(target, 'ada')).resolves.toHaveProperty('url');
+    }
+  });
+
   it('refuses an explicit missing confirmation when another profile has already reused the name', async () => {
     const { path, engine } = await missingDocker();
     const first = open(path);
@@ -525,7 +579,7 @@ describe('setting up a computer in Docker', () => {
       const file = join(home.path, 'box-placement.json');
       expect(save.mock.calls.filter(([path]) => path === file)).toHaveLength(1);
       const owner = { bot: 'bot-ada', target: { host: 'here', box: 'mine' } };
-      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ defaultBox: null, assignments: [owner], privateBoxes: [owner] });
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ defaultBox: null, assignments: [owner], privateBoxes: [owner], instances: [{ ...owner.target, instanceId: expect.stringMatching(/^setup-/) }] });
     } finally {
       save.mockRestore();
     }

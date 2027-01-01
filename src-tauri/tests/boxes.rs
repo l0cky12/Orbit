@@ -22,7 +22,7 @@ async fn checking_a_host_preserves_the_optional_fingerprint() {
 async fn the_overview_shows_hosts_that_answer_and_hosts_that_do_not() {
     let hosts = json!([
         {
-            "name": "homelab", "address": "ssh://orbit@100.101.102.103", "boxes": [research()],
+            "name": "homelab", "address": "ssh://orbit@100.101.102.103", "boxes": [research(), { "name": "ledger", "state": "unhealthy", "conflict": true, "instanceId": "b293" }],
             "status": { "state": "ready", "engine": "29.0.0", "hasImage": true, "phoneReady": true },
         },
         {

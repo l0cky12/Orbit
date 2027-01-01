@@ -3,6 +3,7 @@ export interface Box {
   readonly name: string;
   /** Older servers cannot safely delete a computer by name. */
   readonly instanceId?: string;
+  readonly conflict?: boolean;
   readonly state: BoxState;
   /** The Bot that this computer is kept for. Without it, Bots can share the computer. */
   readonly privateBot?: string;

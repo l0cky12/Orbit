@@ -6,7 +6,7 @@ export interface BoxProvider {
   listBoxes(): Promise<Box[]>;
   createBox(spec: BoxSpec, privateBot?: string): Promise<Box>;
   /** Commit placement after checking the host and name but before starting any background work. */
-  provision(name: string, privateBot?: string, commitPlacement?: () => void): Promise<Box>;
+  provision(name: string, privateBot?: string, commitPlacement?: (instanceId: string) => void): Promise<Box>;
   startBox(name: string): Promise<Box>;
   stopBox(name: string): Promise<Box>;
   /** Check placement against the same computer whose workspace will be deleted. */

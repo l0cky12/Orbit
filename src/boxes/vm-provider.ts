@@ -114,7 +114,7 @@ export class VmHostProvider implements BoxProvider {
     return this.provision(name, privateBot);
   }
 
-  async provision(name: string, privateBot?: string, commitPlacement?: () => void): Promise<Box> {
+  async provision(name: string, privateBot?: string, commitPlacement?: (instanceId: string) => void): Promise<Box> {
     this.#refuseTaken(name);
     await (await this.#options.driver()).check();
     if (this.#closed.signal.aborted) throw new BoxError('missing', 'this host is not attached any more');
@@ -124,7 +124,7 @@ export class VmHostProvider implements BoxProvider {
     this.#options.machines.put(machine);
     // No keys or VM exist yet. A failed placement must leave the old assignment intact.
     try {
-      commitPlacement?.();
+      commitPlacement?.(machine.id);
     } catch (error) {
       this.#options.machines.remove(machine.id);
       throw error;

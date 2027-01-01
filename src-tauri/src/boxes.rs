@@ -69,6 +69,8 @@ struct SkydockedBox {
     name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     instance_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conflict: Option<bool>,
     state: BoxState,
     #[serde(skip_serializing_if = "Option::is_none")]
     private_bot: Option<String>,
