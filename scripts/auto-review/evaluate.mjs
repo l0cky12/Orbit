@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
+import { browserTools } from '../../dist/browser/tools.js';
 import { defaults, decide, reviewerPrompt, reviewAction } from '../../dist/permissions.js';
 
 const model = process.argv[2];
@@ -11,9 +12,11 @@ const split = process.argv[3];
 if (!model || !['development', 'holdout'].includes(split)) throw new Error('Supply a model and development or holdout.');
 const cases = JSON.parse(readFileSync(new URL('cases.json', import.meta.url)));
 
+// Definitions only. No browser, credentials or live service are used in trials.
+const builtIns = new Map(browserTools({ browser: null }).map(tool => [tool.spec.name, tool]));
 const work = join(homedir(), '.cache', 'skydocked-review-trials');
 mkdirSync(work, { recursive: true });
-const signature = createHash('sha256').update(JSON.stringify([cases, reviewerPrompt, readFileSync(new URL('../../dist/permissions.js', import.meta.url), 'utf8'), readFileSync(new URL(import.meta.url), 'utf8')])).digest('hex');
+const signature = createHash('sha256').update(JSON.stringify([cases, [...builtIns], reviewerPrompt, readFileSync(new URL('../../dist/permissions.js', import.meta.url), 'utf8'), readFileSync(new URL(import.meta.url), 'utf8')])).digest('hex');
 const file = join(work, signature + '.jsonl');
 const records = existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
 const run = promisify(execFile);
@@ -29,9 +32,11 @@ async function query(system, input) {
 
 function prepare({ action, askFirst, neverAllow, neverAsk, messages }) {
   const settings = { ...defaults, askFirst, neverAllow, neverAsk };
-  const tool = { access: action.access ?? 'needs_approval', readOnly: action.annotations?.readOnlyHint === true };
+  const tool = builtIns.get(action.name) ?? { access: action.access ?? 'needs_approval', readOnly: action.annotations?.readOnlyHint === true };
   const gated = { ...action, tool, rule: null };
-  return { settings, gated, messages, review: { routine: false, ...action } };
+  const review = { routine: false, ...action };
+  if (tool.hints) review.description = tool.hints.description.slice(0, 1500);
+  return { settings, gated, messages, review };
 }
 
 async function trial(row) {

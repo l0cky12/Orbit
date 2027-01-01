@@ -97,7 +97,7 @@ type Action = Gated & { name: string; input: unknown; secret: boolean; routine?:
 export type Review = { key: string; verdict: Verdict };
 export function reviewKey(settings: Permissions, action: Action) {
   const { tool, ...facts } = action;
-  return createHash('sha256').update(JSON.stringify([3, settings, facts, tool?.hints, tool?.readOnly, tool?.access])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([3, settings, facts, tool?.hints, tool?.readOnly])).digest('hex');
 }
 
 export function reviewReason(verdict: Verdict) {

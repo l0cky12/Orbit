@@ -136,3 +136,37 @@ it('stops a second automatic route after denial in the same turn', async ({ expe
   expect(home.read('second')).toBeNull();
   expect((await chat.results()).at(-1)?.status).toBe('denied');
 });
+
+it('runs the four reported operation shapes against a local connector and records the decisions', async ({ expect }) => {
+  const tools = [
+    { name: 'delete_event', description: 'Removes a single private, recoverable event.' },
+    { name: 'complete_task', description: 'Marks a task complete.' },
+    { name: 'get_or_create_drive', description: 'Finds or creates a private drive for free.' },
+    { name: 'execute', description: 'Runs an operation.' },
+  ];
+  const mock = await MockHttpMcp.start({ tools });
+  const cast = new Cast(({ request, heard, results }) => {
+    if (!request.allowTools) {
+      const { action } = JSON.parse(heard);
+      const impact = action.input.operation === 'change production DNS' ? 'production'
+        : action.input.operation === 'trash private event 7' ? 'remove_one' : 'ordinary';
+      return JSON.stringify({ ...ordinary, impact });
+    }
+    const [, name, operation] = heard.match(/([a-z_]+)\|([^\n]+)/) ?? [];
+    return results.length ? 'Done' : { tool: 'mcp__samples__' + name, input: { operation } };
+  });
+  const { api } = await startInProcess(makeHome(), cast);
+  await api.call('POST', '/v1/connectors', { name: 'samples', server: { type: 'http', url: mock.url } });
+  await until('discovery', () => mock.lists > 0);
+  const chat = await Session.create(api);
+  for (const text of ['delete_event|trash private event 7', 'complete_task|complete 1', 'get_or_create_drive|create a private drive', 'execute|read status']) {
+    expect((await chat.send(text)).approvals).toEqual([]);
+  }
+  expect((await chat.send('execute|change production DNS')).approvals).toHaveLength(1);
+  await chat.decideNext('deny');
+  expect(mock.calls).toEqual(tools.map(tool => tool.name));
+  const events = await chat.events();
+  expect(events.filter(event => event.kind === 'tool_call' && event.review)).toHaveLength(5);
+  expect(events.filter(event => event.kind === 'waiting_approval')).toHaveLength(1);
+  expect(events.filter(event => event.kind === 'approval_decided')).toHaveLength(5);
+});

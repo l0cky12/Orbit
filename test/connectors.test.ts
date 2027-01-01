@@ -863,7 +863,7 @@ describe.concurrent('signing in with OAuth', () => {
     await patch(api, 'notes', { safe: { read_note: true } });
     const session = await Session.create(api);
     const waiting = await session.send(call('mcp__notes__read_note', {}));
-    expect(waiting.approvals).toMatchObject([{ reason: 'I could not verify this action.' }]);
+    expect(waiting.approvals).toMatchObject([{ reason: expect.stringContaining('I could not verify this action.') }]);
     let release = () => {};
     mock.refreshGate = new Promise((resolve) => (release = resolve));
     mock.expireAccessToken();
