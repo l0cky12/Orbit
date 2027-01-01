@@ -71,7 +71,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await tab.open(`${page.url}/?agentd&demo&theme=dark`);
     await shows('#roster [data-bot="pip"], #pinned [data-bot="pip"]');
     await hides('[data-action="new-room"]');
-    assert.equal(await tab.evaluate('document.querySelectorAll(".room-row").length'), 0);
+    assert.equal(await tab.evaluate('document.querySelectorAll(".row[data-room]").length'), 0);
   });
   await step('the menu of the empty space and the shortcut open the room form, which finds Bots', async () => {
     await tab.evaluate(`document.querySelector('.sidebar-scroll').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 820 }))`);
@@ -102,7 +102,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await shoot('1-new-room');
     await tab.click('dialog[open] [type="submit"]');
     await shows('.room-pane #composer-input');
-    await shows('.room-row[aria-current]');
+    await shows('.row[data-room][aria-current]');
     assert.equal(await tab.evaluate('document.querySelector("#composer-input").placeholder'), 'Message the room or @ a Bot');
     const { rooms } = await agent.http('GET', '/v1/rooms');
     assert.equal(rooms[0].replyMode, 'auto');
@@ -132,7 +132,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await tab.key('l', { ctrl: true });
     assert.equal(await tab.evaluate('document.activeElement.value.trim()'), 'hello team');
     await tab.type(' again');
-    await tab.evaluate('document.querySelector(".room-row[aria-current]").focus()');
+    await tab.evaluate('document.querySelector(".row[data-room][aria-current]").focus()');
     await tab.key('Enter', { ctrl: true });
     await bubbles('hello team again');
     await becomes('document.querySelectorAll(".room-pane .byline").length >= 4');
@@ -172,7 +172,8 @@ async function useTab(tab, { agent, page, step, folder }) {
   await step('a question shows in the room, and the answer brings the reply back to it', async () => {
     await tellMarlow(ask('Which day suits the swap?'));
     await says('.room-pane .question-card[data-state="open"]', 'Which day suits the swap?');
-    await says('.room-row', 'Marlow needs you');
+    await says('.row[data-room]', 'Asks you');
+    await becomes(`document.querySelector('.row[data-room]').title.includes('Marlow needs you')`);
     await shoot('3-room-question');
     const replies = await tab.evaluate('document.querySelectorAll(".room-pane .byline").length');
     await tab.click('.room-pane .question-card [data-option="sun"]');
@@ -259,8 +260,8 @@ async function useTab(tab, { agent, page, step, folder }) {
     await spawn('Summarise the long road of battery recycling rules in forty countries', 'summary.md');
     await shows('.worker-pill[data-status="running"]');
     await tab.open(`${page.url}/?agentd&demo&theme=light`);
-    await shows('.room-row');
-    await tab.click('.room-row');
+    await shows('.row[data-room]');
+    await tab.click('.row[data-room]');
     await shows('.worker-pill[data-status="running"]');
     await shoot('4-room-light');
     await tab.click('.worker-pill[data-status="running"]');
@@ -275,7 +276,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await tab.key('a', { ctrl: true });
     await tab.type('Launch plan for the neighbourhood seed swap and the poster that is still missing');
     await tab.click('dialog[open] [type="submit"]');
-    await says('.room-row', 'Launch plan for the neighbourhood');
+    await says('.row[data-room]', 'Launch plan for the neighbourhood');
     await tab.click('[data-action="room-menu"]');
     await tab.evaluate('[...document.querySelectorAll(".menu-item")].find((item) => item.textContent === "Delete").click()');
     await shows('dialog[open] .is-danger');
@@ -284,12 +285,12 @@ async function useTab(tab, { agent, page, step, folder }) {
   });
   await step('the rooms show in the compact rail and the drawer, and a Bot closes the room', async () => {
     await tab.resize(800, 912);
-    await shows('.room-row');
+    await shows('.row[data-room]');
     await shoot('6-rail');
     await tab.resize(500, 912);
     await shows('#menu-button');
     await tab.click('#menu-button');
-    await shows('.has-drawer .room-row');
+    await shows('.has-drawer .row[data-room]');
     await shoot('7-drawer');
     await tab.click('#sidebar [data-bot="pip"]');
     await hides('.room-pane');
