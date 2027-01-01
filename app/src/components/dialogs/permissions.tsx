@@ -20,6 +20,8 @@ const client = selectClient<RulesClient>(
   agentdRules,
 );
 
+export const readPermissions = () => client.getPermissions();
+
 const MODE_CHOICES: readonly Choice<PermissionSettings["mode"]>[] = [
   { value: "auto", label: "Auto-review" },
   { value: "run", label: "Run everything" },

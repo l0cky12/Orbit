@@ -27,6 +27,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Your Bot leads through setup. It thinks while Skydocked starts, works while you sign in, and celebrates when it is ready
 - An **AI accounts** page in setup that says whether Skydocked can answer, which subscription each program works with, and what to do when something fails. Open it again from **Settings > General**
 - Ideas for a first message to the Chief of Staff, which follow the topics you picked in setup. Skydocked writes the one you choose in the message field, and you send it
+- **Search settings** above the pages of Settings. It finds pages, sections and single settings by name, by description or by a common word such as `dark mode`, shows where each one is, and takes you to it
 - **Default bot** in **Settings > Bot**. Skydocked opens on this Bot each time, also after you close the window to the tray. It starts as the Chief of Staff
 - Quick Chat window in four layouts, opened with a global shortcut, the tray, or `orbit --quick-chat` ([#13])
 - Tray icon and desktop notifications ([#13])

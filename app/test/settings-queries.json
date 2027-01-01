@@ -22,7 +22,7 @@
   { "query": "hyprland", "top": null, "build": "desktop" },
   { "query": "mic", "top": "Voice › Microphone" },
   { "query": "microphone priority", "top": "Voice › Microphone › Microphones › Priority", "build": "desktop" },
-  { "query": "scratch that", "top": "Voice › Transcript cleanup › Correction cue" },
+  { "query": "scratch that", "top": "Voice › Transcript cleanup › Clean up transcripts" },
   { "query": "dictionary", "top": "Voice › Your dictionary" },
   { "query": "offline calls", "top": "Voice › Calls › Offline calls only", "build": "desktop" },
   { "query": "api key", "top": "Providers" },
