@@ -39,7 +39,17 @@ function place(el: HTMLElement, anchor: Anchor, { side = "below", frame, lift, a
   el.style.left = `${left}px`;
   el.style.top = `${top}px`;
   el.style.transformOrigin = `${alignEnd ? "right" : "left"} ${top < box.top ? "bottom" : "top"}`;
-  return { width, height, anchorLeft: box.left, anchorTop: box.top };
+  return {
+    width,
+    height,
+    left: box.left,
+    right: box.right,
+    top: box.top,
+    bottom: box.bottom,
+    frameLeft: frameBox?.left,
+    frameRight: frameBox?.right,
+    frameTop: frameBox?.top,
+  };
 }
 
 const buttonsOf = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
@@ -74,7 +84,18 @@ export function Menu({ menu, level }: { menu: OpenMenu; level: number }) {
     };
     const observer = new ResizeObserver(() => {
       const box = anchor.getBoundingClientRect();
-      if (el.offsetWidth === last.width && el.offsetHeight === last.height && box.left === last.anchorLeft && box.top === last.anchorTop) return;
+      const frameBox = menu.frame?.getBoundingClientRect();
+      if (
+        el.offsetWidth === last.width &&
+        el.offsetHeight === last.height &&
+        box.left === last.left &&
+        box.right === last.right &&
+        box.top === last.top &&
+        box.bottom === last.bottom &&
+        frameBox?.left === last.frameLeft &&
+        frameBox?.right === last.frameRight &&
+        frameBox?.top === last.frameTop
+      ) return;
       reposition();
     });
     observer.observe(anchor);

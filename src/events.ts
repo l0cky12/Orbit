@@ -333,7 +333,7 @@ export class EventLog {
       const outcome = { masked: false };
       const delta = this.#load(deltaRows, outcome);
       if (!outcome.masked) {
-        deepFreeze(delta);
+        for (const event of delta) deepFreeze(event);
         cached.events.push(...delta);
         cached.lastSeq = delta[delta.length - 1]!.seq;
         return cached.events.slice();
@@ -347,7 +347,7 @@ export class EventLog {
         const oldest = this.#sessionCache.keys().next().value;
         if (oldest !== undefined) this.#sessionCache.delete(oldest);
       }
-      deepFreeze(events);
+      for (const event of events) deepFreeze(event);
       this.#sessionCache.set(sessionId, { events: events.slice(), lastSeq: events[events.length - 1]!.seq, redaction });
     }
     return events;

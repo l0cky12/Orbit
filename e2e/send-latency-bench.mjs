@@ -440,10 +440,10 @@ async function benchUiSend(browser, htmlFile, distDir, historyCount, rate, round
             if (bots.length > beforeBots) {
               const lastBot = bots[bots.length - 1];
               const bubble = lastBot.querySelector(".bubble");
-              if (bubble && bubble.textContent?.trim() === "ok" && bubble.getBoundingClientRect().height > 0) {
+              if (userPaintMs !== null && bubble && bubble.textContent?.trim() === "ok" && bubble.getBoundingClientRect().height > 0) {
                 requestAnimationFrame(() => requestAnimationFrame(() => {
                   window.__benchSend = {
-                    userPaintMs: Math.round((userPaintMs ?? performance.now() - start) * 10) / 10,
+                    userPaintMs: Math.round(userPaintMs * 10) / 10,
                     firstStreamPaintMs: Math.round((performance.now() - start) * 10) / 10,
                   };
                 }));

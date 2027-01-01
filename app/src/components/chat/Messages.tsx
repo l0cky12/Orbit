@@ -5,14 +5,14 @@ import { isInterviewLine } from "../../core/interview";
 import { mayContainUrl, vouchedUrls } from "../../core/links";
 import { splitEvent } from "../../core/triggers/fence";
 import { hasChatCard, messageReceipt, timeLabel } from "../../core/text";
-import type { Bot, Item, NoteItem, TextItem, ToolItem } from "../../core/types";
+import type { Item, NoteItem, TextItem, ToolItem } from "../../core/types";
 import { cx } from "../../lib/cx";
 import { useCapture } from "../../ui/capture";
 import { build } from "../../ui/build";
 import { core, native, useWorld } from "../../ui/session";
 import { artifactKind } from "./artifact";
 import { openArtifact } from "./ArtifactPanel";
-import { Avatar } from "../Avatar";
+import { Avatar, type AvatarProps } from "../Avatar";
 import { DraftSendCard } from "../cards/draft-send/DraftSendCard";
 import { openBotReview } from "../dialogs/bot-dialogs";
 import { Icon } from "../Icon";
@@ -92,6 +92,10 @@ export const Messages = memo(function Messages({ botId, items, after }: {
   after?: { itemId: string; content: ReactNode } | undefined;
 }) {
   const bot = useWorld((world) => world.bots.find(({ id }) => id === botId));
+  const avatarBot = useMemo<AvatarProps["bot"] | undefined>(
+    () => (bot ? { id: bot.id, shape: bot.shape, color: bot.color, ...(bot.photo !== undefined && { photo: bot.photo }), ...(bot.templateId !== undefined && { templateId: bot.templateId }) } : undefined),
+    [bot?.id, bot?.shape, bot?.color, bot?.photo, bot?.templateId],
+  );
   const comments = useComments(botId, items);
   const quiet = useCapture((capture) => capture.quiet);
   const [known] = useState(() => new Set([SIMULATED.id, ...items.map(({ id }) => id)]));
@@ -121,7 +125,7 @@ export const Messages = memo(function Messages({ botId, items, after }: {
     <VouchedUrls value={vouched}>
       {list.slice(start).map((item, i) => (
         <Fragment key={item.id}>
-          <Entry item={item} gap={gapBefore(item, list[start + i - 1])} isNew={!known.has(item.id)} isPast={start + i < lastAsked} botId={botId} bot={bot} />
+          <Entry item={item} gap={gapBefore(item, list[start + i - 1])} isNew={!known.has(item.id)} isPast={start + i < lastAsked} botId={botId} avatarBot={avatarBot} />
           {comments.beside.get(item.id)}
           {after?.itemId === item.id && after.content}
         </Fragment>
@@ -137,10 +141,10 @@ interface EntryProps {
   isNew: boolean;
   isPast: boolean;
   botId: string;
-  bot: Bot | undefined;
+  avatarBot: AvatarProps["bot"] | undefined;
 }
 
-const Entry = memo(function Entry({ item, gap, isNew, isPast, botId, bot }: EntryProps) {
+const Entry = memo(function Entry({ item, gap, isNew, isPast, botId, avatarBot }: EntryProps) {
   const frame = { "data-gap": gap, "data-key": item.id };
   const entering = isNew && "is-new";
   switch (item.kind) {
@@ -196,8 +200,8 @@ const Entry = memo(function Entry({ item, gap, isNew, isPast, botId, bot }: Entr
       onContextMenu={onContextMenu}
     >
       <div className="msg-body">
-        {item.kind === "text" && item.from === "bot" && !item.author && gap !== "tight" && bot && (
-          <span className="reply-avatar"><Avatar bot={bot} size="var(--reply-size)" still /></span>
+        {item.kind === "text" && item.from === "bot" && !item.author && gap !== "tight" && avatarBot && (
+          <span className="reply-avatar"><Avatar bot={avatarBot} size="var(--reply-size)" still /></span>
         )}
         <Content item={item} botId={botId} />
         {reaction && (
