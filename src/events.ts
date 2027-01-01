@@ -1,3 +1,4 @@
+import type { Statement } from 'better-sqlite3';
 import { ASK_QUESTION, type SettledCard } from './cards/question/card.js';
 import type { AppForm } from './cards/vault-form/app-forms.js';
 import type { Db } from './db.js';
@@ -147,8 +148,8 @@ export class EventLog {
   readonly #nextSeq;
   readonly #sessionRows;
   readonly #hasSessionStmt;
-  readonly #readChatStmt;
-  readonly #chatTaskStmt;
+  #readChatStmt: Statement<[string, string, number, number], Row> | undefined;
+  #chatTaskStmt: Statement<[string], Omit<ChatTask, 'call'> & { call: number }> | undefined;
   readonly #readAllStmt;
   readonly #readTurnStartStmt;
   readonly #readEventStmt;
@@ -225,14 +226,6 @@ export class EventLog {
       'SELECT seq, session_id, body, created_at FROM events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?',
     );
     this.#hasSessionStmt = db.prepare<[string], number>('SELECT 1 FROM events WHERE session_id = ? AND seq > 0 LIMIT 1');
-    this.#readChatStmt = db.prepare<[string, string, number, number], Row>(`
-      SELECT seq,session_id,body,created_at FROM events
-      WHERE session_id IN (SELECT ? UNION ALL SELECT session_id FROM chat_tasks WHERE parent=?)
-        AND seq>? AND (kind!='session_created' OR json_extract(body,'$.origin.kind') IS NOT 'task') AND ${SHOWN_IN_CHAT}
-      ORDER BY seq LIMIT ?`);
-    this.#chatTaskStmt = db.prepare<[string], Omit<ChatTask, 'call'> & { call: number }>(
-      'SELECT session_id AS id,parent,original,bot,call FROM chat_tasks WHERE session_id=?',
-    );
     this.#readAllStmt = db.prepare<[number, number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE seq > ? ORDER BY seq LIMIT ?');
     this.#readTurnStartStmt = db.prepare<[string], Row>("SELECT seq, session_id, body, created_at FROM events WHERE kind = 'turn_started' AND json_extract(body, '$.turnId') = ?");
     this.#readEventStmt = db.prepare<[number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE seq = ?');
@@ -441,12 +434,20 @@ export class EventLog {
 
   /** Engine replay always uses read(), scoped to a single session. */
   readChat(root: string, after = 0, limit = -1): AgentEvent[] {
-    const rows = this.#readChatStmt.all(root, root, after, limit);
+    const readChat = (this.#readChatStmt ??= this.#db.prepare<[string, string, number, number], Row>(`
+      SELECT seq,session_id,body,created_at FROM events
+      WHERE session_id IN (SELECT ? UNION ALL SELECT session_id FROM chat_tasks WHERE parent=?)
+        AND seq>? AND (kind!='session_created' OR json_extract(body,'$.origin.kind') IS NOT 'task') AND ${SHOWN_IN_CHAT}
+      ORDER BY seq LIMIT ?`));
+    const chatTask = (this.#chatTaskStmt ??= this.#db.prepare<[string], Omit<ChatTask, 'call'> & { call: number }>(
+      'SELECT session_id AS id,parent,original,bot,call FROM chat_tasks WHERE session_id=?',
+    ));
+    const rows = readChat.all(root, root, after, limit);
     const owners = new Map<string, AgentEvent['task']>();
     return this.#load(rows).map(event => {
       if (event.sessionId === root) return withoutReport(event);
       if (!owners.has(event.sessionId)) {
-        const found = this.#chatTaskStmt.get(event.sessionId);
+        const found = chatTask.get(event.sessionId);
         if (found) {
           const { call, ...about } = found;
           owners.set(event.sessionId, { ...about, ...(call && { call: true as const }) });
