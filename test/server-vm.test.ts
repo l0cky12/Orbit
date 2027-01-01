@@ -263,7 +263,7 @@ async function fakeTrueNas(): Promise<Fake & { vms: Map<number, NasVm>; datasets
 
 type VcVm = { name: string; power_state: string; disks: Record<string, { backing: { vmdk_file: string } }> };
 
-async function fakeVCenter(): Promise<Fake & { vms: Map<string, VcVm>; tags: Map<string, { name: string; description: string; vms: string[] }>; cloning: number; isAnswerLost: boolean; finishClone(): void }> {
+async function fakeVCenter(): Promise<Fake & { vms: Map<string, VcVm>; tags: Map<string, { name: string; description: string; vms: string[] }>; cloning: number; cloneAnswer: number; finishClone(): void }> {
   const token = 'vc-secret';
   const disk = (file: string) => ({ backing: { vmdk_file: file } });
   const vms = new Map<string, VcVm>([['vm-1', { name: 'template', power_state: 'POWERED_OFF', disks: { 2000: disk('[ds] template/template.vmdk') } }]]);
@@ -274,7 +274,7 @@ async function fakeVCenter(): Promise<Fake & { vms: Map<string, VcVm>; tags: Map
   let seed = '';
   let last = 1;
   const sessions = new Set<string>();
-  const fake = { cloning: 0, isAnswerLost: false, finishClone: () => void clone(ID) };
+  const fake = { cloning: 0, cloneAnswer: 202, finishClone: () => void clone(ID) };
   const ok = (body?: unknown) => ({ body });
   const clone = (name: string) => {
     const id = `vm-${++last}`;
@@ -340,7 +340,7 @@ async function fakeVCenter(): Promise<Fake & { vms: Map<string, VcVm>; tags: Map
       }
       case 'POST /vcenter/vm':
         if (body.source !== 'vm-1' || body.power_on !== false || query.get('vmw-task') !== 'true') return REFUSED;
-        if (fake.isAnswerLost) return { status: 0 };
+        if (fake.cloneAnswer !== 202) return { status: fake.cloneAnswer };
         clone(body.name as string);
         return { status: 202, body: 'task-1' };
       case 'GET /cis/tagging/category': return ok([...categories.keys()]);
@@ -618,10 +618,10 @@ describe('vCenter', () => {
     expect(fake.leftovers()).toEqual([]);
   });
 
-  it('keeps track of a VM when the connection broke before vCenter named its task', async () => {
+  it.each([0, 504])('keeps track of a VM when the connection broke before vCenter named its task (%i)', async (status) => {
     const fake = await fakeVCenter();
     const vm = connect('vs', fake);
-    fake.isAnswerLost = true;
+    fake.cloneAnswer = status;
     expect((await refusal(vm.create(ID, USER_DATA), fake)).kind).toBe('host_unreachable');
     expect((await refusal(vm.destroy(ID), fake)).message).toMatch(/may still be copying/);
     fake.finishClone();

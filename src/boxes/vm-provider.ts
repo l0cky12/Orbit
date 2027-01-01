@@ -251,8 +251,9 @@ export class VmHostProvider implements BoxProvider {
     }).catch(notInstalledYet));
     this.#tell(machine, { step: 'installing', detail: 'Starting the desktop' });
     await this.#until(machine, ADDRESS_WITHIN_MS, 'the desktop could not be made', () => this.#reach(machine, async (docker) => {
-      const isThere = (await docker.listBoxes()).some(({ name }) => name === machine.name);
-      if (!isThere) await docker.createBox({ name: machine.name }, machine.privateBot);
+      const made = (await docker.listBoxes()).find(({ name }) => name === machine.name);
+      if (!made) await docker.createBox({ name: machine.name }, machine.privateBot);
+      else if (made.state === 'stopped') await docker.startBox(machine.name);
       return true;
     }).catch(notYet));
     await this.#until(machine, ADDRESS_WITHIN_MS, 'the desktop did not start', () => this.#reach(machine, async (docker) => (await docker.status(machine.name)).state === 'running').catch(notYet));

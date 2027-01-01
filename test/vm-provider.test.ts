@@ -106,6 +106,16 @@ describe('a host of virtual machines', () => {
     expect(hypervisor.vms.size).toBe(1);
   });
 
+  it('starts a desktop that was made just before the connection broke', async () => {
+    const { engine, provider } = await start();
+    engine.losing.add('POST /containers/create?name=');
+    await provider.provision('research');
+    await until('the container', () => [...engine.containers.values()].some(({ name }) => name));
+    engine.losing.clear();
+    expect(await settled(provider, 'research')).toMatchObject({ state: 'running' });
+    expect(engine.containers.size).toBe(1);
+  });
+
   it('deletes the VM that was still being made when the user deleted the computer', async () => {
     const { hypervisor, provider } = await start();
     let release = () => {};

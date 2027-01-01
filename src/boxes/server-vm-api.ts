@@ -69,7 +69,9 @@ export async function request({ origin, dispatcher }: Server, path: string, meth
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
     const denied = response.status === 401 || response.status === 403;
-    throw new BoxError(denied ? 'host_denied' : 'engine_failed', denied
+    /* A gateway that lost the server says nothing about what the server did. */
+    const isLost = response.status === 502 || response.status === 504;
+    throw new BoxError(denied ? 'host_denied' : isLost ? 'host_unreachable' : 'engine_failed', denied
       ? `The VM server refused these credentials, or they lack a permission (HTTP ${response.status}).`
       : `The VM server could not do this (HTTP ${response.status}). Check the host settings and the log of the server.`);
   }
