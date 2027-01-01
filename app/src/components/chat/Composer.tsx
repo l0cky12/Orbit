@@ -52,7 +52,7 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
   const showSend = mode === "idle" && (alwaysShowSend || draft.trim().length > 0 || files.length > 0);
   const canSend = !followUps.isRetry || !followUps.busy;
   useFileDrop(bot.id);
-  useLayoutEffect(fitComposer);
+  useLayoutEffect(fitComposer, [bot.id, draft, wordWrap, files.length, mode, Boolean(setup), armed, followUps.queue, Boolean(followUps.problem)]);
   useLayoutEffect(keepEndAboveFiles, [files.length > 0]);
 
   const onSubmit = (event: FormEvent) => {

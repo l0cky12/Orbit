@@ -121,6 +121,8 @@
 
 .avatar-host[data-offscreen] .avatar,
 .avatar-host[data-offscreen] .avatar * { animation-play-state: paused !important; }
+.avatar[data-still],
+.avatar[data-still] * { animation: none !important; }
 
 :root[data-frozen] .avatar, :root[data-frozen] .avatar * { animation: none !important; transition: none !important; }
 :root[data-frozen] .avatar[data-state="thinking"] .avatar-body { opacity: 0; }
