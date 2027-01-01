@@ -24,7 +24,7 @@ import { call, closeLater, expectPrivateFile, makeHome, onFileFinished, Session,
 type Published = { topic: string; title: string; message: string; click: string; priority: number };
 type Collected = { waiting: { entry: string; message: { kind: string; body: string; link: string } }[] };
 
-const TOPIC = 'orbit-0123456789abcdef';
+const TOPIC = 'skydocked-0123456789abcdef';
 const APNS_TOKEN = 'ab'.repeat(32);
 const usage = { contextTokens: 1, outputTokens: 1 };
 const quietLogger = { info: () => {}, error: () => {} };

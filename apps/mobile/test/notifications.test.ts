@@ -169,8 +169,8 @@ test('moves to another computer, and tells the old one to stop', async () => {
 test('makes a long random topic, and refuses a server that is not https', () => {
   const zeros = (count: number) => new Uint8Array(count);
   const webhook = newWebhook(' https://ntfy.example.com/base/ ', zeros);
-  expect(webhook).toBe(`https://ntfy.example.com/base/orbit-${'0'.repeat(32)}`);
-  expect(topicOf(webhook ?? '')).toBe(`orbit-${'0'.repeat(32)}`);
+  expect(webhook).toBe(`https://ntfy.example.com/base/skydocked-${'0'.repeat(32)}`);
+  expect(topicOf(webhook ?? '')).toBe(`skydocked-${'0'.repeat(32)}`);
   for (const server of ['', 'ntfy.sh', 'http://ntfy.sh', 'https://', 'https://me:pw@ntfy.sh', 'https://ntfy.sh/?a']) expect(newWebhook(server, zeros)).toBeNull();
   expect(['00:00', '23:59', '7:00', '24:00', ''].map(isTime)).toEqual([true, true, false, false, false]);
 });

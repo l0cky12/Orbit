@@ -121,5 +121,5 @@ test.each([402, 409, 503, 429, 500])('a saved Cloud session survives a restart w
   const next = createConnection({ vault, fetch: fakeFetch(() => json({ error: status === 402 ? 'no_plan' : 'later' }, status)).fetch, randomBytes });
   await next.restore();
   expect(next.store.get()).toMatchObject({ current: { status: 'connected' }, ended: false });
-  expect(JSON.parse(vault.saved['orbit.connection'] ?? '{}')).toMatchObject({ token: session.token });
+  expect(JSON.parse(vault.saved['skydocked.connection'] ?? '{}')).toMatchObject({ token: session.token });
 });

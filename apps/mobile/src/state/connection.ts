@@ -7,9 +7,9 @@ import { Selection } from '../api/schema';
 import type { Outgoing } from './chat';
 import { createStore, type Store } from './store';
 
-const SAVED_AS = 'orbit.connection';
-const UNSENT_AS = 'orbit.unsent';
-const CHOICE = 'orbit.choice';
+const SAVED_AS = 'skydocked.connection';
+const UNSENT_AS = 'skydocked.unsent';
+const CHOICE = 'skydocked.choice';
 const Saved = z.object({ url: z.string(), token: z.string(), account: Account.optional(), relayScope: z.string().optional() });
 type Saved = z.infer<typeof Saved>;
 const Retiring = z.object({ retiring: z.string() });
@@ -20,7 +20,7 @@ export class CleanupError extends Error {
 }
 const Delivery = z.object({ draftId: z.string().optional(), turnId: z.string(), text: z.string(), problem: z.string().nullable(), replyTo: z.string().optional(), selection: Selection.optional() });
 const SavedUnsent = z.record(z.string(), Delivery.extend({ more: Delivery.array().optional() }));
-const DRAFTS_AS = 'orbit.drafts';
+const DRAFTS_AS = 'skydocked.drafts';
 const SavedDrafts = z.record(z.string(), z.object({ text: z.string(), replaces: z.string().optional(), id: z.string().optional(), followUpId: z.string().optional(), replyTo: z.string().optional() }));
 /** Typing waits this long before the draft goes to the keychain, and the last words go at once when the app leaves the front. */
 const DRAFT_SAVE_MS = 400;
