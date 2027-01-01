@@ -258,7 +258,7 @@ describe.concurrent('tool rules', () => {
     expect(csv.text).not.toContain('demo-secret-value');
     const [header, row] = csv.text.split('\r\n');
     expect(header).toBe('at,sessionId,callId,tool,decision,decidedBy,reason,note');
-    expect(row).toBe(`${entry?.at},${session.id},${entry?.callId},write_file,deny,user,I could not verify this action.,"'${entry?.note.replaceAll('"', '""')}"`);
+    expect(row).toBe(`${entry?.at},${session.id},${entry?.callId},write_file,deny,user,writes a file. I could not verify this action.,"'${entry?.note.replaceAll('"', '""')}"`);
     expect(entry?.note).toContain('[redacted:DEMO]');
   });
 });

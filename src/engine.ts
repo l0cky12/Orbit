@@ -1140,10 +1140,13 @@ export class Engine {
     if (restricted?.rule === 'deny') return restricted;
     const base = this.#tools.gate(name, root, isInBox);
     const references = this.#secrets.mentionedIn(input);
-    const secret = name === 'browser_sign_in' || references.length > 0 || !isDeepStrictEqual(input, this.#secrets.redactDeep(input));
+    // Dispatch reads the redacted log. Bind approval to that exact representation.
+    const persisted = this.#secrets.redactDeep(input);
+    const secret = name === 'browser_sign_in' || references.length > 0 || !isDeepStrictEqual(input, persisted) ||
+      !!JSON.stringify(persisted)?.includes('[redacted:');
     const action = { ...base, name, input, secret, outside: root.kind === 'trigger', routine: root.kind === 'cron', scheduled: root.kind === 'cron' || root.kind === 'subagent', ...(base.tool?.card && { readOutside: readOutside || this.#parentReadOutside(origin) }),
       ...((sharing?.outcome === 'share' || sharing?.outcome === 'ask') && { sharing: sharing.outcome }) };
-    const key = reviewKey(settings, action);
+    const key = reviewKey(settings, { ...action, input: persisted });
     const stale = review && review.key !== key;
     const answer = review && (stale ? 'unclear' : review.verdict);
     const rule = decide(settings, action, answer);
