@@ -225,7 +225,7 @@ Skydocked draws its window with GTK 3, which does not support the Wayland protoc
 
 Use a whole number as the scale of that monitor, such as 1 or 2. On Hyprland, **General** in the settings shows the scale of each monitor.
 
-Tiled windows and fractional scaling are not tested on a real Hyprland session yet.
+Tiled windows are tested in Hyprland 0.57.2 at the scales 1.25 and 1.5.
 
 ## The tray icon is missing
 
@@ -237,7 +237,21 @@ Skydocked shows its icon through the StatusNotifier interface, so your bar or de
 
 The tray changes what the close button does. With a tray, Skydocked hides the window and keeps running. Without a tray, Skydocked quits, and it stops the `agentd` that it started. Routines then stop too, unless [agentd runs as a service](install.md#choose-how-agentd-runs).
 
-The icon is tested in the Xfce panel. It is not tested in a Hyprland bar yet.
+The icon is tested in the Xfce panel. The icon and its menu are tested in Waybar on Hyprland. The bar that comes with Sway shows the icon but no menu.
+
+## Skydocked stays on another workspace
+
+On Hyprland, a click on a notification or on **Open Skydocked** in the tray menu may not take you to the Skydocked window. Skydocked asks for the focus, but Hyprland ignores that request unless you allow it.
+
+To allow it for Skydocked only, add this rule to `hyprland.lua`:
+
+```lua
+hl.window_rule({
+  name = "skydocked-focus",
+  match = { title = "^(Skydocked)$" },
+  focus_on_activate = true,
+})
+```
 
 ## Skydocked does not open at login
 

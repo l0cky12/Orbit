@@ -794,7 +794,7 @@ It never includes `reference/`, `verification/`, or `tools/`.
 
 ## Open questions
 
-Milestone 3 answered these questions in code, but only a real Hyprland session can confirm the first two:
+Milestone 3 answered these questions in code. A test in a real Hyprland session confirmed the first two:
 
 - The tray does not depend on Tauri's own support, because that needs an appindicator library.
 - The shortcut does not use Tauri's plugin, because the portal is the supported way on Wayland.
