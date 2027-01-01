@@ -193,6 +193,33 @@ describe.concurrent('tool rules', () => {
     await expect(setRule(api, 'browser_sign_in', 'allow')).rejects.toThrow(/browser_sign_in cannot be set to allow\. Asks by default/);
   });
 
+  it('saves only confirmed app actions, checks the whole batch and enforces the choice at dispatch', async ({ expect }) => {
+    const home = makeHome({ mcpServers: { everything: { command: process.execPath, args: [everythingServer] } } });
+    const name = 'mcp__everything__echo';
+    writeFileSync(join(home.path, 'tool-rules.json'), JSON.stringify({ rules: { [name]: 'allow' } }));
+    const first = await startInProcess(home);
+    const echo = (await listTools(first.api)).find(tool => tool.name === name)!;
+    expect(echo.rule).toBeNull();
+    const action = { name, readOnly: echo.readOnly, previous: null };
+    const save = (api: ApiClient, actions: unknown[], rule: string | null) => api.call('PUT', '/v1/permissions', { actions, rule });
+    await expect(save(first.api, [{ ...action, name: 'write_file' }], 'allow')).rejects.toThrow(/400/);
+    await expect(save(first.api, [action, { ...action, name: 'mcp__everything__missing' }], 'allow')).rejects.toThrow(/409/);
+    await expect(save(first.api, [{ ...action, readOnly: !echo.readOnly }], 'allow')).rejects.toThrow(/409/);
+    await save(first.api, [action], 'allow');
+    await first.daemon.stop();
+    const { api } = await startInProcess(home);
+    expect((await listTools(api)).filter(tool => tool.rule === 'allow').map(tool => tool.name)).toEqual([name]);
+    await expect(save(api, [action], 'deny')).rejects.toThrow(/409/);
+    const session = await Session.create(api);
+    expect((await session.send(call(name, { message: 'hi' }))).approvals).toEqual([]);
+    expect(await session.results()).toEqual([{ status: 'ok', output: 'Echo: hi' }]);
+    await save(api, [{ ...action, previous: 'allow' }], 'deny');
+    await session.send(call(name, { message: 'blocked' }));
+    expect((await session.results()).at(-1)?.status).toBe('denied');
+    await save(api, [{ ...action, previous: 'deny' }], null);
+    expect((await session.send(call(name, { message: 'default' }))).approvals).toHaveLength(1);
+  });
+
   it('Run everything runs an MCP tool that the connector does not mark as safe', async ({ expect }) => {
     const home = makeHome({ mcpServers: { everything: { command: process.execPath, args: [everythingServer] } } });
     const { api } = await startInProcess(home);

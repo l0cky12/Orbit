@@ -64,6 +64,9 @@ function ObsidianDetail() {
       {access && (
         <AccessBar name="Obsidian skills" bots={access.bots} on={access.enabled} onChange={(next) => change({ kind: "group", group: "obsidian", ...next })} />
       )}
+      <Section title="Permissions">
+        <Row label="No separate app actions" note="Each skill uses the permissions of the tools it calls.">{null}</Row>
+      </Section>
       <Section title="Skills">
         {obsidianSkills.map(([slug, note, program]) => {
           const enabled = pulled.list?.obsidian.find((skill) => skill.slug === slug)?.enabled !== false;

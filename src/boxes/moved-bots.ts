@@ -227,7 +227,7 @@ export class MovedBots {
     const { inheritedReviewer: _, botBlocks: __, cloudRoute: ___, ...theirs } = z.looseObject({}).parse(await client.call('GET', '/v1/permissions'));
     await client.call('PUT', '/v1/permissions', { ...theirs, mode, askFirst, neverAsk, neverAllow, computer });
     const { tools } = z.object({ tools: z.array(z.object({ name: z.string(), rule: z.string().nullable() })) }).parse(await client.call('GET', '/v1/tools'));
-    const denied = new Set([...this.#deps.policy.entries().map(([name]) => name), ...ONLY_HERE]);
+    const denied = new Set([...this.#deps.policy.entries().filter(([, rule]) => rule === 'deny').map(([name]) => name), ...ONLY_HERE]);
     for (const { name, rule } of tools) {
       if (denied.has(name) && rule !== 'deny') await client.call('PUT', `/v1/tools/${name}/rule`, { rule: 'deny' });
       else if (!denied.has(name) && rule === 'deny') await client.call('DELETE', `/v1/tools/${name}/rule`);

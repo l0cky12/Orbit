@@ -142,8 +142,8 @@ export class ToolRegistry {
     this.settled = Promise.all([this.settled, tools]).then(([, added]) => this.add(added));
   }
 
-  ruleFor(name: string): Rule | null {
-    return this.#rules.ruleFor(SAME_RULE_AS[name] ?? name);
+  ruleFor(name: string, current = this.find(name)): Rule | null {
+    return this.#rules.ruleFor(SAME_RULE_AS[name] ?? name, current);
   }
 
   find(name: string): Tool | null {
@@ -160,12 +160,16 @@ export class ToolRegistry {
   gate(name: string, origin: SessionOrigin, isInBox = false): Gated {
     const builtIn = this.#builtIn.get(name);
     const tool = isInBox && builtIn ? { ...builtIn, check: builtIn.validate } : this.find(name);
-    return gateFor(origin, { tool, rule: this.ruleFor(name) }, builtIn?.spec.name);
+    return gateFor(origin, { tool, rule: this.ruleFor(name, tool) }, builtIn?.spec.name);
   }
 
   async discover(name: string) {
     const server = /^mcp__([A-Za-z0-9-]+)__/.exec(name)?.[1];
     if (server && !this.find(name)?.hints) await this.#mcp.list(server);
+  }
+
+  appSpecs(server: string) {
+    return this.#mcp.list(server);
   }
 
   async specs(): Promise<ToolSpec[]> {

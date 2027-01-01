@@ -9,12 +9,12 @@ import { Secret } from "./Secret";
 import { change, changeOrTell, connectorNow, useConnector, useOverview } from "./state";
 import { LEGACY_WORKSPACE, oauthOf, readAuth, readLines, readPairs, TAILNET } from "./words";
 
-async function addAndOpen(connector: NewConnector, closeForm?: () => void | false) {
+async function addAndOpen(connector: NewConnector, closeForm?: () => void | false, inline = false) {
   const dialog = topDialog();
   const { name, server } = await change((client) => client.add(connector));
   // The user may have left the inline form or opened a different dialog while the request was pending.
   if (dialog !== topDialog() || closeForm?.() === false) return toast(`Added ${name} to Apps`);
-  openConnector(name);
+  if (!inline) openConnector(name);
   if (oauthOf(server)) changeOrTell((client) => client.startLogin(name));
   else if (server.type === "http" && server.auth.type === "none")
     changeOrTell(async (client) => {
@@ -272,7 +272,7 @@ export function CustomForm({ back }: { back: () => void }) {
         label="Name" name="name" placeholder="Add a name" value={name} pattern="[A-Za-z0-9\-]{1,40}" title="Letters, digits and hyphens" required
         onChange={(event) => setName(event.currentTarget.value)}
       />
-      {taken && <p>You already have an app with this name. Adding this one replaces it, its keys and its safe tools.</p>}
+      {taken && <p>You already have an app with this name. Adding this one replaces it, its keys and its Always allow choices.</p>}
       <Select label="Type" name="kind" options={KINDS} value={kind} onPick={setKind} />
       {kind === LOCAL ? <ProgramFields /> : <AddressFields />}
       <footer>
@@ -286,14 +286,14 @@ export function CustomForm({ back }: { back: () => void }) {
 
 const CLASS_NAME = "dialog-small dialog-connector";
 
-export function openPreset(preset: Preset) {
+export function openPreset(preset: Preset, inline = false) {
   if (preset.id === LEGACY_WORKSPACE) return;
   if (preset.id === "github") {
     const current = connectorNow(preset.id);
     if (current) return openConnector(current.name);
     if (!preset.cli) {
       if (!preset.githubApp) openGitHubPage();
-      return void addAndOpen({ preset: preset.id, values: {} }).catch((error: unknown) => toast(troubleOf(error)));
+      return void addAndOpen({ preset: preset.id, values: {} }, undefined, inline).catch((error: unknown) => toast(troubleOf(error)));
     }
   }
   if (preset.id !== TAILNET) {
@@ -301,7 +301,7 @@ export function openPreset(preset: Preset) {
     const current = connectorNow(preset.id);
     if (current?.preset === preset.id) return openConnector(current.name);
     if (current) return toast(`You already have a custom app named ${preset.id}. Disconnect it first.`);
-    return void addAndOpen({ preset: preset.id, values: {} }).catch((error: unknown) => toast(troubleOf(error)));
+    return void addAndOpen({ preset: preset.id, values: {} }, undefined, inline).catch((error: unknown) => toast(troubleOf(error)));
   }
   const current = connectorNow(TAILNET);
   if (current && current.server.type !== "tailnet") return toast(`You already have a custom app named ${TAILNET}. Disconnect it first.`);

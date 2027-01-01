@@ -230,12 +230,13 @@ export class Secrets {
     return Object.fromEntries(Object.entries(env).map(([key, text]) => [key, resolve(text)]));
   }
 
-  redact = (text: string): string => replaceSpans(text, this.#spansIn(text));
+  redact = (text: string): string => (this.#groups.length === 0 ? text : replaceSpans(text, this.#spansIn(text)));
 
   redactDeep = <T>(value: T): T => mapStrings(value, this.redact);
 
   /** Only for freshly parsed events. Unchanged branches belong to this read. */
   redactStoredEvents<T>(value: T): T {
+    if (this.#groups.length === 0) return value;
     const seen = new Map<string, string>();
     return redactStored(value, (text) => {
       if (text.length > 2048) return this.redact(text);
@@ -248,6 +249,7 @@ export class Secrets {
   }
 
   redactCut(text: string): { clean: string; unfinished: string } {
+    if (this.#groups.length === 0) return { clean: text, unfinished: '' };
     const tail = Math.max(0, text.length - this.longestForm);
     const unfinished = this.#forms.reduce((first, form) => Math.min(first, scan(text, tail, form).unfinished), text.length);
     const spans = this.#spansIn(text);
@@ -255,7 +257,12 @@ export class Secrets {
     return { clean: replaceSpans(text.slice(0, cut), spans.filter(({ end }) => end <= cut)), unfinished: text.slice(cut) };
   }
 
-  #canHoldSecret = (text: string): boolean => hasClue(text, this.#clues, this.#anyClue) || hasClue(text.replace(BREAKS, ''), this.#clues, this.#anyClue);
+  #canHoldSecret = (text: string): boolean => {
+    if (this.#clues.size === 0 || text.length < MIN_SECRET_LENGTH) return false;
+    if (hasClue(text, this.#clues, this.#anyClue)) return true;
+    const compact = text.replace(BREAKS, '');
+    return compact.length !== text.length && compact.length >= MIN_SECRET_LENGTH && hasClue(compact, this.#clues, this.#anyClue);
+  };
 
   #spansIn(text: string): Span[] {
     if (!this.#canHoldSecret(text)) return [];

@@ -227,6 +227,8 @@
 .apps-detail-page > header button:hover { background: var(--menu-hover); }
 .apps-detail-body { flex: 1; min-height: 0; }
 .apps-detail-body .app-detail {
+  max-width: 860px;
+  margin-inline: auto;
   max-height: none;
   overflow: visible;
   padding: 20px var(--pad) 28px;

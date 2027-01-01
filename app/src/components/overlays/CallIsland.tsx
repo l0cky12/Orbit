@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import type { ApprovalItem, Bot, Item } from "../../core/types";
 import type { CallStatus } from "../../core/voice/call";
 import { cx } from "../../lib/cx";
+import { useBodyAttr } from "../../lib/body-attr";
 import { isNative } from "../../native/bridge";
 import { endVoiceChat, toggleMute } from "../../ui/actions";
 import { useItems, useView, useWorld } from "../../ui/session";
@@ -128,6 +129,9 @@ function Island({ bot, inDialog }: { bot: Bot; inDialog: boolean }) {
   const words = offline ? `Offline · ${word}` : word;
   useChatFrame(layer, inDialog);
   useCallMotion(island, state);
+  useBodyAttr("data-call-island", true);
+  useBodyAttr("data-call-island-home", inView);
+  useBodyAttr("data-call-island-stage", isStage);
 
   const wasStage = useRef(isStage);
   useLayoutEffect(() => {
