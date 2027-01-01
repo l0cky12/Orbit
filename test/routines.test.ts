@@ -503,6 +503,7 @@ describe.concurrent('the routines API', () => {
     class Briefing extends FakeProvider {
       override async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
         const reply = await super.complete(request, signal);
+        if (!request.allowTools) return reply;
         if (reply.stopReason === 'tool_use') return { ...reply, content: [{ type: 'text', text: 'Looking at the files first.' }, ...reply.content] };
         return { ...reply, content: [{ type: 'text', text: '\n \t' }, { type: 'text', text: finals.shift() ?? '' }, { type: 'text', text: 'A second block' }] };
       }

@@ -1,3 +1,4 @@
+import { ruleTool } from './app-settings/rule.js';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -346,7 +347,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); meetings?.forget(bot); moved?.forget(bot); }, isOnCall: (sessionId) => voiceCalls.isLive(sessionId) });
   // Skydocked Home has no single desktop that owns these settings.
   const appSettings = accountId ? null : new AppSettings({ db, bots: team.roster, secrets });
-  if (appSettings) tools.add(appSettingsTools(appSettings));
+  if (appSettings) tools.add([...appSettingsTools(appSettings), ruleTool(policy.permissions)]);
   if (meetings) {
     const chat = new ChatNotes(engine, log);
     releases.push(() => chat.close());

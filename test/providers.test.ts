@@ -1,3 +1,4 @@
+import { ordinary } from './review-fixture.js';
 import { once } from 'node:events';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -468,16 +469,18 @@ describe.concurrent('daemon with a new provider', () => {
   ];
 
   it.for(cases)('runs a tool turn on $kind and keeps the key out of the database, API and logs', async ({ kind, call, text, stored }, { expect }) => {
-    const server = await startServer(call, text, failing(500, { error: { message: `echo ${KEY.value}` } }));
+    const facts = JSON.stringify(ordinary);
+    const review = kind === 'openai' ? sse(delta({ content: facts }, 'stop')) : sse(candidate([{ text: facts }], 'STOP'));
+    const server = await startServer(call, review, text, failing(500, { error: { message: `echo ${KEY.value}` } }));
     const home = makeHome({ provider: { kind, model: 'm', baseURL: server.url, apiKeyName: KEY.name } }, stored ? { [KEY.name]: KEY.value } : {});
     const daemon = await spawnDaemon(home, { env: { [KEY.name]: stored ? ' ' : KEY.value } });
     writeFileSync(home.file('notes.txt'), 'the notes');
     const session = await Session.create(daemon.api);
     expect((await session.send(`read notes.txt, my key is ${KEY.value}`)).lastTurn).toMatchObject({ status: 'completed' });
     expect(await session.reply()).toBe('your key is [redacted:TEST_API_KEY]');
-    expect(JSON.stringify(server.received[1]?.body)).toContain('the notes');
+    expect(JSON.stringify(server.received[2]?.body)).toContain('the notes');
     expect(JSON.stringify(server.received[0]?.body)).not.toMatch(/Available names: [^.]*TEST_API_KEY/);
-    if (kind === 'gemini') expect(JSON.stringify(server.received[1]?.body)).toContain('"thoughtSignature":"signed"');
+    if (kind === 'gemini') expect(JSON.stringify(server.received[2]?.body)).toContain('"thoughtSignature":"signed"');
     expect((await session.send('again')).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('failed with HTTP 500: echo [redacted:TEST_API_KEY]') });
 
     const seen = [contents(home.path), JSON.stringify([await session.view(), await session.events()]), JSON.stringify(server.received.map(({ body }) => body))];

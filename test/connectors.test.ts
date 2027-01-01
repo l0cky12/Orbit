@@ -1,3 +1,4 @@
+import { ordinary } from './review-fixture.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -74,7 +75,7 @@ function reviewReads(): Provider {
   return { complete: async (request, signal) => {
     const reply = await fake.complete(request, signal);
     if (request.allowTools || !request.messages[0]?.content.some(block => block.type === 'text' && block.text.includes('"action":{"name":"mcp__notes__read_note"')) || remaining-- <= 0) return reply;
-    return { ...reply, content: [{ type: 'text', text: JSON.stringify({ match: 'none', risk: 'ordinary', reason: 'unknown' }) }] };
+    return { ...reply, content: [{ type: 'text', text: JSON.stringify(ordinary) }] };
   } };
 }
 

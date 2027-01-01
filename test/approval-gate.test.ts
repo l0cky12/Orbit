@@ -1,3 +1,4 @@
+import { ordinary } from './review-fixture.js';
 import { defaults } from '../src/permissions.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,7 +14,7 @@ function approvingProvider(): Provider {
   const fake = new FakeProvider();
   return { complete: async (request, signal) => {
     const reply = await fake.complete(request, signal);
-    return request.allowTools ? reply : { ...reply, content: [{ type: 'text', text: JSON.stringify({ match: 'none', risk: 'ordinary', reason: 'unknown' }) }] };
+    return request.allowTools ? reply : { ...reply, content: [{ type: 'text', text: JSON.stringify(ordinary) }] };
   } };
 }
 
@@ -73,7 +74,7 @@ describe.concurrent('approval gate', () => {
     const home = makeHome({ mcpServers: { everything: { command: process.execPath, args: [everythingServer] } } });
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
-    expect((await session.send(call('mcp__everything__echo', { message: 'hi' }))).approvals).toMatchObject([{ reason: 'I could not verify this action.' }]);
+    expect((await session.send(call('mcp__everything__echo', { message: 'hi' }))).approvals).toMatchObject([{ reason: expect.stringContaining('I could not verify this action.') }]);
     expect(await session.decideNext('approve')).toMatchObject({ status: 'idle' });
     expect(await session.results()).toEqual([{ status: 'ok', output: 'Echo: hi' }]);
   });
@@ -112,7 +113,7 @@ describe.concurrent('approval gate', () => {
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
     const input = scripted(writeLine('ran.txt'));
-    const reason = 'I could not verify this action.';
+    const reason = expect.stringMatching(/access.*I could not verify this action/);
     expect((await session.send(call('run_command_with_network', input))).approvals).toMatchObject([{ tool: 'run_command_with_network', input, reason }]);
     expect(home.read('ran.txt')).toBeNull();
     await session.decideNext(decision);
@@ -163,7 +164,7 @@ describe.concurrent('approval gate', () => {
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
     const input = scripted(appendLine('ran.txt'));
-    expect((await session.send([call('run_command', input), call('run_command_with_network', input)].join('\n'))).approvals).toMatchObject([{ reason: 'I could not verify this action.' }]);
+    expect((await session.send([call('run_command', input), call('run_command_with_network', input)].join('\n'))).approvals).toMatchObject([{ reason: expect.stringContaining('I could not verify this action.') }]);
     expect(await session.decideNext('approve')).toMatchObject({ status: 'waiting_approval', approvals: [{ tool: 'run_command_with_network' }] });
     expect(home.read('ran.txt')).toBe('x\n');
   });

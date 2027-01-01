@@ -1,3 +1,4 @@
+import { ordinary } from './review-fixture.js';
 import { randomUUID } from 'node:crypto';
 import { it } from 'vitest';
 import { Cast, enlist, quietRoom, turnWith } from './cast.js';
@@ -36,7 +37,7 @@ it('keeps a bot created in a local chat through restart and stale sync, then let
 
 it('adds the bot to Home with its own chat and leaves the original bot and permissions alone', async ({ expect }) => {
   const provider = new Cast(({ results, request }) => {
-    if (!request.allowTools) return JSON.stringify({ match: 'none', risk: 'ordinary', reason: 'unknown' });
+    if (!request.allowTools) return JSON.stringify(ordinary);
     if (results.length) return results[0]!;
     return request.tools.some(t => t.name === 'create_bot') ? { tool: 'create_bot', input: mail } : 'I cannot press Create.';
   });

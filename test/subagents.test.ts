@@ -1,3 +1,4 @@
+import { ordinary } from './review-fixture.js';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import { openDatabase } from '../src/db.js';
@@ -64,7 +65,7 @@ describe.concurrent('a background worker', () => {
     let steering = '';
     const provider = new Cast(async ({ who, heard, results, request }) => {
       if (request.system.startsWith('Review one Skydocked action.')) {
-        return JSON.stringify({ match: 'none', risk: 'ordinary', reason: 'unknown' });
+        return JSON.stringify(ordinary);
       }
       if (isWorker(heard, request)) {
         if (steering) return `steered: ${steering}`;

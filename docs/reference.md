@@ -265,7 +265,7 @@ The `agentd` in a box also has these routes. The `agentd` that holds the convers
 
 ## Tools
 
-The table describes a user-started chat in Auto-review. Safe tools and allowed actions run automatically unless a rule or saved secret requires a check. For other actions the reviewer can approve the call or ask you. See [approval order and exceptions](../SECURITY.md#approvals).
+The table describes a user-started chat in Auto-review. Auto-review uses three levels for built-ins and all connected apps. Requested, low-impact work can run. Saved rules apply within their limits, with Never allow before Ask first before Never ask. Significant changes and messages to people need your decision unless specifically pre-approved. Spending and possible loss of access always stop. The reviewer treats tool descriptions as hints. A failed check asks you. A Bot can propose a new rule, and only your approval saves it. See [approval order and exceptions](../SECURITY.md#approvals).
 
 | Tool | Access | Input |
 |---|---|---|
