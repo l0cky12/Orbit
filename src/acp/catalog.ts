@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
@@ -24,6 +25,8 @@ const Agent = z.object({
   accent: Accent.optional(),
   directory: Directory.optional(),
   version: z.string().nullable(),
+  // Older catalogs locate packages by version alone. A new package must never select the previous one's dependencies.
+  installId: z.uuid().optional(),
   description: z.string(),
   website: z.string().nullable().default(null),
   brand: z.string(),
@@ -144,9 +147,11 @@ export class AgentCatalog {
 
   #write(id: string, { name, args, keyVariable, directory, accent, environment, ...from }: NewAgent, disabled: boolean): Agent {
     if ('program' in from) folderOf(from.program, this.#own);
+    const previous = this.#added.find((each) => each.id === id);
+    const installId = 'npm' in from && previous?.npm?.packages[0] === from.npm ? previous.installId : randomUUID();
     const agent = Agent.parse({
       id, name, disabled, directory, accent, env: environment, version: null, description: 'You added this agent', brand: `${KIND}${id}`, isCustom: true,
-      ...('npm' in from ? { npm: { packages: [from.npm], args, env: {} } } : { program: { path: from.program, args } }),
+      ...('npm' in from ? { installId, npm: { packages: [from.npm], args, env: {} } } : { program: { path: from.program, args } }),
       ...(keyVariable && { key: { variable: keyVariable, name: `${name} API key` } }),
     });
     this.#save([...this.#added.filter((each) => each.id !== id), agent]);

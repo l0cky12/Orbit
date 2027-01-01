@@ -168,6 +168,15 @@ describe.runIf(process.platform === 'linux').concurrent('an agent of the user', 
     expect(await agent()).toMatchObject({ name: 'My Agent', usesApiKey: true });
   });
 
+  it('does not launch a leftover dependency when switching packages at the same version', async ({ expect }) => {
+    const { home, api, provider, agent } = await start({});
+    const folder = join(home.path, 'agents', provider.slice('acp-'.length), '1.0.0', 'node_modules', 'other');
+    program({}, folder);
+    writeFileSync(join(folder, 'package.json'), JSON.stringify({ bin: 'agent.mjs' }));
+    await api.call('POST', `/v1/providers/agents/${provider}`, { action: 'edit', config: { name: 'Other', command: 'other@1.0.0' } });
+    expect(await agent()).toMatchObject({ path: null, install: { command: 'npm install other@1.0.0' } });
+  });
+
   it('can be removed, and must be a program or a package with a version', async ({ expect }) => {
     const { api, provider, overview } = await start({});
     await api.call('DELETE', `/v1/providers/agents/${provider}`);
@@ -284,6 +293,15 @@ describe.runIf(process.platform === 'linux').concurrent('an agent of the user', 
     await running;
     expect(existsSync(join(home.path, 'agents', provider.slice('acp-'.length)))).toBe(false);
   });
+});
+
+it('keeps work inside the sandbox and accepts only non-loader preferences', ({ expect }) => {
+  const base = { name: 'Demo', command: 'pkg@1.0.0' };
+  for (const directory of ['..', '/tmp', 'folder/child', '.']) expect(NewAgent.safeParse({ ...base, directory }).success).toBe(false);
+  for (const environment of [{ NODE_OPTIONS: 'x' }, { ACP_REGION: 'a\nb' }, { LD_PRELOAD: 'x' }, { PATH: '/tmp' }]) {
+    expect(NewAgent.safeParse({ ...base, environment }).success).toBe(false);
+  }
+  expect(NewAgent.safeParse({ ...base, keyVariable: 'ACP_REGION', environment: { ACP_REGION: 'uk' } }).success).toBe(false);
 });
 
 it('takes only an exact version, and no file', ({ expect }) => {

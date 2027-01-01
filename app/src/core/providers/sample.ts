@@ -321,7 +321,8 @@ export function createSampleProviders(first = sampleOverview): SampleProviders {
       const { name, command } = config;
       const id = `my-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
       const added = agent(id, `acp-${id}`, name, "You added this agent", null);
-      overview = { ...overview, cli: [...overview.cli, { ...added, install: { command: `npm install ${command}`, run: null }, agent: { ...added.agent!, isCustom: true, configuration: { ...config, disabled: false } } }] };
+      const install = command.startsWith("/") ? null : { command: `npm install ${command}`, run: null };
+      overview = { ...overview, cli: [...overview.cli, { ...added, install, agent: { ...added.agent!, isCustom: true, configuration: { ...config, disabled: false } } }] };
       return { provider: added.provider };
     },
     async manageAgent(provider, action) {
@@ -331,7 +332,8 @@ export function createSampleProviders(first = sampleOverview): SampleProviders {
       const configuration = action.action === "edit"
         ? { ...action.config, disabled: agent.configuration.disabled }
         : { ...agent.configuration, disabled: action.action === "disable" };
-      patch(provider, { name: configuration.name, agent: { ...agent, configuration } });
+      const install = configuration.disabled || configuration.command.startsWith("/") ? null : { command: `npm install ${configuration.command}`, run: null };
+      patch(provider, { name: configuration.name, agent: { ...agent, configuration }, install });
       return {};
     },
     async removeAgent(provider) {

@@ -9,7 +9,8 @@ test("registry imports offer only pinned npm packages, never a program, environm
     name: "Agent", website: "file:///settings", distribution: { npx: { package: spec, args: ["one two", "$(date)", ""], ...extra } },
   });
   const found = readRegistry({ agents: [
-    entry("@demo/agent@1.2.3"), entry("/usr/bin/bash"), entry("pkg@latest"), entry("pkg@1.2.3", { env: { NODE_OPTIONS: "foo" } }),
+    entry("@demo/agent@1.2.3"), entry("/usr/bin/bash"), entry("pkg@latest"), entry("pkg@01.2.3"), entry("pkg@1.0.0-beta.tgz"),
+    entry("pkg@1.2.3", { args: ["text\u202E"] }), entry("pkg@1.2.3", { env: { NODE_OPTIONS: "foo" } }),
     entry("pkg@1.2.3", { args: [true] }), entry("pkg@1.2.3", { args: Array(51).fill("ok") }),
   ] });
   assert.deepEqual(found, [{ name: "Agent", command: "@demo/agent@1.2.3", args: ["one two", "$(date)", ""] }]);

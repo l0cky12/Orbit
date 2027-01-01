@@ -58,7 +58,7 @@ function CommandForm({ initial, save, editing = false }: { initial?: NewAgent | 
       <details>
         <summary>Advanced settings</summary>
         <Field label="Working folder inside the sandbox" name="directory" defaultValue={initial?.directory} placeholder="work" pattern="[a-zA-Z0-9_\-]+" maxLength={64} />
-        <p>Each session gets an empty folder. No files on this computer are shared.</p>
+        <p>Each session gets an empty folder. Your workspace stays outside the sandbox.</p>
         <Field label="Environment variable for the account API key" name="keyVariable" defaultValue={initial?.keyVariable} placeholder="MY_AGENT_API_KEY" spellCheck={false} />
         <p>Enter only the variable name. Add the key through Accounts after setup. The agent receives that key when it runs.</p>
         <p>Optional environment settings are saved as plain text. Use only non-sensitive values.</p>
@@ -76,13 +76,16 @@ function CommandForm({ initial, save, editing = false }: { initial?: NewAgent | 
 export function AgentForm({ onAdded, agents }: { onAdded: (provider: string) => void; agents: readonly CliStatus[] }) {
   const [query, setQuery] = useState("");
   const [source, setSource] = useState<readonly NewAgent[]>([]);
+  const [limit, setLimit] = useState(50);
   const [selected, setSelected] = useState<NewAgent>();
   const [error, setError] = useState("");
   const matches = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase());
   const installed = agents.filter((cli) => cli.agent && !cli.agent.isCustom && matches(cli.name));
   const offered = source.filter(({ name, command }) => matches(`${name} ${command}`));
+  const count = installed.length + offered.length;
   async function add(file: File) {
     setError("");
+    setLimit(50);
     try {
       if (file.size > 2_000_000) throw new Error("Choose a JSON file smaller than 2 MB.");
       const entries = readRegistry(JSON.parse(await file.text()));
@@ -90,7 +93,7 @@ export function AgentForm({ onAdded, agents }: { onAdded: (provider: string) => 
       setSource(entries);
     } catch (problem) {
       setSource([]);
-      setError(`Could not read this registry. ${troubleOf(problem)}`);
+      setError(problem instanceof SyntaxError ? "Choose a valid JSON registry file." : `Could not read this registry. ${troubleOf(problem)}`);
     }
   }
   return (
@@ -104,12 +107,12 @@ export function AgentForm({ onAdded, agents }: { onAdded: (provider: string) => 
         }} />
         <p>Choose from the bundled list or load a registry file for this visit. Review imported packages and arguments before adding them.</p>
         {error && <p role="alert" className="provider-problem">{error}</p>}
-        <p role="status">{(installed.length + offered.length).toLocaleString()} matches</p>
+        <p role="status">{count.toLocaleString()} {count === 1 ? "match" : "matches"}</p>
         {installed.map(({ name, provider }) => <button type="button" className="account-summary" key={provider} onClick={() => onAdded(provider)}>{name}</button>)}
-        {offered.slice(0, 50).map((agent, index) => (
+        {offered.slice(0, limit).map((agent, index) => (
           <button key={index} type="button" className="account-summary" onClick={() => setSelected(agent)}>Review {agent.name} · {agent.command}</button>
         ))}
-        {offered.length > 50 && <p>Showing the first 50 imported results. Narrow your search to see more.</p>}
+        {offered.length > limit && <button type="button" className="pill is-quiet" onClick={() => setLimit(limit + 50)}>Show more agents</button>}
       </details>
       {selected && <p>Reviewing {selected.command} <button className="link-button" onClick={() => setSelected(undefined)}>Clear selection</button></p>}
       <CommandForm key={selected ? JSON.stringify(selected) : "manual"} initial={selected} save={async (config) => onAdded(await providers.addAgent(config))} />
@@ -139,7 +142,7 @@ export function AgentControls({ provider, config }: { provider: string; config: 
     <div className="account-help agent-setup">
       <p>{config.accent && <i className="account-dot" aria-hidden="true" style={{ backgroundColor: config.accent }} />} This computer · {config.disabled ? "Disabled" : "Enabled"}</p>
       <div className="account-actions">
-        <button type="button" className="pill is-quiet" disabled={busy} onClick={() => setEditing(!editing)}>{editing ? "Cancel edit" : "Edit agent"}</button>
+        <button type="button" className="pill is-quiet" disabled={busy} onClick={() => { setMessage(""); setError(""); setEditing(!editing); }}>{editing ? "Cancel edit" : "Edit agent"}</button>
         <button type="button" className="pill is-quiet" disabled={busy || editing}
           onClick={() => void act({ action: config.disabled ? "enable" : "disable" })}>{config.disabled ? "Enable agent" : "Disable agent"}</button>
         <button type="button" className="pill is-quiet" disabled={busy || editing || config.disabled} onClick={() => void act({ action: "test" })}>Test connection</button>

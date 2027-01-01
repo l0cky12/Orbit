@@ -14,7 +14,7 @@ const Package = z.object({ bin: z.union([z.string(), z.record(z.string(), z.stri
 
 const packageName = (spec: string) => spec.slice(0, spec.lastIndexOf('@'));
 const versionOf = ({ version, npm }: Agent) => version ?? npm?.packages[0]?.split('@').at(-1) ?? 'program';
-const folderFor = (home: string, agent: Agent) => join(home, 'agents', agent.id, versionOf(agent));
+const folderFor = (home: string, agent: Agent) => join(home, 'agents', agent.id, agent.installId ?? versionOf(agent));
 
 function isScript(file: string): boolean {
   if (/\.[cm]?js$/.test(file)) return true;

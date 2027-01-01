@@ -7,6 +7,7 @@ interface Npx {
   env?: Readonly<Record<string, string>>;
 }
 
+const versioned = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*@(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const npm = object<Npx>({ package: text }, { args: list(text), env: record(text) });
 const packageOf = object<{ npx: Npx }>({ npx: npm }, {});
 const entry = object<{ name: string; distribution: { npx: Npx } }>({ name: text, distribution: packageOf }, {});
@@ -21,8 +22,8 @@ export function readRegistry(input: unknown): NewAgent[] {
       const { name, distribution: { npx } } = entry(value);
       const { package: command, args = [], env = {} } = npx;
       if (!name.trim() || name.length > 60 || command.length > 500 || args.length > 50 || Object.keys(env).length) return [];
-      if (!/^(?:@[a-z0-9._~-]+\/)?[a-z0-9._~-]+@\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?$/.test(command)) return [];
-      if (args.some((arg) => arg.length > 1000 || /[\r\n]/.test(arg))) return [];
+      if (!versioned.test(command) || /\.(?:tgz|tar|tar\.gz)$/i.test(command)) return [];
+      if (args.some((arg) => arg.length > 1000 || /[\r\n\u202a-\u202e\u2066-\u2069]/.test(arg) || arg.includes("\0"))) return [];
       return [{ name, command, args }];
     } catch {
       // Non-npm distributions and malformed records are not installable.
