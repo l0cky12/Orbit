@@ -1,5 +1,6 @@
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview } from "../../core/connectors/types";
 import { selectClient, shell } from "../../native/bridge";
+import { throughHome } from "../../native/home-apps";
 import { agentdClient } from "./agentd";
 import { sampleClient } from "./sample";
 
@@ -35,4 +36,4 @@ const desktopClient: ConnectorsClient = {
   removeAccount: shell.removeConnectorAccount,
 };
 
-export const client = selectClient<ConnectorsClient>(desktopClient, sampleClient, agentdClient);
+export const client = throughHome(selectClient<ConnectorsClient>(desktopClient, sampleClient, agentdClient));

@@ -139,6 +139,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         export_page,
         finish_connector_login,
         finish_dictation,
+        finish_google_login,
         finish_microphone_test,
         follow,
         follow_browser,
@@ -752,13 +753,21 @@ client_commands! {
 
 #[tauri::command]
 async fn start_google_login(current: Current, service: String, account: Option<String>, attempt: String) -> Answer<GoogleOverview> {
-    let started = current.client.start_google_login(&service, account.as_deref(), &attempt).await?;
-    if let Some(page) = started.sign_in_url() {
+    open_google_page(current.client.start_google_login(&service, account.as_deref(), &attempt).await?).await
+}
+
+#[tauri::command]
+async fn finish_google_login(current: Current, callback_url: String) -> Answer<GoogleOverview> {
+    open_google_page(current.client.finish_google_login(&callback_url).await?).await
+}
+
+async fn open_google_page(overview: GoogleOverview) -> Answer<GoogleOverview> {
+    if let Some(page) = overview.sign_in_url() {
         windows::open_google_sign_in(page)
             .await
             .map_err(|_| ApiError::Refused("Could not open your browser. Select Open the page to try again, or cancel sign-in.".into()))?;
     }
-    Ok(started)
+    Ok(overview)
 }
 
 client_commands! {

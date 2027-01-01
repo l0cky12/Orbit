@@ -50,6 +50,7 @@ export function sampleGoogle({ signInMs = SIGN_IN_MS }: { signInMs?: number } = 
       }, signInMs);
       return state;
     },
+    finishLogin: async () => state,
     async cancelLogin(attempt) {
       if (state.login?.attempt === attempt) state = { ...state, login: null };
       return state;

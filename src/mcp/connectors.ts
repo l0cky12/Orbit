@@ -35,6 +35,7 @@ const MAX_SAVE_WAIT_MS = 3_000;
 const MAX_ERROR_LENGTH = 500;
 const LOGIN_EXPIRED = 'the sign-in took too long; start it again';
 const LOGIN_REPLACED = 'this sign-in was replaced or cancelled';
+const NOT_FROM_HOME = 'Skydocked Home cannot use custom apps or command-line sign-ins. Set them up on the computer that runs Home.';
 const CHANGED = 'the connector changed during this request; try again';
 const MIN_CHECK_GAP_MS = 5_000;
 export const MAX_TOOL_ERRORS = 10;
@@ -52,7 +53,7 @@ export const UpdateConnector = z.strictObject({
 });
 
 export class ConnectorProblem extends Error {
-  readonly kind: 'missing' | 'conflict' | 'invalid' | 'unreachable';
+  readonly kind: 'missing' | 'refused' | 'conflict' | 'invalid' | 'unreachable';
   constructor(kind: ConnectorProblem['kind'], message: string) {
     super(message);
     this.kind = kind;
@@ -107,6 +108,9 @@ function withToken(server: ConnectorServer, token: string): ConnectorServer {
   if (server.type === 'http' && server.auth.type === 'token') return { ...server, auth: { ...server.auth, token } };
   throw new ConnectorProblem('conflict', 'this connector does not use a token');
 }
+
+const runsProgram = (server: ConnectorServer) => server.type === 'stdio' || ('auth' in server && server.auth.type === 'cli');
+const servesHome = ({ preset, server }: Connector) => preset !== undefined && !runsProgram(server);
 
 const signInOf = (name: string) => `${name} sign-in`;
 const ghOf = (name: string) => `${name} gh`;
@@ -179,7 +183,7 @@ export class Connectors {
       accounts: () => this.#tailnetServer()?.accounts ?? [],
       save: (accounts) => this.#store.put(TAILNET_CONNECTOR, { ...this.#find(TAILNET_CONNECTOR), server: { type: 'tailnet', accounts } }),
       changed: () => {
-        if (this.#live.has(TAILNET_CONNECTOR)) void this.#mcp.list(TAILNET_CONNECTOR);
+        if (this.#live.has(TAILNET_CONNECTOR)) void this.#list(TAILNET_CONNECTOR);
       },
     });
     for (const [name, connector] of this.#store.entries()) this.#hide(name, secretsOf(connector));
@@ -192,10 +196,30 @@ export class Connectors {
   }
 
   overview() {
+    return this.#overview(this.#store.entries());
+  }
+
+  homeOverview() {
+    return { ...this.#overview(this.#store.entries().filter(([, connector]) => servesHome(connector))), viaHome: true };
+  }
+
+  requireHomeAccess(name: string): void {
+    const connector = this.#store.get(name);
+    if (connector && !servesHome(connector)) throw new ConnectorProblem('refused', NOT_FROM_HOME);
+  }
+
+  addFromHome(input: z.infer<typeof AddConnector>) {
+    if (!('values' in input)) throw new ConnectorProblem('refused', NOT_FROM_HOME);
+    const { name } = this.#fromPreset(input);
+    this.requireHomeAccess(name);
+    return this.add(input);
+  }
+
+  #overview(entries: [string, Connector][]) {
     return this.#secrets.redactDeep({
       redirectUrl: this.#redirectUrl,
       presets: this.#presets.map(presetView),
-      connectors: this.#store.entries().map(([name, connector]) => this.#view(name, connector)),
+      connectors: entries.map(([name, connector]) => this.#view(name, connector)),
     });
   }
 
@@ -306,14 +330,14 @@ export class Connectors {
   }
 
   /** Without an account, a Tailscale sign-in adds one. With an account, it signs that one in again, maybe as someone else. */
-  async startLogin(name: string, { account, attempt }: { account?: string; attempt?: string | undefined } = {}) {
+  async startLogin(name: string, { account, attempt, isRemote = false }: { account?: string; attempt?: string | undefined; isRemote?: boolean } = {}) {
     if (account !== undefined) {
       this.#findAccount(name, account);
       this.#refuseOpenCall(name);
     }
     if (this.#find(name).server.type === 'tailnet') {
       if (!this.#find(name).enabled) throw new ConnectorProblem('conflict', 'this connector is turned off; turn it on instead');
-      await this.#tailnets.signIn(account, attempt).catch((error: unknown) => {
+      await this.#tailnets.signIn(account, attempt, isRemote).catch((error: unknown) => {
         throw new ConnectorProblem('unreachable', `the sign-in could not start: ${this.#text(error)}`);
       });
       return this.view(name);
@@ -522,6 +546,10 @@ export class Connectors {
   }
 
   #isReserved = (name: string) => Object.hasOwn(this.#config.mcpServers, name);
+  /** A server in the config file keeps its name, so listing that name would start that server and not the app. */
+  #list = async (name: string) => {
+    if (!this.#isReserved(name)) await this.#mcp.list(name);
+  };
   #hide = (name: string, values: string[]) => this.#secrets.hideRotating(`connector ${name}`, values);
   #text = (error: unknown) => this.#secrets.redact(describe(error)).slice(0, MAX_ERROR_LENGTH);
 
@@ -542,7 +570,7 @@ export class Connectors {
       }
     }
     if (!this.#isCurrent(name, live)) return;
-    await this.#mcp.list(name);
+    await this.#list(name);
     if (!this.#isCurrent(name, live)) return;
     live.checkedAt = Date.now();
     live.latencyMs = live.status === 'connected' ? Math.round(performance.now() - started) : null;
@@ -591,7 +619,7 @@ export class Connectors {
       failed: (error) => this.#fail(live, error),
       toolFailed: (tool, message) => this.#recordToolError(name, tool, message),
     });
-    void this.#mcp.list(name);
+    void this.#list(name);
   }
 
   #disconnect(name: string): void {

@@ -202,13 +202,12 @@ it('ends only the revoked stream, keeps the other device live and closes all on 
   expect((await call(next.url, second.token, '/v1/health')).status).toBe(200);
 });
 
-it('uses Home’s own GitHub connection for catalogs without exposing connector settings', async ({ expect }) => {
+it('uses Home’s own GitHub connection for catalogs and keeps the owners of routines private', async ({ expect }) => {
   const home = makeHome();
   await initHome(home.path, email, password, 0);
   const { daemon } = await startInProcess(home);
   const url = daemon.homeUrl!;
   const { token } = await signIn(url);
-  expect((await call(url, token, '/v1/connectors')).status).toBe(404);
   expect((await call(url, token, '/v1/routine-owners', 'POST')).status).toBe(404);
   const response = await call(url, token, '/v1/skill-packs/refresh', 'POST');
   expect(response.status).toBe(200);

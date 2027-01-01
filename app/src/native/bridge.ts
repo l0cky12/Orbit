@@ -582,6 +582,7 @@ export const shell = {
 
   googleOverview: () => invoke<GoogleOverview>("google_overview"),
   startGoogleLogin: (service: GoogleServiceId, attempt: string, account?: string) => invoke<GoogleOverview>("start_google_login", { service, attempt, account }),
+  finishGoogleLogin: (callbackUrl: string) => invoke<GoogleOverview>("finish_google_login", { callbackUrl }),
   cancelGoogleLogin: (attempt?: string) => invoke<GoogleOverview>("cancel_google_login", { attempt }),
   renameGoogleAccount: (account: string, nickname: string) => invoke<GoogleOverview>("rename_google_account", { account, nickname }),
   setGoogleDefault: (service: GoogleServiceId, account: string) => invoke<GoogleOverview>("set_google_default", { service, account }),

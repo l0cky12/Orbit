@@ -12,11 +12,12 @@ import { AppDetail, AppRow, openAppDetail, type OpenAppDetail } from "../AppDeta
 import { closeDialog, openDialog } from "../../../ui/overlay-state";
 import { Icon } from "../../Icon";
 import { ask, Field, SubmitForm, textIn } from "../../dialogs/form";
+import { useOverview } from "../state";
 import { maskedEmail } from "../words";
 import { GoogleUninstall } from "./Uninstall";
 import { Row, Section } from "../../dialogs/setting-rows";
 import "./google.css";
-import { cancelSignIn, changeGoogle, otherAccounts, renameGoogleAccount, signIn, useGoogle } from "./state";
+import { cancelSignIn, changeGoogle, finishSignIn, otherAccounts, renameGoogleAccount, signIn, useGoogle } from "./state";
 
 const LOGOS: Readonly<Record<GoogleServiceId, string>> = { gmail, calendar, sheets, docs, sites, drive, tasks, slides, contacts };
 
@@ -111,6 +112,19 @@ function Connecting({ login }: { login: GoogleLogin }) {
   );
 }
 
+function PasteAddress() {
+  if (!useOverview()?.viaHome) return null;
+  return (
+    <form className="google-login" onSubmit={(event) => {
+      event.preventDefault();
+      void finishSignIn(textIn(new FormData(event.currentTarget), "address").trim());
+    }}>
+      <Field label="Did the last page not load? Paste its address here" name="address" type="url" required />
+      <button className="pill is-quiet">Finish</button>
+    </form>
+  );
+}
+
 const emailInText = /[^\s@]+@[\w.-]+/g;
 const connected = <span className="connector-badge" data-account-state="connected">Connected</span>;
 
@@ -133,7 +147,7 @@ function AccountRow({ service, account, login, configured, reconnect }: { reconn
   const custom = name === "default" || name === account.email.toLowerCase() ? null : nickname;
   const note = [custom, problem].filter(Boolean).join(" · ").replace(emailInText, maskedEmail);
   if (pending && login.service === service.id && login.account === id) {
-    return <Row label={label} note={note}><Connecting login={login} /></Row>;
+    return <><Row label={label} note={note}><Connecting login={login} /></Row><PasteAddress /></>;
   }
   return (
     <Row label={(
@@ -194,10 +208,13 @@ function ServiceCard({ service, login, configured, detail = false, trouble, open
         </div>
       )}
       {current?.state === "pending" && (!detail || !reconnecting) && (
-        <Row label="Finish signing in with Google in your browser">
-          <Connecting login={current} />
-          {useAnother}
-        </Row>
+        <>
+          <Row label="Finish signing in with Google in your browser">
+            <Connecting login={current} />
+            {useAnother}
+          </Row>
+          <PasteAddress />
+        </>
       )}
     </>
   );

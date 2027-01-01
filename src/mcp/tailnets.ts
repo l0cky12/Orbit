@@ -153,8 +153,8 @@ export class Tailnets {
     throw new Error(found.length === 0 ? `there is no such Tailscale account; choose one of: ${choices || 'none is connected'}` : `more than one Tailscale account matches ${name}; use the ID of one of: ${choices}`);
   }
 
-  /** Returns when the page is open, before the sign-in ends. An account that is still signed in opens no page. An attempt runs once, so a start that comes again, or after its cancel, opens no other page. */
-  async signIn(id: string = randomBytes(8).toString('hex'), attempt: string = randomBytes(8).toString('hex')): Promise<void> {
+  /** Returns when the page is open, before the sign-in ends. A user at another computer opens the page there, from the view. An account that is still signed in opens no page. An attempt runs once, so a start that comes again, or after its cancel, opens no other page. */
+  async signIn(id: string = randomBytes(8).toString('hex'), attempt: string = randomBytes(8).toString('hex'), isRemote = false): Promise<void> {
     if (this.#signIn?.attempt === attempt && this.#signIn.error === null) return;
     if (this.#usedAttempts.has(attempt)) throw new Error(ENDED);
     if (!this.#isOn) throw new Error('Tailscale is turned off; turn it on first');
@@ -171,7 +171,7 @@ export class Tailnets {
       if (state.status !== 'needs_sign_in' || state.url === null) return this.#endSignIn(signIn);
       if (!isPrivateUrl(state.url)) throw new Error('Tailscale gave a sign-in page without https');
       signal.throwIfAborted();
-      await this.#openPage(state.url, signal);
+      if (!isRemote) await this.#openPage(state.url, signal);
       if (this.#signIn !== signIn) return;
     } catch (error) {
       this.#failSignIn(signIn, errorMessage(error));

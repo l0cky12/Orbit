@@ -38,6 +38,7 @@
     "allow-cancel-dictation",
     "allow-cancel-download",
     "allow-cancel-google-login",
+    "allow-finish-google-login",
     "allow-cancel-install",
     "allow-cancel-kokoro",
     "allow-cancel-kokoro-speech",

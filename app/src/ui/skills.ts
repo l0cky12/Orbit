@@ -6,8 +6,9 @@ import { createSampleSkills } from "../core/skills/sample";
 import { createSkills } from "../core/skills/store";
 import { useStore } from "../lib/store";
 import { isNative, shell, troubleOf } from "../native/bridge";
+import { sayHomeIsTooOld } from "../native/home-apps";
 
-const service = isNative ? shell : createSampleSkills();
+const service = isNative ? { ...shell, setObsidianSkills: (installed: boolean) => shell.setObsidianSkills(installed).catch(sayHomeIsTooOld) } : createSampleSkills();
 
 export const skills = createSkills(service, troubleOf);
 export const market = createMarket(service, troubleOf, skills.load);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment, type ReactNode } from "react";
 import { isSimulated } from "../../native/bridge";
+import { HOME_TOO_OLD } from "../../native/home-apps";
 import { openTemplates } from "../../native/templates";
 import { openMenu } from "../../ui/overlay-state";
 import { market, skills, useSkills } from "../../ui/skills";
@@ -223,7 +224,8 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
   const sections = all && !searched ? [
     ...(hasRecommended ? [RECOMMENDED] : []), ...categories,
   ] : [category];
-  const showCustom = all && (!searched || appMatches(query, custom.label, OWN_SERVER.label, OWN_SERVER.note));
+  const homeTooOld = [trouble, google.trouble, slack.trouble, library.trouble].includes(HOME_TOO_OLD);
+  const showCustom = all && !homeTooOld && !overview?.viaHome && (!searched || appMatches(query, custom.label, OWN_SERVER.label, OWN_SERVER.note));
   const showsGoogle = visible.some(item => item.key.startsWith("google:"));
   const hasResults = visible.length > 0 || showCustom || personal;
   const hasLoaded = overview && google.overview && slack.overview && !library.loading && !catalog.loading;
@@ -256,12 +258,13 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
         </div>
         {configured && (showsGoogle || pending) && <p className="google-share-note">{AI_ACCESS}</p>}
         <div className="apps-results scrolls" ref={results}>
-          {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
-          {google.trouble && <GoogleTrouble trouble={google.trouble} />}
+          {homeTooOld && <p className="connector-trouble" role="alert">{HOME_TOO_OLD}</p>}
+          {trouble && trouble !== HOME_TOO_OLD && <p className="connector-trouble" role="alert">{trouble}</p>}
+          {google.trouble && google.trouble !== HOME_TOO_OLD && <GoogleTrouble trouble={google.trouble} />}
           {google.overview && showsGoogle && <GoogleAvailability overview={google.overview} />}
           {pending && <Group title="Signing in">{pending.row}</Group>}
-          {slack.trouble && <p className="connector-trouble" role="alert">{slack.trouble}</p>}
-          {library.trouble && <p className="connector-trouble" role="alert">{library.trouble}</p>}
+          {slack.trouble && slack.trouble !== HOME_TOO_OLD && <p className="connector-trouble" role="alert">{slack.trouble}</p>}
+          {library.trouble && library.trouble !== HOME_TOO_OLD && <p className="connector-trouble" role="alert">{library.trouble}</p>}
           {sections.map(section => {
             const rows = !all || searched ? visible : visible.filter(item =>
               section === RECOMMENDED ? item.recommended : !item.recommended && item.category === section);

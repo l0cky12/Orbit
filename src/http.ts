@@ -75,6 +75,8 @@ import type { Pollers } from './triggers/pollers.js';
 import { TestFilter, type Triggers } from './triggers/triggers.js';
 import { hasSignature } from './triggers/webhook.js';
 
+/** The Home gateway puts this on every request that it forwards. It only ever takes rights away. */
+export const VIA_HOME = 'x-skydocked-home';
 const MAX_BODY_BYTES = 1_048_576;
 const MAX_ATTACHMENT_BYTES = 100_000_000;
 const MAX_LEGACY_BYTES = 10_000_000;
@@ -197,6 +199,7 @@ type Request = {
   params: Record<string, string>;
   url: URL;
   origin: string;
+  viaHome: boolean;
   signal: AbortSignal;
   body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>>;
   bytes: (maxBytes: number) => Promise<Buffer>;
@@ -316,7 +319,7 @@ const INSTALL_REFUSALS: Record<AgentInstallRefusal, [number, string]> = {
   stopping: [503, 'agentd is stopping'],
 };
 
-const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
+const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, refused: 403, conflict: 409, invalid: 400, unreachable: 502 };
 
 function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, usage, usageLimits, skills, availableSkills, pulledSkills, skillAccess, library, attachments, browser, chrome, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
   const { logins, installs } = providers;
@@ -348,6 +351,11 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
   };
   const cloudOf = (request: Request) => knownParam(request, 'cloud', CloudId, 'Skydocked does not know this cloud');
   const connectorProgram = (request: Request) => knownParam(request, 'program', CliProgram, 'connectors do not use this program');
+  const permittedConnector = (request: Request) => {
+    const name = param(request, 'name');
+    if (request.viaHome) connectors.requireHomeAccess(name);
+    return name;
+  };
   const googleService = (request: Request) => knownParam(request, 'service', ServiceId, 'there is no such Google service');
   const changingSecrets = async <T>(change: () => T | Promise<T>): Promise<T> => {
     try {
@@ -737,20 +745,41 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
       },
     ],
     ['DELETE', '/v1/browser/logins/:site', async (request) => removed(await orRefuse(siteLogins.remove(LoginSite.parse(param(request, 'site')))), 'login')],
-    ['GET', '/v1/connectors', () => ok(connectors.overview())],
+    ['GET', '/v1/connectors', ({ viaHome }) => ok(viaHome ? connectors.homeOverview() : connectors.overview())],
     ['GET', '/v1/connectors/cli/:program', async (request) => ok({ login: await connectors.inspectCli(connectorProgram(request)) })],
-    ['POST', '/v1/connectors', async (request) => ok({ connector: connectors.add(await request.body(AddConnector)) }, 201)],
-    ['PATCH', '/v1/connectors/:name', async (request) => ok({ connector: connectors.update(param(request, 'name'), await request.body(UpdateConnector)) })],
-    ['DELETE', '/v1/connectors/:name', (request) => removed(connectors.remove(param(request, 'name')), 'connector')],
-    ['POST', '/v1/connectors/:name/reconnect', (request) => ok({ connector: connectors.reconnect(param(request, 'name')) }, 202)],
-    ['POST', '/v1/connectors/:name/check', async (request) => ok({ connector: await connectors.check(param(request, 'name')) })],
-    ['POST', '/v1/connectors/:name/login', async (request) => ok({ connector: await connectors.startLogin(param(request, 'name'), await request.body(Attempt)) }, 202)],
+    [
+      'POST',
+      '/v1/connectors',
+      async (request) => {
+        const input = await request.body(AddConnector);
+        return ok({ connector: request.viaHome ? connectors.addFromHome(input) : connectors.add(input) }, 201);
+      },
+    ],
+    [
+      'PATCH',
+      '/v1/connectors/:name',
+      async (request) => {
+        const change = await request.body(UpdateConnector);
+        return ok({ connector: connectors.update(permittedConnector(request), change) });
+      },
+    ],
+    ['DELETE', '/v1/connectors/:name', (request) => removed(connectors.remove(permittedConnector(request)), 'connector')],
+    ['POST', '/v1/connectors/:name/reconnect', (request) => ok({ connector: connectors.reconnect(permittedConnector(request)) }, 202)],
+    ['POST', '/v1/connectors/:name/check', async (request) => ok({ connector: await connectors.check(permittedConnector(request)) })],
+    [
+      'POST',
+      '/v1/connectors/:name/login',
+      async (request) => {
+        const { attempt } = await request.body(Attempt);
+        return ok({ connector: await connectors.startLogin(permittedConnector(request), { attempt, isRemote: request.viaHome }) }, 202);
+      },
+    ],
     [
       'POST',
       '/v1/connectors/:name/login/code',
       async (request) => {
         const { callbackUrl } = await request.body(FinishLogin);
-        return ok({ connector: connectors.view(await connectors.finishLogin(new URL(callbackUrl).searchParams, param(request, 'name'))) });
+        return ok({ connector: connectors.view(await connectors.finishLogin(new URL(callbackUrl).searchParams, permittedConnector(request))) });
       },
     ],
     [
@@ -758,13 +787,29 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
       '/v1/connectors/:name/accounts/:id/login',
       async (request) => {
         const { attempt } = await request.body(Attempt);
-        return ok({ connector: await connectors.startLogin(param(request, 'name'), { account: param(request, 'id'), attempt }) }, 202);
+        return ok({ connector: await connectors.startLogin(permittedConnector(request), { account: param(request, 'id'), attempt, isRemote: request.viaHome }) }, 202);
       },
     ],
-    ['DELETE', '/v1/connectors/:name/accounts/:id', (request) => ok({ connector: connectors.removeAccount(param(request, 'name'), param(request, 'id')) })],
-    ['POST', '/v1/connectors/:name/login/cancel', async (request) => ok({ connector: connectors.cancelLogin(param(request, 'name'), (await request.body(Attempt)).attempt) })],
+    ['DELETE', '/v1/connectors/:name/accounts/:id', (request) => ok({ connector: connectors.removeAccount(permittedConnector(request), param(request, 'id')) })],
+    [
+      'POST',
+      '/v1/connectors/:name/login/cancel',
+      async (request) => {
+        const { attempt } = await request.body(Attempt);
+        return ok({ connector: connectors.cancelLogin(permittedConnector(request), attempt) });
+      },
+    ],
     ['GET', '/v1/google', () => ok(google.overview())],
     ['POST', '/v1/google/login', async (request) => ok(google.startLogin(await request.body(StartGoogleLogin)), 202)],
+    [
+      'POST',
+      '/v1/google/login/code',
+      async (request) => {
+        const { callbackUrl } = await request.body(FinishLogin);
+        await google.finishLogin(new URL(callbackUrl).searchParams);
+        return ok(google.overview());
+      },
+    ],
     ['POST', '/v1/google/login/cancel', async (request) => ok(google.cancelLogin((await request.body(Attempt)).attempt))],
     ['PUT', '/v1/google/accounts/:account/nickname', async (request) => ok(await google.rename(param(request, 'account'), (await request.body(GoogleNickname)).nickname))],
     ['PUT', '/v1/google/:service/default', async (request) => ok(google.setDefault(googleService(request), (await request.body(GoogleDefault)).account))],
@@ -1409,7 +1454,7 @@ export function createApi(deps: ApiDeps): Server {
       response.on('close', () => gone.abort());
       const body: Request['body'] = async (schema, maxBytes = MAX_BODY_BYTES) => schema.parse(await readBody(incoming, maxBytes));
       const bytes = (maxBytes: number) => readBytes(incoming, maxBytes);
-      const reply = await run({ canStoreText, params, url, origin: `http://127.0.0.1:${incoming.socket.localPort}`, signal: gone.signal, body, bytes });
+      const reply = await run({ canStoreText, params, url, origin: `http://127.0.0.1:${incoming.socket.localPort}`, viaHome: incoming.headers[VIA_HOME] !== undefined, signal: gone.signal, body, bytes });
       return 'content' in reply ? sendFile(response, reply.content) : send(response, reply);
     }
     throw new HttpError(404, 'there is no such endpoint');
