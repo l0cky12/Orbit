@@ -414,22 +414,27 @@ impl Connection {
         if moving {
             self.client.wait_for_start().await?;
         }
-        let mut credentials = json!({ "email": email.trim(), "password": password });
-        if sync_only {
-            credentials["syncOnly"] = json!(true);
-        }
+        let credentials = json!({ "email": email.trim(), "password": password });
+        // Older servers ignore new login fields and would issue a workspace token.
+        let path = if sync_only { "/v1/home/sync/login" } else { "/v1/home/login" };
         let response = http_client()
-            .post(format!("{server}/v1/home/login"))
+            .post(format!("{server}{path}"))
             .timeout(ANSWER_WITHIN)
             .json(&credentials)
             .send()
             .await
             .map_err(|_| "Skydocked could not reach Skydocked Cloud. Check your connection and try again.")?;
         if !response.status().is_success() {
+            if sync_only && matches!(response.status().as_u16(), 401 | 404) {
+                return Err("Check your email and password and that this Home supports settings sync.".into());
+            }
             return Err(login_error(response).await.into());
         }
         let device =
             response.json::<Device>().await.ok().filter(Device::valid).ok_or("Skydocked Home returned an invalid sign-in response.")?;
+        if sync_only && !device.token.starts_with("os_") {
+            return Err("Update Skydocked Home to enable settings sync.".into());
+        }
         Ok((server, device))
     }
 

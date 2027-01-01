@@ -47,13 +47,13 @@ struct Appearance {
     accent: Accent,
     spelling: bool,
     word_wrap: bool,
-    modifier_send: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Snapshot {
     revision: u64,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     appearance: Option<Appearance>,
 }
 
@@ -61,7 +61,10 @@ impl Connection {
     pub(super) fn sync_device(&self) -> Result<Option<Enrollment>, String> {
         let enrollment: Option<Enrollment> = read_private(&self.file.with_file_name("home-sync.json")).map_err(|e| e.to_string())?;
         if let Some(record) = &enrollment
-            && (!record.device.valid() || origin(&record.server)? != record.server || Uuid::parse_str(&record.session).is_err())
+            && (!record.device.token.starts_with("os_")
+                || !record.device.valid()
+                || origin(&record.server)? != record.server
+                || Uuid::parse_str(&record.session).is_err())
         {
             return Err("Invalid Home sync settings.".into());
         }

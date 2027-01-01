@@ -5,7 +5,7 @@ import { makeHome, startInProcess } from './helpers.js';
 
 const email = 'local@example.test';
 const password = 'test sync account only';
-const appearance = { theme: 'light', density: 'cozy', accent: 'Blue', wordWrap: true, spelling: false, modifierSend: true };
+const appearance = { theme: 'light', density: 'cozy', accent: 'Blue', wordWrap: true, spelling: false };
 
 it('syncs through the authenticated gateway without exposing device services or accepting executable configuration', async () => {
   const home = makeHome();
@@ -14,7 +14,7 @@ it('syncs through the authenticated gateway without exposing device services or 
   const server = daemon.homeUrl;
   if (!server) throw new Error('Missing Home gateway');
   async function device(syncOnly = true) {
-    const login = await fetch(server + '/v1/home/login', { method: 'POST', body: JSON.stringify({ email, password, syncOnly }) });
+    const login = await fetch(server + (syncOnly ? '/v1/home/sync/login' : '/v1/home/login'), { method: 'POST', body: JSON.stringify({ email, password }) });
     const { token } = z.object({ token: z.string() }).parse(await login.json());
     return (path = '/v1/home/sync', method = 'GET', body?: unknown) => fetch(server + path, {
       method, headers: { authorization: 'Bearer ' + token }, body: JSON.stringify(body),
@@ -32,7 +32,7 @@ it('syncs through the authenticated gateway without exposing device services or 
   expect((await fetch(server + '/v1/home/sync')).status).toBe(401);
   expect(await (await first()).json()).toEqual({ revision: 0, appearance: null });
   const put = (revision: number, next: unknown) => first(undefined, 'PUT', { revision, appearance: next });
-  for (const key of ['command', 'vault', 'token', 'permissions', 'agent', 'path']) {
+  for (const key of ['modifierSend', 'command', 'vault', 'token', 'permissions', 'agent', 'path']) {
     expect((await put(0, { ...appearance, [key]: 'test' })).status).toBe(400);
   }
   expect((await put(0, appearance)).ok).toBe(true);

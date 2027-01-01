@@ -12,7 +12,6 @@ const Appearance = z.strictObject({
   accent: z.enum(['Bot color', 'Red', 'Orange', 'Amber', 'Green', 'Teal', 'Blue', 'Purple', 'Pink']),
   spelling: z.boolean(),
   wordWrap: z.boolean(),
-  modifierSend: z.boolean(),
 });
 const Snapshot = z.strictObject({ revision: z.int().nonnegative(), appearance: Appearance.nullable() });
 type Snapshot = z.infer<typeof Snapshot>;

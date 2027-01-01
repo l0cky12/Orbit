@@ -4,7 +4,7 @@ import { load } from "./vite.mjs";
 
 globalThis.location = new URL("http://skydocked.test/");
 const { preferenceSync } = await load("/src/native/preference-sync.ts");
-const initial = { theme: "light", density: "compact", accent: "Blue", spelling: true, wordWrap: true, modifierSend: false };
+const initial = { theme: "light", density: "compact", accent: "Blue", spelling: true, wordWrap: true };
 function device(server) {
   const docs = new Map();
   const state = { local: { ...initial }, key: "owner", session: "one", offline: false, loseReply: false };
@@ -100,4 +100,53 @@ test("a late response cannot apply settings after disconnect", async () => {
   await pending;
   assert.equal(sync.status.get().phase, "disconnected");
   assert.deepEqual(state.local, initial);
+});
+
+test("reverting an edit during a write survives a lost reply and restart", async () => {
+  const server = { revision: 0, appearance: null };
+  const { state, start, api } = device(server);
+  const sync = start();
+  await sync.connect();
+  const send = api.sync;
+  api.sync = (session, write) => {
+    if (write) state.local = { ...initial };
+    return send(session, write);
+  };
+  state.local = { ...initial, theme: "dark" };
+  state.loseReply = true;
+  await sync.refresh();
+  assert.equal(server.appearance.theme, "dark");
+  state.loseReply = false;
+  await start().connect();
+  assert.equal(state.local.theme, "light");
+  assert.equal(server.appearance.theme, "light");
+});
+
+test("switching accounts during an unacknowledged initial upload never republishes it", async () => {
+  const server = { revision: 0, appearance: null };
+  const { state, start } = device(server);
+  state.loseReply = true;
+  await start().connect();
+  state.loseReply = false;
+  state.key = "second";
+  state.session = "two";
+  server.revision = 0;
+  server.appearance = null;
+  await start().connect();
+  assert.equal(server.appearance, null);
+});
+
+test("restoring an older server snapshot requires a new decision", async () => {
+  const server = { revision: 4, appearance: initial };
+  const { start, state } = device(server);
+  const sync = start();
+  await sync.connect();
+  server.revision = 2;
+  server.appearance = { ...initial, theme: "dark" };
+  await sync.refresh();
+  assert.equal(sync.status.get().phase, "restored");
+  assert.deepEqual(state.local, initial);
+  await sync.resolve("remote");
+  assert.equal(state.local.theme, "dark");
+  assert.equal(sync.status.get().phase, "current");
 });

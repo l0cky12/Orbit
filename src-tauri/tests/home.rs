@@ -737,6 +737,7 @@ async fn sync_sign_in_retains_local_services_documents_and_sessions_even_when_au
     local_endpoint(root, &local);
     let gateway = Daemon::answering(|line| match line {
         "GET /v1/home/account" => (401, json!({})),
+        "POST /v1/home/sync/login" => (200, json!({"account":{"id":"sync-owner","email":EMAIL},"token":format!("os_{DEVICE}")})),
         _ => auth(line, "sync-owner"),
     })
     .await;
@@ -799,7 +800,7 @@ async fn two_local_daemons_survive_a_home_outage_and_reconcile_after_restart() {
     let write = |revision, theme| {
         Some(
             serde_json::from_value(json!({"revision":revision, "appearance":{
-                "theme":theme, "accent":"Blue", "density":"compact", "spelling":true, "wordWrap":true,"modifierSend":false
+                "theme":theme, "accent":"Blue", "density":"compact", "spelling":true, "wordWrap":true
             }}))
             .unwrap(),
         )
@@ -838,4 +839,14 @@ async fn two_local_daemons_survive_a_home_outage_and_reconcile_after_restart() {
     shut_down(desk_quit).await;
     shut_down(lap_quit).await;
     shut_down(host_quit).await;
+}
+
+#[tokio::test]
+async fn a_workspace_token_is_never_accepted_as_sync_enrollment() {
+    let root = tempfile::tempdir().unwrap();
+    let local = open(root.path());
+    let legacy = Daemon::answering(|_| auth("POST /v1/home/login", "old")).await;
+    assert!(local.login(&address(&legacy), EMAIL, PASSWORD).await.is_err());
+    assert_eq!(legacy.asked()[0].0, "POST /v1/home/sync/login");
+    assert!(local.sync_status().unwrap().is_null());
 }

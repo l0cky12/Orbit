@@ -2,21 +2,27 @@ import { flag, number, object, oneOf, text } from "../lib/parse";
 import { createStore } from "../lib/store";
 import { ACCENTS, DENSITIES, THEMES, type View } from "../ui/state";
 
-export type Appearance = Pick<View, "theme"> & Pick<View["prefs"], "accent" | "density" | "spelling" | "wordWrap" | "modifierSend">;
+export type Appearance = Pick<View, "theme"> & Pick<View["prefs"], "accent" | "density" | "spelling" | "wordWrap">;
 export interface Snapshot { revision: number; appearance: Appearance | null }
 export interface Enrollment { session: string; key: string; email: string; server: string }
 
-const fields = ["theme", "density", "accent", "spelling", "wordWrap", "modifierSend"] as const;
+const fields = ["theme", "density", "accent", "spelling", "wordWrap"] as const;
 const parseAppearance = object<Appearance>({
-  theme: oneOf(THEMES), density: oneOf(DENSITIES), accent: oneOf(ACCENTS), spelling: flag, wordWrap: flag, modifierSend: flag,
+  theme: oneOf(THEMES), density: oneOf(DENSITIES), accent: oneOf(ACCENTS), spelling: flag, wordWrap: flag,
 }, {});
 const parseSnapshot = object<Snapshot>({ revision: number, appearance: (input) => input === null ? null : parseAppearance(input) }, {});
-const parseCheckpoint = object<{ owner: string; snapshot: Snapshot }>({ owner: text, snapshot: parseSnapshot }, {});
+interface Attempt { revision: number; local: Appearance; merged: Appearance }
+interface Checkpoint { owner: string; snapshot: Snapshot | null; attempt?: Attempt }
+const parseCheckpoint = object<Checkpoint>({
+  owner: text, snapshot: (value) => value === null ? null : parseSnapshot(value),
+}, {
+  attempt: object<Attempt>({ revision: number, local: parseAppearance, merged: parseAppearance }, {}),
+});
 const same = (a: Appearance | null, b: Appearance | null) => fields.every((key) => a?.[key] === b?.[key]);
 
 export function appearanceOf({ theme, prefs }: View): Appearance {
-  const { density, accent, spelling, wordWrap, modifierSend } = prefs;
-  return { theme, density, accent, spelling, wordWrap, modifierSend };
+  const { density, accent, spelling, wordWrap } = prefs;
+  return { theme, density, accent, spelling, wordWrap };
 }
 
 type Choice = "remote" | "local";
@@ -24,17 +30,24 @@ type Phase = "disconnected" | "syncing" | "current" | "offline" | "pending" | "c
 interface Comparison { local: Appearance; remote: Snapshot }
 interface Status { account: Enrollment | null; phase: Phase; comparison: Comparison | null }
 
-function reconcile(base: Appearance | null, local: Appearance, remote: Appearance, choice?: Choice) {
+function reconcile(base: Appearance | null, local: Appearance, remote: Appearance, choice?: Choice, attempt?: Attempt) {
   const conflicts: string[] = [];
   function field<K extends keyof Appearance>(key: K): Appearance[K] {
-    if (local[key] === remote[key] || remote[key] === base?.[key]) return local[key];
-    if (local[key] === base?.[key]) return remote[key];
+    if (local[key] === remote[key]) return local[key];
+    // A newer edit can equal the old base (e.g. undo during a PUT). If Home
+    // reflects our attempted write, compare that edit with the sent value.
+    if (attempt && local[key] !== attempt.local[key]) {
+      if (remote[key] === attempt.merged[key]) return local[key];
+    } else {
+      if (remote[key] === base?.[key]) return local[key];
+      if (local[key] === base?.[key]) return remote[key];
+    }
     conflicts.push(key);
     return choice === "remote" ? remote[key] : local[key];
   }
   const merged = {
     theme: field("theme"), accent: field("accent"), density: field("density"),
-    spelling: field("spelling"), wordWrap: field("wordWrap"), modifierSend: field("modifierSend"),
+    spelling: field("spelling"), wordWrap: field("wordWrap"),
   };
   return { merged, conflicts };
 }
@@ -45,6 +58,7 @@ interface Device {
     sync(session: string, snapshot?: Snapshot): Promise<unknown>;
     disconnectSync(session: string): Promise<void>;
   };
+  missingSettings?: boolean;
   read(): Appearance;
   apply(value: Appearance): void;
   save(): Promise<boolean>;
@@ -59,6 +73,16 @@ export function preferenceSync(device: Device) {
   const status = createStore<Status>({ account: null, phase: "disconnected", comparison: null });
   let generation = 0;
   let running = false;
+  // Shell storage caches writes before they reach disk. Only use a confirmed
+  // checkpoint, including after a failed save and a same-window reconnect.
+  let durable: string | null | undefined;
+  let recovery = device.missingSettings;
+  async function record(value: Checkpoint) {
+    const text = JSON.stringify(value);
+    if (text === durable) return;
+    if (!await device.persist(KEY, text)) throw "storage";
+    durable = text;
+  }
   async function refresh(choice?: Choice) {
     const { account, comparison } = status.get();
     if (!account || running) return;
@@ -66,46 +90,67 @@ export function preferenceSync(device: Device) {
     running = true;
     let dirty = false;
     try {
-      const raw = device.checkpoint(KEY);
+      if (durable === undefined) durable = device.checkpoint(KEY);
+      if (recovery && durable) {
+        // The settings document was lost while its checkpoint survived. Never
+        // infer a deliberate change from the defaults used for recovery.
+        const saved = parseCheckpoint(JSON.parse(durable));
+        await record({ ...saved, owner: "" });
+        if (generation !== epoch) return;
+      }
+      recovery = false;
+      const raw = durable;
       const previous = raw ? parseCheckpoint(JSON.parse(raw)) : null;
       const switched = previous !== null && previous.owner !== account.key;
-      const base = switched ? null : previous?.snapshot ?? null;
-      dirty = !!base && !same(base.appearance, device.read());
+      let base = switched ? null : previous?.snapshot ?? null;
+      const attempt = switched ? undefined : previous?.attempt;
+      dirty = !!attempt || (!!base && !same(base.appearance, device.read()));
       if (choice || status.get().phase !== "current" || dirty) status.set({ phase: "syncing" });
       const remote = parseSnapshot(await device.api.sync(account.session));
       if (generation !== epoch) return;
       const local = device.read();
-      if (!Number.isSafeInteger(remote.revision) || remote.revision < (base?.revision ?? 0)
-          || (remote.revision === base?.revision && !same(remote.appearance, base.appearance))) throw "unsupported";
+      if (!Number.isSafeInteger(remote.revision) || remote.revision < 0) throw "unsupported";
+      const restored = remote.revision < (attempt?.revision ?? base?.revision ?? 0)
+        || (remote.revision === base?.revision && !same(remote.appearance, base.appearance));
+      if (restored) base = null;
       const decision = comparison && comparison.remote.revision === remote.revision
           && same(comparison.remote.appearance, remote.appearance) && same(comparison.local, local) ? choice : undefined;
       const compare = (phase: Phase) => status.set({ phase, comparison: { local, remote } });
+      if (restored && !decision) return compare("restored");
       if (!remote.appearance && decision !== "local") {
         if (remote.revision > 0) return compare("deleted");
         if (switched) return compare("confirm");
       }
       const { merged, conflicts } = remote.appearance
-        ? reconcile(base?.appearance ?? null, local, remote.appearance, decision)
+        ? reconcile(base?.appearance ?? null, local, remote.appearance, decision, restored ? undefined : attempt)
         : { merged: local, conflicts: [] };
       if (conflicts.length && !decision) return compare("conflict");
       let agreed = remote;
-      if (!same(merged, remote.appearance)) {
-        dirty = true;
-        if (!await device.save()) throw "storage";
+      const upload = !same(merged, remote.appearance);
+      if (upload || !same(merged, local)) {
+        if (upload) {
+          dirty = true;
+          if (!await device.save()) throw "storage";
+          if (generation !== epoch) return;
+        }
+        // Bind the device to this owner before publishing or adopting any
+        // changed settings. A crash or a lost response leaves a replay point.
+        await record({ owner: account.key, snapshot: base, attempt: { revision: remote.revision, local, merged } });
         if (generation !== epoch) return;
         if (!same(local, device.read())) return status.set({ phase: "pending" });
-        agreed = parseSnapshot(await device.api.sync(account.session, { revision: remote.revision, appearance: merged }));
-        if (!same(agreed.appearance, merged) || agreed.revision !== remote.revision + 1) throw "unsupported";
+        if (upload) {
+          agreed = parseSnapshot(await device.api.sync(account.session, { revision: remote.revision, appearance: merged }));
+          if (!same(agreed.appearance, merged) || !Number.isSafeInteger(agreed.revision) || agreed.revision <= remote.revision) throw "unsupported";
+          if (generation !== epoch) return;
+          if (!same(local, device.read())) return status.set({ phase: "pending" });
+        }
+        if (!same(merged, local)) device.apply(merged);
       }
-      if (generation !== epoch) return;
-      // Never overwrite a local edit made while a write was in flight.
-      if (!same(local, device.read())) return status.set({ phase: "pending" });
-      if (!same(merged, local)) device.apply(merged);
-      const next = JSON.stringify({ owner: account.key, snapshot: agreed });
-      if (next !== raw) {
+      const next = { owner: account.key, snapshot: agreed };
+      if (JSON.stringify(next) !== durable) {
         if (!await device.save()) throw "storage";
         if (generation !== epoch) return;
-        if (!await device.persist(KEY, next)) throw "storage";
+        await record(next);
       }
       if (generation === epoch) status.set({ phase: same(device.read(), merged) ? "current" : "pending", comparison: null });
     } catch (error) {

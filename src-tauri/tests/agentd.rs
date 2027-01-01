@@ -1091,7 +1091,7 @@ async fn custom_acp_stays_local_across_home_enrollment_and_restart() {
     use skydocked_desktop::{home::Connection, providers::Selection};
 
     let gateway = stand_in::Daemon::answering(|line| match line {
-        "POST /v1/home/login" => (200, json!({"account":{"id":"a1","email":"me@example.test"},"token":"device"})),
+        "POST /v1/home/sync/login" => (200, json!({"account":{"id":"a1","email":"me@example.test"},"token":"os_device"})),
         "GET /v1/home/account" => (200, json!({"account":{"id":"a1","email":"me@example.test"}})),
         "GET /v1/home/sync" => (200, json!({"revision":0,"appearance":null})),
         "DELETE /v1/home/session" => (200, json!({"ok":true})),

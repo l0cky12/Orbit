@@ -244,6 +244,7 @@ function content(): Saved {
 }
 export const saveViewToDisk = async () => Boolean(appDocument?.write(content())) && await savedToDisk(APP_KEY);
 export const preferences = preferenceSync({
+  missingSettings: !saved,
   api: shell,
   read: () => appearanceOf(view.get()),
   apply: ({ theme, ...changes }) => view.set({ theme, prefs: { ...view.get().prefs, ...changes } }),

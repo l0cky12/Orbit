@@ -117,10 +117,11 @@ const syncLabels = {
   offline: "Offline. You can keep working on this device.", pending: "Changes waiting to sync",
   conflict: "Review changes from another device", expired: "Sign-in expired. Disconnect and sign in again.",
   unsupported: "Update the Home server to sync settings.", deleted: "Synced settings were removed from Home.",
-  confirm: "This device last synced with a different account.", storage: "Check saved settings on this device and try again.",
+  restored: "Home has an earlier or different copy. Review before syncing.",
+  confirm: "Check these settings before syncing to this account.", storage: "Check saved settings on this device and try again.",
 };
 
-const scope = "Sync theme, accent, density, spell check, line wrapping and the send shortcut. Chats, providers, credentials and commands stay on this device.";
+const scope = "Sync theme, accent, density, spell check and line wrapping. Chats, providers, credentials and commands stay on this device.";
 
 export function SharedWorkspaceLink({ open }: { open: () => void }) {
   const { account, phase } = useStore(preferences.status, (s) => s);
@@ -195,7 +196,7 @@ function MoveQueueReview({ initial, close }: { initial: MoveFollowUp[]; close: (
 function SyncSettings({ disconnect }: { disconnect: () => void }) {
   const { account, phase, comparison } = useStore(preferences.status, (s) => s);
   const remote = comparison?.remote.appearance;
-  const labels = { theme: "Theme", accent: "Accent", density: "Density", spelling: "Spell check", wordWrap: "Line wrapping", modifierSend: "Send shortcut modifier" };
+  const labels = { theme: "Theme", accent: "Accent", density: "Density", spelling: "Spell check", wordWrap: "Line wrapping" };
   const display = (value: string | boolean) => typeof value === "boolean" ? value ? "On" : "Off" : value;
   if (!account) return null;
   return (
@@ -206,7 +207,7 @@ function SyncSettings({ disconnect }: { disconnect: () => void }) {
         </Row>
         {comparison && (
           <>
-            {remote && (["theme", "accent", "density", "spelling", "wordWrap", "modifierSend"] as const).map((key) =>
+            {remote && (["theme", "accent", "density", "spelling", "wordWrap"] as const).map((key) =>
               comparison.local[key] !== remote[key] && (
                 <Row key={key} label={labels[key]} note={`This device · ${display(comparison.local[key])}    Home · ${display(remote[key])}`} />
               ))}

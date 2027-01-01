@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { answers, openWindow } from "./shell.mjs";
+import { load } from "./vite.mjs";
+
+openWindow("");
+document.querySelectorAll = () => [];
+document.getElementById = (id) => id === "overlays" ? {} : null;
+
+test("sync never adopts another account's settings before ownership reaches disk", async () => {
+  const disk = {};
+  const servers = { first: { revision: 0, appearance: null } };
+  let owner = "first";
+  let refuse = false;
+  const key = "home-preferences";
+  answers.load_documents = () => ({ ...disk });
+  answers.save_document = ({ key: name, text }) => {
+    if (name === key && refuse) throw Error("Disk full");
+    disk[name] = text;
+  };
+  answers.home_sync_status = () => ({ session: owner, key: owner });
+  answers.home_disconnect = () => {};
+  answers.home_sync = ({ session, snapshot }) => {
+    const server = servers[session];
+    if (snapshot) {
+      assert.equal(snapshot.revision, server.revision);
+      server.appearance = snapshot.appearance;
+      server.revision++;
+    }
+    return structuredClone(server);
+  };
+  const { view, preferences } = await load("/src/ui/session.ts");
+  view.set({ theme: "light" });
+  await preferences.connect();
+  assert.equal(preferences.status.get().phase, "current");
+  await preferences.disconnect();
+  owner = "second";
+  servers.second = { revision: 1, appearance: { ...servers.first.appearance, theme: "dark" } };
+  await preferences.connect();
+  refuse = true;
+  await preferences.resolve("remote");
+  assert.equal(preferences.status.get().phase, "storage");
+  assert.equal(view.get().theme, "light");
+  assert.equal(JSON.parse(disk[key]).owner, "first");
+  await preferences.refresh();
+  assert.equal(preferences.status.get().phase, "conflict");
+  refuse = false;
+  await preferences.resolve("remote");
+  assert.equal(JSON.parse(disk[key]).owner, "second");
+  await preferences.disconnect();
+  owner = "first";
+  const restarted = await load("/src/ui/session.ts?disk=restored");
+  await restarted.preferences.connect();
+  assert.equal(restarted.preferences.status.get().phase, "conflict");
+  assert.equal(servers.first.appearance.theme, "light");
+
+  delete disk.skydocked;
+  owner = "second";
+  servers.second = { revision: 1, appearance: { ...servers.second.appearance, theme: "light" } };
+  const checkpoint = JSON.parse(disk[key]);
+  checkpoint.snapshot = servers.second;
+  disk[key] = JSON.stringify(checkpoint);
+  const recovering = await load("/src/ui/session.ts?disk=recovery");
+  assert.notEqual(recovering.view.get().theme, "light");
+  await recovering.preferences.connect();
+  assert.equal(recovering.preferences.status.get().phase, "conflict");
+  assert.equal(servers.second.appearance.theme, "light");
+});

@@ -148,7 +148,8 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
 
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const { method = '', url = '' } = request;
-    if (method === 'POST' && url === '/v1/home/login') {
+    const syncLogin = url === '/v1/home/sync/login';
+    if (method === 'POST' && (syncLogin || url === '/v1/home/login')) {
       const input = await credentials(request);
       const now = Date.now();
       while (attempts[0] !== undefined && attempts[0] <= now - 60_000) attempts.shift();
@@ -156,7 +157,7 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
       attempts.push(now);
       signingIn = true;
       try {
-        const login = await owner.login(input, stopped.signal);
+        const login = await owner.login(input, stopped.signal, syncLogin);
         if (!login) return answer(response, 401, { error: 'Incorrect email or password.' });
         attempts.length = 0;
         return answer(response, 200, login);
