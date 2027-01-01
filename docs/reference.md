@@ -341,11 +341,11 @@ Use **Lock Vault** to pause access on this device. **Unlock Vault** checks the d
 | Entry | Field names visible to Bots |
 |---|---|
 | API key | Its own name, such as `STRIPE_SECRET_KEY` |
-| Website login | `GITHUB_USERNAME`, `GITHUB_PASSWORD`, and `GITHUB_TOTP` for the current 2FA code. The first part comes from the title |
+| Website login | None. `vault_list` shows only the validated hostname when available. |
 | Payment card | `CARD_4242_NUMBER`, `CARD_4242_EXPIRY`, `CARD_4242_ZIP` |
 | Contact | None. `vault_list` shows contacts to Bots |
 
-A new title preserves the stored field names. Bots see a validated hostname and simple login titles. Skydocked omits full URLs and hides names that could reveal the username or an earlier title. These names identify fields only. A second login with the same title gets `GITHUB_2`.
+Renaming a login preserves its stored identifiers. Login titles and identifiers stay private because they can contain an earlier username or URL. The field names shown for other entries identify fields only.
 An import of a `.env` file does not tick values that look like settings, such as `production` or `localhost:3000`, because `agentd` would hide those words in every chat.
 A backup is one JSON file. Its key comes from your passphrase with scrypt (N=131072, r=8, p=1), and the content is encrypted with AES-256-GCM. A restore adds what is missing and keeps the newer version of each entry.
 While `agentd` cannot read the Vault, for example with a locked keyring, no Bot can answer, because `agentd` could not keep the saved values out of the chat.

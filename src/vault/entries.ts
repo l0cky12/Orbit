@@ -98,11 +98,9 @@ export function fieldNames({ handle, fields }: Entry): string[] {
       return fields.fields.map(({ name }) => name);
     case 'api_key':
       return [handle];
-    case 'login':
-      if (!publicLoginHandle(handle, fields)) return [];
-      return [...(fields.username ? [`${handle}_USERNAME`] : []), `${handle}_PASSWORD`, ...(fields.totp ? [`${handle}_TOTP`] : [])];
     case 'card':
       return [`${handle}_NUMBER`, `${handle}_EXPIRY`, ...(fields.billingZip ? [`${handle}_ZIP`] : [])];
+    case 'login':
     case 'contact':
       return [];
   }
@@ -122,16 +120,6 @@ const slug = (text: string) =>
     .replace(/[^A-Z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .slice(0, 40);
-
-// Imports may use the username or a full URL as the title. Old handles can still contain an earlier title.
-export function publicLoginTitle({ title, username }: { title: string; username: string }): string | undefined {
-  return /^[\p{L}\p{N} ._()-]+$/u.test(title) && title.toLowerCase() !== username.toLowerCase() ? title : undefined;
-}
-
-function publicLoginHandle(handle: string, fields: FieldsOf<'login'>): boolean {
-  const label = slug(publicLoginTitle(fields) ?? '');
-  return label !== '' && (handle === label || (handle.startsWith(label + '_') && /^\d+$/.test(handle.slice(label.length + 1))));
-}
 
 export const hostOf = (url: string) => {
   const text = /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`;
@@ -192,10 +180,8 @@ function secretsIn({ handle, fields }: Entry): Hidden[] {
       return [...fields.fields, ...(fields.replaced?.fields ?? [])].filter((field) => field.secret).map(({ name, value }) => [name, value]);
     case 'api_key':
       return [[handle, fields.value]];
-    case 'login': {
-      const label = publicLoginHandle(handle, fields) ? handle : 'LOGIN';
-      return [[`${label}_PASSWORD`, fields.password], ...(fields.totp ? [[`${label}_TOTP_KEY`, fields.totp.secret] satisfies Hidden] : [])];
-    }
+    case 'login':
+      return [['LOGIN_PASSWORD', fields.password], ...(fields.totp ? [['LOGIN_TOTP_KEY', fields.totp.secret] satisfies Hidden] : [])];
     case 'card':
       return ['', ' ', '-'].map((gap): Hidden => [`${handle}_NUMBER`, fields.number.replace(/(\d{4})(?=\d)/g, `$1${gap}`)]);
     case 'contact':
@@ -244,6 +230,24 @@ function shownFields(fields: Fields) {
   }
 }
 
-/** The only form of an entry that leaves the Vault. It names each field, so a new secret field stays out until someone adds it here. */
+/** The owner view of an entry. It names each field, so a new secret field stays out until someone adds it here. */
 export const viewOf = (entry: Entry) => ({ id: entry.id, updatedAt: entry.updatedAt, lastUsed: entry.lastUsed, isWeak: isWeak(entry), ...shownFields(entry.fields) });
 export type EntryView = ReturnType<typeof viewOf>;
+
+const Hostname = z.hostname();
+
+function loginHostname(text: string): string | undefined {
+  const absolute = /^https?:\/\//i.test(text);
+  if (!absolute && !/^[\w.-]+(:\d+)?([/?#]|$)/.test(text)) return undefined;
+  const url = URL.parse(absolute ? text : `https://${text}`);
+  if (!url || !url.hostname.includes('.') || !Hostname.safeParse(url.hostname).success) return undefined;
+  return url.hostname;
+}
+
+// Imported titles and stable handles can retain a previous username or URL even after the owner edits the login.
+export function botViewOf(entry: Entry) {
+  const view = shownFields(entry.fields);
+  if (view.category === 'login') return { category: 'login' as const, hostname: loginHostname(view.url) };
+  return view;
+}
+export type BotEntryView = ReturnType<typeof botViewOf>;

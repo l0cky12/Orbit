@@ -9,7 +9,7 @@ import type { Keychain } from '../keychain.js';
 import type { Logger } from '../logger.js';
 import { describeError } from '../log-fields.js';
 import type { LiveSecrets, Secrets } from '../secrets.js';
-import { Entry, Fields, fieldNames, hiddenValues, identityOf, reservedNames, viewOf, wantedHandle, withChange, type Draft, type EntryView } from './entries.js';
+import { Entry, Fields, botViewOf, fieldNames, hiddenValues, identityOf, reservedNames, viewOf, wantedHandle, withChange, type BotEntryView, type Draft, type EntryView } from './entries.js';
 import { formEntry, formIn, legacyForms, recoverForms, type Unfinished } from './forms.js';
 import { mergedInto, readImport, type ImportRead } from './imports.js';
 import { VaultProblem } from './problem.js';
@@ -157,10 +157,10 @@ export class VaultStore implements LiveSecrets {
     return [...this.#entries.values()].map(viewOf).sort((a, b) => a.title.localeCompare(b.title));
   }
 
-  async listForBots(): Promise<{ view: EntryView; names: string[] }[]> {
+  async listForBots(): Promise<{ view: BotEntryView; names: string[] }[]> {
     await this.ready();
     this.requireUnlocked();
-    return [...this.#entries.values()].map((entry) => ({ view: viewOf(entry), names: fieldNames(entry) }));
+    return [...this.#entries.values()].map((entry) => ({ view: botViewOf(entry), names: fieldNames(entry) }));
   }
 
   async add(draft: Draft): Promise<EntryView> {

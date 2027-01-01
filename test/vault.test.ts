@@ -103,10 +103,9 @@ describe.concurrent('vault entries', () => {
     const session = await Session.create(api);
     await session.send(call('vault_list', {}));
     const [{ output } = { output: '' }] = await session.results();
-    expect(output).toContain('"title":"Work account"');
-    expect(output).not.toContain('{{secret:GITHUB_PASSWORD}}');
+    expect(output.split('\n').map((line) => JSON.parse(line) as unknown)).toEqual(Array(2).fill({ kind: 'website login', hostname: 'github.com' }));
     await expect(add(api, { ...API_KEY, name: 'GITHUB_PASSWORD' })).rejects.toThrow('already uses the name GITHUB_PASSWORD');
-    expect(output).toContain('{{secret:GITHUB_2_PASSWORD}}');
+    await expect(add(api, { ...API_KEY, name: 'GITHUB_2_PASSWORD' })).rejects.toThrow('already uses the name GITHUB_2_PASSWORD');
   });
 
   it('never gives one name to two entries, also after a 2FA key is added later', async ({ expect }) => {
@@ -118,7 +117,8 @@ describe.concurrent('vault entries', () => {
     await add(api, { ...LOGIN, title: 'Shop', url: 'https://shop.example', totp: null });
     const session = await Session.create(api);
     await session.send(call('vault_list', { query: 'shop.example' }));
-    expect((await session.results())[0]?.output).toContain('{{secret:SHOP_2_PASSWORD}}');
+    expect((await session.results())[0]?.output).toBe(JSON.stringify({ kind: 'website login', hostname: 'shop.example' }));
+    await expect(add(api, { ...API_KEY, name: 'SHOP_2_PASSWORD' })).rejects.toThrow('already uses the name SHOP_2_PASSWORD');
   });
 
   it('says which secrets are too short or too common to hide, and does not hide them in chats', async ({ expect }) => {
@@ -227,7 +227,8 @@ describe.concurrent('Bots and the vault', () => {
     const session = await Session.create(api);
     await session.send(echo('{{secret:GITHUB_USERNAME}} {{secret:GITHUB_PASSWORD}} {{secret:GITHUB_TOTP}}'));
     await session.approveAll();
-    expect(await session.results()).toMatchObject([{ status: 'denied' }]);
+    expect(await session.results()).toMatchObject([{ status: 'error', output: expect.stringContaining('there is no secret named') }]);
+    expect((await session.events()).some(({ kind }) => kind === 'tool_started')).toBe(false);
   });
 
   it.for(['Hunter2.Dummy99', 'tangerine-walrus-copper-lantern', 'ana@dummy.example', '0123456789'])('hides a key that looks like a setting, typed or moved: %s', async (value, { expect }) => {
@@ -267,6 +268,34 @@ describe.concurrent('Bots and the vault', () => {
     expect((await list(api)).find(({ id }) => id === login.id)).toMatchObject({ url, title: url });
   });
 
+  it('never sends imported login titles or historical handles to a Bot after edits and restart', async ({ expect }) => {
+    const home = makeHome();
+    const first = await startInProcess(home);
+    await importAll(first.api, [
+      'name,url,username,password',
+      ',file://legacyHost.example/path,ana,synthetic-import-1',
+      ',,legacyUser,synthetic-import-2',
+      'Work 12345,https://work.example/,bo,synthetic-import-3',
+    ].join('\n'));
+    const saved = await list(first.api);
+    expect(saved.map(({ title }) => title.toLowerCase()).sort()).toEqual(['legacyhost.example', 'legacyuser', 'work 12345']);
+    for (const entry of saved) {
+      if (entry.title === 'legacyUser') await edit(first.api, entry.id, { username: 'new-user' });
+      if (entry.title === 'Work 12345') await edit(first.api, entry.id, { title: 'Work' });
+    }
+    const updated = await list(first.api);
+    await first.daemon.stop();
+    const provider = new FakeProvider();
+    const { api } = await startInProcess(home, provider);
+    const session = await Session.create(api);
+    await session.send(call('vault_list', {}));
+    await session.send('Masks for synthetic-import-1 synthetic-import-2 synthetic-import-3');
+    const visible = JSON.stringify([provider.requests, await session.events()]);
+    expect(visible).not.toMatch(/legacyhost|legacyuser|work[ _]12345|synthetic-import-/i);
+    expect((await session.results())[0]?.output).toContain('work.example');
+    expect(await list(api)).toEqual(updated);
+  });
+
   it('lists entries for a Bot with field names and no secret, and finds one by its words', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     for (const entry of ALL) await add(api, entry);
@@ -276,7 +305,7 @@ describe.concurrent('Bots and the vault', () => {
     const [all, found] = await session.results();
     expect(all?.output.split('\n').map((line) => JSON.parse(line) as unknown)).toEqual([
       { kind: 'API key', name: 'OPENAI_API_KEY', use: ['{{secret:OPENAI_API_KEY}}'] },
-      { kind: 'website login', title: 'GitHub', hostname: 'github.com', use: ['{{secret:GITHUB_USERNAME}}', '{{secret:GITHUB_PASSWORD}}', '{{secret:GITHUB_TOTP}}'] },
+      { kind: 'website login', hostname: 'github.com' },
       { kind: 'contact', fullName: 'Ana Example', email: 'ana@example.com', phone: '+1 555 0100', shipping: ADDRESS, billing: null },
       { kind: 'payment card', title: 'Visa ending in 4242', cardholder: 'Ana Example', use: ['{{secret:CARD_4242_NUMBER}}', '{{secret:CARD_4242_EXPIRY}}', '{{secret:CARD_4242_ZIP}}'] },
     ]);
@@ -309,11 +338,12 @@ describe.concurrent('Bots and the vault', () => {
     const { api } = await startInProcess(makeHome(everything), provider);
     for (const entry of ALL) await add(api, entry);
     const session = await Session.create(api);
-    await session.send(echo('{{secret:OPENAI_API_KEY}} {{secret:GITHUB_PASSWORD}}'));
+    await session.send(echo('{{secret:OPENAI_API_KEY}}'));
     await session.approveAll();
     await session.send(call('vault_list', {}));
     const seen = JSON.stringify(provider.requests);
-    expect(seen).toContain('GITHUB_PASSWORD');
+    expect(seen).toContain('OPENAI_API_KEY');
+    expect(seen).not.toContain('GITHUB_PASSWORD');
     for (const secret of SECRETS) expect(seen).not.toContain(secret);
   });
 
