@@ -93,6 +93,18 @@ impl Connection {
         self.sync_device()?.filter(|e| self.local_daemon.is_some() && e.session == session).ok_or_else(|| "disconnected".into())
     }
 
+    /// Keep the original for recovery. Never move a valid session, a directory
+    /// or a symlink, even if the page is working from an old error message.
+    pub async fn repair_sync(&self) -> Result<(), String> {
+        let _guard = self.enrollment.lock().await;
+        let path = self.file.with_file_name("home-sync.json");
+        if self.local_daemon.is_none() || self.sync_device().is_ok() || !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            return Err("Only a damaged sync enrollment can be set aside.".into());
+        }
+        let backup = path.with_file_name(format!("home-sync.unreadable-{}", Uuid::new_v4()));
+        std::fs::rename(path, backup).map_err(|e| e.to_string())
+    }
+
     pub async fn disconnect_sync(&self, session: &str) -> Result<(), String> {
         let _guard = self.enrollment.lock().await;
         let record = self.enrolled(session)?;

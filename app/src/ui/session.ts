@@ -410,7 +410,15 @@ export async function start() {
       const { phase } = preferences.status.get();
       if (phase === "current" || phase === "pending" || phase === "offline") void preferences.refresh();
     };
-    setInterval(update, 15000);
+    let poll: ReturnType<typeof setInterval> | undefined;
+    preferences.status.subscribe(() => {
+      if (preferences.status.get().account) {
+        poll ??= setInterval(update, 15000);
+      } else {
+        clearInterval(poll);
+        poll = undefined;
+      }
+    });
     addEventListener("online", update);
     let last = JSON.stringify(appearanceOf(view.get()));
     let timer: ReturnType<typeof setTimeout>;

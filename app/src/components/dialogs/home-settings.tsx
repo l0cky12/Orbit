@@ -304,7 +304,15 @@ export function HomeSettings() {
       ) : (
         <>
           <p>{remote || move ? PLAN : scope}</p>
-          {phase === "storage" && <p role="alert">{syncLabels.storage}</p>}
+          {phase === "storage" && (
+            <Section title="Cannot read sync sign-in">
+              <p role="alert">Keep the unreadable file as a backup and sign in again. Revoke the old device on Home if possible.</p>
+              <button className="pill" onClick={() => {
+                setError("");
+                void shell.repairSync().then(preferences.connect).catch((reason) => setError(troubleOf(reason)));
+              }}>Set aside damaged sign-in</button>
+            </Section>
+          )}
           <form onSubmit={(event) => {
             event.preventDefault();
             if (review) return;

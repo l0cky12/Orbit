@@ -104,6 +104,7 @@
     "allow-home-sync-status",
     "allow-home-sync",
     "allow-home-disconnect",
+    "allow-home-repair-sync",
     "allow-home-logout",
     "allow-home-move-follow-ups",
     "allow-home-profile",

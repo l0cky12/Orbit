@@ -97,6 +97,7 @@ const COMMANDS: &[&str] = &[
     "home_sync_status",
     "home_sync",
     "home_disconnect",
+    "home_repair_sync",
     "home_logout",
     "home_move_follow_ups",
     "home_profile",

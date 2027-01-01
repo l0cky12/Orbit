@@ -26,7 +26,7 @@ export function appearanceOf({ theme, prefs }: View): Appearance {
 }
 
 type Choice = "remote" | "local";
-type Phase = "disconnected" | "syncing" | "current" | "offline" | "pending" | "conflict" | "expired" | "unsupported" | "deleted" | "confirm" | "storage";
+type Phase = "disconnected" | "syncing" | "current" | "offline" | "pending" | "conflict" | "expired" | "unsupported" | "deleted" | "restored" | "confirm" | "storage";
 interface Comparison { local: Appearance; remote: Snapshot }
 interface Status { account: Enrollment | null; phase: Phase; comparison: Comparison | null }
 

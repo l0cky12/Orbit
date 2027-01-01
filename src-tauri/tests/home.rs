@@ -746,6 +746,7 @@ async fn sync_sign_in_retains_local_services_documents_and_sessions_even_when_au
     original.client.sessions.set("pip", "original-chat").unwrap();
     original.login(&address(&gateway), EMAIL, PASSWORD).await.unwrap();
     let reopened = open(root);
+    assert!(reopened.repair_sync().await.is_err());
     assert_eq!(reopened.data, root, "Sign-in changed the desktop storage directory");
     let _quit = run(&reopened);
     connected(&reopened).await;
@@ -849,4 +850,22 @@ async fn a_workspace_token_is_never_accepted_as_sync_enrollment() {
     assert!(local.login(&address(&legacy), EMAIL, PASSWORD).await.is_err());
     assert_eq!(legacy.asked()[0].0, "POST /v1/home/sync/login");
     assert!(local.sync_status().unwrap().is_null());
+}
+
+#[tokio::test]
+async fn damaged_sync_enrollment_can_be_set_aside_without_touching_local_data() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("home-sync.json"), "truncated").unwrap();
+    let local = open(root.path());
+    local.documents.save("skydocked", "local").unwrap();
+    assert!(local.sync_status().is_err());
+    local.repair_sync().await.unwrap();
+    assert!(local.sync_status().unwrap().is_null());
+    assert_eq!(local.documents.load().unwrap()["skydocked"], "local");
+    let backup = fs::read_dir(root.path())
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with("home-sync.unreadable-"))
+        .unwrap();
+    assert_eq!(fs::read_to_string(backup.path()).unwrap(), "truncated");
 }

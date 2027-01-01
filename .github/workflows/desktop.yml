@@ -54,6 +54,13 @@ jobs:
           key: desktop-ubuntu-26.04-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/Cargo.toml') }}
           restore-keys: desktop-ubuntu-26.04-${{ env.RUSTUP_TOOLCHAIN }}-
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --no-fail-fast
+      - name: Verify local desktop operations during Home sync and an outage
+        run: |
+          npm --prefix e2e ci
+          cd e2e && npx playwright install ffmpeg && cd ..
+          node scripts/verify/home-parity.mjs
+        env:
+          SKYDOCKED_CHROMIUM: /usr/bin/google-chrome-stable
       - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.cargo.outputs.cache-hit != 'true' }}
         run: cargo clean --manifest-path src-tauri/Cargo.toml --package skydocked-desktop
       - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.cargo.outputs.cache-hit != 'true' }}

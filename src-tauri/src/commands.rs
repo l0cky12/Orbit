@@ -156,6 +156,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         home_sync_status,
         home_sync,
         home_disconnect,
+        home_repair_sync,
         home_move_follow_ups,
         home_logout,
         home_profile,
@@ -344,6 +345,11 @@ fn home_sync_status(current: Current) -> Result<Value, String> {
 #[tauri::command]
 async fn home_sync(current: Current, session: String, snapshot: Option<crate::home::Snapshot>) -> Result<crate::home::Snapshot, String> {
     current.sync(&session, snapshot).await
+}
+
+#[tauri::command]
+async fn home_repair_sync(current: Current) -> Result<(), String> {
+    current.repair_sync().await
 }
 
 #[tauri::command]
@@ -1359,6 +1365,64 @@ mod home_commands {
         test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder},
         webview::InvokeRequest,
     };
+
+    /// Playwright drives the built page through the real command handlers. Only
+    /// the webview transport is replaced. See scripts/verify/home-parity.mjs.
+    #[test]
+    #[ignore = "run by the two-device browser harness"]
+    fn parity_device() {
+        use std::io::BufRead;
+
+        let local = std::path::PathBuf::from(std::env::var_os("SKYDOCKED_PARITY_DEVICE").unwrap());
+        let root = local.join("desktop");
+        std::fs::create_dir_all(&root).unwrap();
+        let accounts = Accounts::open(root, local, None).unwrap();
+        accounts.current().documents.save("onboarding_completed", r#"{"version":1,"value":true}"#).unwrap();
+        let app = mock_builder()
+            .manage(accounts)
+            .invoke_handler(tauri::generate_handler![
+                home_status,
+                home_login,
+                home_sync_status,
+                home_sync,
+                home_disconnect,
+                load_documents,
+                save_document,
+                box_overview,
+                box_placement,
+                byo_clouds,
+                vault_overview,
+                add_vault_entry,
+                set_vault_lock,
+                list_memories,
+                get_permissions,
+                provider_overview,
+                weekly_usage,
+                usage_limits,
+                list_skills,
+                list_pulled_skills,
+                refresh_pulled_skills,
+                act_on_skill_packs,
+            ])
+            .build(tauri::generate_context!())
+            .unwrap();
+        let window = WebviewWindowBuilder::<MockRuntime, _>::new(&app, "main", Default::default()).build().unwrap();
+        for line in std::io::stdin().lock().lines() {
+            let (cmd, args): (String, Value) = serde_json::from_str(&line.unwrap()).unwrap();
+            let request = InvokeRequest {
+                cmd,
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" }.parse().unwrap(),
+                body: InvokeBody::Json(args),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.to_owned(),
+            };
+            let result = get_ipc_response(&window, request).map(|answer| answer.deserialize::<Value>().unwrap());
+            println!("reply {}", serde_json::to_string(&result).unwrap());
+        }
+        tauri::async_runtime::block_on(app.state::<Accounts>().finish());
+    }
 
     #[test]
     fn main_can_submit_the_move_flag_and_other_windows_cannot_sign_in() {

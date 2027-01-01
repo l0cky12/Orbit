@@ -364,6 +364,7 @@ export function listenForFiles(isTarget: (at: Point) => boolean, mark: (over: bo
 export const shell = {
   syncStatus: () => invoke<Enrollment | null>("home_sync_status", {}),
   sync: (session: string, snapshot?: Snapshot) => invoke<unknown>("home_sync", { session, snapshot }),
+  repairSync: () => invoke<void>("home_repair_sync", {}),
   disconnectSync: (session: string) => invoke<void>("home_disconnect", { session }),
   homeStatus: () => invoke<HomeStatus>("home_status", {}),
   homeMoveFollowUps: () => invoke<{ messages: MoveFollowUp[] }>("home_move_follow_ups", {}),
