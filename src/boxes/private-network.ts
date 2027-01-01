@@ -58,6 +58,8 @@ export class PrivateNetwork {
     if (!stream) throw new BoxError('host_unreachable', 'No computer connects Home to your network. Start the connector on a computer there, then try again.');
     /* The stream of the route fails when its user closes it, and a TLS socket passes that on to nobody. This pair only closes. */
     const [near, far] = duplexPair();
+    /* When the host ends the connection, this ends the other direction too. Otherwise both wait for each other, and the connection stays open. */
+    near.allowHalfOpen = false;
     pipeline(far, stream, far, () => near.destroy());
     near.once('close', () => stream.destroy());
     return near;

@@ -11,6 +11,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fetch as fetchThrough } from 'undici';
 import { describe, expect, it, vi } from 'vitest';
 import { reach } from '../src/boxes/server-vm-tls.js';
+import { WebSocketServer } from 'ws';
 import { PROOF_NAMESPACE, statementOf } from '../src/boxes/vm-proof.js';
 import { ApiClient } from '../src/client.js';
 import { allowedHosts, allowHost, forgetHost, parsePlace, permit, runConnector } from '../src/home/network.js';
@@ -138,6 +139,7 @@ describe.runIf(process.platform === 'linux' && lan)('a managed Home', () => {
       seen.push(`${request.url} ${request.headers.authorization}`);
       response.writeHead(401).end();
     }).listen(0, lan);
+    new WebSocketServer({ server: pve, path: '/api/current' }).on('connection', (socket) => socket.on('message', (data) => socket.send(JSON.stringify({ id: JSON.parse(String(data)).id, result: false }))));
     await new Promise((resolve) => pve.once('listening', resolve));
     onFileFinished(async () => { pve.closeAllConnections(); pve.close(); });
     const host = { name: 'pve', platform: 'pve', address: `https://${lan}:${(pve.address() as AddressInfo).port}`, token: 'a@pve!b=secret' };
@@ -159,6 +161,9 @@ describe.runIf(process.platform === 'linux' && lan)('a managed Home', () => {
     expect(seen).toEqual([]);
     expect(JSON.stringify(await ask('POST', '/hosts/check', { ...host, settings: { certificate } }))).toMatch(/refused these credentials/);
     expect(seen[0]).toContain('secret');
+    /* More calls than connections that can be open at once, so each one has to end. */
+    const nas = { name: 'nas', platform: 'nas', address: host.address, token: '1-wrong-nas-key', settings: { certificate, storage: 'tank/boxes', image: '/mnt/tank/debian.qcow2' } };
+    for (let call = 0; call < 40; call++) expect(JSON.stringify(await ask('POST', '/hosts/check', nas)), `call ${call}`).toMatch(/refused the API key/);
     const key = (await ask('POST', '/hosts/check', ssh)).body.certificate;
     expect(key).toMatch(/^SHA256:/);
     expect(JSON.stringify(await ask('POST', '/hosts/check', { ...ssh, settings: { certificate: 'SHA256:' + 'A'.repeat(43) } }))).toMatch(/another key/);
