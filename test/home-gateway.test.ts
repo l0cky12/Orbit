@@ -296,6 +296,7 @@ it('checks raw paths and methods before forwarding, streams imports and refuses 
     ['GET', '/identity'], ['POST', '/v1/providers/codex/install'], ['GET', '/v1/boxes'], ['GET', '/v1/vault'],
     ['GET', '/v1/sessions/%2e%2e/cloud'], ['GET', '/v1/sessions/../cloud'], ['GET', '/v1/sessions//x'],
     ['GET', '/v1/sessions/%2Ffoo'], ['GET', '/v1/sessions/%252f'], ['GET', '/v1/sessions/%zz'], ['GET', '/v1/sessions/..\\cloud'],
+    ['POST', '/v1/voice-calls/id/stream'], ['GET', '/v1/voice-calls/id/end'], ['GET', '/v1/voice-calls/id/other'],
     ['GET', '//example.net/v1/sessions'], ['GET', 'http://example.net/v1/sessions'],
   ] as const) expect(await rawStatus(url, token, method, path), path).toBe(404);
   expect(seen).toEqual([]);

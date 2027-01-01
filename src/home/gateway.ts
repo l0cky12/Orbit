@@ -59,6 +59,11 @@ function allowed(method: string, target: string, managed: boolean): boolean {
   const [group = ''] = parts;
   if (managed && group === 'permissions') return parts.length === 1 && (method === 'GET' || method === 'PUT');
   if (managed && group === 'tools' && parts.length === 3 && parts[2] === 'rule') return method === 'PUT' || method === 'DELETE';
+  if (group === 'voice-calls' && parts.length === 3) {
+    const action = parts[2];
+    return (method === 'GET' && (action === 'stream' || action === 'report'))
+      || (method === 'POST' && (action === 'turns' || action === 'end'));
+  }
   if (group === 'home') return HOME.has(`${method} ${target}`);
   if (group === 'point-and-chat') return method === 'POST' && parts.length === 1;
   if (group === 'triggers') return method === 'POST' && path === '/v1/triggers/test';

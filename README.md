@@ -115,7 +115,7 @@ The words of a call stay out of the chat. After you hang up, the chat shows one 
 
 For the fastest answers, pick a model with an API key, because the Claude Code, Codex, Grok and OpenCode programs give a reply only when it is complete. On a computer without a fast processor, Piper answers sooner than Kokoro.
 
-For a fully local call, download both speech models, select an installed Ollama model on this computer and turn on Offline calls only under Advanced. The Bot needs a downloaded voice. Skydocked disables tools for those turns and refuses a remote model. Offline mode applies to calls. It leaves dictation and manual playback settings alone. Your local model writes the report too. The report belongs to the chat, so switching that chat to a hosted model later can send it the report.
+Desktop voice calls work without Skydocked Home. For a fully local call, use a local Bot, select an installed Ollama chat model, download a speech recognition model and choose a downloaded voice for the Bot. Turn on **Settings > Voice > Advanced > Offline calls only**. Once the models are installed, calls need no internet connection or API key. Skydocked disables tools for those turns and refuses a remote model. Offline mode applies to calls. It leaves dictation and manual playback settings alone. Your local model writes the report too. The report belongs to the chat, so switching that chat to a hosted model later can send it the report.
 
 For hosted speech, [check the provider options and costs](prototypes/orbit-voice/providers.md). Recognition sends audio, playback sends reply text, and the Bot's model receives the conversation. [Compare voice samples and desktop measurements](prototypes/orbit-voice/README.md).
 
