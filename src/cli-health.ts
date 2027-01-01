@@ -1,13 +1,16 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApiClient } from './client.js';
 import { readConfigFile } from './config.js';
 import { collectDiagnostics, createHomeRedactor, type DiagnosticsReport } from './diagnostics.js';
 import type { PendingApproval, SessionView } from './engine.js';
 import { errorMessage } from './logger.js';
+import { sandboxProblem } from './process.js';
 import { windowsPrivateStorage } from './windows-storage.js';
 
 const SUPPORTED_NODE_MAJOR = 24;
+const TOOLS_TIMEOUT_MS = 5_000;
 const START_AGENTD = process.platform === 'win32' ? 'open Skydocked' : 'run agentd, run systemctl --user start agentd, or open Skydocked';
 
 type Outcome = 'pass' | 'warn' | 'fail';
@@ -76,10 +79,55 @@ function checkDaemon({ daemon: { state, url } }: DiagnosticsReport, reached: Rea
   }
 }
 
-function checkBwrap({ bwrap }: DiagnosticsReport): Check {
-  if (process.platform === 'win32') return bwrap.available ? pass('sandbox', 'Windows AppContainer') : warn('sandbox', 'the Windows sandbox is missing, so agentd turns run_command off', 'reinstall Skydocked');
-  if (bwrap.available) return pass('bwrap', `bubblewrap ${bwrap.version ?? ''}`.trim());
-  return warn('bwrap', 'bubblewrap (bwrap) is not installed, so agentd turns run_command off', 'install the bubblewrap package, then restart agentd');
+/** What `agentd` found when it started. The answer waits for every MCP server, so a slow one leaves this unknown. */
+async function isCommandOff(reached: Reached): Promise<boolean> {
+  if (reached.state !== 'running') return false;
+  try {
+    const { tools } = await reached.api.call<{ tools: { name: string; available: boolean }[] }>('GET', '/v1/tools', undefined, AbortSignal.timeout(TOOLS_TIMEOUT_MS));
+    return !tools.some(({ name, available }) => name === 'run_command' && available);
+  } catch {
+    return false;
+  }
+}
+
+/** Runs the check of agentd. A workspace that agentd did not create yet stays missing, and an empty folder takes its place. */
+async function bwrapProblem(home: string): Promise<string | null> {
+  let empty: string | undefined;
+  try {
+    const config = readConfigFile(home);
+    if (existsSync(config.workspace)) return await sandboxProblem(config.home, config.workspace);
+  } catch {
+    // The config check reports this.
+  }
+  try {
+    empty = mkdtempSync(join(tmpdir(), 'agentctl-doctor-'));
+    return await sandboxProblem(home, empty);
+  } catch (error) {
+    return errorMessage(error);
+  } finally {
+    if (empty !== undefined) rmSync(empty, { recursive: true, force: true });
+  }
+}
+
+function bwrapFix(problem: string): string {
+  if (problem.includes("Can't mount proc")) return 'this container hides parts of /proc, which bubblewrap needs. docs/hetzner-recovery.md has the fix for a Hetzner box';
+  if (!/permission|not permitted/i.test(problem)) return 'correct this, then restart agentd';
+  return 'allow bubblewrap to create a user namespace, then restart agentd. docs/troubleshooting.md has the steps under "Bots cannot run commands on Ubuntu"';
+}
+
+async function checkSandbox(home: string, { bwrap }: DiagnosticsReport, reached: Reached, redact: Redact): Promise<Check> {
+  const isOff = await isCommandOff(reached);
+  if (process.platform === 'win32') {
+    // The check of agentd changes the permissions of the workspace on Windows, so doctor does not run it there.
+    if (!bwrap.available) return warn('sandbox', 'the Windows sandbox is missing, so agentd turns run_command off', 'reinstall Skydocked');
+    if (isOff) return warn('sandbox', 'the Windows sandbox did not start, so agentd turned run_command off', 'restart Skydocked. If that does not help, agentctl logs shows why');
+    return pass('sandbox', 'Windows AppContainer');
+  }
+  const problem = await bwrapProblem(home);
+  if (problem === 'spawn bwrap ENOENT') return warn('bwrap', 'bubblewrap (bwrap) is not installed, so agentd turns run_command off', 'install the bubblewrap package, then restart agentd');
+  if (problem !== null) return warn('bwrap', `bubblewrap cannot start a sandbox, so Bots cannot run commands: ${redact(problem)}`, bwrapFix(problem));
+  if (isOff) return warn('bwrap', 'bubblewrap works now, but it did not when agentd started, so run_command is off', 'restart agentd. If that does not help, agentctl logs shows why');
+  return pass('bwrap', `bubblewrap ${bwrap.version ?? ''}`.trim());
 }
 
 type ProviderOverview = {
@@ -123,7 +171,7 @@ export async function runDoctor(home: string): Promise<DoctorReport> {
     checkConfig(home, redact),
     checkDaemon(report, reached),
     checkPrivate('token', join(home, 'token'), 'file'),
-    checkBwrap(report),
+    await checkSandbox(home, report, reached, redact),
     await checkProvider(report, reached, redact),
   ];
   return { ok: checks.every(({ outcome }) => outcome !== 'fail'), checks };
