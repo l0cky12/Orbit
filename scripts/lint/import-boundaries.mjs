@@ -10,7 +10,7 @@ const zones = [
   { from: 'prototypes', may: ['prototypes', 'src', 'dist'] },
   { from: 'prototype', may: ['prototype'] },
   { from: 'tools', may: ['tools'] },
-  { from: 'scripts', may: ['scripts', 'tools', 'dist'] },
+  { from: 'scripts', may: ['scripts', 'tools', 'dist', 'docker'] },
 ];
 
 const inside = (path, folder) => path === folder || path.startsWith(`${folder}/`);

@@ -89,7 +89,7 @@ test("polling awaits stored values, propagates errors and bounds pending reads",
 });
 
 test("check runs share browser slots, and a killed run gives its slot back", { skip: process.platform !== "linux", timeout: 20_000 }, async () => {
-  const pool = `orbit-visual-test-${process.pid}`;
+  const pool = `skydocked-visual-test-${process.pid}`;
   const other = spawn(process.execPath, ["--input-type=module", "-e", `
     import { takeSlot } from ${JSON.stringify(new URL("./checks.mjs", import.meta.url).href)};
     await takeSlot(${JSON.stringify(pool)}, 2);

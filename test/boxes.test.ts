@@ -39,7 +39,7 @@ describe('a Docker host at a local socket', () => {
 describe('a Docker host through ssh', () => {
   boxProviderContract(async () => {
     installStubSsh({ STUB_DOCKER_SOCKET: (await startEngine()).socket });
-    return providerAt('ssh://orbit@box-host');
+    return providerAt('ssh://skydocked@box-host');
   });
 });
 
@@ -100,7 +100,7 @@ describe('the Docker driver', () => {
     const result = await create(provider);
     expect(otherResult).toMatchObject(theirs);
     expect(result).toMatchObject(ours);
-    expect(engine.only().name).toBe('orbit-box-research');
+    expect(engine.only().name).toBe('skydocked-box-research');
   });
 
   it('leaves no files behind when the engine made that container and its answer is lost', async () => {
@@ -147,7 +147,7 @@ describe('the Docker driver', () => {
   });
 
   it('names the reason that a box did not start, even when it cannot clean up', async () => {
-    engine.failing.add('POST /containers/create?name=orbit-box-').add('DELETE /volumes/');
+    engine.failing.add('POST /containers/create?name=skydocked-box-').add('DELETE /volumes/');
     await expect(provider.createBox({ name: 'stuck' })).rejects.toMatchObject({ message: expect.stringContaining('it failed on purpose') });
     expect(engine.asked.filter((line) => line.startsWith('DELETE /v1.41/volumes/'))).toHaveLength(2);
   });
@@ -160,11 +160,11 @@ describe('the Docker driver', () => {
   });
 
   it('deletes and reuses only the volumes that it made for a box', async () => {
-    engine.volumes.set('orbit-box-diary-home', {}).set('orbit-box-diary-workspace', {});
+    engine.volumes.set('skydocked-box-diary-home', {}).set('skydocked-box-diary-workspace', {});
     await provider.createBox({ name: 'diary' });
-    expect(engine.only().spec.HostConfig.Mounts.map(({ Source }) => Source)).not.toContain('orbit-box-diary-home');
+    expect(engine.only().spec.HostConfig.Mounts.map(({ Source }) => Source)).not.toContain('skydocked-box-diary-home');
     await provider.destroyBox('diary');
-    expect([...engine.volumes.keys()]).toEqual(['orbit-box-diary-home', 'orbit-box-diary-workspace']);
+    expect([...engine.volumes.keys()]).toEqual(['skydocked-box-diary-home', 'skydocked-box-diary-workspace']);
   });
 
   it('deletes what an interrupted delete left behind before it makes the box again', async () => {
@@ -207,9 +207,19 @@ describe('the Docker driver', () => {
     expect(await provider.status('slow')).toMatchObject({ state: 'unhealthy' });
   });
 
+  it('controls and destroys a container that has the name from before the rename', async () => {
+    await provider.createBox({ name: 'research' });
+    engine.only().name = 'orbit-box-research';
+    expect(await provider.listBoxes()).toMatchObject([{ name: 'research', state: 'running' }]);
+    await expect(provider.createBox({ name: 'research' })).rejects.toMatchObject({ kind: 'exists' });
+    expect(await provider.stopBox('research')).toMatchObject({ state: 'stopped' });
+    await provider.destroyBox('research');
+    expect([engine.containers.size, engine.volumes.size]).toEqual([0, 0]);
+  });
+
   it('never touches a container that Skydocked did not create', async () => {
     engine.add('database', { Labels: { app: 'postgres' } });
-    engine.add('orbit-box-lookalike', {});
+    engine.add('skydocked-box-lookalike', {});
     expect(await provider.listBoxes()).toEqual([]);
     await expect(provider.stopBox('lookalike')).rejects.toMatchObject({ kind: 'missing' });
     await provider.destroyBox('lookalike');
@@ -240,7 +250,7 @@ describe('ssh', () => {
     ['offline', 'host_unreachable', 'No route to host'],
   ] as const)('explains the failure of %s', async ([host, kind, reason]) => {
     installStubSsh({});
-    await expect(providerAt(`ssh://orbit@${host}`).health()).rejects.toMatchObject({ kind, message: expect.stringContaining(reason) });
+    await expect(providerAt(`ssh://skydocked@${host}`).health()).rejects.toMatchObject({ kind, message: expect.stringContaining(reason) });
   });
 
   it('leads the desktop address through ssh to the port of the box', async () => {
@@ -248,7 +258,7 @@ describe('ssh', () => {
     await once(box.listen(0, '127.0.0.1'), 'listening');
     onFileFinished(async () => void box.close());
     installStubSsh({ STUB_DOCKER_SOCKET: (await startEngine()).socket, STUB_FAR_PORT: String((box.address() as AddressInfo).port) });
-    const provider = providerAt('ssh://orbit@box-host:2222');
+    const provider = providerAt('ssh://skydocked@box-host:2222');
     await provider.createBox({ name: 'far' });
     const { desktopUrl } = await provider.connectUrl('far');
     expect(await (await fetch(desktopUrl)).text()).toBe('the box got /desktop/vnc.html');
@@ -258,7 +268,7 @@ describe('ssh', () => {
 
   it('opens no tunnel for a host that was detached in the meantime', async () => {
     installStubSsh({ STUB_DOCKER_SOCKET: (await startEngine()).socket });
-    const provider = providerAt('ssh://orbit@box-host');
+    const provider = providerAt('ssh://skydocked@box-host');
     await provider.createBox({ name: 'late' });
     const connecting = provider.connectUrl('late');
     provider.close();
@@ -267,7 +277,7 @@ describe('ssh', () => {
 
   it('follows a box that another computer made again on another port', async () => {
     installStubSsh({ STUB_DOCKER_SOCKET: (await startEngine()).socket });
-    const [here, there] = [providerAt('ssh://orbit@box-host'), providerAt('ssh://orbit@box-host')];
+    const [here, there] = [providerAt('ssh://skydocked@box-host'), providerAt('ssh://skydocked@box-host')];
     await here.createBox({ name: 'moving' });
     const before = await here.connectUrl('moving');
     await there.destroyBox('moving');
@@ -308,13 +318,13 @@ describe('a desktop ticket', () => {
 });
 
 describe('host addresses', () => {
-  it.for(['tcp://10.0.0.5:2375', 'http://10.0.0.5', 'ssh://-oProxyCommand=evil', 'ssh://orbit@-host', 'ssh://orbit@host/run/docker.sock', 'ssh://a b', 'unix://relative.sock', ''])('refuses "%s"', (address) => {
+  it.for(['tcp://10.0.0.5:2375', 'http://10.0.0.5', 'ssh://-oProxyCommand=evil', 'ssh://skydocked@-host', 'ssh://skydocked@host/run/docker.sock', 'ssh://a b', 'unix://relative.sock', ''])('refuses "%s"', (address) => {
     expect(parseHostAddress(address)).toBeNull();
   });
 
   it('reads a socket, and an ssh target with or without a user and a port', () => {
     expect(parseHostAddress('unix:///var/run/docker.sock')).toEqual({ kind: 'unix', path: '/var/run/docker.sock' });
-    expect(parseHostAddress('ssh://orbit@100.101.102.103:2222')).toEqual({ kind: 'ssh', target: 'orbit@100.101.102.103', port: '2222' });
+    expect(parseHostAddress('ssh://skydocked@100.101.102.103:2222')).toEqual({ kind: 'ssh', target: 'skydocked@100.101.102.103', port: '2222' });
     expect(parseHostAddress('ssh://box-host')).toEqual({ kind: 'ssh', target: 'box-host', port: null });
   });
 });

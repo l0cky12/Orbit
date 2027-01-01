@@ -10,7 +10,7 @@ import type { ApiClient } from '../src/client.js';
 import type { Provider } from '../src/provider.js';
 import { call, makeHome, onFileFinished, linuxProcessesNaming, startInProcess, type Home, type Session } from './helpers.js';
 
-export const program = findChromium(process.env.ORBIT_CHROMIUM);
+export const program = findChromium(process.env.SKYDOCKED_CHROMIUM);
 export const PIP = { id: 'bot-pip', instructions: 'You are Pip.' };
 export const MARLOW = { id: 'bot-marlow', instructions: 'You are Marlow.' };
 

@@ -10,7 +10,7 @@ Object.assign(document, { querySelectorAll: () => [], getElementById: () => ({})
 let remote = { revision: 1, bots: [{ id: "ada", name: "Ada", instructions: "", selection: null, profile: null }], byBot: { ada: "session-ada" }, botByRoutine: {} };
 let blockWrite;
 Object.assign(answers, {
-  home_status: () => ({ kind: "home", server: "https://orbit.test", account: { id: "me", email: "me@example.com" } }),
+  home_status: () => ({ kind: "home", server: "https://skydocked.test", account: { id: "me", email: "me@example.com" } }),
   home_profile: () => remote,
   home_revision: () => remote.revision,
   save_home_profile: async ({ revision, bots }) => {
@@ -34,7 +34,7 @@ test("Skydocked Home asks for direct links, waits for sync and accepts returns t
   await runMainWindow();
   await settled();
   await watchTemplates();
-  const link = `orbit-bot://install/dr-eggbot/${eggbot.version}`;
+  const link = `skydocked-bot://install/dr-eggbot/${eggbot.version}`;
   await emit("deep-link://new-url", [link]);
   assert.deepEqual(core.snapshot().bots.map(({ name }) => name), ["Ada"]);
   const dialog = overlays.get().dialogs.at(-1);

@@ -16,7 +16,7 @@ const withIntents = (config) =>
 /** A free Apple Account cannot sign the push entitlement, and expo-notifications adds it unless it is told not to. */
 module.exports = (config) =>
   withPlugins(config, [
-    ['expo-notifications', { mode: 'production', enableRemoteNotifications: process.env.ORBIT_APNS === '1' }],
+    ['expo-notifications', { mode: 'production', enableRemoteNotifications: process.env.SKYDOCKED_APNS === '1' }],
     'expo-background-task',
     withIntents,
   ]);

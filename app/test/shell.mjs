@@ -41,7 +41,7 @@ export function openWindow(search) {
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     requestAnimationFrame: (run) => setTimeout(run),
     HTMLTextAreaElement: class {},
-    location: new URL(`http://orbit.test/${search}`),
+    location: new URL(`http://skydocked.test/${search}`),
     document: { hasFocus: () => page.focused, getElementById: () => null },
     addEventListener: windowEvents.addEventListener.bind(windowEvents),
     __TAURI_INTERNALS__: {
@@ -58,6 +58,6 @@ export async function openUsedWindow(search) {
   openWindow(search);
   const { sampleWithRuns } = await load("/src/core/sample.ts");
   const { firstView } = await load("/src/ui/state.ts");
-  const orbit = JSON.stringify({ version: 1, value: { world: sampleWithRuns(), view: firstView } });
-  answers.load_documents = () => ({ orbit });
+  const saved = JSON.stringify({ version: 1, value: { world: sampleWithRuns(), view: firstView } });
+  answers.load_documents = () => ({ skydocked: saved });
 }

@@ -1,7 +1,7 @@
 mod stand_in;
 
-use orbit_desktop::skills::PackAction;
 use serde_json::{Value, json};
+use skydocked_desktop::skills::PackAction;
 use stand_in::Daemon;
 
 #[tokio::test]

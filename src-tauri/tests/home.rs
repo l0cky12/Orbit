@@ -13,12 +13,12 @@ use std::{
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
-use orbit_desktop::{
+use serde_json::{Value, json};
+use skydocked_desktop::{
     agentd::{ApiError, Link, Message},
     home::{Connection, ProfileBot},
     multi_agent::Action,
 };
-use serde_json::{Value, json};
 use stand_in::{Daemon, TOKEN};
 use tokio::{sync::watch, time::timeout};
 
@@ -88,7 +88,7 @@ async fn a_restart_selects_private_documents_by_server_and_account_and_keeps_loc
     let gateway = Daemon::answering(move |line| auth(line, &format!("../../{}", active.load(Ordering::SeqCst)))).await;
     let server = address(&gateway);
     let local = open(root);
-    local.documents.save("orbit", "offline").unwrap();
+    local.documents.save("skydocked", "offline").unwrap();
     local.client.sessions.set("pip", "local-pip").unwrap();
     local.login(&format!("{server}/"), EMAIL, PASSWORD, false, vec![]).await.unwrap();
     assert_eq!(json!(local.status()), json!({"kind":"local"}));
@@ -105,12 +105,12 @@ async fn a_restart_selects_private_documents_by_server_and_account_and_keeps_loc
     assert_eq!(home.data.parent(), Some(root.join("homes").as_path()));
     assert!(home.documents.load().unwrap().is_empty());
     assert_eq!(home.client.sessions.get("pip"), None);
-    home.documents.save("orbit", "first").unwrap();
+    home.documents.save("skydocked", "first").unwrap();
     assert!(home.login(&server, EMAIL, PASSWORD, false, vec![]).await.is_err());
     home.logout().await.unwrap();
     assert!(!fs::read_to_string(&file).unwrap().contains(DEVICE));
     let local = open(root);
-    assert_eq!(local.documents.load().unwrap()["orbit"], "offline");
+    assert_eq!(local.documents.load().unwrap()["skydocked"], "offline");
     assert_eq!(local.client.sessions.get("pip").as_deref(), Some("local-pip"));
 
     account.store(2, Ordering::SeqCst);
@@ -120,7 +120,7 @@ async fn a_restart_selects_private_documents_by_server_and_account_and_keeps_loc
     second.logout().await.unwrap();
     account.store(1, Ordering::SeqCst);
     open(root).login(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap();
-    assert_eq!(open(root).documents.load().unwrap()["orbit"], "first");
+    assert_eq!(open(root).documents.load().unwrap()["skydocked"], "first");
     open(root).logout().await.unwrap();
 
     let other = Daemon::answering(|line| auth(line, "../../1")).await;
@@ -154,7 +154,7 @@ async fn the_local_daemon_moves_the_saved_maps_and_only_a_confirmed_move_retires
     let old = open(root);
     let quit = run(&old);
     connected(&old).await;
-    old.documents.save("orbit", "original").unwrap();
+    old.documents.save("skydocked", "original").unwrap();
     old.client.sessions.set("pip", "s0").unwrap();
     old.client.sessions.set_routine("r0", "pip").unwrap();
     old.client.sessions.set("former", "retired").unwrap();
@@ -208,7 +208,7 @@ async fn the_local_daemon_moves_the_saved_maps_and_only_a_confirmed_move_retires
     assert_eq!(fs::read_to_string(daemon.join("config.json")).unwrap(), r#"{"port":0}"#);
     fs::rename(root.join("home.json"), root.join("home.bak")).unwrap();
     let restored = open(root);
-    assert_eq!(restored.documents.load().unwrap()["orbit"], "original");
+    assert_eq!(restored.documents.load().unwrap()["skydocked"], "original");
     assert_eq!(restored.client.sessions.get("pip").as_deref(), Some("s0"));
 }
 
@@ -465,7 +465,7 @@ async fn damaged_or_public_device_settings_never_select_the_local_daemon() {
 
 #[tokio::test]
 async fn a_second_install_reads_the_first_conversation_and_follows_its_events() {
-    use orbit_desktop::follow::{Update, follow};
+    use skydocked_desktop::follow::{Update, follow};
     let revision = AtomicUsize::new(0);
     let gateway = Daemon::answering(move |line| match line {
         "GET /v1/home/profile" if revision.load(Ordering::SeqCst) == 0 => (200, profile(0, &[])),
@@ -520,7 +520,7 @@ async fn a_second_install_reads_the_first_conversation_and_follows_its_events() 
 
 #[tokio::test(flavor = "multi_thread")]
 async fn local_move_review_reaches_the_real_daemon_and_cancels_only_the_selected_message() {
-    use orbit_desktop::agentd::Launch;
+    use skydocked_desktop::agentd::Launch;
     let root = tempfile::tempdir().unwrap();
     let folder = root.path().join("agentd");
     fs::create_dir(&folder).unwrap();
@@ -564,7 +564,7 @@ async fn local_move_review_reaches_the_real_daemon_and_cancels_only_the_selected
 
 #[tokio::test(flavor = "multi_thread")]
 async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping() {
-    use orbit_desktop::{
+    use skydocked_desktop::{
         agentd::Launch,
         follow::follow_run,
         memories::{Category, NewMemory},

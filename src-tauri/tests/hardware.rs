@@ -1,7 +1,7 @@
 use std::fs;
 
-use orbit_desktop::hardware::detect;
 use serde_json::Value;
+use skydocked_desktop::hardware::detect;
 
 const RYZEN: &str = "processor\t: 0\nmodel name\t: AMD Ryzen 9 9950X 16-Core Processor\n\nprocessor\t: 1\nmodel name\t: AMD Ryzen 9 9950X 16-Core Processor\n";
 
@@ -23,7 +23,7 @@ fn the_page_can_read_the_processor_and_the_memory() {
 #[cfg(windows)]
 #[test]
 fn windows_measures_the_computer_and_offers_packs_on_x64() {
-    let hardware = orbit_desktop::hardware::current();
+    let hardware = skydocked_desktop::hardware::current();
     assert!(hardware.cores > 0 && hardware.memory > 0);
     assert_eq!(hardware.offline_voices, cfg!(target_arch = "x86_64"));
 }

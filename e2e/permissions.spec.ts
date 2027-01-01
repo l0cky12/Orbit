@@ -67,7 +67,7 @@ test.describe("Permissions settings", () => {
     const downloading = page.waitForEvent("download");
     await page.getByRole("button", { name: "JSON", exact: true }).click();
     const download = await downloading;
-    expect(download.suggestedFilename()).toMatch(/^orbit-approvals-.+\.json$/);
+    expect(download.suggestedFilename()).toMatch(/^skydocked-approvals-.+\.json$/);
     expect(JSON.parse(await readFile(await download.path(), "utf8")).entries).toHaveLength(2);
   });
 
@@ -94,13 +94,13 @@ test.describe("Permissions settings", () => {
     await expect(page.locator("#composer-input")).toBeVisible();
     await openPermissions(page);
     await page.locator('.settings-nav [data-page="account"]').click();
-    await page.getByRole("button", { name: "Inspect Orbit Permissions Test CA" }).click();
-    await expect(page.getByText("Orbit Permissions Test CA", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Inspect Skydocked Permissions Test CA" }).click();
+    await expect(page.getByText("Skydocked Permissions Test CA", { exact: true })).toBeVisible();
     await expect(page.getByText("Expires", { exact: false })).toBeVisible();
     await expect(page.locator(".permission-pem")).toContainText("BEGIN CERTIFICATE");
     await screenshot(page, info, "trusted-ca");
-    await page.getByRole("button", { name: "Remove Orbit Permissions Test CA" }).click();
-    await expect(page.getByText("Orbit Permissions Test CA", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Remove Skydocked Permissions Test CA" }).click();
+    await expect(page.getByText("Skydocked Permissions Test CA", { exact: true })).toHaveCount(0);
   });
 
   test("shows Tailscale only after a Marketplace account connects", async ({ page }) => {
@@ -124,11 +124,11 @@ test.describe("Permissions settings", () => {
 
   test("wraps 100 long rules, then clears old blocks without losing them", async ({ page }, info) => {
     await page.evaluate(() => {
-      sessionStorage.setItem("orbit.demo.permissions", JSON.stringify({
+      sessionStorage.setItem("skydocked.demo.permissions", JSON.stringify({
         mode: "auto", askFirst: [], neverAsk: [], neverAllow: Array.from({ length: 100 }, (_, i) => i + "x".repeat(995)),
         computer: "deny", groups: { "mcp__calendar:writes": "deny" }, routeThroughComputer: false, certs: [], cloud: true,
       }));
-      sessionStorage.setItem("orbit.demo.tool-rules", JSON.stringify({ write_file: "deny" }));
+      sessionStorage.setItem("skydocked.demo.tool-rules", JSON.stringify({ write_file: "deny" }));
     });
     await page.reload();
     await expect(page.locator("#composer-input")).toBeVisible();

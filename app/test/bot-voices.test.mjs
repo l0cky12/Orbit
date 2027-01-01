@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 globalThis.window = globalThis;
 globalThis.document = { getElementById: () => ({}), querySelectorAll: () => [] };
 globalThis.requestAnimationFrame = () => 0;

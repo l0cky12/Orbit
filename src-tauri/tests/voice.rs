@@ -13,13 +13,13 @@ use std::{
 };
 
 use base64::{Engine as _, prelude::BASE64_STANDARD};
-use orbit_desktop::{
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use skydocked_desktop::{
     agentd::{Client, Link},
     store::Sessions,
     voice::{Check, Engine, Voice, downloads::Catalog},
 };
-use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use stand_in::Daemon;
 use tempfile::TempDir;
 use tokio::{

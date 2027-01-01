@@ -6,13 +6,16 @@ export interface BotDesign {
   instructions: string;
 }
 
+const FENCE = /^`{4,}(?:skydocked|orbit)-bot$/;
+export const mayHoldBotDesign = (reply: string) => /`{4}(?:skydocked|orbit)-bot/.test(reply);
+
 /**
- * Reads the bot proposed in a fenced `orbit-bot` block: its name, its description, then its instructions.
+ * Reads the bot proposed in a fenced `skydocked-bot` block: its name, its description, then its instructions.
  * The fence needs four backticks. With three, a code block in the instructions would end them early and drop the limits after it.
  */
 export function botDesign(reply: string): BotDesign | undefined {
   const lines = reply.split(/\r?\n/).map((line) => line.trimEnd());
-  const start = lines.findIndex((line) => /^`{4,}orbit-bot$/.test(line));
+  const start = lines.findIndex((line) => FENCE.test(line));
   if (start < 0) return;
   const width = lines[start]!.lastIndexOf("`") + 1;
   const end = lines.findIndex((line, i) => i > start && line.length >= width && /^`+$/.test(line));

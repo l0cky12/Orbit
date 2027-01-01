@@ -1,6 +1,7 @@
 import type { DraftCard } from "../../../core/cards/draft-send";
 import { editorCache, type Recovery } from "../../../lib/draft-send/editor";
 import { list, number, object, record, text } from "../../../lib/parse";
+import { movedKey } from "../../../lib/storage";
 import { createStore } from "../../../lib/store";
 import { shell, troubleOf, type Shell } from "../../../native/bridge";
 export { conflictWarning, draftOnScreen, reviewedSlack, type DraftEditor, type Shown } from "../../../lib/draft-send/editor";
@@ -14,7 +15,7 @@ const parse = object<Omit<Recovery, "conflicts"> & { conflicts: readonly string[
 // The page can disappear before the next queued PATCH starts. Keep only the dirty fields, keyed by
 // the card UUID, and remove only our own copy after acknowledgement (another window may have edited).
 function recoveryFor(id: string) {
-  const key = `orbit.draft-card.${id}`;
+  const key = movedKey(() => localStorage, `orbit.draft-card.${id}`, `skydocked.draft-card.${id}`);
   let owned: string | null = null;
   return {
     read(card: DraftCard): Recovery | null {

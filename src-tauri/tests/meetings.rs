@@ -1,7 +1,7 @@
 mod stand_in;
 
-use orbit_desktop::meetings::Action;
 use serde_json::json;
+use skydocked_desktop::meetings::Action;
 use stand_in::Daemon;
 
 #[tokio::test(flavor = "multi_thread")]

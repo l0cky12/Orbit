@@ -1,5 +1,5 @@
 (function () {
-  const { icon, avatar, escape, state } = Orbit;
+  const { icon, avatar, escape, state } = Skydocked;
   const $ = (id) => document.getElementById(id);
   const FILTERS = [["all", "All"], ["pages", "Pages"], ["media", "Media"], ["files", "Files"]];
   const PAGE_SIZE = 6;
@@ -39,8 +39,8 @@
       : `<span class="computer-thumb"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12"/><path d="M6.5 12h4M13.5 12h4"/></svg><em>z</em></span>`;
 
   function activity(bot) {
-    const status = Orbit.statusOf(bot.id);
-    const running = Orbit.messages(bot.id).findLast((m) => m.kind === "tool" && m.state === "running");
+    const status = Skydocked.statusOf(bot.id);
+    const running = Skydocked.messages(bot.id).findLast((m) => m.kind === "tool" && m.state === "running");
     const tasks = [
       ...(running ? [{ title: running.title, step: running.steps.find((s) => s.active)?.label || "Finishing", progress: running.steps.filter((s) => s.done).length / running.steps.length }] : []),
       ...bot.tasks,
@@ -48,22 +48,22 @@
     const suggestions = state.hiddenSuggestions[bot.id] ? [] : bot.suggestions;
     const computerState = bot.computer.state === "awake" ? "Simulated: " + bot.computer.label : "Asleep";
     return [
-      bot.about && section("about", "About", `<p class="about" id="about" data-action="edit-about">${escape(bot.about)}</p>`, Orbit.quiet ? "" : `<button data-action="manage">Edit</button>`),
+      bot.about && section("about", "About", `<p class="about" id="about" data-action="edit-about">${escape(bot.about)}</p>`, Skydocked.quiet ? "" : `<button data-action="manage">Edit</button>`),
       (tasks.length || status) && tasks.length && section("tasks", "Working on", card(tasks.map(taskRow).join(""))),
-      bot.routines.length && section("routines", "Routines", card(bot.routines.map(routineRow).join("")), Orbit.quiet ? "" : `<button data-action="add-routine">Add</button>`),
+      bot.routines.length && section("routines", "Routines", card(bot.routines.map(routineRow).join("")), Skydocked.quiet ? "" : `<button data-action="add-routine">Add</button>`),
       suggestions.length && section("suggested", "Suggested", suggestions.map((s) =>
         `<button class="panel-card action" data-action="use-suggestion">${icon(s.icon, 19)}<span>${escape(s.label)}</span>${s.icon === "clock" ? icon("chevronRight", 14) : ""}</button>`).join(""), `<button data-action="hide-suggestions">Hide</button>`),
-      section("computer", "Computer", `<button class="panel-card computer" data-action="open-computer"><span><b>${escape(Orbit.config.computerLabel)}</b><small>${escape(computerState)}</small></span>${computerThumb(bot)}</button>`),
+      section("computer", "Computer", `<button class="panel-card computer" data-action="open-computer"><span><b>${escape(Skydocked.config.computerLabel)}</b><small>${escape(computerState)}</small></span>${computerThumb(bot)}</button>`),
       section("voice", "Voice chat", card(`
         <div class="setting"><span>Voice</span><button class="select" data-action="voice-menu" aria-haspopup="menu">${escape(bot.voice.name)}${bot.voice.speed === 1 ? "" : ` ${bot.voice.speed.toFixed(1)}x`}${icon("chevronDown", 13)}</button></div>
-        ${Orbit.hideLanguage ? "" : `<div class="setting"><span>Language</span><button class="select" data-action="language-menu" aria-haspopup="menu">${escape(bot.language)}${icon("chevronDown", 13)}</button></div>`}`, "settings")),
+        ${Skydocked.hideLanguage ? "" : `<div class="setting"><span>Language</span><button class="select" data-action="language-menu" aria-haspopup="menu">${escape(bot.language)}${icon("chevronDown", 13)}</button></div>`}`, "settings")),
     ].filter(Boolean).join("");
   }
 
   function visibleItems(bot) {
     const { filter, query, sort } = state;
     const needle = query.trim().toLowerCase();
-    let items = (Orbit.data.library[bot.id] || []).filter((f) => (filter === "all" || f.filter === filter) && f.name.toLowerCase().includes(needle));
+    let items = (Skydocked.data.library[bot.id] || []).filter((f) => (filter === "all" || f.filter === filter) && f.name.toLowerCase().includes(needle));
     if (sort.by === "Name") items = [...items].sort((a, b) => a.name.localeCompare(b.name));
     if (sort.order === "Ascending") items = [...items].reverse();
     return items;
@@ -81,12 +81,12 @@
   }
 
   const libraryRow = (item) => `
-    <div class="library-row"><button class="library-open" data-action="open-library-item" data-name="${escape(item.name)}">${Orbit.fileThumb(item)}
+    <div class="library-row"><button class="library-open" data-action="open-library-item" data-name="${escape(item.name)}">${Skydocked.fileThumb(item)}
       <span><b>${escape(item.name)}</b><small>${escape(item.type)}${item.size ? ` · ${escape(item.size)}` : ""}</small></span></button>
       <button class="library-more" data-action="library-item-menu" data-name="${escape(item.name)}" aria-label="More for ${escape(item.name)}" aria-haspopup="menu">${icon("more", 16)}</button></div>`;
 
   function libraryList(bot) {
-    const total = (Orbit.data.library[bot.id] || []).length;
+    const total = (Skydocked.data.library[bot.id] || []).length;
     if (!total) {
       return `<div class="empty">${icon("page", 26)}<b>Nothing here yet</b><p>Pages, images and files ${escape(bot.name)} makes will show up here.</p></div>`;
     }
@@ -110,16 +110,16 @@
       <div id="library-list"></div>
     </div>`;
 
-  Orbit.renderDetails = function () {
+  Skydocked.renderDetails = function () {
     const root = $("details");
     if (!root.firstElementChild) root.innerHTML = shell();
-    const bot = Orbit.current();
+    const bot = Skydocked.current();
 
     const hero = $("hero");
-    const heroSig = JSON.stringify([bot.id, bot.name, bot.shape, bot.color, Orbit.moodOf(bot.id)]);
-    if (hero.orbitSig !== heroSig) {
-      hero.orbitSig = heroSig;
-      hero.innerHTML = `<button class="hero-face avatar-host" data-action="edit-avatar" aria-label="Change avatar">${avatar(bot, { size: "var(--details-avatar)", state: Orbit.moodOf(bot.id), track: true })}</button>
+    const heroSig = JSON.stringify([bot.id, bot.name, bot.shape, bot.color, Skydocked.moodOf(bot.id)]);
+    if (hero.skydockedSig !== heroSig) {
+      hero.skydockedSig = heroSig;
+      hero.innerHTML = `<button class="hero-face avatar-host" data-action="edit-avatar" aria-label="Change avatar">${avatar(bot, { size: "var(--details-avatar)", state: Skydocked.moodOf(bot.id), track: true })}</button>
         <h2 class="hero-name" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-label="Bot name" data-input="name">${escape(bot.name)}</h2>`;
     }
 
@@ -129,7 +129,7 @@
     if (panel.dataset.tab !== state.tab) {
       panel.dataset.tab = state.tab;
       panel.innerHTML = state.tab === "library" ? libraryShell() : "";
-      panel.orbitSig = null;
+      panel.skydockedSig = null;
     }
     if (state.tab === "library") {
       const input = $("library-search");
@@ -138,17 +138,17 @@
       for (const el of panel.querySelectorAll(".filter")) el.setAttribute("aria-pressed", String(el.dataset.filter === state.filter));
       const html = libraryList(bot);
       const list = $("library-list");
-      if (list.orbitSig !== html) {
-        list.orbitSig = html;
+      if (list.skydockedSig !== html) {
+        list.skydockedSig = html;
         list.innerHTML = html;
       }
     } else {
       const html = activity(bot);
-      if (panel.orbitSig !== html) {
-        panel.orbitSig = html;
+      if (panel.skydockedSig !== html) {
+        panel.skydockedSig = html;
         const parsed = document.createElement("template");
         parsed.innerHTML = html;
-        Orbit.patchList(panel, [...parsed.content.children].map((el) => ({ key: el.dataset.section, sig: el.outerHTML, html: () => el.outerHTML })));
+        Skydocked.patchList(panel, [...parsed.content.children].map((el) => ({ key: el.dataset.section, sig: el.outerHTML, html: () => el.outerHTML })));
       }
     }
   };

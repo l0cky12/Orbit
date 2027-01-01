@@ -1,5 +1,5 @@
 import { createRemoteJWKSet } from 'jose';
-import { connectVerifier } from '../../packages/cloud-control-plane/src/connect-token.ts';
+import { connectVerifier } from './connect-token.mjs';
 import { ApiClient } from '../../dist/client.js';
 import { forwardHome } from '../../dist/home/gateway.js';
 

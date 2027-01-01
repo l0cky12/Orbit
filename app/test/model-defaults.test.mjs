@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 
 const { asksForPlan, defaultFor, planOf, plansToKeep, sizeOf, whyPicked } = await load("/src/core/providers/defaults.ts");
 const { choose } = await load("/src/core/providers/catalog.ts");

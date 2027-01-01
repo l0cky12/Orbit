@@ -14,7 +14,7 @@ Skydocked Cloud keeps your chats, Bots, memory and scheduled work running on its
 
 The first sign-in may start a new box, which can take a few minutes. The app then says that your box is starting. Wait a little and tap Sign in again. If your plan is missing or full, the app says where to fix it, and nothing you typed is lost.
 
-**The address of Skydocked Cloud.** A regular build already knows it, so the screen asks for an email and a password only. The build gets the address from the environment variable `EXPO_PUBLIC_ORBIT_CLOUD_URL`, which must be an `https://` address without a path. Set it when you build, for example `EXPO_PUBLIC_ORBIT_CLOUD_URL=https://cloud.example.com eas build`, or in `apps/mobile/.env.local` for a local `expo start`. The address is not part of this repository. When the variable is missing or not usable, the screen shows a Skydocked Cloud address field, which is meant for test and operator builds. It accepts an `https://` address, and `http://127.0.0.1:<port>` for a Home on the same machine.
+**The address of Skydocked Cloud.** A regular build already knows it, so the screen asks for an email and a password only. The build gets the address from the environment variable `EXPO_PUBLIC_SKYDOCKED_CLOUD_URL`, which must be an `https://` address without a path. Set it when you build, for example `EXPO_PUBLIC_SKYDOCKED_CLOUD_URL=https://cloud.example.com eas build`, or in `apps/mobile/.env.local` for a local `expo start`. The address is not part of this repository. When the variable is missing or not usable, the screen shows a Skydocked Cloud address field, which is meant for test and operator builds. It accepts an `https://` address, and `http://127.0.0.1:<port>` for a Home on the same machine.
 
 The app saves the address, account details, and a device token in the iPhone keychain. It never saves your password. The app never shows the text that Skydocked Cloud sends with an error, only its own words for the problem. Each Skydocked Cloud address and account has its own unsent messages, drafts, model choice, and imported copies.
 
@@ -80,21 +80,21 @@ This is the fastest way to see the app. It runs only while your computer serves 
 
 ## 2. Install the real app without a Mac
 
-GitHub builds the app on its own Macs. You download `Orbit.ipa` and install it with a sideloading tool, which signs it with your free Apple Account.
+GitHub builds the app on its own Macs. You download `Skydocked.ipa` and install it with a sideloading tool, which signs it with your free Apple Account.
 
-### Download Orbit.ipa
+### Download Skydocked.ipa
 
 1. Sign in to GitHub and open the [iOS workflow](https://github.com/l0cky12/grok-bot-clone/actions/workflows/ios-sideload.yml).
 2. Open the newest run with a green check mark. To make a new build, choose **Run workflow**. That button appears after this workflow is on the `main` branch. Before that, each push to the pull request makes a build.
-3. Under **Artifacts**, download `Orbit.ipa`. GitHub deletes it after 30 days.
+3. Under **Artifacts**, download `Skydocked.ipa`. GitHub deletes it after 30 days.
 
 ### Install it
 
 | Tool | First install from | How to install Skydocked |
 |---|---|---|
-| [SideStore](https://docs.sidestore.io/docs/installation/prerequisites) | Linux, Windows, or macOS | Set up SideStore with its guide. Save `Orbit.ipa` in the Files app. In SideStore, open **My Apps**, tap **+**, and choose the file. |
-| [AltStore](https://faq.altstore.io) | Windows or macOS | Set up AltServer and AltStore. Save `Orbit.ipa` in the Files app. In AltStore, open **My Apps**, tap **+**, and choose the file. |
-| [Sideloadly](https://sideloadly.io) | Windows or macOS | Connect the iPhone with a cable, drag `Orbit.ipa` into the window, enter your Apple Account, and choose **Start**. |
+| [SideStore](https://docs.sidestore.io/docs/installation/prerequisites) | Linux, Windows, or macOS | Set up SideStore with its guide. Save `Skydocked.ipa` in the Files app. In SideStore, open **My Apps**, tap **+**, and choose the file. |
+| [AltStore](https://faq.altstore.io) | Windows or macOS | Set up AltServer and AltStore. Save `Skydocked.ipa` in the Files app. In AltStore, open **My Apps**, tap **+**, and choose the file. |
+| [Sideloadly](https://sideloadly.io) | Windows or macOS | Connect the iPhone with a cable, drag `Skydocked.ipa` into the window, enter your Apple Account, and choose **Start**. |
 
 If the iPhone does not open the app the first time:
 
@@ -176,7 +176,7 @@ For background refresh, the app keeps a second copy of the address and token in 
 	```
 
 3. Run `chmod 600 ~/.agentd/AuthKey.p8 ~/.agentd/apns.json`, and restart Skydocked.
-4. Build the app with `ORBIT_APNS=1`. The `preview` and `production` profiles in `eas.json` set it. Without it, the build has no push entitlement, because a free Apple Account cannot sign one.
+4. Build the app with `SKYDOCKED_APNS=1`. The `preview` and `production` profiles in `eas.json` set it. Without it, the build has no push entitlement, because a free Apple Account cannot sign one.
 
 Never add these two files to the repository.
 
@@ -201,7 +201,7 @@ To share from Safari or another app, make a shortcut once:
 2. Open the details of the shortcut, and turn on **Show in Share Sheet**.
 3. Tap **Message**, and choose **Shortcut Input**. For pictures, make a second shortcut, and choose **Shortcut Input** as the **Image**.
 
-The shortcut then appears in the share sheet of every app. Skydocked has no share extension of its own. An extension can pass data to its app only through an App Group, and `Orbit.ipa` has no signature, so it carries no App Group. The sideloading tool then signs the app under another identifier.
+The shortcut then appears in the share sheet of every app. Skydocked has no share extension of its own. An extension can pass data to its app only through an App Group, and `Skydocked.ipa` has no signature, so it carries no App Group. The sideloading tool then signs the app under another identifier.
 
 The Swift code for the two actions is in `native/ios/Intents`, because `ios/` is generated. `plugins/with-device-hooks.js` copies it into the app. `e2e/links.yaml` tries the links in the iOS Simulator.
 
@@ -209,7 +209,7 @@ The Swift code for the two actions is in `native/ios/Intents`, because `ios/` is
 
 **Settings > Backup and import** opens the iOS share sheet for each file, so you choose where it goes.
 
-- **Back up all chats** writes one JSON file in the format of the desktop app (`orbit-workspace`, version 1). The desktop app can import it.
+- **Back up all chats** writes one JSON file in the format of the desktop app (`skydocked-workspace`, version 1). The desktop app can import it.
 - **Export one chat as a web page** writes one HTML file that loads nothing from the network and runs no scripts. Skydocked cannot import it.
 - **Choose file** opens a JSON file of up to 50 MB from this app or the desktop app. It shows each conversation before it saves anything. The imported conversations are read-only copies on this phone. The app never sends them to your computer, and deleting the app deletes them.
 

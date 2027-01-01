@@ -104,7 +104,7 @@ export class Agent {
     this.#env = { PATH: `${this.programs}${delimiter}${process.env.PATH}`, HOME: this.home, AGENTD_HOME: this.home };
     if (process.platform === 'win32') {
       // The Windows sandbox needs its AppContainer directory. Keep the test profile separate.
-      Object.assign(this.#env, { LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: join(this.home, 'profile'), ORBIT_AGENTD_PARENT: '1' });
+      Object.assign(this.#env, { LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: join(this.home, 'profile'), SKYDOCKED_AGENTD_PARENT: '1' });
     }
     if (managedAccountId) this.#env.ORBIT_HOME_ACCOUNT_ID = managedAccountId;
     this.#entry = entry;

@@ -10,12 +10,12 @@ test("typing keeps the draft and selection through a live reply", async ({ page 
     await input.evaluate((el: HTMLTextAreaElement, range) => el.setSelectionRange(range.start, range.end), { start, end });
     const id = `live-${start}`;
     await page.evaluate((id) => {
-      const { Orbit } = window as Window & {
-        Orbit?: { state: { selected: string }; messages(): unknown[]; data: { conversations: Record<string, unknown[]> } };
+      const { Skydocked } = window as Window & {
+        Skydocked?: { state: { selected: string }; messages(): unknown[]; data: { conversations: Record<string, unknown[]> } };
       };
-      if (!Orbit) throw new Error("Missing window.Orbit inspector");
-      Orbit.data.conversations = {
-        [Orbit.state.selected]: [...Orbit.messages(), { kind: "text", id, from: "bot", md: "Live reply" }],
+      if (!Skydocked) throw new Error("Missing window.Skydocked inspector");
+      Skydocked.data.conversations = {
+        [Skydocked.state.selected]: [...Skydocked.messages(), { kind: "text", id, from: "bot", md: "Live reply" }],
       };
     }, id);
     await expect(page.locator(`[data-id="${id}"]`)).toContainText("Live reply");
@@ -200,16 +200,16 @@ async function openLongChat(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, "/?demo&bot=marlow");
   await page.evaluate(() => {
-    const { Orbit } = window as Window & {
-      Orbit?: { data: { conversations: Record<string, unknown[]> } };
+    const { Skydocked } = window as Window & {
+      Skydocked?: { data: { conversations: Record<string, unknown[]> } };
     };
-    if (!Orbit) throw new Error("Missing window.Orbit inspector");
+    if (!Skydocked) throw new Error("Missing window.Skydocked inspector");
     const rows = Array.from({ length: 200 }, (_, i) => ({
       kind: "text", from: "bot", id: "row" + i, md: "Report " + i,
     }));
     rows[10].md = "```js\n" + "const value = 1;\n".repeat(50) + "```";
     rows[20].md = "Review after the code";
-    Orbit.data.conversations = { sprocket: rows };
+    Skydocked.data.conversations = { sprocket: rows };
   });
   await page.locator('#sidebar [data-key="sprocket"]').first().click();
   await expect(page.locator('[data-id="row199"]')).toBeInViewport();

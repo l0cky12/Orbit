@@ -29,8 +29,8 @@ permissions:
   contents: read
 
 env:
-  ORBIT_REPORT_ORIGIN: ${{ vars.ORBIT_REPORT_ORIGIN }}
-  ORBIT_REQUIRE_GOOGLE_CLIENT: 1
+  SKYDOCKED_REPORT_ORIGIN: ${{ vars.SKYDOCKED_REPORT_ORIGIN || vars.ORBIT_REPORT_ORIGIN }}
+  SKYDOCKED_REQUIRE_GOOGLE_CLIENT: 1
 
 jobs:
   plan:
@@ -65,7 +65,7 @@ jobs:
       revision: ${{ needs.plan.outputs.sha }}
       version: ${{ needs.plan.outputs.version }}
     secrets:
-      ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
+      SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET || secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
 
   arch:
     if: github.event_name != 'schedule' && github.event_name != 'workflow_run' && !inputs.nightly && !inputs.stable
@@ -79,10 +79,10 @@ jobs:
           persist-credentials: false
       - name: Build as a normal user
         env:
-          ORBIT_GITHUB_BROKER: ${{ vars.ORBIT_GITHUB_BROKER }}
-          ORBIT_GITHUB_APP_SLUG: ${{ vars.ORBIT_GITHUB_APP_SLUG }}
-          ORBIT_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.ORBIT_GOOGLE_DESKTOP_CLIENT_ID }}
-          ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
+          SKYDOCKED_GITHUB_BROKER: ${{ vars.SKYDOCKED_GITHUB_BROKER || vars.ORBIT_GITHUB_BROKER }}
+          SKYDOCKED_GITHUB_APP_SLUG: ${{ vars.SKYDOCKED_GITHUB_APP_SLUG || vars.ORBIT_GITHUB_APP_SLUG }}
+          SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID || vars.ORBIT_GOOGLE_DESKTOP_CLIENT_ID }}
+          SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET || secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
         run: |
           useradd --create-home builder
           echo 'builder ALL=(ALL) NOPASSWD: /usr/bin/pacman' > /etc/sudoers.d/builder
@@ -91,21 +91,24 @@ jobs:
       - name: Install, start agentd, and remove
         run: |
           pacman -U --noconfirm packaging/arch/*.pkg.tar.zst
-          pacman -Qql orbit-desktop > installed-paths
+          pacman -Qql skydocked > installed-paths
           # The Anthropic SDK ships its own tools directories.
           awk '!/\/node_modules\// && /\/(reference|verification|tools)\// { print; exit 1 }' installed-paths
-          id=io.github.l0cky12.Orbit
+          id=com.skydocked.Desktop
           desktop=/usr/share/applications/$id.desktop
           grep -Fx 'Name=Skydocked' "$desktop"
-          grep -Fx 'Exec=orbit %u' "$desktop"
+          grep -Fx 'Exec=skydocked %u' "$desktop"
           grep -Fx "Icon=$id" "$desktop"
-          test -x /usr/bin/orbit
+          grep -Fx 'NoDisplay=true' /usr/share/applications/io.github.l0cky12.Orbit.desktop
+          test -x /usr/bin/skydocked
+          test "$(readlink /usr/bin/orbit)" = skydocked
+          test -s /usr/lib/orbit/dist/main.js
           test -s "/usr/share/icons/hicolor/512x512/apps/$id.png"
           test -s "/usr/share/icons/hicolor/scalable/apps/$id.svg"
           runuser -u builder -- timeout --preserve-status 10 agentd
           test -s /home/builder/.agentd/agentd.sqlite
           sha256sum /home/builder/.agentd/agentd.sqlite > profile.sha256
-          pacman -R --noconfirm orbit-desktop
+          pacman -R --noconfirm skydocked
           sha256sum -c profile.sha256
           while IFS= read -r path; do
             case "$path" in */) continue ;; esac
@@ -118,7 +121,7 @@ jobs:
       - run: cp scripts/skydocked-test-build.sh packaging/arch/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: orbit-desktop
+          name: skydocked-arch
           path: |
             packaging/arch/*.pkg.tar.zst
             packaging/arch/skydocked-test-build.sh
@@ -161,10 +164,10 @@ jobs:
         run: sudo apt-get install --yes --no-install-recommends gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio
       - run: npm ci && npm run build && npm run build:tailnet && npm prune --omit=dev --ignore-scripts
         env:
-          ORBIT_GITHUB_BROKER: ${{ vars.ORBIT_GITHUB_BROKER }}
-          ORBIT_GITHUB_APP_SLUG: ${{ vars.ORBIT_GITHUB_APP_SLUG }}
-          ORBIT_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.ORBIT_GOOGLE_DESKTOP_CLIENT_ID }}
-          ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
+          SKYDOCKED_GITHUB_BROKER: ${{ vars.SKYDOCKED_GITHUB_BROKER || vars.ORBIT_GITHUB_BROKER }}
+          SKYDOCKED_GITHUB_APP_SLUG: ${{ vars.SKYDOCKED_GITHUB_APP_SLUG || vars.ORBIT_GITHUB_APP_SLUG }}
+          SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID || vars.ORBIT_GOOGLE_DESKTOP_CLIENT_ID }}
+          SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET || secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
       - run: npm ci
         working-directory: app
       - name: Check the selected revision and build its in-app guide
@@ -181,16 +184,16 @@ jobs:
           cargo test --locked --manifest-path src-tauri/Cargo.toml --test updater
       - name: Collect agentd and Node
         run: |
-          mkdir -p artifacts/orbit/scripts artifacts/node
-          cp scripts/preview-check.mjs artifacts/orbit/scripts/
-          cp -R dist node_modules package.json "$(command -v node)" artifacts/orbit
+          mkdir -p artifacts/skydocked/scripts artifacts/node
+          cp scripts/preview-check.mjs artifacts/skydocked/scripts/
+          cp -R dist node_modules package.json "$(command -v node)" artifacts/skydocked
           cp "$(dirname "$(command -v node)")/../LICENSE" artifacts/node/LICENSE
-          sqlite=artifacts/orbit/node_modules/better-sqlite3
+          sqlite=artifacts/skydocked/node_modules/better-sqlite3
           rm -r "$sqlite"/{build,deps,src}
           install -D node_modules/better-sqlite3/build/Release/better_sqlite3.node -t "$sqlite/build/Release"
           cat > artifacts/agentd <<'EOF'
           #!/bin/sh
-          lib=$(dirname "$(readlink -f "$0")")/../lib/orbit
+          lib=$(dirname "$(readlink -f "$0")")/../lib/skydocked
           exec "$lib/node" "$lib/dist/main.js" "$@"
           EOF
           chmod +x artifacts/agentd
@@ -204,19 +207,22 @@ jobs:
             {"bundle": {"linux": {
               "deb": {
                 "depends": ["bubblewrap", "ca-certificates", "xdg-utils", "python3-gi", "python3-gi-cairo", "gir1.2-gtk-3.0", "gir1.2-gtklayershell-0.1", "gir1.2-gstreamer-1.0", "gir1.2-gst-plugins-base-1.0", "gstreamer1.0-pipewire", "gstreamer1.0-plugins-base", "python3-pil", "python3-xlib", "gir1.2-atspi-2.0", "libnss3", "libasound2t64", "xz-utils"],
+                "postInstallScript": "../packaging/deb/postinst",
+                "postRemoveScript": "../packaging/deb/postrm",
                 "files": {
                   "/usr/bin/agentctl": "../packaging/bin/agentctl",
                   "/usr/bin/agentd": "../packaging/bin/agentd",
-                  "/usr/lib/orbit": "../artifacts/orbit",
+                  "/usr/bin/orbit": "../packaging/bin/orbit",
+                  "/usr/lib/skydocked": "../artifacts/skydocked",
                   "/usr/lib/systemd/user/agentd.service": "../packaging/agentd.service",
-                  "/usr/share/doc/orbit/node-license": "../artifacts/node/LICENSE"
+                  "/usr/share/doc/skydocked/node-license": "../artifacts/node/LICENSE"
                 }
               },
               "appimage": {
                 "files": {
                   "/usr/bin/agentd": "../artifacts/agentd",
-                  "/usr/lib/orbit": "../artifacts/orbit",
-                  "/usr/share/doc/orbit/node-license": "../artifacts/node/LICENSE"
+                  "/usr/lib/skydocked": "../artifacts/skydocked",
+                  "/usr/share/doc/skydocked/node-license": "../artifacts/node/LICENSE"
                 }
               }
             }}}
@@ -236,12 +242,14 @@ jobs:
         if: ${{ !needs.plan.outputs.sha }}
         run: |
           sudo apt-get install --yes ./artifacts/packages/*.deb
-          src-tauri/tests/launch.sh /usr/bin/orbit deb.png
+          src-tauri/tests/launch.sh /usr/bin/skydocked deb.png
           # The profile from docs/troubleshooting.md, for the temporary home of the check. Ubuntu refuses the sandbox without it.
           sed -n '/^abi <abi/,/^}/p' docs/troubleshooting.md | sed 's|$HOME/.agentd|/tmp/verify-live-*|' | sudo tee /etc/apparmor.d/skydocked-browser
           sudo apparmor_parser --replace /etc/apparmor.d/skydocked-browser
-          node scripts/verify/managed-browser.mjs /usr/lib/orbit/dist/main.js
-          sudo apt-get remove --yes orbit
+          node scripts/verify/managed-browser.mjs /usr/lib/skydocked/dist/main.js
+          test -s /usr/lib/orbit/dist/main.js
+          sudo apt-get remove --yes skydocked
+          test ! -e /usr/lib/orbit
       - name: Check Skydocked and agentd in the AppImage
         env:
           PREVIEW: ${{ needs.plan.outputs.sha }}
@@ -251,9 +259,9 @@ jobs:
           images=("$GITHUB_WORKSPACE"/artifacts/packages/*.AppImage)
           test "${#images[@]}" = 1
           (cd "$RUNNER_TEMP" && "${images[0]}" --appimage-extract > /dev/null)
-          test -s "$RUNNER_TEMP/squashfs-root/usr/lib/orbit/dist/google/desktop-client.json"
+          test -s "$RUNNER_TEMP/squashfs-root/usr/lib/skydocked/dist/google/desktop-client.json"
           if [[ "$PREVIEW" ]]; then
-            test -s "$RUNNER_TEMP/squashfs-root/usr/lib/orbit/dist/mcp/github-app.json"
+            test -s "$RUNNER_TEMP/squashfs-root/usr/lib/skydocked/dist/mcp/github-app.json"
             # Test only the shipped plugins. The runner's own plugins could hide a broken package.
             (
               export APPDIR="$RUNNER_TEMP/squashfs-root"
@@ -269,10 +277,10 @@ jobs:
             )
             test "$("$RUNNER_TEMP/squashfs-root/AppRun" --verify-preview)" = "$VERSION $PUBLIC_KEY"
           fi
-          ORBIT_TEST_PREVIEW="$PREVIEW" src-tauri/tests/launch.sh "$RUNNER_TEMP/squashfs-root/AppRun" appimage.png
+          SKYDOCKED_TEST_PREVIEW="$PREVIEW" src-tauri/tests/launch.sh "$RUNNER_TEMP/squashfs-root/AppRun" appimage.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: orbit-linux
+          name: skydocked-linux
           path: artifacts/packages/*
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -298,7 +306,7 @@ jobs:
         working-directory: app
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: orbit-linux
+          name: skydocked-linux
           path: updater
       - name: Sign the packages and write the update manifest
         env:
@@ -373,11 +381,11 @@ jobs:
       - run: npm --prefix app ci --ignore-scripts && sudo apt-get update && sudo apt-get install -y minisign
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: orbit-linux
+          name: skydocked-linux
           path: updater
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ inputs.stable && 'orbit-windows' || 'unchecked-nightly' }}
+          name: ${{ inputs.stable && 'skydocked-windows' || 'unchecked-nightly' }}
           path: windows
       - name: Sign and verify the tested packages
         env:

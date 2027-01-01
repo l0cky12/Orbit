@@ -44,7 +44,7 @@ impl Daemon {
     }
 }
 
-struct OrbitTray {
+struct SkydockedTray {
     desktop: Desktop,
     daemon: Daemon,
     actions: Actions,
@@ -52,7 +52,7 @@ struct OrbitTray {
     was_offline: AtomicBool,
 }
 
-impl OrbitTray {
+impl SkydockedTray {
     fn item(label: impl Into<String>, action: Action) -> MenuItem<Self> {
         StandardItem {
             label: label.into().replace('_', "__"),
@@ -109,7 +109,7 @@ fn icon() -> Vec<Icon> {
     vec![icon.clone()]
 }
 
-impl Tray for OrbitTray {
+impl Tray for SkydockedTray {
     fn id(&self) -> String {
         "orbit".into()
     }
@@ -207,7 +207,7 @@ fn alert_summary(bots: &[BotLine]) -> Option<String> {
 }
 
 pub async fn run(mut desktop: watch::Receiver<Desktop>, mut link: watch::Receiver<Link>, actions: Actions, shown: watch::Sender<bool>) {
-    let mut handle: Option<Handle<OrbitTray>> = None;
+    let mut handle: Option<Handle<SkydockedTray>> = None;
     loop {
         let next = desktop.borrow_and_update().clone();
         let daemon = Daemon::from(&*link.borrow_and_update());
@@ -225,10 +225,11 @@ pub async fn run(mut desktop: watch::Receiver<Desktop>, mut link: watch::Receive
                 handle = None;
             }
             None if next.tray => {
-                let tray = OrbitTray { desktop: next, daemon, actions: actions.clone(), shown: shown.clone(), was_offline: false.into() };
+                let tray =
+                    SkydockedTray { desktop: next, daemon, actions: actions.clone(), shown: shown.clone(), was_offline: false.into() };
                 match tray.assume_sni_available(true).spawn().await {
                     Ok(tray) => {
-                        tray.update(OrbitTray::started).await;
+                        tray.update(SkydockedTray::started).await;
                         handle = Some(tray);
                     }
                     Err(error) => crate::journal::error("there is no tray icon", &error),
@@ -268,13 +269,13 @@ mod tests {
         ]
     }
 
-    fn tray(layout: Layout, daemon: Daemon, bots: Vec<BotLine>) -> (OrbitTray, mpsc::UnboundedReceiver<Action>) {
+    fn tray(layout: Layout, daemon: Daemon, bots: Vec<BotLine>) -> (SkydockedTray, mpsc::UnboundedReceiver<Action>) {
         let (actions, sent) = mpsc::unbounded_channel();
         let desktop = Desktop { layout, tray: true, shortcut: false, bots };
-        (OrbitTray { desktop, daemon, actions, shown: watch::Sender::new(false), was_offline: false.into() }, sent)
+        (SkydockedTray { desktop, daemon, actions, shown: watch::Sender::new(false), was_offline: false.into() }, sent)
     }
 
-    fn labels(items: &[MenuItem<OrbitTray>]) -> Vec<String> {
+    fn labels(items: &[MenuItem<SkydockedTray>]) -> Vec<String> {
         items
             .iter()
             .flat_map(|item| match item {
@@ -383,7 +384,7 @@ mod tests {
 
     #[test]
     fn a_tray_counts_as_shown_only_once_a_bar_shows_it() {
-        let shown = |tray: &OrbitTray| *tray.shown.borrow();
+        let shown = |tray: &SkydockedTray| *tray.shown.borrow();
         let (mut with_bar, _sent) = tray(Layout::Palette, Daemon::Connected, quiet());
         assert!(!shown(&with_bar), "while it starts");
         with_bar.started();

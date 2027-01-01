@@ -207,7 +207,7 @@ export class DaemonExit extends Error {
 export async function spawnDaemon(home: Home, options: { entry?: string; env?: Record<string, string> } = {}): Promise<DaemonProcess> {
   const child = spawn(process.execPath, [options.entry ?? 'dist/main.js'], {
     cwd: root,
-    env: { ...process.env, AGENTD_HOME: home.path, ...(WINDOWS && { ORBIT_AGENTD_PARENT: '1', USERPROFILE: join(home.path, 'profile') }), ...options.env },
+    env: { ...process.env, AGENTD_HOME: home.path, ...(WINDOWS && { SKYDOCKED_AGENTD_PARENT: '1', USERPROFILE: join(home.path, 'profile') }), ...options.env },
     windowsHide: true,
   });
   if (!WINDOWS) child.stdin.end();

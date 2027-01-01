@@ -14,7 +14,7 @@ assert(['token', 'key', 'many'].includes(fixture));
 const run = promisify(execFile);
 const id = 'synthetic-history';
 const prompt = Array.from({ length: 12 }, () => 'call list_files {"path":"."}').join('\n');
-const body = 'orbit-fixture-' + '0123456789abcdef'.repeat(46);
+const body = 'skydocked-fixture-' + '0123456789abcdef'.repeat(46);
 const file = 'network-fixture.txt';
 const token = '0123bcdef4567890'.repeat(4);
 const values = fixture === 'token' ? {} : { ANTHROPIC_API_KEY: 'sk-ant-fixture-only-0123456789abcdef'.repeat(2) };
@@ -41,7 +41,7 @@ function history(count) {
 
 async function measure(dir, count) {
   const { ApiClient, startDaemon, openDatabase, EventLog, Secrets } = await loadBuild(dir);
-  const home = mkdtempSync(join(tmpdir(), 'orbit-history-'));
+  const home = mkdtempSync(join(tmpdir(), 'skydocked-history-'));
   const db = openDatabase(join(home, 'agentd.sqlite'));
   let daemon;
   try {

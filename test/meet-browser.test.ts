@@ -105,14 +105,14 @@ describe.skipIf(!program || process.platform === 'win32')('a local Meet particip
     const home = makeHome().path;
     const first = await fixture(call, true, false, home);
     try {
-      await first.evaluate('document.cookie="fixture=orbit; Secure; Max-Age=600"');
+      await first.evaluate('document.cookie="fixture=skydocked; Secure; Max-Age=600"');
     } finally {
       await first.close();
     }
     for (const saved of [true, false]) {
       const next = await fixture(call, saved, false, saved ? home : undefined);
       try {
-        expect(await next.evaluate('document.cookie === "fixture=orbit"')).toBe(saved);
+        expect(await next.evaluate('document.cookie === "fixture=skydocked"')).toBe(saved);
       } finally {
         await next.close();
       }

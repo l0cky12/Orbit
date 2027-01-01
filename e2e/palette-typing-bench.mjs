@@ -26,12 +26,12 @@ async function sample(file, chats, messages, rate) {
     await page.goto(pathToFileURL(file).href + "?demo");
     await page.waitForSelector("#messages .msg");
     await page.evaluate(({ chats, messages, term }) => {
-      const bot = Orbit.current();
-      Orbit.data.bots = Array.from({ length: chats }, (_, i) => ({
+      const bot = Skydocked.current();
+      Skydocked.data.bots = Array.from({ length: chats }, (_, i) => ({
         ...bot, id: "fixture" + i, name: "Fixture Chat " + i, pinned: i < 3,
         primary: i === 0, unread: false, hidden: false, resting: false, routines: [],
       }));
-      Orbit.data.conversations = Object.fromEntries(Array.from({ length: chats }, (_, chat) => [
+      Skydocked.data.conversations = Object.fromEntries(Array.from({ length: chats }, (_, chat) => [
         "fixture" + chat,
         Array.from({ length: messages }, (_, i) => ({
           kind: "text", id: "fixture-" + chat + "-" + i, from: i % 2 ? "bot" : "user",
@@ -39,7 +39,7 @@ async function sample(file, chats, messages, rate) {
             "Synthetic note from the field. Review **the next observation** and record the reading. " + chat + "/" + i,
         })),
       ]));
-      Orbit.set({ selected: "fixture0" });
+      Skydocked.set({ selected: "fixture0" });
     }, { chats, messages, term });
     await page.waitForFunction(() => document.querySelector("#identity")?.textContent.includes("Fixture Chat 0"));
     await page.evaluate(() => document.fonts.ready.then(() => true));

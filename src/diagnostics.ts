@@ -262,7 +262,7 @@ async function findBwrap(path: string | undefined): Promise<BwrapReport> {
 
 export type DiagnosticsReport = {
   collectedAt: string;
-  orbitVersion: string | null;
+  skydockedVersion: string | null;
   nodeVersion: string;
   os: { platform: string; name: string | null; kernel: string; arch: string };
   bwrap: BwrapReport;
@@ -282,7 +282,7 @@ export async function collectDiagnostics(options: DiagnosticsOptions = {}): Prom
   const { home = defaultHome(), env = process.env, maxLogLines = 100 } = options;
   const report: DiagnosticsReport = {
     collectedAt: new Date().toISOString(),
-    orbitVersion: ownVersion() ?? null,
+    skydockedVersion: ownVersion() ?? null,
     nodeVersion: process.version,
     os: { platform: platform(), name: attempt(() => parseEnv(readFileSync('/etc/os-release', 'utf8')).PRETTY_NAME) ?? null, kernel: release(), arch: arch() },
     bwrap: await findBwrap(env.PATH),

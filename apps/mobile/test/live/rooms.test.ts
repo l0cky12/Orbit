@@ -14,7 +14,7 @@ import { addEvents, emptyTranscript } from '../../src/state/transcript';
 import { randomBytes } from '../helpers';
 
 const entry = fileURLToPath(new URL('../../../../dist/main.js', import.meta.url));
-const home = mkdtempSync(join(tmpdir(), 'orbit-mobile-rooms-'));
+const home = mkdtempSync(join(tmpdir(), 'skydocked-mobile-rooms-'));
 const relay = createRelay({ home });
 const wait = { timeout: 15_000, interval: 25 };
 let daemon: ReturnType<typeof spawn> | undefined;

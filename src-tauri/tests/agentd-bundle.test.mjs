@@ -24,7 +24,7 @@ test('agentd starts from code that is already compiled, and leaves its own folde
   mkdirSync(home);
   writeFileSync(join(home, 'config.json'), '{"port":0,"provider":{"kind":"fake"}}');
   const before = files();
-  const child = spawn(node, [join(bundle, 'dist/main.js')], { env: { ...process.env, AGENTD_HOME: home, ORBIT_AGENTD_PARENT: '1', NODE_DEBUG_NATIVE: 'COMPILE_CACHE' }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(node, [join(bundle, 'dist/main.js')], { env: { ...process.env, AGENTD_HOME: home, SKYDOCKED_AGENTD_PARENT: '1', NODE_DEBUG_NATIVE: 'COMPILE_CACHE' }, stdio: ['pipe', 'pipe', 'pipe'] });
   const ended = once(child, 'exit');
   try {
     let log = '';

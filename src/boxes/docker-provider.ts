@@ -54,7 +54,8 @@ function stateOf({ State, Status }: Row): BoxState {
 
 const boxOf = (row: Row): Box => ({ name: row.Labels['orbit.box'], state: stateOf(row), ...(row.Labels['orbit.owner'] && { privateBot: row.Labels['orbit.owner'] }) });
 const ownedBy = (name?: string) => encodeURIComponent(JSON.stringify({ label: [name === undefined ? 'orbit.box' : `orbit.box=${name}`] }));
-const containerName = (name: string) => `orbit-box-${name}`;
+/* The labels keep the old prefix: every computer that uses the host finds its boxes and the free ports by them, whatever its version. */
+const containerName = (name: string) => `skydocked-box-${name}`;
 /* A volume that has the name already is mounted as it is, so the name is new each time and only the label says whose it is. */
 const newVolume = (name: string, target: string) => ({ Type: 'volume', Source: `${containerName(name)}-${randomBytes(6).toString('hex')}`, Target: target, VolumeOptions: { Labels: { 'orbit.box': name } } });
 

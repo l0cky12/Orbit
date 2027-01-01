@@ -23,7 +23,7 @@ import { cardsIn, InvalidAnswer, Settlement } from './cards/question/card.js';
 import { settleCard } from './cards/question/settle.js';
 import type { InstallRefusal } from './cli-install.js';
 import type { LoginRefusal } from './cli-login.js';
-import { CloudAction, CloudProblem, type OrbitCloud } from './cloud/cloud.js';
+import { CloudAction, CloudProblem, type SkydockedCloud } from './cloud/cloud.js';
 import { InvalidSchedule, type CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
@@ -145,7 +145,7 @@ export type ApiDeps = {
   placeOf: (sessionId: string) => { box: string } | null;
   home: boolean;
   privateHomeCli?: boolean;
-  cloud: OrbitCloud;
+  cloud: SkydockedCloud;
   engine: Engine;
   providers: Providers;
   log: EventLog;

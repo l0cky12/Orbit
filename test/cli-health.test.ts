@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { DaemonStatus, DoctorReport } from '../src/cli-health.js';
-import { allowOtherReaders, makeHome, runCli, Session, spawnDaemon } from './helpers.js';
+import { allowOtherReaders, finished, type Home, makeHome, runCli, Session, spawnDaemon, startCli } from './helpers.js';
 import { installStubs } from './stubs.js';
 
 const SECRET = 'doctor-test-secret-value-1234';
@@ -133,6 +133,74 @@ describe('agentctl doctor', () => {
       expect(output).not.toContain(token);
       expect(output).not.toContain(SECRET);
     }
+  });
+});
+
+const WINDOWS = process.platform === 'win32';
+
+/** The only `bwrap` on the PATH. `working` starts the program without a sandbox, so that these tests do not depend on the kernel. */
+function fakeBwrap(home: Home, kind: 'working' | 'blocked' | 'missing', reason = ''): Record<string, string> {
+  const folder = join(home.path, `bin-${kind}`);
+  mkdirSync(folder);
+  const start = { working: 'shift 3; exec "$@"', blocked: `echo "${reason}" >&2; exit 1`, missing: '' }[kind];
+  if (kind !== 'missing') writeFileSync(join(folder, 'bwrap'), `#!/bin/sh\n[ "$1" = --version ] && echo 'bubblewrap 1.2.3' && exit\n${start}\n`, { mode: 0o755 });
+  return { PATH: folder };
+}
+
+const sandboxLines = async (home: Home, env: Record<string, string>) => {
+  const { stdout } = await finished(startCli(home, ['doctor'], env));
+  return /^\w+ +(?:bwrap|sandbox) .*(?:\n +fix: .*)?/m.exec(stdout)?.[0];
+};
+
+describe.skipIf(WINDOWS)('the bubblewrap check of agentctl doctor', () => {
+  it('passes when a sandbox starts, and leaves the workspace alone', async ({ expect }) => {
+    const home = makeHome();
+    const env = fakeBwrap(home, 'working');
+    expect(await sandboxLines(home, env)).toBe('PASS  bwrap     bubblewrap 1.2.3');
+    expect(existsSync(home.workspace)).toBe(false);
+    mkdirSync(home.workspace);
+    expect(await sandboxLines(home, env)).toBe('PASS  bwrap     bubblewrap 1.2.3');
+    expect(readdirSync(home.workspace)).toEqual([]);
+  });
+
+  it('says that bubblewrap is not installed', async ({ expect }) => {
+    const home = makeHome();
+    expect(await sandboxLines(home, fakeBwrap(home, 'missing'))).toBe(
+      'WARN  bwrap     bubblewrap (bwrap) is not installed, so agentd turns run_command off\n                fix: install the bubblewrap package, then restart agentd',
+    );
+  });
+
+  it.for([
+    ["bwrap: Can't mount proc on /proc: Operation not permitted", 'docs/hetzner-recovery.md'],
+    ['bwrap: setting up uid map: Permission denied', 'docs/troubleshooting.md'],
+    ['bwrap: no space left', 'correct this, then restart agentd'],
+  ] as const)('gives the reason and a fix when bubblewrap is installed but stops with "%s"', async ([reason, fix], { expect }) => {
+    const home = makeHome();
+    const lines = await sandboxLines(home, fakeBwrap(home, 'blocked', reason));
+    expect(lines).toContain(`WARN  bwrap     bubblewrap cannot start a sandbox, so Bots cannot run commands: ${reason}\n`);
+    expect(lines).toContain(fix);
+  });
+
+  it('agrees with a running agentd that found no sandbox when it started', async ({ expect }) => {
+    const home = makeHome();
+    await spawnDaemon(home, { env: fakeBwrap(home, 'blocked', 'bwrap: no') });
+    expect(await sandboxLines(home, fakeBwrap(home, 'working'))).toBe(
+      'WARN  bwrap     bubblewrap works now, but it did not when agentd started, so run_command is off\n                fix: restart agentd. If that does not help, agentctl logs shows why',
+    );
+  });
+});
+
+describe.runIf(WINDOWS)('the sandbox check of agentctl doctor on Windows', () => {
+  it('leaves the workspace alone when agentd is stopped', async ({ expect }) => {
+    const home = makeHome();
+    expect(await sandboxLines(home, {})).toBe('PASS  sandbox   Windows AppContainer');
+    expect(existsSync(home.workspace)).toBe(false);
+  });
+
+  it('warns when a running agentd turned run_command off', async ({ expect }) => {
+    const home = makeHome();
+    await spawnDaemon(home, { env: { PATH: '/nonexistent' } });
+    expect(await sandboxLines(home, {})).toContain('WARN  sandbox   the Windows sandbox did not start, so agentd turned run_command off\n');
   });
 });
 

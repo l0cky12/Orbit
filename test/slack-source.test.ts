@@ -4,7 +4,7 @@ import { isFromSlack, signatureOf } from '../src/connectors/slack/signature.js';
 import { MAX_POST_LENGTH } from '../src/connectors/slack/tools.js';
 import { matchesSlackFilter, readSlackEvent, SlackFilter, type SlackTriggerEvent } from '../src/triggers/slack-source.js';
 
-const own = { users: new Set(['U0ORBIT', 'U1ORBIT']), bots: new Set(['B0ORBIT', 'B1ORBIT']) };
+const own = { users: new Set(['U0SKYDOCKED', 'U1SKYDOCKED']), bots: new Set(['B0SKYDOCKED', 'B1SKYDOCKED']) };
 const callback = (event: Record<string, unknown>, team = 'T0ACME') => ({ type: 'event_callback', team_id: team, event });
 const message = (more: Record<string, unknown> = {}) => callback({ type: 'message', channel: 'C0GENERAL', user: 'U0ANA', text: 'The deploy failed', ts: '1.1', ...more });
 const reaction = (more: Record<string, unknown> = {}) => callback({ type: 'reaction_added', user: 'U0ANA', reaction: 'eyes', event_ts: '2.1', item: { type: 'message', channel: 'C0GENERAL', ts: '1.1' }, ...more });
@@ -42,11 +42,11 @@ describe('reading a Slack event', () => {
   it('never passes on what Skydocked itself posted, in any connected workspace', ({ expect }) => {
     expect(readSlackEvent(message(), own)).toMatchObject({ sender: 'U0ANA', isBot: null });
     expect(readSlackEvent(message({ user: 'USLACKBOT' }), own)).toMatchObject({ isBot: true });
-    for (const self of [{ user: 'U0ORBIT' }, { user: 'U1ORBIT' }, { bot_id: 'B0ORBIT' }, { user: undefined, bot_id: 'B1ORBIT', subtype: 'bot_message' }]) {
+    for (const self of [{ user: 'U0SKYDOCKED' }, { user: 'U1SKYDOCKED' }, { bot_id: 'B0SKYDOCKED' }, { user: undefined, bot_id: 'B1SKYDOCKED', subtype: 'bot_message' }]) {
       expect(readSlackEvent(message(self), own)).toBeNull();
       expect(readSlackEvent(message({ ...self, type: 'app_mention' }), own)).toBeNull();
     }
-    expect(readSlackEvent(reaction({ user: 'U0ORBIT' }), own)).toBeNull();
+    expect(readSlackEvent(reaction({ user: 'U0SKYDOCKED' }), own)).toBeNull();
   });
 
   it('ignores edits, deletions and notices', ({ expect }) => {

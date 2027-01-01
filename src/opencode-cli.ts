@@ -5,7 +5,7 @@ import type { CliTool } from './cli-provider.js';
 import { parseJson } from './provider.js';
 import { agentsFolder, claudeFolder, installedSkills, openCodeFolder } from './skills/installed-skills.js';
 
-const AGENT = 'orbit';
+const AGENT = 'skydocked';
 /** Without it, each command leaves a server of its own running. */
 const STANDALONE = '--standalone';
 

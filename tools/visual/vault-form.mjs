@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { suite } from "./checks.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
-const html = await readFile(process.env.ORBIT_PAGE || join(root, "app/dist/index.html"));
+const html = await readFile(process.env.SKYDOCKED_PAGE || join(root, "app/dist/index.html"));
 const server = createServer((_, response) => response.setHeader("Content-Type", "text/html").end(html));
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const { check, run } = suite(`http://127.0.0.1:${server.address().port}/`);
@@ -84,9 +84,9 @@ async function fill(t, name, text) {
 const seenIn = (t, text) => t.evaluate(`document.documentElement.innerHTML.includes(${js(text)}) || Object.values(localStorage).some((saved) => saved.includes(${js(text)}))`);
 
 async function shot(t, name) {
-  if (!process.env.ORBIT_SHOTS) return;
-  await mkdir(process.env.ORBIT_SHOTS, { recursive: true });
-  await writeFile(join(process.env.ORBIT_SHOTS, `${name}.png`), await t.screenshot());
+  if (!process.env.SKYDOCKED_SHOTS) return;
+  await mkdir(process.env.SKYDOCKED_SHOTS, { recursive: true });
+  await writeFile(join(process.env.SKYDOCKED_SHOTS, `${name}.png`), await t.screenshot());
 }
 
 for (const theme of ["dark", "light"]) {

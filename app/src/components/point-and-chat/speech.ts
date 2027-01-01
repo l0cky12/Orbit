@@ -1,3 +1,5 @@
+import { movedKey } from "../../lib/storage";
+
 interface Recognition {
   lang: string;
   continuous: boolean;
@@ -75,7 +77,7 @@ export function speak(text: string) {
   if (canSpeak()) speechSynthesis.speak(new SpeechSynthesisUtterance(text));
 }
 
-const READ_ALOUD = "orbit-read-aloud";
+const READ_ALOUD = movedKey(() => localStorage, "orbit-read-aloud", "skydocked-read-aloud");
 export function readsAloud(): boolean {
   try {
     return localStorage.getItem(READ_ALOUD) === "yes";

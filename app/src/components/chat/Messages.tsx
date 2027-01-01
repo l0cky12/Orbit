@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode, memo, startTransition, useEffect, useMemo, useState, type MouseEvent } from "react";
 import { splitMessage } from "../../core/attachments/files";
-import { botDesign } from "../../core/bot-design";
+import { botDesign, mayHoldBotDesign } from "../../core/bot-design";
 import { isInterviewLine } from "../../core/interview";
 import { mayContainUrl, vouchedUrls } from "../../core/links";
 import { splitEvent } from "../../core/triggers/fence";
@@ -275,7 +275,7 @@ function Byline({ authorId }: { authorId: string }) {
 }
 
 function Bubble({ item }: { item: TextItem }) {
-  const design = item.from === "bot" && item.md.includes("````orbit-bot") && botDesign(item.md);
+  const design = item.from === "bot" && mayHoldBotDesign(item.md) && botDesign(item.md);
   const { text: said, files } = item.from === "user" ? splitMessage(item.md) : { text: item.md, files: [] };
   const { text, event } = item.from === "user" ? splitEvent(said) : { text: said, event: null };
   return (

@@ -7,7 +7,7 @@ import { scenes } from "./scenes.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "../..");
 const out = join(root, "verification");
-const page = pathToFileURL(process.env.ORBIT_PAGE || join(root, "prototype/index.html")).href;
+const page = pathToFileURL(process.env.SKYDOCKED_PAGE || join(root, "prototype/index.html")).href;
 for (const dir of ["screenshots", "overlays", "diffs", "reports"]) mkdirSync(join(out, dir), { recursive: true });
 
 const wanted = process.argv.slice(2);

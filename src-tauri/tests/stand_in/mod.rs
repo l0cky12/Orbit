@@ -4,11 +4,11 @@ use std::{
     time::Duration,
 };
 
-use orbit_desktop::{
+use serde_json::{Value, json};
+use skydocked_desktop::{
     agentd::{Client, Link, supervise},
     store::Sessions,
 };
-use serde_json::{Value, json};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},

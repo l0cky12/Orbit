@@ -3,9 +3,9 @@
 This document says which private reference capture backs each part of the interface.
 
 The reference is private.
-Git ignores `reference/`, `verification/`, and `tools/visual/fixtures/`, and none of them go into `dist/orbit.html`.
+Git ignores `reference/`, `verification/`, and `tools/visual/fixtures/`, and none of them go into `dist/skydocked.html`.
 The comparison tools read the captures from `reference/transfer/reference/media/`.
-Set `ORBIT_REFERENCE` to use another folder.
+Set `SKYDOCKED_REFERENCE` to use another folder.
 
 ## Collections
 

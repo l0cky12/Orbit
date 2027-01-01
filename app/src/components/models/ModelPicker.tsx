@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { openInOrbit, quickLayout } from "../../native/quick-chat";
+import { openInApp, quickLayout } from "../../native/quick-chat";
 import { accountsOf, brandOf, brands, currentOf, EFFORT_NAMES, enabledOf, isConnected, listedKeyOf, modelsOf, needsSignIn, whyEmpty, type BrandId, type Model } from "../../core/providers/catalog";
 import type { Effort, ModelChoice, Overview } from "../../core/providers/types";
 import { chooseModel, clearModel, providers, toggleFavorite, useChoice, useDisabledModels, useFavorites, useProviders } from "../../ui/models";
@@ -16,7 +16,7 @@ type Shelf = "favorites" | BrandId | "other";
 
 const shelfOf = ({ provider }: Pick<Model, "provider">): Shelf => brandOf(provider)?.id ?? "other";
 
-export const manageProviders = (provider?: string) => (quickLayout ? openInOrbit() : openSettings("providers", provider));
+export const manageProviders = (provider?: string) => (quickLayout ? openInApp() : openSettings("providers", provider));
 
 const matches = ({ name, provider }: Model, query: string) =>
   `${name} ${brandOf(provider)?.name ?? provider}`.toLowerCase().includes(query);

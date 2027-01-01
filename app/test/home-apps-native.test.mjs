@@ -13,7 +13,7 @@ const answers = {
 const refusedByOlderHome = ["connector_overview", "google_overview", "slack_overview", "set_obsidian_skills"];
 const refused = [];
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 globalThis.isTauri = true;
 globalThis.window = globalThis;
 globalThis.__TAURI_INTERNALS__ = {

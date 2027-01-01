@@ -12,7 +12,7 @@ type Fields = Readonly<Partial<{
 type Message = "window error" | "a request of the window failed" | "a request of the window ended" | "voice call step";
 
 /** Names the account of this page, so a command that arrives after a switch cannot reach the next account. */
-export const forAccount = (headers?: Record<string, string>) => ({ headers: { ...headers, "x-orbit-account": params.account } });
+export const forAccount = (headers?: Record<string, string>) => ({ headers: { ...headers, "x-skydocked-account": params.account } });
 
 /** A line that cannot be written is not worth an error of its own. */
 export function logLine(level: "info" | "error" | "debug", message: Message, fields: Fields): void {

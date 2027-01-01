@@ -19,9 +19,13 @@ export type ImportedCopy = z.infer<typeof ImportedCopy>;
 
 const Header = z.object({ format: z.unknown().optional(), version: z.unknown().optional() });
 const Workspace = z.object({ exportedAt: IsoDate, conversations: z.array(Conversation) });
+const oneConversation = ImportedConversation.transform((conversation) => [conversation]);
+const allConversations = Workspace.transform(({ exportedAt, conversations }) => conversations.map((entry) => ({ ...entry, exportedAt })));
 const FORMATS = new Map<unknown, z.ZodType<ImportedConversation[]>>([
-  [CONVERSATION_FORMAT, ImportedConversation.transform((conversation) => [conversation])],
-  [WORKSPACE_FORMAT, Workspace.transform(({ exportedAt, conversations }) => conversations.map((entry) => ({ ...entry, exportedAt })))],
+  [CONVERSATION_FORMAT, oneConversation],
+  [WORKSPACE_FORMAT, allConversations],
+  ['orbit-conversation', oneConversation],
+  ['orbit-workspace', allConversations],
 ]);
 
 export type ImportResult = { ok: true; conversations: ImportedConversation[] } | { ok: false; reason: string };

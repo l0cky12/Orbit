@@ -217,7 +217,7 @@ test.describe("First run", () => {
     await botNameOf(page).fill("Scout");
     await wizardOf(page).getByRole("radio", { name: "teal" }).click();
     await nextOf(page).click();
-    await change(page, { refusesDocument: "orbit" });
+    await change(page, { refusesDocument: "skydocked" });
     await doneOf(page).click();
     await expect(wizardOf(page)).toHaveCount(0);
     await page.waitForTimeout(300);
@@ -235,7 +235,7 @@ test.describe("First run", () => {
     await change(page, { losesDocument: "introduction" });
     await page.keyboard.press("Escape");
     await rename(page, "Juniper");
-    await expect.poll(() => page.evaluate(() => localStorage.getItem("shell:orbit"))).toContain("Juniper");
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("shell:skydocked"))).toContain("Juniper");
     await change(page, { losesDocument: null });
     await page.reload();
     await expect.poll(() => memories(page)).toContainEqual(["Name", "Sam"]);

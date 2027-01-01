@@ -5,7 +5,7 @@ import { approvalOutcome } from "./text";
 import type { ApprovalItem, Bot, DraftItem, Item, QuestionItem, Sender, Step, TimeItem, ToolItem, World } from "./types";
 
 const MAX_NAME = 60;
-const MAX_NAME_BYTES = 255 - "orbit--YYYY-MM-DD-HHmmss.html".length;
+const MAX_NAME_BYTES = 255 - "skydocked--YYYY-MM-DD-HHmmss.html".length;
 
 const escaped = (text: string) =>
   text.replace(/\s+/g, " ").trim()
@@ -158,8 +158,8 @@ export function safeName(name: string): string {
 /** The desktop app replaces a download of the same name without asking. */
 export const fileTime = (now: Date): string => now.toLocaleString("sv-SE").replace(" ", "-").replaceAll(":", "");
 
-export const CONVERSATION_FORMAT = "orbit-conversation";
-export const WORKSPACE_FORMAT = "orbit-workspace";
+export const CONVERSATION_FORMAT = "skydocked-conversation";
+export const WORKSPACE_FORMAT = "skydocked-workspace";
 export const EXPORT_VERSION = 1;
 
 export type ExportFormat = "md" | "json";
@@ -188,7 +188,7 @@ export function exportConversation(world: World, botId: string, format: ExportFo
   const items = loadedItems(world, botId);
   if (!bot || !items) return null;
   const { id, name } = bot;
-  const fileName = `orbit-${safeName(name)}.${format}`;
+  const fileName = `skydocked-${safeName(name)}.${format}`;
   if (format === "json") {
     const exportedAt = now.toISOString();
     const author = { id, name };
@@ -215,7 +215,7 @@ export function exportWorkspace(world: World, now = new Date(), maxMb = WEB_COPI
   return planTransfer(conversations, (part) => {
     const saved = { format: WORKSPACE_FORMAT, version: EXPORT_VERSION, exportedAt, conversations: part };
     return {
-      name: `orbit-backup-${fileTime(now)}.json`,
+      name: `skydocked-backup-${fileTime(now)}.json`,
       type: "application/json",
       text: `${JSON.stringify(saved, null, 2)}\n`,
     };

@@ -2,8 +2,9 @@
 Type=Application
 Name=Skydocked
 Comment=Chat with your Bots
-Exec=orbit %u
-MimeType=x-scheme-handler/orbit-bot;
-Icon=io.github.l0cky12.Orbit
+Exec=skydocked %u
+MimeType=x-scheme-handler/skydocked-bot;x-scheme-handler/orbit-bot;
+Icon=com.skydocked.Desktop
 Terminal=false
+NoDisplay=true
 Categories=Utility;

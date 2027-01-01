@@ -1,6 +1,6 @@
 # Skydocked bug reports
 
-Skydocked's desktop app can post a public issue to [l0cky12/Orbit](https://github.com/l0cky12/Orbit/issues) without asking the user to sign in. This Cloudflare Worker holds the GitHub App key. Only the Worker can use it. GitHub shows the app as the issue author.
+Skydocked's desktop app can post a public issue to [l0cky12/Skydocked](https://github.com/l0cky12/Skydocked/issues) without asking the user to sign in. This Cloudflare Worker holds the GitHub App key. Only the Worker can use it. GitHub shows the app as the issue author.
 
 ## Test locally
 
@@ -25,11 +25,11 @@ node tools/visual/saving.mjs 'bug report'
 cargo test --locked --manifest-path src-tauri/Cargo.toml --test reports
 ```
 
-The visual checks use a local desktop stand-in and headless Chromium. Set `ORBIT_CHROMIUM` to the browser executable if Playwright has no Chromium installed. The Rust tests use a loopback HTTP server.
+The visual checks use a local desktop stand-in and headless Chromium. Set `SKYDOCKED_CHROMIUM` to the browser executable if Playwright has no Chromium installed. The Rust tests use a loopback HTTP server.
 
 ## Enable direct posting
 
-1. Register a GitHub App under the repository owner's account. Turn off webhooks and user authorization. Grant **Issues** read and write access. GitHub adds read-only metadata access. Install the app only on `l0cky12/Orbit`.
+1. Register a GitHub App under the repository owner's account. Turn off webhooks and user authorization. Grant **Issues** read and write access. GitHub adds read-only metadata access. Install the app only on `l0cky12/Skydocked`.
 2. Record the app's client ID and the installation ID. The installation ID is the number at the end of the installation settings URL.
 3. Generate a private key in the GitHub App settings. Store it outside the checkout. GitHub supplies PKCS#1. Web Crypto needs PKCS#8.
 4. Add your Cloudflare host to the end of [wrangler.toml](wrangler.toml). Replace the example domain with a domain you control.
@@ -51,7 +51,7 @@ The visual checks use a local desktop stand-in and headless Chromium. Set `ORBIT
    ```
 
    The health check verifies the settings format. It cannot confirm GitHub access.
-6. Set the GitHub Actions repository variable `ORBIT_REPORT_ORIGIN` to the Worker's HTTPS origin, for example `https://reports.example.com`. For a local build, export that variable before building the desktop app. Rebuild after changing it. Leave out the path, query string and credentials.
+6. Set the GitHub Actions repository variable `SKYDOCKED_REPORT_ORIGIN` to the Worker's HTTPS origin, for example `https://reports.example.com`. For a local build, export that variable before building the desktop app. Rebuild after changing it. Leave out the path, query string and credentials.
 7. In a test build, open **About Skydocked** and choose **Report a bug**. Review the diagnostics and use synthetic data. Posting creates a real public issue. Verify the issue author, text and link, then close the test issue. In **My reports**, choose **Check status** and confirm it says **Closed**.
 
 The release workflow passes the origin into the Arch, Debian and AppImage builds. Builds without a valid origin offer **Copy report** and **Open GitHub**. That manual route requires a GitHub account. The [user guide](../../docs/troubleshooting.md#report-a-problem) covers both paths.

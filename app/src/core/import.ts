@@ -40,12 +40,16 @@ export const parseCopies: Parse<readonly ImportedCopy[]> = list(
   object<ImportedCopy>({ ...conversation, id: text, exportedAt: date, importedAt: date }, {}),
 );
 
+const oneConversation: Parse<readonly ImportedConversation[]> = (input, path) => [conversationFile(input, path)];
+const allConversations: Parse<readonly ImportedConversation[]> = (input, path) => {
+  const { exportedAt, conversations } = workspaceFile(input, path);
+  return conversations.map((entry) => ({ ...entry, exportedAt }));
+};
 const FORMATS = new Map<unknown, Parse<readonly ImportedConversation[]>>([
-  [CONVERSATION_FORMAT, (input, path) => [conversationFile(input, path)]],
-  [WORKSPACE_FORMAT, (input, path) => {
-    const { exportedAt, conversations } = workspaceFile(input, path);
-    return conversations.map((entry) => ({ ...entry, exportedAt }));
-  }],
+  [CONVERSATION_FORMAT, oneConversation],
+  [WORKSPACE_FORMAT, allConversations],
+  ["orbit-conversation", oneConversation],
+  ["orbit-workspace", allConversations],
 ]);
 
 export type ImportResult =

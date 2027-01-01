@@ -18,7 +18,7 @@ Select **Your apps** to see everything you’ve added, including apps that are t
 
 ## Connect an app through Skydocked Home
 
-When you are signed in to [Skydocked Home](orbit-home.md#connect-apps), **Apps** shows the apps of the computer that runs Home. You can connect every listed app from any signed-in device.
+When you are signed in to [Skydocked Home](skydocked-home.md#connect-apps), **Apps** shows the apps of the computer that runs Home. You can connect every listed app from any signed-in device.
 
 1. Select **Connect** and sign in on the page that opens in your browser.
 2. If the last page does not load, copy its address. The page belongs to the computer that runs Home, and your browser may not reach it.
@@ -80,15 +80,15 @@ To switch methods or retry a browser connection that failed because the client I
 For repository selection, [register a GitHub App and deploy the broker](../infra/oauth-broker/README.md#set-up-a-provider). Set these public values as GitHub Actions variables for release builds, or export them before `npm run build`. To override the packaged values, set both in the environment of `agentd` and restart it.
 
 ```sh
-ORBIT_GITHUB_BROKER=https://oauth.example.com
-ORBIT_GITHUB_APP_SLUG=your-app-slug
+SKYDOCKED_GITHUB_BROKER=https://oauth.example.com
+SKYDOCKED_GITHUB_APP_SLUG=your-app-slug
 ```
 
 Use the exact HTTPS origin and the slug from `https://github.com/apps/your-app-slug`. Keep the client secret on the broker. The GitHub App takes priority over device sign-in. Existing connections keep their original permissions until you sign in again or disconnect them.
 
 ### Configure the older device sign-in
 
-[Register a GitHub OAuth app](https://github.com/settings/applications/new), enable device flow and set `ORBIT_GITHUB_CLIENT_ID` to its public client ID in the environment of `agentd`. Restart the daemon. This flow uses no client secret or inbound callback. GitHub asks for a callback URL during registration. You can use the app's homepage for this device-only flow.
+[Register a GitHub OAuth app](https://github.com/settings/applications/new), enable device flow and set `SKYDOCKED_GITHUB_CLIENT_ID` to its public client ID in the environment of `agentd`. Restart the daemon. This flow uses no client secret or inbound callback. GitHub asks for a callback URL during registration. You can use the app's homepage for this device-only flow.
 
 Skydocked requests `repo` and `read:org`. These allow access to private repositories and organization membership. Check your organization's OAuth policy before connecting.
 

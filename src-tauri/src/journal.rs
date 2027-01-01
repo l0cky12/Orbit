@@ -551,7 +551,7 @@ pub fn write(level: Level, message: &'static str, fields: Value) {
 #[track_caller]
 pub fn error(message: &'static str, error: &dyn std::fmt::Display) {
     let place = panic::Location::caller();
-    eprintln!("orbit: {message}: {error}");
+    eprintln!("skydocked: {message}: {error}");
     write(Level::Error, message, json!({ "error": error.to_string(), "at": [place_of(place.file(), place.line())] }));
 }
 

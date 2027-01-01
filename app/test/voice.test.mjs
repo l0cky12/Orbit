@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { load } from "./vite.mjs";
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 globalThis.window = globalThis;
 const { firstVoice, speechEngine } = await load("/src/core/voice/config.ts");
 const { testMicrophone } = await load("/src/native/microphone-test.ts");

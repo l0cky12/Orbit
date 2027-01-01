@@ -29,7 +29,7 @@ use crate::{
 };
 
 /// Set to `mock`, this answers with a fixed picture and leaves the screen alone.
-const CAPTURE_WITH: &str = "ORBIT_SCREEN_CAPTURE";
+const CAPTURE_WITH: &str = "SKYDOCKED_SCREEN_CAPTURE";
 const MOCK_FRAME: &[u8] = include_bytes!("../icons/icon.png");
 #[cfg(any(test, not(windows)))]
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -181,7 +181,7 @@ async fn finish(command: &mut Command) -> io::Result<Vec<u8>> {
 #[cfg(not(windows))]
 async fn into_file(command: &mut Command) -> io::Result<Vec<u8>> {
     let parent = env::var_os("XDG_RUNTIME_DIR").map_or_else(env::temp_dir, PathBuf::from);
-    let folder = tempfile::Builder::new().prefix("orbit-screen-").tempdir_in(parent)?;
+    let folder = tempfile::Builder::new().prefix("skydocked-screen-").tempdir_in(parent)?;
     let file = folder.path().join("screen.png");
     finish(command.arg(&file)).await?;
     take(&file).await

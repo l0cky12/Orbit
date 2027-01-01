@@ -1,5 +1,5 @@
 (function () {
-  const { state, actions } = Orbit;
+  const { state, actions } = Skydocked;
   const runs = new Map();
 
   const pause = (ms, signal) =>
@@ -15,17 +15,17 @@
     const next = { ...state.status };
     if (status) next[id] = status;
     else delete next[id];
-    Orbit.set({ status: next });
+    Skydocked.set({ status: next });
   };
 
   function push(id, item) {
-    const full = { id: Orbit.data.nextId(), ...item };
-    Orbit.messages(id).push(full);
-    const bot = Orbit.bot(id);
-    if (item.kind === "text") bot.preview = Orbit.plainText(full).split("\n")[0];
+    const full = { id: Skydocked.data.nextId(), ...item };
+    Skydocked.messages(id).push(full);
+    const bot = Skydocked.bot(id);
+    if (item.kind === "text") bot.preview = Skydocked.plainText(full).split("\n")[0];
     if (item.from !== "user" && state.selected !== id) bot.unread = true;
-    if (item.kind === "text" && item.from === "bot" && state.selected === id) Orbit.announce(`${bot.name}: ${Orbit.plainText(full)}`);
-    Orbit.touch("messages", "bots");
+    if (item.kind === "text" && item.from === "bot" && state.selected === id) Skydocked.announce(`${bot.name}: ${Skydocked.plainText(full)}`);
+    Skydocked.touch("messages", "bots");
     return full;
   }
 
@@ -33,7 +33,7 @@
     runs.get(id)?.abort();
     const control = new AbortController();
     runs.set(id, control);
-    Orbit.bot(id).resting = false;
+    Skydocked.bot(id).resting = false;
     const turn = {
       wait: (ms) => pause(ms, control.signal),
       onAbort: (cleanup) => control.signal.addEventListener("abort", cleanup, { once: true }),
@@ -51,18 +51,18 @@
           item.state = "stopped";
           item.took = "Stopped";
           for (const step of item.steps) step.active = false;
-          Orbit.touch("messages");
+          Skydocked.touch("messages");
         });
         turn.status("working", title);
         for (const step of item.steps) {
           step.active = true;
-          Orbit.touch("messages");
+          Skydocked.touch("messages");
           await turn.wait(1100);
           step.active = false;
           step.done = true;
         }
         item.state = "done";
-        Orbit.touch("messages");
+        Skydocked.touch("messages");
       },
     };
     try {
@@ -87,11 +87,11 @@
         shot.kind = "note";
         shot.label = "Image generation stopped";
         delete shot.items;
-        Orbit.touch("messages");
+        Skydocked.touch("messages");
       });
       await turn.wait(2200);
       for (const picture of shot.items) picture.pending = false;
-      Orbit.touch("messages");
+      Skydocked.touch("messages");
       await turn.wait(700);
       turn.say("Two directions to start. **A** is warmer and leaves the left third open for a headline. **B** is calmer. Which one feels closer?");
     }],
@@ -146,18 +146,18 @@
   const clock = () => `Today ${new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
   const stamped = new Set();
 
-  Orbit.send = function (text) {
+  Skydocked.send = function (text) {
     const id = state.selected;
     const md = text.trim();
     if (!md) return;
-    for (const item of Orbit.messages(id)) if (item.kind === "question" && item.state === "open") item.state = "skipped";
+    for (const item of Skydocked.messages(id)) if (item.kind === "question" && item.state === "open") item.state = "skipped";
     if (!stamped.has(id)) {
       stamped.add(id);
-      Orbit.messages(id).push({ id: Orbit.data.nextId(), kind: "time", label: clock() });
+      Skydocked.messages(id).push({ id: Skydocked.data.nextId(), kind: "time", label: clock() });
     }
-    const quoted = state.replyTo && Orbit.messages(id).find((m) => m.id === state.replyTo);
-    push(id, { kind: "text", from: "user", md, ...(quoted && { replyTo: Orbit.plainText(quoted).split("\n")[0] }) });
-    Orbit.set({ drafts: { ...state.drafts, [id]: "" }, replyTo: null });
+    const quoted = state.replyTo && Skydocked.messages(id).find((m) => m.id === state.replyTo);
+    push(id, { kind: "text", from: "user", md, ...(quoted && { replyTo: Skydocked.plainText(quoted).split("\n")[0] }) });
+    Skydocked.set({ drafts: { ...state.drafts, [id]: "" }, replyTo: null });
     reply(id, md);
   };
 
@@ -165,14 +165,14 @@
     const words = [...(item.answer || []).map((i) => item.options[i]), item.otherText?.trim()].filter(Boolean);
     if (!words.length) return document.querySelector(`[data-id="${item.id}"] .option-input`)?.focus();
     item.state = "answered";
-    Orbit.touch("messages");
+    Skydocked.touch("messages");
     run(state.selected, async (turn) => {
       await turn.think(1500);
       turn.say(`${words.join(" and ")}. Good, that gives me enough to begin. I'll check in when there is something to look at.`);
     });
   }
   actions["toggle-option"] = (el) => {
-    const item = Orbit.itemOf(el);
+    const item = Skydocked.itemOf(el);
     const index = Number(el.dataset.index);
     if (!item.multi) {
       item.answer = [index];
@@ -184,10 +184,10 @@
     item.answer = [...chosen].sort((a, b) => a - b);
     el.setAttribute("aria-checked", String(chosen.has(index)));
   };
-  actions["submit-question"] = (el) => answer(Orbit.itemOf(el));
+  actions["submit-question"] = (el) => answer(Skydocked.itemOf(el));
 
   const toggleFold = (el) => {
-    const item = Orbit.itemOf(el);
+    const item = Skydocked.itemOf(el);
     item.expanded = !item.expanded;
     el.setAttribute("aria-expanded", String(item.expanded));
     el.closest(".card").querySelector(".fold").toggleAttribute("data-open", item.expanded);
@@ -196,26 +196,26 @@
   actions["toggle-details-text"] = toggleFold;
 
   actions["approval-allow"] = (el) => {
-    const item = Orbit.itemOf(el);
+    const item = Skydocked.itemOf(el);
     run(state.selected, async (turn) => {
       item.state = "processing";
       turn.onAbort(() => {
         if (item.state !== "processing") return;
         item.state = "open";
-        Orbit.touch("messages");
+        Skydocked.touch("messages");
       });
-      Orbit.touch("messages");
+      Skydocked.touch("messages");
       turn.status("working", "Working");
       await turn.wait(1300);
       item.state = "allowed";
-      Orbit.touch("messages");
+      Skydocked.touch("messages");
       await turn.wait(900);
       turn.say("Done. This was a simulation, so nothing left this window.");
     });
   };
   actions["approval-deny"] = (el) => {
-    Orbit.itemOf(el).state = "denied";
-    Orbit.touch("messages");
+    Skydocked.itemOf(el).state = "denied";
+    Skydocked.touch("messages");
     run(state.selected, async (turn) => {
       await turn.think(1100);
       turn.say("Understood, I won't do that. Tell me what you'd like instead.");
@@ -223,15 +223,15 @@
   };
 
   actions["draft-edit"] = (el) => {
-    const item = Orbit.itemOf(el);
+    const item = Skydocked.itemOf(el);
     item.state = item.state === "editing" ? "open" : "editing";
-    Orbit.touch("messages");
+    Skydocked.touch("messages");
     document.querySelector(`[data-id="${item.id}"] textarea`)?.focus();
   };
   const closeDraft = (outcome) => (el) => {
-    Orbit.itemOf(el).state = outcome;
-    Orbit.touch("messages");
-    Orbit.toast(outcome === "sent" ? "Simulated. No message was sent." : "Draft discarded");
+    Skydocked.itemOf(el).state = outcome;
+    Skydocked.touch("messages");
+    Skydocked.toast(outcome === "sent" ? "Simulated. No message was sent." : "Draft discarded");
   };
   actions["draft-send"] = closeDraft("sent");
   actions["draft-discard"] = closeDraft("discarded");
@@ -241,9 +241,9 @@
   const clearReading = () => {
     clearInterval(reader);
     globalThis.CSS.highlights?.delete("reading");
-    if (state.reading) Orbit.set({ reading: null });
+    if (state.reading) Skydocked.set({ reading: null });
   };
-  Orbit.readAloud = function (item) {
+  Skydocked.readAloud = function (item) {
     clearReading();
     const bubble = document.querySelector(`[data-id="${item.id}"] .bubble`);
     if (!bubble) return;
@@ -258,48 +258,48 @@
       }
     }
     let at = 0;
-    Orbit.set({ reading: { id: item.id, paused: false } });
+    Skydocked.set({ reading: { id: item.id, paused: false } });
     reader = setInterval(() => {
       if (state.reading?.paused) return;
       if (at >= words.length || !bubble.isConnected) return clearReading();
       if (globalThis.Highlight) CSS.highlights.set("reading", new Highlight(words[at]));
       at += 1;
-    }, 300 / Orbit.current().voice.speed);
+    }, 300 / Skydocked.current().voice.speed);
   };
-  actions["read-pause"] = () => Orbit.set({ reading: { ...state.reading, paused: !state.reading.paused } });
+  actions["read-pause"] = () => Skydocked.set({ reading: { ...state.reading, paused: !state.reading.paused } });
   actions["read-stop"] = clearReading;
 
-  actions.dictate = () => Orbit.set({ recording: true });
-  actions["dictate-cancel"] = () => Orbit.set({ recording: false });
+  actions.dictate = () => Skydocked.set({ recording: true });
+  actions["dictate-cancel"] = () => Skydocked.set({ recording: false });
   actions["dictate-done"] = () => {
     const id = state.selected;
     const spoken = "Could you put together a short plan for the launch week?";
-    Orbit.set({ recording: false, drafts: { ...state.drafts, [id]: [state.drafts[id], spoken].filter(Boolean).join(" ") } });
+    Skydocked.set({ recording: false, drafts: { ...state.drafts, [id]: [state.drafts[id], spoken].filter(Boolean).join(" ") } });
     document.getElementById("composer-input").focus();
   };
-  actions["voice-chat"] = () => Orbit.set({ voiceChat: true, voiceMuted: false });
-  actions["voice-mute"] = () => Orbit.set({ voiceMuted: !state.voiceMuted });
+  actions["voice-chat"] = () => Skydocked.set({ voiceChat: true, voiceMuted: false });
+  actions["voice-mute"] = () => Skydocked.set({ voiceMuted: !state.voiceMuted });
   actions["voice-end"] = () => {
-    Orbit.set({ voiceChat: false });
+    Skydocked.set({ voiceChat: false });
     push(state.selected, { kind: "event", icon: "voice", lead: "Voice chat ended", detail: "Simulated" });
   };
 
-  Orbit.select = function (id) {
+  Skydocked.select = function (id) {
     clearReading();
-    Orbit.bot(id).unread = false;
-    Orbit.set({ selected: id, drawer: null, replyTo: null, find: null, recording: false, voiceChat: false, query: "", filter: "all", expandedGroups: null });
-    Orbit.touch("bots");
+    Skydocked.bot(id).unread = false;
+    Skydocked.set({ selected: id, drawer: null, replyTo: null, find: null, recording: false, voiceChat: false, query: "", filter: "all", expandedGroups: null });
+    Skydocked.touch("bots");
   };
-  Orbit.addBot = function ({ name, shape, color }) {
-    const id = `bot-${Orbit.data.nextId()}`;
+  Skydocked.addBot = function ({ name, shape, color }) {
+    const id = `bot-${Skydocked.data.nextId()}`;
     const suggestion = { icon: "clock", label: "Create a routine" };
-    Orbit.data.bots.splice(1, 0, {
+    Skydocked.data.bots.splice(1, 0, {
       id, name, shape, color, preview: "", about: "", routines: [], tasks: [], suggestions: [suggestion],
-      computer: { state: "asleep" }, voice: { name: Orbit.data.voices[0].name, speed: 1 }, language: "Auto-detect",
+      computer: { state: "asleep" }, voice: { name: Skydocked.data.voices[0].name, speed: 1 }, language: "Auto-detect",
     });
     stamped.add(id);
-    Orbit.messages(id).push({ id: Orbit.data.nextId(), kind: "time", label: clock() });
-    Orbit.select(id);
+    Skydocked.messages(id).push({ id: Skydocked.data.nextId(), kind: "time", label: clock() });
+    Skydocked.select(id);
     run(id, async (turn) => {
       await turn.think(1200);
       turn.say(`Hi, I'm ${name}. I'm new here, so tell me a little about what you need.`);
@@ -307,12 +307,12 @@
       turn.push({ kind: "question", title: "What should I help with first?", subtitle: "Pick as many as you like", state: "open", multi: true, other: true, options: ["Writing and editing", "Research", "Planning my week", "Keeping an eye on things"] });
     });
   };
-  Orbit.removeBot = function (bot) {
+  Skydocked.removeBot = function (bot) {
     runs.get(bot.id)?.abort();
-    const { bots } = Orbit.data;
+    const { bots } = Skydocked.data;
     bots.splice(bots.indexOf(bot), 1);
-    delete Orbit.data.conversations[bot.id];
-    if (state.selected === bot.id) Orbit.select(bots[0].id);
-    else Orbit.touch("bots");
+    delete Skydocked.data.conversations[bot.id];
+    if (state.selected === bot.id) Skydocked.select(bots[0].id);
+    else Skydocked.touch("bots");
   };
 })();

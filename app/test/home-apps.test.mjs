@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { load } from "./vite.mjs";
 
-const HOME_PAGE = "http://orbit.test/?agentd";
+const HOME_PAGE = "http://skydocked.test/?agentd";
 globalThis.location = new URL(HOME_PAGE);
 globalThis.requestAnimationFrame = setImmediate;
 globalThis.window = globalThis;

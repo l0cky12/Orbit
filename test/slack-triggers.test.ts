@@ -31,7 +31,7 @@ describe('a Slack trigger', () => {
 
   it('runs once for an event that Slack sends again, and for a mention that is also a message', async ({ expect }) => {
     const { api, slack, routine } = await withTrigger('Sort this out', { events: ['message', 'app_mention'] });
-    const event = message('<@U0ORBIT> hello');
+    const event = message('<@U0SKYDOCKED> hello');
     await slack.emit(event);
     await slack.emit({ ...event, type: 'app_mention' });
     await slack.emit(event);

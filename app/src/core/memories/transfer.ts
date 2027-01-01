@@ -3,7 +3,8 @@ import { MB, planTransfer, type TransferFile } from "../transfer";
 import { duplicateFinder } from "./duplicates";
 import { MEMORY_CATEGORIES, type Memory, type MemoryCategory, type NewMemory } from "./types";
 
-const MEMORIES_FORMAT = "orbit-memories";
+const MEMORIES_FORMAT = "skydocked-memories";
+const MEMORIES_FORMATS: readonly unknown[] = [MEMORIES_FORMAT, "orbit-memories"];
 const MEMORIES_VERSION = 1;
 const MAX_MEMORY_FILE_MB = 1;
 const MAX_FACTS = 1000;
@@ -18,7 +19,7 @@ export function exportMemories(memories: readonly Memory[], now: Date): Transfer
       exportedAt: now.toISOString(),
       memories: part.map(({ text, category, subject, createdAt, updatedAt }) => ({ text, category, subject, createdAt, updatedAt })),
     };
-    return { name: `orbit-memories-${fileTime(now)}.json`, type: "application/json", text: `${JSON.stringify(file, null, 2)}\n` };
+    return { name: `skydocked-memories-${fileTime(now)}.json`, type: "application/json", text: `${JSON.stringify(file, null, 2)}\n` };
   }, { maxMb: MAX_MEMORY_FILE_MB, count: MAX_FACTS, noun: "facts" });
 }
 
@@ -57,7 +58,7 @@ export function previewImport(content: string, saved: readonly Memory[]): Memory
   } catch {
     return refused("This file is not complete JSON. It may be damaged or cut off.");
   }
-  if (!isRecord(input) || input.format !== MEMORIES_FORMAT) return refused("This file is not a memory export from Skydocked. Choose a JSON file that Skydocked exported from Memory.");
+  if (!isRecord(input) || !MEMORIES_FORMATS.includes(input.format)) return refused("This file is not a memory export from Skydocked. Choose a JSON file that Skydocked exported from Memory.");
   if (input.version !== MEMORIES_VERSION) {
     const version = typeof input.version === "number" ? `version ${input.version}` : "an unknown version";
     return refused(`This file has ${version}. This Skydocked reads only version ${MEMORIES_VERSION}.`);

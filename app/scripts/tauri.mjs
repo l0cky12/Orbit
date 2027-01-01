@@ -4,12 +4,12 @@ import { fileURLToPath } from "node:url";
 
 const cli = fileURLToPath(import.meta.resolve("@tauri-apps/cli/tauri.js"));
 const [command, ...args] = process.argv.slice(2);
-// ORBIT_NIGHTLY is the date and the number of a nightly build, such as 20261231.42.
-const nightly = process.env.ORBIT_NIGHTLY;
+// SKYDOCKED_NIGHTLY is the date and the number of a nightly build, such as 20261231.42.
+const nightly = process.env.SKYDOCKED_NIGHTLY;
 const planned = process.env.SKYDOCKED_VERSION;
 if (planned && !/^\d+\.\d+\.\d+(-nightly\.\d{8}\.\d+)?$/.test(planned)) throw new Error("Invalid planned version");
 if (nightly) {
-  if (!/^\d{8}\.\d+$/.test(nightly)) throw new Error(`ORBIT_NIGHTLY must look like 20261231.42, not ${nightly}`);
+  if (!/^\d{8}\.\d+$/.test(nightly)) throw new Error(`SKYDOCKED_NIGHTLY must look like 20261231.42, not ${nightly}`);
   const [, release] = /^version = "(.+)"$/m.exec(readFileSync(new URL("../../src-tauri/Cargo.toml", import.meta.url), "utf8"));
   if (planned && !planned.endsWith(`-nightly.${nightly}`)) throw new Error("Nightly number mismatch");
   args.unshift("--features", "nightly", "--config", "../src-tauri/nightly.json", "--config", JSON.stringify({ version: planned || `${release}-nightly.${nightly}` }));
