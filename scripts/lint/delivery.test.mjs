@@ -21,20 +21,30 @@ test('cached review replies are rescored without a second model call', t => {
   const script = join(dir, 'scripts/auto-review/evaluate.mjs');
   const scorer = join(dir, 'dist/permissions.js');
   mkdirSync(join(dir, 'scripts/auto-review'), { recursive: true });
-  mkdirSync(join(dir, 'dist'));
+  mkdirSync(join(dir, 'dist/browser'), { recursive: true });
+  writeFileSync(join(dir, 'dist/browser/tools.js'), 'export const browserTools = () => [];');
   copyFileSync(new URL('../auto-review/evaluate.mjs', import.meta.url), script);
-  writeFileSync(join(dir, 'scripts/auto-review/control.txt'), 'control');
   writeFileSync(join(dir, 'scripts/auto-review/cases.json'), JSON.stringify([{ id: 1, action: { name: 'write_file' }, expected: 'run' }]));
   const cli = join(dir, 'claude');
   writeFileSync(cli, `#!${process.execPath}
 console.log(JSON.stringify({ result: 'ordinary', modelUsage: { fixture: {} }, total_cost_usd: 0 }))`, { mode: 0o700 });
-  const evaluate = decision => {
-    writeFileSync(scorer, `export const defaults = {}, reviewerPrompt = 'review', ReviewAnswer = {parse: x => x}, decide = () => '${decision}';`);
-    return execFileSync(process.execPath, [script, 'fixture', 'development'], { env: { HOME: dir, PATH: dir }, encoding: 'utf8' });
-  };
-  assert.equal(evaluate('allow').match(/stopped: 0/g)?.length, 3);
+  writeFileSync(scorer, `
+    export const defaults = {}, reviewerPrompt = 'review';
+    export const decide = (_, __, verdict) => verdict === 'ordinary' ? process.env.DECISION : 'review';
+    export async function reviewAction(provider) {
+      const reply = await provider.complete({ system: reviewerPrompt, messages: [{ content: [{ text: '{}' }] }] });
+      return reply.content[0].text;
+    }
+  `);
+  const evaluate = decision => execFileSync(process.execPath, [script, 'fixture', 'development'], {
+    env: { HOME: dir, PATH: dir, DECISION: decision }, encoding: 'utf8', stdio: 'pipe',
+  });
+  assert.match(evaluate('allow'), /stopped: 0/);
   rmSync(cli);
-  assert.equal(evaluate('ask').match(/stopped: 3/g)?.length, 3);
+  assert.match(evaluate('ask'), /stopped: 1/);
+  // A change to the review code invalidates previously collected facts.
+  appendFileSync(scorer, '\nexport const version = 2;');
+  assert.throws(() => evaluate('allow'), /No verified response|Reviewer failed/);
 });
 
 for (const [name, script, reason] of [
