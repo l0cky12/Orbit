@@ -13,4 +13,11 @@ to open Apps. The search box should have focus.
 
 The suite also checks skill packs, the Bot templates website button and scrolling
 at 390 and 1280 pixels. Screenshots of browse and detail are saved in the test output.
-The template test intercepts the external website request.
+Playwright intercepts the template website and the Canva and Vercel sign-in pages.
+Expect these URLs in the trace even when the test uses simulated accounts.
+
+To check **Decline update**, use the spec's simulated catalog update. The regular
+demo has no second version. Connect **P-Stack** under **Skills** and refresh the
+catalog. Open **Review update P-Stack**. Select **Review update** to preview
+seven skills. Decline the update and check that all six installed skills remain
+connected for all Bots.

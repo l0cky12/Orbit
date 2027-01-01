@@ -1,6 +1,10 @@
 # Local desktop and Home
 
-Run doctor. On Linux install Node 24, the desktop Rust and WebKit dependencies, Bubblewrap and a sandbox-capable Chrome. Build the daemon and the app, install Playwright's recorder, then run the two-profile check from the repository root.
+Run doctor. On Linux, install Node 24, Rust 1.98 or newer, the WebKit development packages, Bubblewrap, and a sandbox-capable Chrome.
+Check `rustc --version` in the shell that will run the test. The harness calls Cargo through `PATH`.
+
+Before a rerun, move any evidence you need from `artifacts/parity/desktop` to a private directory. The harness reuses filenames.
+Run these commands from the repository root.
 
 ```sh
 npm ci && npm run build
