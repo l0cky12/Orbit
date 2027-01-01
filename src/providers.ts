@@ -185,7 +185,11 @@ export class Providers {
       return offlineOllama(config, key);
     }
     if (this.isFree(selection) && !(selection === null && this.#override)) return this.#onThisComputer(selection);
-    return selection ? this.#create(this.#selected(selection), selection.account) : (this.#override ?? (this.#default ??= this.#create(this.#config)));
+    if (selection) return this.#create(this.#selected(selection), selection.account);
+    if (this.#override) return this.#override;
+    // A named server can start requiring a key before the keychain write finishes.
+    if (this.#config.kind === 'openai-compatible' && this.#accounts.endpoint()) return this.#create(this.#config);
+    return this.#default ??= this.#create(this.#config);
   }
 
   /** Haiku stops too much ordinary work as a reviewer, so its Bots get Sonnet of the same account unless the user picked a reviewer. */

@@ -202,13 +202,18 @@ export class ProviderAccounts {
   }
 
   async #change(provider: string, input: AccountChange, primaryLabel: string | null): Promise<string> {
-    const id = input.action === 'add' ? randomUUID() : this.#find(provider, input.id).id;
+    const current = input.action === 'add' ? undefined : this.#find(provider, input.id);
+    const id = current?.id ?? randomUUID();
     const wanted = 'label' in input ? input.label : undefined;
     if (wanted !== undefined && this.list(provider, primaryLabel).some((each) => each.id !== id && each.label.toLowerCase() === wanted.toLowerCase())) {
       throw new Error('Choose a different name for this account.');
     }
     if (input.action === 'default' && !this.list(provider, primaryLabel).some((each) => each.id === id && !each.isNew)) {
       throw new Error('Sign in to this account before you make it the default.');
+    }
+    if (input.action === 'replace' && current?.keyless) {
+      // Persist the requirement first. An interrupted keychain write must never restore anonymous access.
+      this.#save(provider, this.#group(provider).map((each) => each.id === id ? { ...each, keyless: undefined } : each));
     }
     if ('value' in input && input.value) await this.#keys.set(accountKeyName(id), input.value);
     if (input.action === 'replace') return id;
