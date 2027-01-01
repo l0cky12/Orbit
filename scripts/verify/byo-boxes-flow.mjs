@@ -57,7 +57,7 @@ async function useTab(tab, { agent, step, folder }) {
   });
   await step('Connect gives a link to the desktop of the box', async () => {
     await click(inCloud('fly', '[data-action="connect-box"]'));
-    await shows('.dialog-byo [data-action="open-desktop"][href^="https://orbit-box-skydocked-"]');
+    await shows('.dialog-byo [data-action="open-desktop"][href^="https://skydocked-box-skydocked-"]');
     await shoot('5-connect');
     await tab.key('Escape');
     await hides('.dialog-byo');

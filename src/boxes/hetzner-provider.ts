@@ -20,7 +20,7 @@ const PORT = 7720;
 const FIREWALL = 'orbit-box';
 const BOX_LABEL = 'orbit-box';
 const HOST_LABEL = 'orbit-host';
-const HOST = /^orbit-box-(.+)-[0-9a-f]{8}$/;
+const HOST = /^(?:skydocked|orbit)-box-(.+)-[0-9a-f]{8}$/;
 
 const STATES: Record<string, BoxState> = {
   initializing: 'starting',
@@ -172,11 +172,11 @@ export class HetznerProvider implements ByoBoxProvider {
     if ((await this.#servers(name)).length > 0) throw alreadyExists(name);
     const firewall = await this.#firewall();
     /* Tailscale renames a device whose name an older one still has, so each server gets a name that was never used. */
-    const host = `orbit-box-${name}-${randomBytes(4).toString('hex')}`;
+    const host = `skydocked-box-${name}-${randomBytes(4).toString('hex')}`;
     const token = await this.#tokens.create(name);
     const request = this.#api.call('POST', '/servers', OneServer, {
       /* Hetzner refuses a second server with the same name, so a repeated request cannot create two. */
-      name: `orbit-box-${name}`,
+      name: `skydocked-box-${name}`,
       server_type: size,
       location: region,
       image: 'debian-13',

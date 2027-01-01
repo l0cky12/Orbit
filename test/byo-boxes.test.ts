@@ -176,7 +176,7 @@ describe('Fly.io', () => {
     const { boxes, clouds } = await signedIn('fly');
     await boxes.create('fly', SPECS.fly);
     const [app] = clouds.apps;
-    expect(app?.name).toMatch(/^orbit-box-dev-[0-9a-f]{8}$/);
+    expect(app?.name).toMatch(/^skydocked-box-dev-[0-9a-f]{8}$/);
     expect(app?.network).toBe(app?.name);
     expect(app?.ips).toEqual(['v6', 'shared_v4']);
     expect(app?.machines[0]?.config).toMatchObject({
@@ -214,7 +214,7 @@ describe('Fly.io', () => {
     await provider.status('dev');
     await provider.stopBox('dev');
     expect((await provider.status('dev')).state).toBe('stopped');
-    expect((await provider.connectUrl('dev')).phone.address).toMatch(/^https:\/\/orbit-box-dev-[0-9a-f]{8}\.fly\.dev$/);
+    expect((await provider.connectUrl('dev')).phone.address).toMatch(/^https:\/\/skydocked-box-dev-[0-9a-f]{8}\.fly\.dev$/);
   });
 
   it('gives way when another computer creates a box with the same name at the same time', async () => {
@@ -227,6 +227,19 @@ describe('Fly.io', () => {
     await expect(boxes.create('fly', SPECS.fly)).rejects.toMatchObject({ kind: 'exists' });
     expect(clouds.apps).toEqual([other]);
     await expect((await boxes.provider('fly')).connectUrl('dev')).rejects.toThrow('does not have the key of dev');
+  });
+
+  it('lists, stops and destroys a box that has the name from before the rename, and does not make a second one', async () => {
+    const { boxes, clouds, provider } = await signedIn('fly');
+    await boxes.create('fly', SPECS.fly);
+    const [app] = clouds.apps;
+    app!.name = app!.network = 'orbit-box-dev-0a1b2c3d';
+    await expect(boxes.create('fly', SPECS.fly)).rejects.toMatchObject({ kind: 'exists' });
+    await provider.stopBox('dev');
+    expect(boxesOf(await boxes.overview(), 'fly')).toMatchObject([{ name: 'dev', state: 'stopped' }]);
+    expect((await provider.connectUrl('dev')).phone.address).toBe('https://orbit-box-dev-0a1b2c3d.fly.dev');
+    await provider.destroyBox('dev');
+    expect(clouds.apps).toEqual([]);
   });
 
   it('never touches an app that is not a box', async () => {
@@ -248,9 +261,9 @@ describe('Fly.io', () => {
 describe('Hetzner', () => {
   it('lists each matching server once across pages and reports a later page failure', async () => {
     const { clouds, provider } = await signedIn('hetzner');
-    const server = (id: number, name: string, host = name) => ({
+    const server = (id: number, name: string, host = name, prefix = 'skydocked-box') => ({
       id, status: 'running', server_type: { name: 'cx23' }, location: { name: 'nbg1' },
-      labels: { 'orbit-box': name, 'orbit-host': `orbit-box-${host}-1234abcd` },
+      labels: { 'orbit-box': name, 'orbit-host': `${prefix}-${host}-1234abcd` },
     });
     const last = server(1, 'zulu');
     const pages: string[] = [];
@@ -261,7 +274,7 @@ describe('Hetzner', () => {
       if (url.searchParams.get('label_selector') !== 'orbit-box' || url.searchParams.get('per_page') !== '50') return { status: 400 };
       if (page === '1') return { status: 200, body: { servers: [last, server(2, 'other', 'wrong')], meta: { pagination: { next_page: 2 } } } };
       if (fail || page !== '2') return { status: 503 };
-      return { status: 200, body: { servers: [last, server(3, 'alpha'), server(4, 'wrong', 'other')], meta: { pagination: { next_page: null } } } };
+      return { status: 200, body: { servers: [last, server(3, 'alpha', 'alpha', 'orbit-box'), server(4, 'wrong', 'other')], meta: { pagination: { next_page: null } } } };
     };
     expect((await provider.listBoxes()).map(({ name }) => name)).toEqual(['alpha', 'zulu']);
     expect(pages).toEqual(['1', '2']);
@@ -360,9 +373,22 @@ describe('Hetzner', () => {
       return phone.address;
     };
     const [first, second] = [await addressOfNew(), await addressOfNew()];
-    expect(first).toMatch(/^http:\/\/orbit-box-dev-[0-9a-f]{8}:7720$/);
+    expect(first).toMatch(/^http:\/\/skydocked-box-dev-[0-9a-f]{8}:7720$/);
     expect(second).not.toBe(first);
     expect(clouds.firewalls).toHaveLength(1);
+  });
+
+  it('connects to and destroys a server that has the names from before the rename', async () => {
+    const { boxes, clouds, provider } = await signedIn('hetzner');
+    await boxes.create('hetzner', SPECS.hetzner);
+    const [server] = clouds.servers;
+    server!.name = 'orbit-box-dev';
+    server!.labels['orbit-host'] = 'orbit-box-dev-1234abcd';
+    await expect(boxes.create('hetzner', SPECS.hetzner)).rejects.toMatchObject({ kind: 'exists' });
+    await provider.status('dev');
+    expect((await provider.connectUrl('dev')).phone.address).toBe('http://orbit-box-dev-1234abcd:7720');
+    await provider.destroyBox('dev');
+    expect(clouds.servers).toEqual([]);
   });
 
   it('still controls and destroys a server that the user renamed', async () => {
@@ -370,7 +396,7 @@ describe('Hetzner', () => {
     await boxes.create('hetzner', SPECS.hetzner);
     for (const server of clouds.servers) server.name = 'renamed-in-the-console';
     await provider.status('dev');
-    expect((await provider.connectUrl('dev')).phone.address).toMatch(/^http:\/\/orbit-box-dev-/);
+    expect((await provider.connectUrl('dev')).phone.address).toMatch(/^http:\/\/skydocked-box-dev-/);
     await boxes.destroy('hetzner', 'dev');
     expect(clouds.servers).toEqual([]);
   });

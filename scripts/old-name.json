@@ -100,7 +100,6 @@
       "'--user', 'orbit'",
       "\\borbit\\.(box|port|owner|probe|publish|tools)\\b",
       "\\bssh://orbit@",
-      "'orbit@",
       "-o orbit -g orbit\\b",
       "--re[ug]id=orbit\\b",
       "\\b(BOX_)?USER ?= ?'?orbit\\b",
@@ -119,7 +118,10 @@
       "'orbit-'",
       "\\borbit-home orbit-workspace$",
       "`orbit-home`",
-      "\\badds the user `orbit`"
+      "\\badds the user `orbit`",
+      "\\(\\?:skydocked\\|orbit\\)-box-",
+      "\\bid orbit >/dev/null",
+      "\\bBOX_USER=orbit;"
     ]
   },
   {

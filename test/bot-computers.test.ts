@@ -33,7 +33,7 @@ const isFree = (port: number) =>
 
 /** Another agentd listens where the engine says the box is, with the token of that box. */
 async function wake(engine: DockerEngine, box: string): Promise<Home> {
-  const found = [...engine.containers.values()].find(({ name }) => name === `orbit-box-${box}`);
+  const found = [...engine.containers.values()].find(({ name }) => name === `skydocked-box-${box}`);
   if (!found) throw new Error(`no container for ${box}`);
   const read = (name: string) => found.spec.Env.find((entry) => entry.startsWith(`${name}=`))?.slice(name.length + 1) ?? '';
   const port = Number(read('ORBIT_BOX_PORT'));

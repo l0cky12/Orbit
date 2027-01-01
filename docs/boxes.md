@@ -125,7 +125,7 @@ docker build -t orbit-box:debian13 -f docker/orbit-box-debian13/Dockerfile .
 | refused your SSH key | Run the script again with the public key of this computer. |
 | Setup failed | Read the reason next to the box, fix it, delete the box, and create it again. |
 | made by an older version of Skydocked | Create a new box for this Bot. |
-| **Not answering** next to a box | Select **Stop**, then **Start**. `docker logs orbit-box-<name>` on the host shows why. |
+| **Not answering** next to a box | Select **Stop**, then **Start**. `docker logs skydocked-box-<name>` on the host shows why. An older box is called `orbit-box-<name>`. |
 
 If the connection drops while Skydocked makes a box, a container with the label `orbit.probe` can stay on the host. It never runs, and it takes a few kilobytes. While it is there, Docker also keeps the box image that it was made from, even after you build a new one.
 Skydocked does not delete it later, because nothing proves that it is not in use. To delete it yourself, do these steps on the host while nobody makes a box:
