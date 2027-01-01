@@ -277,7 +277,8 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const network = networkRoute && new PrivateNetwork(config.home, networkRoute);
   if (network) {
     releases.push(() => networkRoute.close(), () => network.close());
-    await network.open();
+    // Home also works without its hosts, so a missing ssh must not keep it from starting.
+    await network.open().catch((error: unknown) => logger.error('Home cannot use hosts on the network of its owner', describeError(error)));
   }
   const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills });
   const tools = new ToolRegistry([...builtIn, memorySourceTool({ memory, log }), ...commandTools({ config, workspace, secrets, isLocal: false }), webSearch(secrets, config.outputLimitBytes, homeRoute?.dial), openInBrowser(secrets, process.platform === 'win32' && !homeRoute), weather(secrets, config.outputLimitBytes, homeRoute?.dial), askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);

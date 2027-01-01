@@ -102,9 +102,10 @@ export class PrivateNetwork {
     this.#server?.close();
   }
 
-  /** The owner adds this to the accounts that Home may use on an SSH host. */
+  /** The owner adds this to the accounts that Home may use on an SSH host. Empty when ssh is missing. */
   publicKey(): string {
-    return readFileSync(join(this.#folder, 'key.pub'), 'utf8').trim();
+    const file = join(this.#folder, 'key.pub');
+    return existsSync(file) ? readFileSync(file, 'utf8').trim() : '';
   }
 
   /** The fingerprint of the key that the host has now. Signing in may fail here, because the owner compares the key first. */

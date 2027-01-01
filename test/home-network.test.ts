@@ -6,7 +6,7 @@ import { createServer as createHttps } from 'node:https';
 import { connect, createServer as createTcp, type AddressInfo } from 'node:net';
 import { networkInterfaces, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PROOF_NAMESPACE, PROOF_TEXT } from '../src/boxes/vm-proof.js';
 import { ApiClient } from '../src/client.js';
 import { allowedHosts, allowHost, forgetHost, parsePlace, permit, runConnector } from '../src/home/network.js';
@@ -136,6 +136,14 @@ describe.runIf(process.platform === 'linux' && lan)('a managed Home', () => {
       expect(JSON.stringify(await ask('POST', '/hosts/check', { name: 'here', ...host }))).toMatch(/Home runs in the cloud/);
     }
     expect((await ask('GET', '/discovery')).body).toEqual({ detected: [] });
+  });
+
+  it('starts without ssh, and still uses nothing of the cloud computer', async () => {
+    vi.stubEnv('PATH', folder());
+    const { ask } = await connected();
+    vi.unstubAllEnvs();
+    expect((await ask('GET', '/network')).body).toEqual({ network: { connected: false, sshKey: '' } });
+    expect(JSON.stringify(await ask('POST', '/hosts/check', { name: 'here', address: 'unix:///var/run/docker.sock' }))).toMatch(/Home runs in the cloud/);
   });
 
   it('ends a connection when its host is forgotten', async () => {
