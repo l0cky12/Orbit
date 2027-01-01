@@ -1,5 +1,10 @@
 # Design specification
 
+> **Legacy Grok Bot–derived spec, retired for the redesign.**
+> The token values in this document were measured from Grok Bot reference captures.
+> It is kept as a historical record of the old look. Do not use it as the target for new UI work.
+> The current app is recorded in `design/before/`. The screenshot checker now compares against Skydocked's own baselines in `design/baselines/`.
+
 This document lists the measurements behind the interface and says where each one comes from.
 The values live in `prototype/styles/tokens.css`, and the React app has the same file in `app/src/styles/`.
 `docs/reference-map.md` lists the captures named here.
