@@ -44,6 +44,9 @@ it.for(process.platform === 'linux' ? ['local', 'managed'] : ['local'])('allows 
     method: 'POST', body: JSON.stringify({ action: 'add', label: 'Work', value: 'sample-work-api-key' }),
   });
   expect(await (await fetch(url + '/v1/providers')).json()).not.toHaveProperty('privateHomeCli');
+  // Skydocked Cloud asks this before it restarts a Home to update it.
+  expect(await (await fetch(url + '/v1/working')).json()).toEqual({ working: false });
+  expect((await fetch(url + '/v1/working', { method: 'POST' })).status).toBe(404);
   expect((await add('codex-cli')).status).toBe(404);
   expect((await add('ollama')).status).toBe(404);
   const response = await add('openai');
