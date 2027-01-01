@@ -25,7 +25,11 @@ class Hypervisor implements VmDriver {
     await this.creating;
     this.vms.set(id, { state: 'running', userData });
   };
-  status = async (id: string) => this.vms.get(id)?.state ?? 'missing';
+  unreachable = 0;
+  status = async (id: string) => {
+    if (this.unreachable > 0 && this.unreachable--) throw new BoxError('host_unreachable', 'no connector yet');
+    return this.vms.get(id)?.state ?? 'missing';
+  };
   start = async (id: string) => this.#set(id, 'running');
   stop = async (id: string) => this.#set(id, 'stopped');
   destroy = async (id: string) => void this.vms.delete(id);
@@ -97,6 +101,7 @@ describe('a host of virtual machines', () => {
     await until('the VM to start', async () => (await provider.status('research')).detail === 'The VM is starting');
     provider.close();
     hypervisor.hasAddress = true;
+    hypervisor.unreachable = 2;
     expect(await settled(open(), 'research')).toMatchObject({ state: 'running' });
     expect(hypervisor.vms.size).toBe(1);
   });

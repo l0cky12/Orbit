@@ -62,7 +62,10 @@ export async function request({ origin, dispatcher }: Server, path: string, meth
     headers: { ...headers, ...(body && { 'content-type': form?.headers.get('content-type') ?? 'application/json' }) },
     ...(body && { body: form ? await form.arrayBuffer() : JSON.stringify(body) }),
     ...(dispatcher && { dispatcher }),
-  }).catch(() => { throw new BoxError('host_unreachable', 'Cannot reach the VM server over HTTPS. Check that it is on, and check the address.'); });
+  }).catch((error: Error) => {
+    if (error.cause instanceof BoxError) throw error.cause;
+    throw new BoxError('host_unreachable', 'Cannot reach the VM server over HTTPS. Check that it is on, and check the address.');
+  });
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
     const denied = response.status === 401 || response.status === 403;

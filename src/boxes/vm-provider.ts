@@ -231,7 +231,10 @@ export class VmHostProvider implements BoxProvider {
   }
 
   async #resume(machine: Machine): Promise<void> {
-    const state = await (await this.#options.driver()).status(machine.id);
+    /* After a restart of Home, its connector needs a moment to come back. */
+    const ask = async () => (await this.#options.driver()).status(machine.id);
+    await this.#until(machine, ADDRESS_WITHIN_MS, 'the VM server did not answer', () => ask().then(() => true, notYet));
+    const state = await ask();
     if (machine.step === 'creating' && state !== 'running') throw new BoxError('engine_failed', 'Skydocked stopped while it made the VM. Delete this computer and create it again.');
     await this.#install(machine);
   }
@@ -247,10 +250,11 @@ export class VmHostProvider implements BoxProvider {
       return (await docker.health()).hasImage;
     }).catch(notInstalledYet));
     this.#tell(machine, { step: 'installing', detail: 'Starting the desktop' });
-    await this.#reach(machine, async (docker) => {
+    await this.#until(machine, ADDRESS_WITHIN_MS, 'the desktop could not be made', () => this.#reach(machine, async (docker) => {
       const isThere = (await docker.listBoxes()).some(({ name }) => name === machine.name);
       if (!isThere) await docker.createBox({ name: machine.name }, machine.privateBot);
-    });
+      return true;
+    }).catch(notYet));
     await this.#until(machine, ADDRESS_WITHIN_MS, 'the desktop did not start', () => this.#reach(machine, async (docker) => (await docker.status(machine.name)).state === 'running').catch(notYet));
     this.#tell(machine, { step: 'ready' });
   }
