@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ComponentType } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 import { defaultBot } from "../../core/default-bot";
 import type { IconName } from "../../lib/icon-paths";
 import { closeDialog, openDialog } from "../../ui/overlay-state";
@@ -23,6 +23,8 @@ import { CloudNetwork, Permissions } from "./permissions";
 import { Providers } from "./providers";
 import { Fact, PickRow, Row, Section, setPref, SwatchRow, ToggleRow, type Choice, type Swatch } from "./setting-rows";
 import { openShare } from "./share";
+import { SettingsSearch, useReveal } from "./SettingsSearch";
+import type { Target } from "./settings-search";
 import { Updates } from "./updates";
 import { Usage } from "./usage";
 import { Voice } from "./voice-settings";
@@ -211,39 +213,52 @@ export const settingsPlaces: readonly { page: SettingsPage; find?: string; label
   { page: "boxes", find: BYO_CLOUD, label: "BYO Cloud", icon: "globe" },
 ];
 
-function Settings({ first, find }: { first: SettingsPage; find?: string | undefined }) {
-  const [shown, setShown] = useState({ id: first, find });
+function Settings({ first, find, target }: { first: SettingsPage; find?: string | undefined; target?: Target | undefined }) {
+  const [shown, setShown] = useState<{ id: SettingsPage; find?: string | undefined; visit: number; target?: Target | undefined }>({ id: first, find, visit: 0, target });
   const nav = useRef<HTMLElement>(null);
+  /* In a narrow window the pages are a strip, which a search removes for a moment. */
+  const keepNav = useCallback((node: HTMLElement | null) => {
+    nav.current = node;
+    node?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, []);
   const page = useRef<HTMLDivElement>(null);
   const go = (id: SettingsPage, place?: string) => {
-    setShown({ id, find: place });
+    setShown({ id, find: place, visit: shown.visit });
     if (page.current) page.current.scrollTop = 0;
   };
-  useEffect(() => nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ focusVisible: false }), []);
+  /* A page reads `find` once, so a result with one opens the page anew. Other results keep what is typed on an open page. */
+  const jump = (target: Target) => setShown({ id: target.page, find: target.find, visit: shown.visit + (target.find === undefined ? 0 : 1), target });
+  useReveal(page, shown.target);
+  const isTargeted = useRef(target !== undefined);
+  useEffect(() => {
+    if (!isTargeted.current) nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ focusVisible: false });
+  }, []);
   return (
     <>
-      <nav className="settings-nav" aria-label="Settings" ref={nav}>
-        {settingsPages.map(({ id, label, icon }) => (
-          <button
-            key={id}
-            data-page={id}
-            aria-current={id === shown.id ? "page" : "false"}
-            onClick={() => go(id)}
-          >
-            <Icon name={icon} size={17} />
-            {label}
+      <SettingsSearch pages={settingsPages} onPick={jump}>
+        <nav className="settings-nav" aria-label="Settings" ref={keepNav}>
+          {settingsPages.map(({ id, label, icon }) => (
+            <button
+              key={id}
+              data-page={id}
+              aria-current={id === shown.id ? "page" : "false"}
+              onClick={() => go(id)}
+            >
+              <Icon name={icon} size={17} />
+              {label}
+            </button>
+          ))}
+          <button className="pill is-quiet settings-invite" data-action="share" onClick={openShare}>
+            <Icon name="people" size={16} />
+            Invite teammates
           </button>
-        ))}
-        <button className="pill is-quiet settings-invite" data-action="share" onClick={openShare}>
-          <Icon name="people" size={16} />
-          Invite teammates
-        </button>
-      </nav>
+        </nav>
+      </SettingsSearch>
       <div className="settings-page scrolls" tabIndex={-1} ref={page}>
         {settingsPages.map(
           ({ id, label, title = label, Content }) =>
             id === shown.id && (
-              <Fragment key={id}>
+              <Fragment key={`${id} ${shown.visit}`}>
                 {title && <h2>{title}</h2>}
                 <Content go={go} find={shown.find} />
               </Fragment>
@@ -257,3 +272,7 @@ function Settings({ first, find }: { first: SettingsPage; find?: string | undefi
 /** `find` is what the page searches for when it opens. */
 export const openSettings = (page: SettingsPage = "general", find?: string) =>
   openDialog({ className: "dialog-wide dialog-settings", label: "Settings", body: <Settings first={page} find={find} /> });
+
+/** Opens Settings at what a search found. */
+export const openSetting = (target: Target) =>
+  openDialog({ className: "dialog-wide dialog-settings", label: "Settings", body: <Settings first={target.page} find={target.find} target={target} /> });
