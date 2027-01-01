@@ -60,6 +60,7 @@ export class BoxHosts {
   readonly #placement: PlacementFile;
   readonly #machines: MachineFile;
   readonly #tokens = new Map<string, string>();
+  readonly #reserving = new Set<string>();
   #attached: readonly Attached[];
 
   constructor(options: Options) {
@@ -133,14 +134,22 @@ export class BoxHosts {
   /** A Bot that is named here uses the computer from now on, and waits while it is set up. */
   async provision(host: string, { name, bot, isPrivate }: Provision): Promise<Box> {
     if (bot !== null) this.#refuseUnknown(bot);
-    if (isPrivate && this.#placement.current.privateBoxes.some((each) => each.bot === bot)) throw new BoxError('exists', 'this Bot has a private computer already');
-    const box = await this.provider(host).provision(name, isPrivate && bot !== null ? bot : undefined);
-    const target = { host, box: name };
-    if (bot !== null) {
-      if (isPrivate) this.#placement.reserve(bot, target);
-      this.#placement.assign(bot, target);
+    const owner = isPrivate ? bot : null;
+    if (owner !== null) {
+      if (this.#reserving.has(owner) || this.#placement.current.privateBoxes.some((each) => each.bot === owner)) throw new BoxError('exists', 'this Bot has a private computer already');
+      this.#reserving.add(owner);
     }
-    return box;
+    try {
+      const box = await this.provider(host).provision(name, owner ?? undefined);
+      if (bot !== null) {
+        const target = { host, box: name };
+        if (isPrivate) this.#placement.reserve(bot, target);
+        this.#placement.assign(bot, target);
+      }
+      return box;
+    } finally {
+      if (owner !== null) this.#reserving.delete(owner);
+    }
   }
 
   async destroy(target: Target): Promise<void> {

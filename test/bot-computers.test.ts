@@ -169,6 +169,17 @@ describe('the computer of a Bot', () => {
 });
 
 describe('who may use a computer', () => {
+  it.for(['same name', 'same private owner'])('accepts only one concurrent provision for the %s', async (conflict) => {
+    const { api, engine } = await start();
+    const make = (name: string) => api.call('POST', '/v1/boxes/hosts/here/provision', { name, bot: 'bot-ada', isPrivate: conflict === 'same private owner' });
+    const requests = await Promise.allSettled([make('mine'), make(conflict === 'same name' ? 'mine' : 'other')]);
+    expect(requests.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+    expect(requests.find((answer) => answer.status === 'rejected')?.reason).toMatchObject({ message: expect.stringContaining('409') });
+    await until('one computer to run', async () => (await boxesOf(api)).some((box) => box.state === 'running'));
+    expect(engine.containers.size).toBe(1);
+    expect((await placementOf(api)).privateBoxes).toHaveLength(conflict === 'same name' ? 0 : 1);
+  });
+
   it('keeps a private computer for one Bot, and gives each Bot one at most', async () => {
     const { api } = await start();
     expect(await provision(api, 'mine', { bot: 'bot-ada', isPrivate: true })).toMatchObject({ privateBot: 'bot-ada' });

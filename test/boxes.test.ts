@@ -103,6 +103,18 @@ describe('the Docker driver', () => {
     expect(engine.only().name).toBe('skydocked-box-research');
   });
 
+  it('refuses a background setup while the direct create route is making that box', async () => {
+    let duplicate: unknown;
+    engine.before = async (request) => {
+      if (!/\/containers\/[^/]+\/json$/.test(request)) return;
+      engine.before = async () => {};
+      duplicate = await provider.provision('research').catch((error: unknown) => error);
+    };
+    await provider.createBox({ name: 'research' });
+    expect(duplicate).toMatchObject({ kind: 'exists' });
+    expect(engine.only().name).toBe('skydocked-box-research');
+  });
+
   it('leaves no files behind when the engine made that container and its answer is lost', async () => {
     engine.losing.add('POST /containers/create');
     await expect(provider.createBox({ name: 'research' })).rejects.toMatchObject({ kind: 'host_unreachable' });

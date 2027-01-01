@@ -98,6 +98,7 @@ export class DockerHostProvider implements BoxProvider {
   readonly #tunnels = new Map<number, Tunnel>();
   readonly #source: ImageSource | undefined;
   readonly #setups = new Map<string, Setup>();
+  readonly #creating = new Set<string>();
   #imageWork: ImageWork | null = null;
   #isClosed = false;
 
@@ -124,13 +125,25 @@ export class DockerHostProvider implements BoxProvider {
     return setup?.state === 'starting' && box.state === 'stopped' ? setup : box;
   }
 
+  /** Both create routes must claim the name before their first request to Docker. */
+  #claim(name: string): void {
+    if (this.#creating.has(name)) throw new BoxError('exists', `there is already a box named ${name}`);
+    this.#creating.add(name);
+  }
+
   async provision(name: string, privateBot?: string): Promise<Box> {
-    if (this.#setups.get(name)?.box.state === 'starting' || (await this.#rows(name)).length > 0) throw new BoxError('exists', `there is already a box named ${name}`);
+    this.#claim(name);
+    try {
+      if ((await this.#rows(name)).length > 0) throw new BoxError('exists', `there is already a box named ${name}`);
+    } catch (error) {
+      this.#creating.delete(name);
+      throw error;
+    }
     const setup: Setup = { box: { name, state: 'starting', ...(privateBot !== undefined && { privateBot }), detail: 'Looking for the Skydocked image' }, isCancelled: false };
     this.#setups.set(name, setup);
     this.#setUp(name, setup, privateBot).catch((error: unknown) => {
       setup.box = { ...setup.box, state: 'unhealthy', lost: true, detail: `Setup failed: ${errorMessage(error)}` };
-    });
+    }).finally(() => this.#creating.delete(name));
     return setup.box;
   }
 
@@ -139,7 +152,7 @@ export class DockerHostProvider implements BoxProvider {
     await this.#ensureImage(tell);
     if (setup.isCancelled) return;
     tell('Starting the computer');
-    await this.createBox({ name }, privateBot);
+    await this.#create(name, privateBot);
     if (setup.isCancelled) await this.destroyBox(name);
     else this.#setups.delete(name);
   }
@@ -184,6 +197,15 @@ export class DockerHostProvider implements BoxProvider {
   }
 
   async createBox({ name }: BoxSpec, privateBot?: string): Promise<Box> {
+    this.#claim(name);
+    try {
+      return await this.#create(name, privateBot);
+    } finally {
+      this.#creating.delete(name);
+    }
+  }
+
+  async #create(name: string, privateBot?: string): Promise<Box> {
     const [rows, { hasImage, publishAddress }] = await Promise.all([this.#rows(), this.#inspectHost(), this.#ensureNetwork()]);
     if (rows.some((row) => row.Labels['orbit.box'] === name)) throw new BoxError('exists', `there is already a box named ${name}`);
     if (!hasImage) throw imageMissing();
