@@ -263,3 +263,34 @@ test("a lost checkpoint never grants permission to seed another account", async 
   assert.equal(server.appearance, null);
   assert.equal(next.status.get().phase, "confirm");
 });
+
+for (const choice of ["remote", "local"]) {
+  test("a rejected mixed upload cannot reuse a " + choice + " decision for a peer's new edit", async () => {
+    const server = { revision: 0, appearance: null };
+    const { state, start, api } = device(server);
+    const sync = start();
+    await seed(sync);
+    state.local = { ...initial, accent: "Pink", spelling: false };
+    server.appearance = { ...initial, accent: "Orange" };
+    server.revision++;
+    await sync.refresh();
+    assert.equal(sync.status.get().phase, "conflict");
+    const send = api.sync;
+    api.sync = async (session, write) => {
+      if (!write) return send(session);
+      server.appearance = { ...initial, accent: "Green" };
+      server.revision++;
+      throw "conflict";
+    };
+    await sync.resolve(choice);
+    api.sync = send;
+    const restarted = start();
+    await restarted.connect();
+    assert.equal(restarted.status.get().phase, "conflict");
+    assert.deepEqual(state.local, { ...initial, accent: "Pink", spelling: false });
+    assert.deepEqual(server.appearance, { ...initial, accent: "Green" });
+    await restarted.resolve("local");
+    assert.deepEqual(server.appearance, { ...initial, accent: "Pink", spelling: false });
+    assert.equal(restarted.status.get().phase, "current");
+  });
+}

@@ -1,4 +1,4 @@
-import { flag, number, object, oneOf, text } from "../lib/parse";
+import { flag, list, number, object, oneOf, text } from "../lib/parse";
 import { createStore } from "../lib/store";
 import { ACCENTS, DENSITIES, THEMES, type View } from "../ui/state";
 
@@ -11,12 +11,12 @@ const parseAppearance = object<Appearance>({
   theme: oneOf(THEMES), density: oneOf(DENSITIES), accent: oneOf(ACCENTS), spelling: flag, wordWrap: flag,
 }, {});
 const parseSnapshot = object<Snapshot>({ revision: number, appearance: (input) => input === null ? null : parseAppearance(input) }, {});
-interface Attempt { revision: number; local: Appearance; merged: Appearance; awaitingUpload?: boolean }
+interface Attempt { revision: number; local: Appearance; merged: Appearance; awaitingUpload?: boolean; reviewed?: readonly (keyof Appearance)[] }
 interface Checkpoint { owner: string; snapshot: Snapshot | null; attempt?: Attempt }
 const parseCheckpoint = object<Checkpoint>({
   owner: text, snapshot: (value) => value === null ? null : parseSnapshot(value),
 }, {
-  attempt: object<Attempt>({ revision: number, local: parseAppearance, merged: parseAppearance }, { awaitingUpload: flag }),
+  attempt: object<Attempt>({ revision: number, local: parseAppearance, merged: parseAppearance }, { awaitingUpload: flag, reviewed: list(oneOf(fields)) }),
 });
 const same = (a: Appearance | null, b: Appearance | null) => fields.every((key) => a?.[key] === b?.[key]);
 
@@ -31,9 +31,15 @@ interface Comparison { local: Appearance; remote: Snapshot }
 interface Status { account: Enrollment | null; phase: Phase; comparison: Comparison | null }
 
 function reconcile(base: Appearance | null, local: Appearance, remote: Appearance, revision: number, choice?: Choice, attempt?: Attempt) {
-  const conflicts: string[] = [];
+  const conflicts: (keyof Appearance)[] = [];
   function field<K extends keyof Appearance>(key: K): Appearance[K] {
     if (local[key] === remote[key]) return local[key];
+    // A rejected PUT leaves the original values on disk. A choice made
+    // about those values must never authorize a different peer edit.
+    if (attempt?.reviewed?.includes(key) && (remote[key] !== base?.[key] || local[key] !== attempt.local[key])) {
+      conflicts.push(key);
+      return choice === "remote" ? remote[key] : local[key];
+    }
     if (attempt && local[key] === attempt.local[key] && attempt.merged[key] !== local[key]
         && attempt.merged[key] === base?.[key]) {
       // Before a PUT acknowledgement the download cannot have run. Once
@@ -167,7 +173,10 @@ export function preferenceSync(device: Device) {
         if (!same(local, device.read())) return status.set({ phase: "pending" });
         // Bind the device to this owner before publishing or adopting any
         // changed settings. A crash or a lost response leaves a replay point.
-        await record({ owner: account.key, snapshot: remote, attempt: { revision: remote.revision, local, merged, awaitingUpload: upload } });
+        const reviewed = fields.filter(key => conflicts.some(field => field === key) || (!restored && attempt?.reviewed?.includes(key)));
+        await record({ owner: account.key, snapshot: remote, attempt: {
+          revision: remote.revision, local, merged, awaitingUpload: upload, reviewed,
+        } });
         if (generation !== epoch) return;
         if (!same(local, device.read())) return status.set({ phase: "pending" });
         if (upload) {
