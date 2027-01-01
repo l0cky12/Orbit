@@ -73,6 +73,8 @@ const { metafile } = await build({
   logLevel: 'warning',
 });
 for (const asset of ASSETS) if (existsSync(join(from, asset))) cpSync(join(from, asset), join(dist, asset));
+// Windows packages come from here, so a package without Tailscale fails its build.
+if (process.platform === 'win32') execFileSync(join(dist, 'orbit-tailnet.exe'), ['--help'], { stdio: 'ignore' });
 for (const [name, files] of Object.entries(KEPT)) for (const file of files) cpSync(join(packages, name, file), join(folder, 'node_modules', name, file), { recursive: true });
 cpSync(join(root, 'package.json'), join(folder, 'package.json'));
 writeFileSync(join(folder, 'licences.txt'), licences(Object.keys(metafile.inputs)));

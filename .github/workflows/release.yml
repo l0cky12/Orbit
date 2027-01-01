@@ -103,6 +103,7 @@ jobs:
           test -x /usr/bin/skydocked
           test "$(readlink /usr/bin/orbit)" = skydocked
           test -s /usr/lib/orbit/dist/main.js
+          /usr/lib/skydocked/dist/orbit-tailnet --help
           test -s "/usr/share/icons/hicolor/512x512/apps/$id.png"
           test -s "/usr/share/icons/hicolor/scalable/apps/$id.svg"
           runuser -u builder -- timeout --preserve-status 10 agentd
@@ -248,6 +249,7 @@ jobs:
           sudo apparmor_parser --replace /etc/apparmor.d/skydocked-browser
           node scripts/verify/managed-browser.mjs /usr/lib/skydocked/dist/main.js
           test -s /usr/lib/orbit/dist/main.js
+          /usr/lib/skydocked/dist/orbit-tailnet --help
           sudo apt-get remove --yes skydocked
           test ! -e /usr/lib/orbit
       - name: Check Skydocked and agentd in the AppImage
@@ -260,6 +262,7 @@ jobs:
           test "${#images[@]}" = 1
           (cd "$RUNNER_TEMP" && "${images[0]}" --appimage-extract > /dev/null)
           test -s "$RUNNER_TEMP/squashfs-root/usr/lib/skydocked/dist/google/desktop-client.json"
+          "$RUNNER_TEMP/squashfs-root/usr/lib/skydocked/dist/orbit-tailnet" --help
           if [[ "$PREVIEW" ]]; then
             test -s "$RUNNER_TEMP/squashfs-root/usr/lib/skydocked/dist/mcp/github-app.json"
             # Test only the shipped plugins. The runner's own plugins could hide a broken package.

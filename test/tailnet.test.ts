@@ -7,6 +7,7 @@ import { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
 import type { Connectors } from '../src/mcp/connectors.js';
 import { FakeProvider } from '../src/fake.js';
+import { missingProgram } from '../src/mcp/tailnet-node.js';
 import { call, makeHome, onFileFinished, Session, until, type Home } from './helpers.js';
 
 type View = ReturnType<Connectors['view']>;
@@ -134,6 +135,11 @@ describe.concurrent('the first Tailscale account', () => {
     await add(started);
     await expect(started.request('POST', '/tailscale/login')).rejects.toThrow('npm run build:tailnet');
     expect(await started.view()).toMatchObject({ login: { state: 'failed', url: null, error: expect.stringContaining('npm run build:tailnet') } });
+  });
+
+  it('tells someone who did not build Skydocked to update it', ({ expect }) => {
+    expect(missingProgram(false)).toContain('update Skydocked on the computer or server');
+    expect(missingProgram(false)).not.toContain('npm');
   });
 
   it('fails without a crash when its state has no place on the disk', async ({ expect }) => {

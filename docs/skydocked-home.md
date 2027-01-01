@@ -43,7 +43,7 @@ An added account uses its own server directory. Removing it deletes that local s
 
 A signed-in device can connect, sign in to, turn off and disconnect the apps that Skydocked lists. The Home gateway marks each request that it forwards. For a marked request, the daemon refuses a local command, a server address of your choice and the sign-in of a command-line program. It also hides the connectors that you set up in those ways on the computer that runs Home. So a stolen device session cannot use **Apps** to run a command there.
 
-A box image from before this feature refuses **Apps**. The page then says that Home runs an older version. Update the image, or the Skydocked that runs a private Home.
+A box image from before this feature refuses **Apps**. The page then says that Home runs an older version. Update the image, or the Skydocked that runs a private Home. Tailscale also needs a box image that includes it.
 
 ## What moves
 
