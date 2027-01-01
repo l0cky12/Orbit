@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { openApp, openSettingsPage } from "./helpers";
 
 test("finds Codex, adds named API accounts and switches defaults in the browser sample", async ({ page }) => {
@@ -56,14 +56,57 @@ test("searches all providers and adds a keyless custom endpoint at narrow width 
   await expect(settings.getByText("http://localhost:1234/v1")).toBeVisible();
 });
 
-test("browses a named API account and pins it only after a model is chosen in the browser sample", async ({ page }) => {
-  await openApp(page);
+async function addSecondAnthropicKey(page: Page) {
   const settings = await openSettingsPage(page, "providers");
   await settings.getByRole("button", { name: "Anthropic 2 accounts" }).click();
   await settings.getByRole("button", { name: "Add API key" }).click();
   await settings.getByLabel("Anthropic API key").fill("sample-key-for-preview");
   await settings.getByRole("button", { name: "Save key" }).click();
   await expect(settings.getByRole("button", { name: "Set Account 2 as default" })).toBeVisible();
+  return settings;
+}
+
+test("chat and Bot can pin the sole API account before another becomes the default", async ({ page }) => {
+  await openApp(page);
+  const trigger = page.locator('[data-action="model-picker"]');
+  const picker = page.getByRole("dialog", { name: "Choose a model" });
+  const account = picker.getByLabel("API account", { exact: true });
+  const opus = page.locator('[data-model="anthropic:claude-opus-5-6"]');
+  await trigger.click();
+  await picker.locator('[data-shelf="anthropic"]').click();
+  await expect(account.locator("option:checked")).toHaveText("Default · Saved key");
+  await account.selectOption({ label: "Saved key" });
+  await opus.click();
+  await expect(trigger).toContainText("Saved key");
+  await page.keyboard.press("Escape");
+
+  const manage = page.getByRole("button", { name: "Manage Bot", exact: true });
+  const model = page.locator('[data-setting="model"]');
+  const botAccount = page.getByLabel("Anthropic API account", { exact: true });
+  await manage.click();
+  await model.click();
+  await botAccount.selectOption({ label: "Saved key" });
+  await opus.click();
+  await expect(model).toBeFocused();
+  await page.keyboard.press("Escape");
+
+  const settings = await addSecondAnthropicKey(page);
+  await settings.getByRole("button", { name: "Set Account 2 as default" }).click();
+  await expect(settings.getByRole("button", { name: "Set Saved key as default" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await trigger.click();
+  await expect(account.locator('option[value=""]')).toHaveText("Default · Account 2");
+  await expect(account.locator("option:checked")).toHaveText("Saved key");
+  await page.keyboard.press("Escape");
+  await manage.click();
+  await model.click();
+  await expect(botAccount.locator("option:checked")).toHaveText("Saved key");
+});
+
+test("browses a named API account and pins it only after a model is chosen in the browser sample", async ({ page }) => {
+  await openApp(page);
+  const settings = await addSecondAnthropicKey(page);
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
   const trigger = page.locator('[data-action="model-picker"]');

@@ -47,6 +47,6 @@ export function useAccountModels(overview: Overview | null, choice: Target | und
     models, select, status,
     retry: answer?.error ? () => select({ provider: answer.provider, account: answer.id }) : undefined,
     accountFor: (key: string) => key === target?.provider ? target.account : undefined,
-    apis: apis.filter(({ provider }) => overview && (accountsOf(overview, provider).length > 1 || (provider === choice?.provider && choice.account))),
+    apis: apis.filter(({ provider }) => overview && (accountsOf(overview, provider).length > 0 || (provider === choice?.provider && choice.account))),
   };
 }

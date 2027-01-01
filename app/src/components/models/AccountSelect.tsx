@@ -10,7 +10,7 @@ export function AccountSelect({ provider, account, onChange, label = "Account" }
 }) {
   const { overview } = useProviders();
   const accounts = overview ? accountsOf(overview, provider) : [];
-  if (accounts.length < 2 && !account) return null;
+  if (accounts.length === 0 && !account) return null;
   const active = accounts.find((each) => each.isDefault);
   const missing = account && !accounts.some((each) => each.id === account);
   return (
