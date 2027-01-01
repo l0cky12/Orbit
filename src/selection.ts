@@ -20,5 +20,5 @@ export const ModelName = z
 export const PlanName = z.string().trim().regex(/^[\w .+-]{1,60}$/);
 export const AccountId = z.union([z.literal('primary'), z.uuid()]);
 export type Selection = { provider: string; account?: string | undefined; model?: string | undefined; effort?: Effort | undefined };
-export const selectionSchema = (kinds: string[]): z.ZodType<Selection> =>
-  z.strictObject({ provider: z.enum(kinds), account: AccountId.optional(), model: ModelName.optional(), effort: z.enum(EFFORTS).optional() });
+export const selectionSchema = (isKnown: (kind: string) => boolean): z.ZodType<Selection> =>
+  z.strictObject({ provider: z.string().refine(isKnown, 'is not a provider that agentd knows'), account: AccountId.optional(), model: ModelName.optional(), effort: z.enum(EFFORTS).optional() });

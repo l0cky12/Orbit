@@ -3,11 +3,14 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import { ApiClient } from '../client.js';
 import { isHomeEgress } from '../home-route.js';
+import { KEY_PROVIDERS } from '../hosted-providers.js';
 import { listen, VIA_HOME } from '../http.js';
 import type { loadAccount } from './account.js';
 import type { Logger } from '../logger.js';
 import { describeError } from '../log-fields.js';
+import { CLI_KINDS } from '../selection.js';
 
+const HOME_CLIS: readonly string[] = CLI_KINDS;
 const READ_ONLY = new Set(['health', 'stream', 'agents', 'providers', 'speech-providers', 'tools', 'search', 'link-preview', 'routine-runs', 'usage']);
 const WORKSPACE = new Set([
   'sessions', 'approvals', 'rooms', 'subagents', 'memories', 'cron', 'routines', 'skills', 'pulled-skills', 'skill-packs',
@@ -27,6 +30,18 @@ const APPS = [
 function isAppsRoute(method: string, [group = '', ...rest]: string[]): boolean {
   const asked = [`${method} ${group}`, ...rest];
   return APPS.some((route) => route.length === asked.length && route.every((part, index) => part === ':' || part === asked[index]));
+}
+
+const ACCOUNTS = /^\/v1\/providers\/([a-z0-9-]+)\/accounts$/;
+const AGENT_INSTALL = /^\/v1\/providers\/acp-[a-z0-9-]+\/install(?:\/cancel)?$/;
+
+/** Which provider accounts another device may change. Without the opt-in of its owner, a private Home allows none and a managed one allows API keys. */
+function allowsAccounts(target: string, managed: boolean, privateHomeCli: boolean): boolean {
+  const provider = ACCOUNTS.exec(target)?.[1];
+  if (provider === undefined) return false;
+  if (KEY_PROVIDERS.includes(provider)) return managed || privateHomeCli;
+  // A Skydocked Cloud box has no sandbox for a coding agent.
+  return privateHomeCli && (HOME_CLIS.includes(provider) || (!managed && provider.startsWith('acp-')));
 }
 
 function allowed(method: string, target: string, managed: boolean): boolean {
@@ -86,9 +101,9 @@ function gzipLibrary(request: IncomingMessage, upstream: IncomingMessage): boole
 export async function forwardHome(api: ApiClient, request: IncomingMessage, response: ServerResponse, managed = false, privateHomeCli = false) {
   const { method = '', url: target = '' } = request;
   const key = managed && (method === 'PUT' || method === 'DELETE') && /^\/v1\/providers\/[a-z0-9-]+\/key$/.test(target);
-  const accounts = managed && method === 'POST' && /^\/v1\/providers\/(openai|anthropic|xai|openrouter|gemini|openai-compatible)\/accounts$/.test(target);
-  const subscription = privateHomeCli && method === 'POST' && /^\/v1\/providers\/(codex|claude|grok)-cli\/accounts$/.test(target);
-  if (!subscription && !accounts && !key && !(managed && isHomeEgress(method, target)) && !allowed(method, target, managed)) return answer(response, 404, { error: 'No such Home endpoint.' });
+  const accounts = method === 'POST' && allowsAccounts(target, managed, privateHomeCli);
+  const agent = !managed && privateHomeCli && AGENT_INSTALL.test(target) && (method === 'POST' || (method === 'GET' && target.endsWith('/install')));
+  if (!accounts && !agent && !key && !(managed && isHomeEgress(method, target)) && !allowed(method, target, managed)) return answer(response, 404, { error: 'No such Home endpoint.' });
   const closed = new AbortController();
   response.once('close', () => closed.abort());
   const headers: Record<string, string> = { 'content-type': 'application/json', [VIA_HOME]: '1' };

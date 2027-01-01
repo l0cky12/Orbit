@@ -43,6 +43,7 @@ import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient, GOOGLE_URLS, type Googl
 import { SLACK_SETTINGS, SlackApps, type SlackSettings } from './connectors/slack/apps.js';
 import { addSlackRoutes } from './connectors/slack/routes.js';
 import { bindAccount } from './home/account.js';
+import { hostedOf, OWNS_FILE_KEY } from './hosted-providers.js';
 import { startHomeGateway } from './home/gateway.js';
 import { Moves } from './home/move.js';
 import { addImportRoutes } from './home/snapshot.js';
@@ -182,8 +183,12 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const token = loadOrCreateToken(config.home);
   const stored = loadSecrets(config.home);
   const configs = providerConfigs(config);
+  const named = [config.provider, ...config.providers].map(({ kind }) => kind);
+  // A Bot can have a secret such as HF_TOKEN in secrets.json, so agentd takes a name only for a provider that it always had or that config.json names.
+  const leavesFile = ({ kind }: { kind: string }) => hostedOf(kind) !== undefined && !OWNS_FILE_KEY.has(kind) && !named.includes(kind as never);
   const keyOwners = [...configs, ...SPEECH_KEY_OWNERS];
-  const keyNames = [...keyOwners.map(savedKeyName), CLIENT_ID_NAME, CLIENT_SECRET_NAME];
+  const fileOwners = keyOwners.filter((owner) => !leavesFile(owner));
+  const keyNames = [...fileOwners.map(savedKeyName), CLIENT_ID_NAME, CLIENT_SECRET_NAME];
   const googleClient = findClient(stored, override.google?.desktopClientFile);
   const injectable = Object.fromEntries(Object.entries(stored).filter(([name]) => !keyNames.includes(name)));
   const secrets = new Secrets(injectable, { DAEMON_TOKEN: token, ...(googleClient && { [CLIENT_SECRET_NAME]: googleClient.secret }) });
@@ -194,7 +199,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const orphans = killOwned(config.home);
   if (orphans > 0) logger.info('killed processes left by an earlier run', { count: orphans });
   const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
-  const savedKeys = new SavedKeys({ home: config.home, names: keyOwners.flatMap((owner) => savedKeyName(owner) ?? []), openKeychain: openVault, secrets, logger });
+  const savedKeys = new SavedKeys({ home: config.home, names: fileOwners.flatMap((owner) => savedKeyName(owner) ?? []), openKeychain: openVault, secrets, logger });
   const keys = new ApiKeys(savedKeys, secrets, keyOwners);
   const opensKeys = savedKeys.ready().catch((error: unknown) => logger.error('no Bot can answer until the saved API keys open', describeError(error)));
 
@@ -232,7 +237,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
       log.sessionsWithOpenTurn().some((id) => callsOf(id).some(({ finished, tool }) => !finished && tool.startsWith(`mcp__${name}__`) && tool !== `mcp__${name}__${except}`)),
   });
   const isTaken = (server: string) => Object.hasOwn(config.mcpServers, server) || connectorStore.get(server) !== undefined;
-  const providers = new Providers(config.provider, configs, keys, cliRunner, new ProviderAccounts(config.home, savedKeys), config.home, override.provider);
+  const providers = new Providers(config.provider, configs, keys, cliRunner, new ProviderAccounts(config.home, savedKeys), config.home, config.workspace, override.provider);
   void providers.settleAll().catch((error: unknown) => logger.error('could not check the provider accounts', describeError(error)));
   const google = new GoogleApps({
     config,
@@ -394,7 +399,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const index = decisionIndex(db, secrets);
   const cards = pendingCards({ index, drafts: draftCards, log, secrets });
   const voiceCalls = new VoiceCalls({ db, log, words, engine, secrets, logger, hasWorker: (sessionId) => team.hasWorker(sessionId), ...override.calls });
-  const server = createApi({ tasks, placeOf: (id) => moved?.placeOf(id) ?? null, home: !!accountId, privateHomeCli, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage, usageLimits, skills, availableSkills, pulledSkills, skillAccess, library: new Library(workspace), attachments, browser, chrome, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, config.home, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms, moved ?? undefined), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
+  const server = createApi({ tasks, placeOf: (id) => moved?.placeOf(id) ?? null, home: !!accountId, isPrivateHome: !!owner, privateHomeCli, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), usage, usageLimits, skills, availableSkills, pulledSkills, skillAccess, library: new Library(workspace), attachments, browser, chrome, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, config.home, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms, moved ?? undefined), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
   const dispatch = followUps.connect({ engine, log, ready, logger, active: () => !moves.frozen });
   releases.push(dispatch.close);
@@ -491,7 +496,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
       await voiceCalls.close();
       server.close();
       server.closeAllConnections();
-      await Promise.all([tools.settled, reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), providers.localAi.close(), mcp.close(), browser.close(), botBrowsers?.close(), chrome.close(), meetings?.close()]);
+      await Promise.all([tools.settled, reminders.close(), draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), providers.agents.close(), providers.localAi.close(), mcp.close(), browser.close(), botBrowsers?.close(), chrome.close(), meetings?.close()]);
       await Promise.all([connectors.close(), google.close()]);
       await cliRunner.close();
       killOwned(config.home);

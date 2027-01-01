@@ -14,11 +14,8 @@ interface KeySetup {
   readonly hasDefaultModel?: boolean;
 }
 
-/** OpenCode only runs as a CLI. */
-type KeyBrandId = Exclude<BrandId, "opencode">;
+type KeyBrandId = Exclude<BrandId, "opencode" | "github-copilot" | "pi">;
 export type KeyBrand = Brand & { readonly id: KeyBrandId };
-
-export const keyBrands = brands.filter((brand): brand is KeyBrand => brand.id !== "opencode");
 
 const SETUPS: Readonly<Record<KeyBrandId, KeySetup>> = {
   openai: { variable: "OPENAI_API_KEY", inSecretsFile: true },
@@ -28,6 +25,9 @@ const SETUPS: Readonly<Record<KeyBrandId, KeySetup>> = {
   openrouter: { variable: "OPENROUTER_API_KEY", inSecretsFile: true },
   xai: { variable: "XAI_API_KEY", inSecretsFile: true },
 };
+
+/** The ones that setup and an older agentd offer. Settings lists every provider. */
+export const keyBrands = brands.filter((brand): brand is (typeof brands)[number] & KeyBrand => Object.hasOwn(SETUPS, brand.id));
 
 export function SetupSteps({ brand: { id, name }, api }: { brand: KeyBrand; api: ApiProvider | undefined }) {
   const { variable, inSecretsFile, command, hasDefaultModel } = SETUPS[id];

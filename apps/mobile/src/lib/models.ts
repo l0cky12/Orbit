@@ -21,17 +21,17 @@ export type ProviderGroup = { provider: string; name: string; models: readonly M
 export const providerName = (provider: string): string => NAMES[provider] ?? provider;
 
 /** Leaves out the providers without an account. An older agentd does not name them, so all of them stay with their problem. */
-export function providerGroups({ api, cli, connected }: Overview): ProviderGroup[] {
-  const clis = cli.map(({ provider, name, path, signedIn, models }): ProviderGroup => ({
+export function providerGroups({ api, cli, agents, connected }: Overview): ProviderGroup[] {
+  const clis = [...cli, ...agents].map(({ provider, name, path, signedIn, models }): ProviderGroup => ({
     provider,
     name,
     models,
     acceptsOther: false,
     problem: path === null ? 'Not installed on the computer' : signedIn === false ? 'Not signed in on the computer' : null,
   }));
-  const apis = api.map(({ provider, model, effort, key, problem }): ProviderGroup => ({
+  const apis = api.map(({ provider, name, model, effort, key, problem }): ProviderGroup => ({
     provider,
-    name: providerName(provider),
+    name: NAMES[provider] ?? name ?? provider,
     models: model ? [{ id: model, name: model, efforts: provider === 'gemini' ? [] : API_EFFORTS, defaultEffort: effort }] : [],
     acceptsOther: true,
     problem: problem ?? (key && !key.configured ? 'No API key on the computer' : null),

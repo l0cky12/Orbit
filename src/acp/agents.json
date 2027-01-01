@@ -1,0 +1,304 @@
+[
+  {
+    "id": "gemini",
+    "name": "Gemini CLI",
+    "version": "0.74.1",
+    "description": "Google's official CLI for Gemini",
+    "website": "https://geminicli.com",
+    "npm": {
+      "packages": [
+        "@google/gemini-cli@0.74.1"
+      ],
+      "args": [
+        "--acp"
+      ],
+      "env": {}
+    },
+    "brand": "gemini",
+    "key": {
+      "variable": "GEMINI_API_KEY",
+      "name": "Gemini API key"
+    },
+    "signIn": {
+      "method": "oauth-personal",
+      "domains": [
+        "accounts.google.com"
+      ]
+    }
+  },
+  {
+    "id": "github-copilot-cli",
+    "name": "GitHub Copilot",
+    "version": "1.0.129",
+    "description": "GitHub's AI pair programmer",
+    "website": "https://github.com/features/copilot/cli/",
+    "npm": {
+      "packages": [
+        "@github/copilot@1.0.129"
+      ],
+      "args": [
+        "--acp"
+      ],
+      "env": {}
+    },
+    "brand": "github-copilot",
+    "signIn": {
+      "command": [
+        "login"
+      ],
+      "domains": [
+        "github.com"
+      ]
+    }
+  },
+  {
+    "id": "pi-acp",
+    "name": "Pi",
+    "version": "0.0.36",
+    "description": "A small coding agent. It answers through OpenRouter.",
+    "website": "https://github.com/svkozak/pi-acp",
+    "npm": {
+      "packages": [
+        "pi-acp@0.0.36",
+        "@earendil-works/pi-coding-agent@1.12.0"
+      ],
+      "args": [],
+      "env": {}
+    },
+    "brand": "pi",
+    "key": {
+      "variable": "OPENROUTER_API_KEY",
+      "name": "OpenRouter API key"
+    }
+  },
+  {
+    "id": "kilo",
+    "name": "Kilo",
+    "version": "7.8.32",
+    "description": "The open source coding agent",
+    "website": "https://kilo.ai/",
+    "npm": {
+      "packages": [
+        "@kilocode/cli@7.8.32"
+      ],
+      "args": [
+        "acp"
+      ],
+      "env": {}
+    },
+    "brand": "kilo",
+    "key": {
+      "variable": "KILO_API_KEY",
+      "name": "Kilo API key"
+    },
+    "worksSignedOut": true
+  },
+  {
+    "id": "goose",
+    "name": "Goose",
+    "version": "1.64.0",
+    "description": "An open source agent. It answers through OpenRouter.",
+    "website": "https://block.github.io/goose/",
+    "builds": {
+      "x64": {
+        "url": "https://github.com/block/goose/releases/download/v1.64.0/goose-x86_64-unknown-linux-gnu.tar.bz2",
+        "sha256": "60d18abe7a93a38b4986192e317e11346761c4d25a5bd6faf831a1fc3246f4ad",
+        "cmd": "./goose",
+        "args": [
+          "acp"
+        ]
+      },
+      "arm64": {
+        "url": "https://github.com/block/goose/releases/download/v1.64.0/goose-aarch64-unknown-linux-gnu.tar.bz2",
+        "sha256": "0249f932e4018d6989e6ab5333c4fbfc6c886e1e2fffe9f250610008737da0f2",
+        "cmd": "./goose",
+        "args": [
+          "acp"
+        ]
+      }
+    },
+    "brand": "goose",
+    "key": {
+      "variable": "OPENROUTER_API_KEY",
+      "name": "OpenRouter API key"
+    },
+    "env": {
+      "GOOSE_PROVIDER": "openrouter",
+      "GOOSE_MODEL": "openai/gpt-oss-120b",
+      "GOOSE_DISABLE_KEYRING": "1"
+    }
+  },
+  {
+    "id": "mistral-vibe",
+    "name": "Mistral Vibe",
+    "version": "3.2.10",
+    "description": "Mistral's open-source coding assistant",
+    "website": "https://mistral.ai/products/vibe",
+    "builds": {
+      "x64": {
+        "url": "https://github.com/mistralai/mistral-vibe/releases/download/v3.2.10/vibe-acp-linux-x86_64-3.2.10.tar.gz",
+        "sha256": "a2bbaf7f03125b9d7087ade86bfc293cbda807d8ca9b43a1b7075715566e9867",
+        "cmd": "./vibe-acp",
+        "args": []
+      },
+      "arm64": {
+        "url": "https://github.com/mistralai/mistral-vibe/releases/download/v3.2.10/vibe-acp-linux-aarch64-3.2.10.tar.gz",
+        "sha256": "590f6605e11305439008cdbd7ae0b68a26fa48d9abe4c47279f7cefeb260487c",
+        "cmd": "./vibe-acp",
+        "args": []
+      }
+    },
+    "brand": "mistral",
+    "key": {
+      "variable": "MISTRAL_API_KEY",
+      "name": "Mistral API key"
+    }
+  },
+  {
+    "id": "kiro",
+    "name": "Kiro",
+    "version": "3.14.0",
+    "description": "The Kiro coding agent",
+    "website": "https://kiro.dev/docs/cli/acp/",
+    "builds": {
+      "x64": {
+        "url": "https://prod.download.cli.kiro.dev/stable/3.14.0/kirocli-x86_64-linux.tar.gz",
+        "sha256": "bd4b2664823f832994701aca7658d58ba6fd438c35f1146b6e34f5feed424852",
+        "cmd": "./kirocli/bin/kiro-cli",
+        "args": [
+          "acp"
+        ]
+      },
+      "arm64": {
+        "url": "https://prod.download.cli.kiro.dev/stable/3.14.0/kirocli-aarch64-linux.tar.gz",
+        "sha256": "91f0f9c65e30308d8b59a509ddcecda9f0c3c71cfa93750bff03468b53f4d02b",
+        "cmd": "./kirocli/bin/kiro-cli",
+        "args": [
+          "acp"
+        ]
+      }
+    },
+    "brand": "kiro",
+    "key": {
+      "variable": "KIRO_API_KEY",
+      "name": "Kiro API key"
+    },
+    "signIn": {
+      "command": [
+        "login",
+        "--use-device-flow"
+      ],
+      "domains": [
+        "view.awsapps.com"
+      ],
+      "isRemote": true
+    }
+  },
+  {
+    "id": "factory-droid",
+    "name": "Factory Droid",
+    "version": "1.44.1",
+    "description": "Factory Droid - AI coding agent powered by Factory AI",
+    "website": "https://factory.ai/product/cli",
+    "npm": {
+      "packages": [
+        "droid@1.44.1"
+      ],
+      "args": [
+        "exec",
+        "--output-format",
+        "acp-daemon"
+      ],
+      "env": {
+        "DROID_DISABLE_AUTO_UPDATE": "true",
+        "FACTORY_DROID_AUTO_UPDATE_ENABLED": "false"
+      }
+    },
+    "brand": "factory",
+    "key": {
+      "variable": "FACTORY_API_KEY",
+      "name": "Factory API key"
+    },
+    "signIn": {
+      "method": "device-pairing",
+      "domains": [
+        "auth.factory.ai"
+      ],
+      "isRemote": true
+    }
+  },
+  {
+    "id": "kimi-code",
+    "name": "Kimi Code",
+    "version": "2.12.0",
+    "description": "Moonshot AI's next-gen coding agent",
+    "website": "https://moonshotai.github.io/kimi-code/",
+    "npm": {
+      "packages": [
+        "@moonshot-ai/kimi-code@2.12.0"
+      ],
+      "args": [
+        "acp"
+      ],
+      "env": {}
+    },
+    "brand": "moonshot",
+    "signIn": {
+      "command": [
+        "login"
+      ],
+      "domains": [
+        "www.kimi.ai",
+        "www.kimi.com"
+      ],
+      "isRemote": true
+    }
+  },
+  {
+    "id": "auggie",
+    "name": "Auggie",
+    "version": "1.3.1",
+    "description": "Augment Code's powerful software agent, backed by industry-leading context engine",
+    "website": "https://www.augmentcode.com/",
+    "npm": {
+      "packages": [
+        "@augmentcode/auggie@1.3.1"
+      ],
+      "args": [
+        "--acp"
+      ],
+      "env": {
+        "AUGMENT_DISABLE_AUTO_UPDATE": "1"
+      }
+    },
+    "brand": "augment",
+    "signIn": {
+      "command": [
+        "auth",
+        "login"
+      ],
+      "domains": [
+        "auth.augmentcode.com"
+      ]
+    }
+  },
+  {
+    "id": "glm-acp-agent",
+    "name": "GLM Agent",
+    "version": "1.21.1",
+    "description": "The GLM Coding Plan models of Z.ai",
+    "website": "https://github.com/stefandevo/glm-acp-agent",
+    "npm": {
+      "packages": [
+        "glm-acp-agent@1.21.1"
+      ],
+      "args": [],
+      "env": {}
+    },
+    "brand": "zai",
+    "key": {
+      "variable": "Z_AI_API_KEY",
+      "name": "Z.ai API key"
+    }
+  }
+]

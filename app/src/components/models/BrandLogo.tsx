@@ -1,20 +1,18 @@
-import anthropic from "../../assets/providers/claude-color.svg?raw";
-import gemini from "../../assets/providers/gemini-color.svg?raw";
-import ollama from "../../assets/providers/ollama.svg?raw";
-import openai from "../../assets/providers/openai.svg?raw";
-import opencode from "../../assets/providers/opencode.svg?raw";
-import openrouter from "../../assets/providers/openrouter.svg?raw";
-import xai from "../../assets/providers/xai.svg?raw";
-import { brandOf, type BrandId } from "../../core/providers/catalog";
+import { brandOf } from "../../core/providers/catalog";
+import { useProviders } from "../../ui/models";
 import { Icon } from "../Icon";
 
-const LOGOS: Readonly<Record<BrandId, string>> = { openai, anthropic, ollama, gemini, openrouter, xai, opencode };
+const FILES = import.meta.glob<string>("../../assets/providers/*.svg", { query: "?raw", import: "default", eager: true });
+/** Each file has the name of its brand. */
+const LOGOS: ReadonlyMap<string, string> = new Map(Object.entries(FILES).map(([path, svg]) => [path.replace(/^.*\/|\.svg$/g, ""), svg]));
 
 export function BrandLogo({ provider }: { provider: string }) {
-  const brand = brandOf(provider);
+  const { overview } = useProviders();
+  const brand = brandOf(provider, overview);
+  const logo = LOGOS.get(brand?.id ?? provider);
   return (
     <span className="brand-logo" data-brand={brand?.id} aria-hidden="true">
-      {brand ? <i dangerouslySetInnerHTML={{ __html: LOGOS[brand.id] }} /> : <Icon name="bot" />}
+      {logo ? <i dangerouslySetInnerHTML={{ __html: logo }} /> : brand && brand.id !== "openai-compatible" ? <b>{[...brand.name][0]?.toUpperCase()}</b> : <Icon name="bot" />}
     </span>
   );
 }

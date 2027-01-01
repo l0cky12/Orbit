@@ -108,11 +108,11 @@ test.describe("Skydocked accessibility", () => {
     await page.keyboard.press("Control+,");
     await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
     await page.locator('.settings-nav [data-page="providers"]').click();
-    await expect(page.getByRole("heading", { name: "Subscriptions" })).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Search providers" })).toBeVisible();
     const providers = await runAxe(page, "settings-providers");
     expect(providers.filter((violation) => violation.impact === "critical")).toEqual([]);
-    await page.getByRole("button", { name: /^Claude Code/ }).click();
-    await page.getByRole("button", { name: "Add account" }).click();
+    await page.getByRole("button", { name: /^Anthropic/ }).click();
+    await page.getByRole("button", { name: "Add API key" }).click();
     const accounts = await runAxe(page, "settings-provider-add-account");
     expect(accounts.filter((violation) => violation.impact === "critical")).toEqual([]);
 

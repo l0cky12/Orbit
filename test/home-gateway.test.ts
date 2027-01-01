@@ -6,6 +6,7 @@ import { text } from 'node:stream/consumers';
 import { it, vi } from 'vitest';
 import { installStubs } from './stubs.js';
 import { initHome, loadAccount } from '../src/home/account.js';
+import { HOSTED } from '../src/hosted-providers.js';
 import { forwardHome, startHomeGateway } from '../src/home/gateway.js';
 import { listen } from '../src/http.js';
 import { call as toolCall, expectPrivateFile, makeHome, onFileFinished, Session, startInProcess, until, type Home } from './helpers.js';
@@ -65,7 +66,7 @@ it.runIf(process.platform === 'linux')('offers CLI accounts on a managed Home on
   const post = (url: string, path: string, body: unknown) => fetch(`${url}/v1/providers/${path}`, { method: 'POST', body: JSON.stringify(body) });
   const on = await serve(true);
   const overview = await (await fetch(on + '/v1/providers')).json() as object;
-  expect(overview).toMatchObject({ privateHomeCli: true, cli: expect.arrayContaining([expect.objectContaining({ provider: 'claude-cli', methods: ['browser'], install: null })]) });
+  expect(overview).toMatchObject({ privateHomeCli: true, agents: [], cli: expect.arrayContaining([expect.objectContaining({ provider: 'claude-cli', methods: ['browser'], install: null })]) });
 
   const add = { action: 'add', label: 'Work', method: 'browser' };
   expect((await post(await serve(false), 'claude-cli/accounts', add)).status).toBe(404);
@@ -76,7 +77,7 @@ it.runIf(process.platform === 'linux')('offers CLI accounts on a managed Home on
   await until('signed in', async () => (await status()).state === 'completed');
 
   expect((await post(on, 'openai/accounts', { action: 'add', label: 'Work', value: 'sample-work-api-key' })).status).toBe(200);
-  for (const path of ['codex-cli/install', 'codex-cli/login', 'opencode-cli/accounts']) expect((await post(on, path, {})).status).toBe(404);
+  for (const path of ['codex-cli/install', 'codex-cli/login', 'acp-kiro/accounts', 'acp-kiro/install', 'agents']) expect((await post(on, path, {})).status, path).toBe(404);
 });
 
 it('compresses opted-in text transfers without changing previews, downloads, or errors', async ({ expect }) => {
@@ -319,6 +320,56 @@ it('checks raw paths and methods before forwarding, streams imports and refuses 
   }
 });
 
+it('saves an API key for every key provider on an opted-in private Home', async ({ expect }) => {
+  const kinds = [...Object.keys(HOSTED), 'gemini', 'anthropic'];
+  const services = createServer((_, response) => response.writeHead(404).end('{}'));
+  const baseURL = await listen(services, 0);
+  onFileFinished(async () => { services.closeAllConnections(); services.close(); });
+  const home = makeHome({ providers: kinds.map((kind) => ({ kind, baseURL })) });
+  await initHome(home.path, email, password, 0);
+  vi.stubEnv('SKYDOCKED_PRIVATE_HOME_CLI', '1');
+  const { daemon } = await startInProcess(home).finally(() => vi.unstubAllEnvs());
+  const url = daemon.homeUrl!;
+  const { token } = await signIn(url);
+  const add = (provider: string) => fetch(`${url}/v1/providers/${provider}/accounts`, {
+    method: 'POST', headers: auth(token), body: JSON.stringify({ action: 'add', value: 'sample-work-api-key' }),
+  });
+  for (const provider of kinds) {
+    expect((await add(provider)).status, provider).toBe(200);
+  }
+  const { accounts } = await (await call(url, token, '/v1/providers?configured=0')).json() as { accounts: { provider: string; label: string }[] };
+  expect(accounts).toContainEqual(expect.objectContaining({ provider: 'openrouter', label: 'API key' }));
+  expect((await add('ollama')).status).toBe(404);
+});
+
+it('says that the owner of a private Home has not opted in, and refuses every account change', async ({ expect }) => {
+  const home = makeHome();
+  await initHome(home.path, email, password, 0);
+  const { daemon } = await startInProcess(home);
+  const url = daemon.homeUrl!;
+  const { token } = await signIn(url);
+  expect(await (await call(url, token, '/v1/providers')).json()).toMatchObject({ privateHomeCli: false });
+  for (const path of ['openrouter/accounts', 'claude-cli/accounts', 'acp-kiro/accounts', 'acp-kiro/install', 'agents']) {
+    expect((await call(url, token, `/v1/providers/${path}`, 'POST')).status, path).toBe(404);
+  }
+});
+
+it.runIf(process.platform === 'linux')('offers coding agents on an opted-in private Home, and only sign-ins that work from another device', async ({ expect }) => {
+  const home = makeHome();
+  await initHome(home.path, email, password, 0);
+  vi.stubEnv('SKYDOCKED_PRIVATE_HOME_CLI', '1');
+  const { daemon } = await startInProcess(home).finally(() => vi.unstubAllEnvs());
+  const url = daemon.homeUrl!;
+  const { token } = await signIn(url);
+  const { agents } = await (await call(url, token, '/v1/providers')).json() as { agents: { provider: string; methods: string[] }[] };
+  expect(agents.find(({ provider }) => provider === 'acp-kiro')?.methods).toEqual(['device']);
+  expect(agents.find(({ provider }) => provider === 'acp-gemini')?.methods).toEqual([]);
+  const add = (provider: string, method: string) => fetch(`${url}/v1/providers/${provider}/accounts`, { method: 'POST', headers: auth(token), body: JSON.stringify({ action: 'add', method }) });
+  expect((await add('acp-gemini', 'browser')).status).toBe(403);
+  expect((await add('acp-no-such-agent', 'device')).status).not.toBe(200);
+  for (const [method, path] of [['POST', 'agents'], ['DELETE', 'agents/acp-my-agent']] as const) expect((await call(url, token, `/v1/providers/${path}`, method)).status, path).toBe(404);
+});
+
 it('offers isolated CLI accounts only on an opted-in private Home', async ({ expect }) => {
   const home = makeHome();
   await initHome(home.path, email, password, 0);
@@ -356,7 +407,7 @@ it('offers isolated CLI accounts only on an opted-in private Home', async ({ exp
   }
   await claude({ action: 'remove', id });
   expect((await read(second.token)).accounts).not.toContainEqual(expect.objectContaining({ id }));
-  for (const path of ['codex-cli/install', 'codex-cli/login', 'opencode-cli/accounts', 'codex-cli/accounts?x=1']) {
+  for (const path of ['codex-cli/install', 'codex-cli/login', 'ollama/accounts', 'agents', 'codex-cli/accounts?x=1']) {
     expect((await call(url, token, root + '/' + path, 'POST')).status).toBe(404);
   }
 });

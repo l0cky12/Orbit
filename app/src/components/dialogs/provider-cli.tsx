@@ -1,13 +1,22 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isUsable, type Model } from "../../core/providers/catalog";
-import type { CliStatus, Install, Login } from "../../core/providers/types";
+import type { CliStatus, Install, Login, LoginMethod } from "../../core/providers/types";
 import { troubleOf } from "../../native/bridge";
 import { copyText } from "../../ui/actions";
 import { aimAt, opensSignIn, providers } from "../../ui/models";
 import { toast } from "../../ui/overlay-state";
 import { ProviderRow, type Tone } from "./provider-row";
 
-export function chipOf({ path, problem, signedIn, login, install }: CliStatus): [Tone, string] {
+/** People know their subscription, not the program that opens it. A program can also be signed in with an account that pays per use, so the notes don't say who pays. */
+const NOTES: Readonly<Record<string, string>> = {
+  "claude-cli": "Works with your Claude subscription",
+  "codex-cli": "Works with your ChatGPT subscription",
+  "grok-cli": "Works with your Grok subscription",
+  "opencode-cli": "Has some models that need no account",
+};
+export const cliNoteOf = ({ provider, agent }: CliStatus) => agent?.description ?? NOTES[provider];
+
+export function chipOf({ path, problem, signedIn, login, install, agent, methods, usesApiKey }: CliStatus): [Tone, string] {
   if (install?.run?.state === "pending") return ["wait", "Installing"];
   if (login?.state === "pending") return ["wait", "Signing in"];
   if (!path || problem) {
@@ -15,6 +24,7 @@ export function chipOf({ path, problem, signedIn, login, install }: CliStatus): 
     return path ? ["bad", "Not usable"] : ["quiet", "Not installed"];
   }
   if (signedIn === null) return ["quiet", "Unknown"];
+  if (agent && (usesApiKey || !methods.length)) return signedIn ? ["good", usesApiKey ? "Key set" : "Ready"] : ["quiet", "No key"];
   return signedIn ? ["good", "Signed in"] : ["quiet", "Signed out"];
 }
 
@@ -104,8 +114,8 @@ function Output({ text }: { text: string }) {
   return <pre className="install-output scrolls" role="log" aria-label="Installer output" tabIndex={0} ref={box}>{text}</pre>;
 }
 
-const installNoteOf = ({ name, path }: CliStatus, { state, error }: Install) => {
-  if (state === "pending") return `Installing ${name}. Sign-in starts when it is done.`;
+const installNoteOf = ({ name, path, methods }: CliStatus, { state, error }: Install) => {
+  if (state === "pending") return `Installing ${name}.${methods.length ? " Sign-in starts when it is done." : ""}`;
   if (state === "completed") return `The installer finished, but agentd ${path ? `finds ${path} first and can't use it. Remove or update that one, then check` : `can't find ${name}. Check`} again.`;
   return error ?? INSTALL_ENDINGS[state];
 };
@@ -141,13 +151,15 @@ export function CliAction({ cli, install: installLabel = "Install" }: { cli: Log
   return button(signedIn ? "Reconnect" : "Sign in", account ? () => providers.account(provider, { action: "login", id: account, method }) : setUp(() => providers.start(provider, method)));
 }
 
+export const otherMethodText = (method: LoginMethod) => method === "device" ? "Use a code on another device" : "Sign in with this computer's browser";
+
 export function OtherMethod({ cli }: { cli: LoginTarget }) {
   const { provider, login, methods: [, other] } = cli;
   const [busy, run] = useRequest();
   if (!isUsable(cli) || !other || login?.state === "pending") return null;
   return (
     <button className="link-button cli-device" disabled={busy} onClick={() => void run(cli.account ? providers.account(provider, { action: "login", id: cli.account, method: other }) : providers.start(provider, other))}>
-      {other === "device" ? "Use a code on another device" : "Sign in with this computer's browser"}
+      {otherMethodText(other)}
     </button>
   );
 }

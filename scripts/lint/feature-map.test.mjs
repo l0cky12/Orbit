@@ -36,6 +36,7 @@ const commands = [
   { form: /^npm --prefix e2e test -- ([\w-]+\.spec\.ts)$/, exists: (file) => existsSync(join(root, 'e2e', file)) },
   { form: /^npm run verify:live -- (\S+)$/, exists: (flow) => flows.includes(flow) },
   { form: /^npm run (eval:memory) -- \S+ (?:development|holdout)$/, exists: (script) => script in JSON.parse(read('package.json')).scripts },
+  { form: /^node (scripts\/[\w-]+\/check\.mjs)$/, exists: (file) => existsSync(join(root, file)) },
   { form: /^npm run (verify:browser)$/, exists: (script) => script in JSON.parse(read('package.json')).scripts },
   { form: /^node --test (app\/test\/[\w-]+\.test\.mjs)$/, exists: (file) => existsSync(join(root, file)) },
   { form: /^npm --prefix e2e test -- ([\w-]+\.spec\.ts)$/, exists: (file) => existsSync(join(root, 'e2e', file)) },
@@ -61,7 +62,7 @@ const shipped = {
   'Google Meet route': routesIn(read('src/meet/routes.ts')),
   'notification route': matches(read('src/notifications/routes.ts'), /'([A-Z]+',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),
   'Vault route': matches(read('src/vault/routes.ts'), /'([A-Z]+',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),
-  'provider kind': matches(read('src/config.ts'), /(?:kind: z\.literal|hosted)\('([^']+)'/g),
+  'provider kind': [...matches(read('src/config.ts'), /(?:kind: z\.literal|hosted)\('([^']+)'/g), ...matches(read('src/hosted-providers.ts'), /^ {2}'?([a-z-]+)'?: \{ name:.*keyName/gm)],
 };
 
 test('every row names a feature, a way to reach it and a check', () => {
