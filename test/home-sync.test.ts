@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { expect, it } from 'vitest';
 import { initHome } from '../src/home/account.js';
 import { makeHome, startInProcess } from './helpers.js';
@@ -14,7 +15,7 @@ it('syncs through the authenticated gateway without exposing device services or 
   if (!server) throw new Error('Missing Home gateway');
   async function device(syncOnly = true) {
     const login = await fetch(server + '/v1/home/login', { method: 'POST', body: JSON.stringify({ email, password, syncOnly }) });
-    const { token } = await login.json();
+    const { token } = z.object({ token: z.string() }).parse(await login.json());
     return (path = '/v1/home/sync', method = 'GET', body?: unknown) => fetch(server + path, {
       method, headers: { authorization: 'Bearer ' + token }, body: JSON.stringify(body),
     });

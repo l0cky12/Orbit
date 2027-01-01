@@ -562,47 +562,33 @@ async fn local_move_review_reaches_the_real_daemon_and_cancels_only_the_selected
     timeout(Duration::from_secs(10), host).await.unwrap().unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping() {
-    use skydocked_desktop::{
-        agentd::Launch,
-        follow::follow_run,
-        memories::{Category, NewMemory},
-        routines::{RoutineChange, Schedule},
-    };
+fn prepare(root: &Path) {
+    let dir = root.join("agentd");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("config.json"), r#"{"port":0,"provider":{"kind":"fake"}}"#).unwrap();
+}
+
+async fn start(connection: &Arc<Connection>) -> watch::Sender<bool> {
+    use skydocked_desktop::agentd::Launch;
+    let main = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/main.js");
+    assert!(main.is_file(), "build agentd first with npm run build");
+    let (quit, quitting) = watch::channel(false);
+    tokio::spawn(connection.clone().supervise(Some(Launch::at(main)), quitting));
+    timeout(Duration::from_secs(20), connection.client.link().wait_for(|link| matches!(link, Link::Connected(_)))).await.unwrap().unwrap();
+    quit
+}
+
+async fn shut_down(quit: watch::Sender<bool>) {
+    quit.send_replace(true);
+    timeout(Duration::from_secs(10), quit.closed()).await.unwrap();
+}
+
+async fn test_server(host: &tempfile::TempDir) -> (watch::Sender<bool>, String) {
     use std::{
         io::Write,
         process::{Command, Stdio},
     };
 
-    fn prepare(root: &Path) {
-        let dir = root.join("agentd");
-        fs::create_dir(&dir).unwrap();
-        fs::write(dir.join("config.json"), r#"{"port":0,"provider":{"kind":"fake"}}"#).unwrap();
-    }
-
-    async fn start(connection: &Arc<Connection>) -> watch::Sender<bool> {
-        let main = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/main.js");
-        assert!(main.is_file(), "build agentd first with npm run build");
-        let (quit, quitting) = watch::channel(false);
-        tokio::spawn(connection.clone().supervise(Some(Launch::at(main)), quitting));
-        timeout(Duration::from_secs(20), connection.client.link().wait_for(|link| matches!(link, Link::Connected(_))))
-            .await
-            .unwrap()
-            .unwrap();
-        quit
-    }
-
-    async fn shut_down(quit: watch::Sender<bool>) {
-        quit.send_replace(true);
-        timeout(Duration::from_secs(10), quit.closed()).await.unwrap();
-    }
-
-    let host = tempfile::tempdir().unwrap();
-    let desktop = tempfile::tempdir().unwrap();
-    let laptop = tempfile::tempdir().unwrap();
-    prepare(host.path());
-    prepare(desktop.path());
     let mut init = Command::new("node")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/cli.js"))
         .args(["home", "init", EMAIL, "0"])
@@ -622,6 +608,22 @@ async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping(
         .find_map(|entry| entry["homeUrl"].as_str().map(String::from))
         .unwrap();
 
+    (host_quit, server)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping() {
+    use skydocked_desktop::{
+        follow::follow_run,
+        memories::{Category, NewMemory},
+        routines::{RoutineChange, Schedule},
+    };
+    let host = tempfile::tempdir().unwrap();
+    let desktop = tempfile::tempdir().unwrap();
+    let laptop = tempfile::tempdir().unwrap();
+    prepare(host.path());
+    prepare(desktop.path());
+    let (host_quit, server) = test_server(&host).await;
     let original = open(desktop.path());
     let quit = start(&original).await;
     original.documents.save("local", "private settings").unwrap();
@@ -760,4 +762,80 @@ async fn sync_sign_in_retains_local_services_documents_and_sessions_even_when_au
     reopened.disconnect_sync(session).await.unwrap();
     assert!(reopened.sync_status().unwrap().is_null());
     assert_eq!(open(root).documents.load().unwrap()["skydocked"], "my local settings");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_local_daemons_survive_a_home_outage_and_reconcile_after_restart() {
+    use skydocked_desktop::follow::follow_run;
+    async fn exercise(connection: &Connection, turn: &str) {
+        connection.client.box_hosts().await.unwrap();
+        connection.client.byo_clouds().await.unwrap();
+        connection.client.vault().await.unwrap();
+        connection.client.memories("").await.unwrap();
+        let message = Message { turn_id: turn, text: "Local only", selection: None, instructions: "", skill: None };
+        connection.client.send("pip", "Pip", &message).await.unwrap();
+        let session = connection.client.sessions.get("pip").unwrap();
+        timeout(Duration::from_secs(10), follow_run(&connection.client, &session, |_| {})).await.unwrap();
+    }
+    let home = tempfile::tempdir().unwrap();
+    let desktop = tempfile::tempdir().unwrap();
+    let laptop = tempfile::tempdir().unwrap();
+    for root in [&home, &desktop, &laptop] {
+        prepare(root.path());
+    }
+    let (host_quit, server) = test_server(&home).await;
+    let desk = open(desktop.path());
+    let lap = open(laptop.path());
+    let desk_quit = start(&desk).await;
+    let lap_quit = start(&lap).await;
+    exercise(&desk, "fresh").await;
+    let chat = desk.client.sessions.get("pip").unwrap();
+    desk.login(&server, EMAIL, PASSWORD).await.unwrap();
+    lap.login(&server, EMAIL, PASSWORD).await.unwrap();
+    let session = |device: &Connection| device.sync_status().unwrap()["session"].as_str().unwrap().to_owned();
+    let a = session(&desk);
+    let b = session(&lap);
+    assert_ne!(a, b);
+    let write = |revision, theme| {
+        Some(
+            serde_json::from_value(json!({"revision":revision, "appearance":{
+                "theme":theme, "accent":"Blue", "density":"compact", "spelling":true, "wordWrap":true,"modifierSend":false
+            }}))
+            .unwrap(),
+        )
+    };
+    let saved = desk.sync(&a, write(0, "light")).await.unwrap();
+    assert_eq!(json!(saved), json!(lap.sync(&b, None).await.unwrap()));
+    assert_eq!(lap.sync(&b, write(0, "dark")).await.unwrap_err(), "conflict");
+    exercise(&desk, "connected").await;
+    assert_eq!(desk.client.sessions.get("pip").unwrap(), chat);
+    assert!(lap.client.sessions.get("pip").is_none());
+    shut_down(host_quit).await;
+    assert_eq!(desk.sync(&a, None).await.unwrap_err(), "offline");
+    exercise(&desk, "offline").await;
+    shut_down(desk_quit).await;
+    let desk = open(desktop.path());
+    let desk_quit = start(&desk).await;
+    assert_eq!(session(&desk), a);
+    exercise(&desk, "restarted").await;
+    assert_eq!(desk.client.sessions.get("pip").unwrap(), chat);
+    // Rebind the disposable server to the same origin, as on a normal service restart.
+    let file = home.path().join("agentd/home-account.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    config["port"] = json!(server.rsplit_once(':').unwrap().1.parse::<u16>().unwrap());
+    fs::write(file, config.to_string()).unwrap();
+    let host_quit = start(&open(home.path())).await;
+    assert_eq!(json!(saved), json!(desk.sync(&a, None).await.unwrap()));
+    desk.sync(&a, write(1, "dark")).await.unwrap();
+    assert_eq!(json!(lap.sync(&b, None).await.unwrap())["appearance"]["theme"], "dark");
+    desk.disconnect_sync(&a).await.unwrap();
+    assert!(desk.sync(&a, None).await.is_err());
+    exercise(&desk, "disconnected").await;
+    desk.login(&server, EMAIL, PASSWORD).await.unwrap();
+    assert_ne!(a, session(&desk));
+    assert!(desk.sync(&a, write(2, "light")).await.is_err());
+    assert_eq!(json!(desk.sync(&session(&desk), None).await.unwrap())["revision"], 2);
+    shut_down(desk_quit).await;
+    shut_down(lap_quit).await;
+    shut_down(host_quit).await;
 }

@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { load } from "./vite.mjs";
+
+globalThis.location = new URL("http://skydocked.test/");
+const { preferenceSync } = await load("/src/native/preference-sync.ts");
+const initial = { theme: "light", density: "compact", accent: "Blue", spelling: true, wordWrap: true, modifierSend: false };
+function device(server) {
+  const docs = new Map();
+  const state = { local: { ...initial }, key: "owner", session: "one", offline: false, loseReply: false };
+  const api = {
+    async syncStatus() { return state.session ? { key: state.key, session: state.session } : null; },
+    async sync(session, write) {
+      assert.equal(session, state.session);
+      if (state.offline) throw "offline";
+      if (write) {
+        assert.equal(write.revision, server.revision);
+        Object.assign(server, { revision: server.revision + 1, appearance: write.appearance });
+        if (state.loseReply) throw "offline";
+      }
+      return structuredClone(server);
+    },
+    async disconnectSync() { state.session = null; },
+  };
+  const start = () => preferenceSync({
+    api, read: () => state.local, apply: (value) => { state.local = value; },
+    save: async () => true, checkpoint: (key) => docs.get(key),
+    persist: async (key, value) => { docs.set(key, value); return true; },
+  });
+  return { state, start, api };
+}
+
+test("two devices merge offline edits, recover a lost acknowledgement and respect deletions after restart", async () => {
+  const server = { revision: 0, appearance: null };
+  const a = device(server), b = device(server);
+  const first = a.start(), second = b.start();
+  await first.connect();
+  assert.deepEqual(server.appearance, initial);
+  await second.connect();
+  a.state.offline = b.state.offline = true;
+  a.state.local = { ...initial, accent: "Amber" };
+  b.state.local = { ...initial, theme: "dark" };
+  await first.refresh();
+  await second.refresh();
+  assert.equal(first.status.get().phase, "pending");
+  a.state.offline = b.state.offline = false;
+  a.state.loseReply = true;
+  await first.refresh();
+  await second.refresh();
+  const restarted = a.start();
+  await restarted.connect();
+  assert.deepEqual(a.state.local, { ...initial, theme: "dark", accent: "Amber" });
+  assert.deepEqual(b.state.local, a.state.local);
+  assert.equal(server.revision, 3);
+  server.appearance = null;
+  server.revision++;
+  await restarted.refresh();
+  assert.equal(restarted.status.get().phase, "deleted");
+  assert.equal(server.appearance, null);
+});
+
+test("overlapping edits require a decision tied to the inspected revision, switching accounts requires consent", async () => {
+  const server = { revision: 0, appearance: null };
+  const { state, start } = device(server);
+  const sync = start();
+  await sync.connect();
+  server.appearance = { ...initial, accent: "Pink" };
+  server.revision++;
+  state.local = { ...initial, accent: "Green", spelling: false };
+  await sync.refresh();
+  assert.equal(sync.status.get().phase, "conflict");
+  server.appearance.accent = "Orange";
+  server.revision++;
+  await sync.resolve("local");
+  assert.equal(server.appearance.accent, "Orange");
+  assert.equal(sync.status.get().phase, "conflict");
+  await sync.resolve("remote");
+  assert.equal(state.local.accent, "Orange");
+  assert.equal(server.appearance.spelling, false);
+  await sync.disconnect();
+  state.key = "another";
+  state.session = "two";
+  server.appearance = null;
+  server.revision = 0;
+  await sync.connect();
+  assert.equal(server.appearance, null);
+  assert.equal(sync.status.get().phase, "confirm");
+});
+
+test("a late response cannot apply settings after disconnect", async () => {
+  const server = { revision: 0, appearance: null };
+  const { state, start, api } = device(server);
+  const sync = start();
+  await sync.connect();
+  const reply = Promise.withResolvers();
+  api.sync = () => reply.promise;
+  const pending = sync.refresh();
+  await sync.disconnect();
+  reply.resolve({ revision: 2, appearance: { ...initial, theme: "dark" } });
+  await pending;
+  assert.equal(sync.status.get().phase, "disconnected");
+  assert.deepEqual(state.local, initial);
+});

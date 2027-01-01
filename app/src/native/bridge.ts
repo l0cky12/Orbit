@@ -37,6 +37,7 @@ import type { Listed } from "../core/voice/voices";
 import { params } from "../ui/params";
 import { forAccount, logged } from "./log";
 import type { AgentEvent } from "./events";
+import type { Enrollment, Snapshot } from "./preference-sync";
 import type { HomeStatus, LoginDetails, Profile, ProfileBot } from "./home";
 import type { TeamAction } from "./roster";
 import type { OfferRef, RoutineReadAccess, Suggested, SuggestionDraft, SuggestionSettings, SuggestionTurn } from "./routine-offer";
@@ -361,6 +362,9 @@ export function listenForFiles(isTarget: (at: Point) => boolean, mark: (over: bo
 }
 
 export const shell = {
+  syncStatus: () => invoke<Enrollment | null>("home_sync_status", {}),
+  sync: (session: string, snapshot?: Snapshot) => invoke<unknown>("home_sync", { session, snapshot }),
+  disconnectSync: (session: string) => invoke<void>("home_disconnect", { session }),
   homeStatus: () => invoke<HomeStatus>("home_status", {}),
   homeMoveFollowUps: () => invoke<{ messages: MoveFollowUp[] }>("home_move_follow_ups", {}),
   cancelMoveFollowUp: ({ position, revision }: Pick<MoveFollowUp, "position" | "revision">) =>

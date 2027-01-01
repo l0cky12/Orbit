@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { useStore } from "../../lib/store";
 import { shell, troubleOf, type MoveFollowUp } from "../../native/bridge";
 import { domainOf, draftsOnDevice, managedCloud, profileOf, syncWords } from "../../native/home";
-import { core, home, mode, saveNow, useView, useWorld } from "../../ui/session";
+import { core, home, mode, preferences, saveNow, useView, useWorld } from "../../ui/session";
 import { Icon } from "../Icon";
 import { ask, Field, textIn } from "./form";
 import { Row, Section } from "./setting-rows";
@@ -112,12 +112,23 @@ function Connected({ sync, signOut }: { sync: Sync; signOut: () => void }) {
 }
 
 /** Shown under the Skydocked Cloud plan and boxes of a local Skydocked, so the plan leads to the shared workspace. */
+const syncLabels = {
+  disconnected: "Disconnected", syncing: "Synchronizing…", current: "Up to date",
+  offline: "Offline. You can keep working on this device.", pending: "Changes waiting to sync",
+  conflict: "Review changes from another device", expired: "Sign-in expired. Disconnect and sign in again.",
+  unsupported: "Update the Home server to sync settings.", deleted: "Synced settings were removed from Home.",
+  confirm: "This device last synced with a different account.", storage: "Check saved settings on this device and try again.",
+};
+
+const scope = "Sync theme, accent, density, spell check, line wrapping and the send shortcut. Chats, providers, credentials and commands stay on this device.";
+
 export function SharedWorkspaceLink({ open }: { open: () => void }) {
+  const { account, phase } = useStore(preferences.status, (s) => s);
   return (
     <div className="home-settings home-link">
       <Section title="Skydocked Home">
-        <Row label="Shared workspace" note="Use the same bots and chats on every device. It runs on one box from your Skydocked Cloud plan.">
-          <button className="pill" data-action="open-home" onClick={open}>Sign in to Skydocked Home</button>
+        <Row label={account ? syncLabels[phase] : "Sync settings"} note={account?.email ?? scope}>
+          <button className="pill" data-action="open-home" onClick={open}>{account ? "Manage sync" : "Sign in to Skydocked Home"}</button>
         </Row>
       </Section>
     </div>
@@ -181,7 +192,45 @@ function MoveQueueReview({ initial, close }: { initial: MoveFollowUp[]; close: (
   );
 }
 
+function SyncSettings({ disconnect }: { disconnect: () => void }) {
+  const { account, phase, comparison } = useStore(preferences.status, (s) => s);
+  const remote = comparison?.remote.appearance;
+  const labels = { theme: "Theme", accent: "Accent", density: "Density", spelling: "Spell check", wordWrap: "Line wrapping", modifierSend: "Send shortcut modifier" };
+  const display = (value: string | boolean) => typeof value === "boolean" ? value ? "On" : "Off" : value;
+  if (!account) return null;
+  return (
+    <>
+      <Section title="Sync settings">
+        <Row label={<span role="status">{syncLabels[phase]}</span>} note={scope}>
+          <button className="pill" disabled={phase === "syncing"} onClick={() => void preferences.refresh()}>Sync now</button>
+        </Row>
+        {comparison && (
+          <>
+            {remote && (["theme", "accent", "density", "spelling", "wordWrap", "modifierSend"] as const).map((key) =>
+              comparison.local[key] !== remote[key] && (
+                <Row key={key} label={labels[key]} note={`This device · ${display(comparison.local[key])}    Home · ${display(remote[key])}`} />
+              ))}
+            <Row label={remote ? "Which version should win when both changed?" : "Upload settings from this device?"}
+              note={remote ? "Changes to different settings are combined automatically." : "Sync waits for your choice. You can also disconnect."}>
+              {remote && <button className="pill" onClick={() => void preferences.resolve("remote")}>Use Home</button>}
+              <button className="pill" onClick={() => void preferences.resolve("local")}>{remote ? "Use this device" : "Upload settings"}</button>
+            </Row>
+          </>
+        )}
+      </Section>
+      <Section title="Connected account">
+        <Row label={account.email} note={domainOf(account.server)}>
+          <button className="pill" onClick={disconnect}>Disconnect</button>
+        </Row>
+      </Section>
+      <p>Disconnecting stops sync and keeps your settings on this device.</p>
+    </>
+  );
+}
+
 export function HomeSettings() {
+  const { account, phase } = useStore(preferences.status, (s) => s);
+  const [remote, setRemote] = useState(false);
   const password = useRef<HTMLInputElement>(null);
   const [move, setMove] = useState(false);
   const [review, setReview] = useState<MoveFollowUp[] | null>(null);
@@ -229,8 +278,13 @@ export function HomeSettings() {
       if (form) {
         await shell.homeLogin({
           server: cloud?.address ?? textIn(form, "server").trim(), email: textIn(form, "email").trim(), password: textIn(form, "password"),
-          move, bots: move ? core.snapshot().bots.map(profileOf) : [],
+          ...(remote && { remote: true }), move, bots: move ? core.snapshot().bots.map(profileOf) : [],
         });
+        if (!move && !remote) {
+          void preferences.connect();
+          setBusy("");
+          return;
+        }
       } else await shell.homeLogout();
       await open();
     } catch (reason) {
@@ -241,9 +295,15 @@ export function HomeSettings() {
 
   return (
     <div className="home-settings">
-      {mode.kind === "home" && home ? <Connected sync={home} signOut={() => void change()} /> : (
+      {mode.kind === "home" && home ? <Connected sync={home} signOut={() => void change()} /> : account ? (
+        <SyncSettings disconnect={() => {
+          setBusy("Disconnecting…");
+          void preferences.disconnect().catch((reason) => setError(troubleOf(reason))).finally(() => setBusy(""));
+        }} />
+      ) : (
         <>
-          <p>{PLAN} Use the same bots and chats on every device you sign in on. Your box needs a model provider set up before bots can answer.</p>
+          <p>{remote || move ? PLAN : scope}</p>
+          {phase === "storage" && <p role="alert">{syncLabels.storage}</p>}
           <form onSubmit={(event) => {
             event.preventDefault();
             if (review) return;
@@ -262,12 +322,21 @@ export function HomeSettings() {
             <Field ref={password} required label="Password" name="password" type="password" autoComplete="off" />
             <Section>
               <label className="home-move">
-                <input type="checkbox" name="move" checked={move} onChange={(event) => { setMove(event.target.checked); setReview(null); }} />
+                <input type="checkbox" name="remote" checked={remote} onChange={(event) => {
+                  setRemote(event.target.checked);
+                  setMove(false);
+                  setReview(null);
+                }} />
+                Open an existing remote workspace instead
+              </label>
+              {remote && <p>Switches to remote bots and chats. Local services pause until you sign out.</p>}
+              <label className="home-move">
+                <input type="checkbox" name="move" checked={move} onChange={(event) => { setMove(event.target.checked); setRemote(false); setReview(null); }} />
                 Move this installation to an empty Skydocked Home
               </label>
               <p>{move
                 ? "Finish active chats first. Skydocked sends bots, chats, memories, rooms, routines, run history and tasks to Skydocked Home. Event routines arrive paused because their connections stay on this computer. The local copy stays offline as a backup. Files, drafts, permissions and provider secrets stay here."
-                : "Leave this off to join an existing home. Your local bots and chats stay separate."}</p>
+                : "Leave both options off to keep working locally and sync settings."}</p>
               {move && !review && <button className="pill home-review-button" type="button" disabled={!!busy}
                 onClick={() => void reviewQueues()}>Review queued messages</button>}
             </Section>
@@ -300,7 +369,7 @@ export function HomePage({ back }: { back: () => void }) {
   return (
     <>
       <button className="settings-back" onClick={leave}><Icon name="chevronRight" size={15} />Account</button>
-      <h2 tabIndex={-1} ref={heading}>Skydocked Home, shared workspace</h2>
+      <h2 tabIndex={-1} ref={heading}>Skydocked Home</h2>
       <HomeSettings />
     </>
   );

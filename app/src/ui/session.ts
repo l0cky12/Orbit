@@ -12,6 +12,7 @@ import { firstVoice } from "../core/voice/config";
 import { isNative, isWindows, shell, troubleOf } from "../native/bridge";
 import { createNative, type News, withoutMessage } from "../native/core";
 import { isMainWindow, openShellStorage } from "../native/documents";
+import { appearanceOf, preferenceSync } from "../native/preference-sync";
 import { createHomeSync, type HomeStatus } from "../native/home";
 import { createRoutineSuggestions } from "../native/routine-suggestions";
 import { announce, toast } from "./overlay-state";
@@ -242,6 +243,17 @@ function content(): Saved {
   return { ...(world && { world }), view: savedPart(view.get()), ...(draftRevision !== undefined && { draftRevision }) };
 }
 export const saveViewToDisk = async () => Boolean(appDocument?.write(content())) && await savedToDisk(APP_KEY);
+export const preferences = preferenceSync({
+  api: shell,
+  read: () => appearanceOf(view.get()),
+  apply: ({ theme, ...changes }) => view.set({ theme, prefs: { ...view.get().prefs, ...changes } }),
+  save: saveViewToDisk,
+  checkpoint: (key) => uiStorage().getItem(key),
+  persist: async (key, value) => {
+    uiStorage().setItem(key, value);
+    return savedToDisk(key);
+  },
+});
 appDocument?.markCurrent(content());
 let saving = false;
 function save() {
@@ -391,6 +403,24 @@ export async function start() {
   for (const size of Object.values(sizes)) size.subscribe(() => view.set({ drawer: null }));
   await core.load();
   if (home) return home.refresh();
+  if (isNative && isMainWindow && params.point === null && mode.kind === "local" && appDocument) {
+    void preferences.connect();
+    const update = () => {
+      const { phase } = preferences.status.get();
+      if (phase === "current" || phase === "pending" || phase === "offline") void preferences.refresh();
+    };
+    setInterval(update, 15000);
+    addEventListener("online", update);
+    let last = JSON.stringify(appearanceOf(view.get()));
+    let timer: ReturnType<typeof setTimeout>;
+    view.subscribe(() => {
+      const next = JSON.stringify(appearanceOf(view.get()));
+      if (next === last) return;
+      last = next;
+      clearTimeout(timer);
+      timer = setTimeout(update, 750);
+    });
+  }
   const bot = currentBot();
   if (!bot) return;
   view.set({ selected: bot.id });
