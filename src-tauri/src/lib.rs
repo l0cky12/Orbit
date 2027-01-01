@@ -44,6 +44,7 @@ pub mod search;
 pub mod settings_vault;
 #[cfg_attr(windows, path = "shortcut_windows.rs")]
 mod shortcut;
+mod sign_in;
 pub mod skills;
 pub mod slack;
 pub mod speech;

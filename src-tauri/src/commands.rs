@@ -41,6 +41,7 @@ use crate::{
     search::Found,
     settings_vault::{ImportPreview, KeyTest, LoginCode, Saved, VaultOverview},
     shortcut::Shortcut,
+    sign_in::App,
     skills::{PackAction, PulledSkills, Skill, SkillList, SkillReview, SkillText},
     slack::SlackOverview,
     speech::SpeechProvider,
@@ -720,16 +721,25 @@ client_commands! {
 
 #[tauri::command]
 async fn start_connector_login(current: Current, name: String, attempt: Option<String>, account: Option<String>) -> Answer<Connector> {
-    let started = current.client.start_connector_login(&name, attempt.as_deref(), account.as_deref()).await?;
+    let listener = current.sign_ins.listener().await;
+    let port = listener.as_ref().map(|listener| listener.port);
+    let started = current.client.start_connector_login(&name, attempt.as_deref(), account.as_deref(), port).await?;
+    current.sign_ins.follow(&current.client, App::Connector(name), listener, started.sign_in_url()).await;
     if let Some(page) = started.browser_sign_in_url() {
         windows::open_sign_in(page);
     }
     Ok(started)
 }
 
+#[tauri::command]
+async fn cancel_connector_login(current: Current, name: String, attempt: Option<String>) -> Answer<Connector> {
+    let cancelled = current.client.cancel_connector_login(&name, attempt.as_deref()).await?;
+    current.sign_ins.follow(&current.client, App::Connector(name), None, cancelled.sign_in_url()).await;
+    Ok(cancelled)
+}
+
 client_commands! {
     finish_connector_login(name: String, callback_url: String) -> Answer<Connector> => finish_connector_login(&name, &callback_url);
-    cancel_connector_login(name: String, attempt: Option<String>) -> Answer<Connector> => cancel_connector_login(&name, attempt.as_deref());
     byo_clouds() -> Answer<Vec<Cloud>> => byo_clouds();
     save_cloud_token(cloud: String, value: String) -> Answer => save_cloud_token(&cloud, &value);
     delete_cloud_token(cloud: String) -> Answer => delete_cloud_token(&cloud);
@@ -753,12 +763,25 @@ client_commands! {
 
 #[tauri::command]
 async fn start_google_login(current: Current, service: String, account: Option<String>, attempt: String) -> Answer<GoogleOverview> {
-    open_google_page(current.client.start_google_login(&service, account.as_deref(), &attempt).await?).await
+    let listener = current.sign_ins.listener().await;
+    let port = listener.as_ref().map(|listener| listener.port);
+    let started = current.client.start_google_login(&service, account.as_deref(), &attempt, port).await?;
+    current.sign_ins.follow(&current.client, App::Google, listener, started.sign_in_url()).await;
+    open_google_page(started).await
 }
 
 #[tauri::command]
 async fn finish_google_login(current: Current, callback_url: String) -> Answer<GoogleOverview> {
-    open_google_page(current.client.finish_google_login(&callback_url).await?).await
+    let finished = current.client.finish_google_login(&callback_url).await?;
+    current.sign_ins.follow(&current.client, App::Google, None, finished.sign_in_url()).await;
+    open_google_page(finished).await
+}
+
+#[tauri::command]
+async fn cancel_google_login(current: Current, attempt: Option<String>) -> Answer<GoogleOverview> {
+    let cancelled = current.client.cancel_google_login(attempt.as_deref()).await?;
+    current.sign_ins.follow(&current.client, App::Google, None, cancelled.sign_in_url()).await;
+    Ok(cancelled)
 }
 
 async fn open_google_page(overview: GoogleOverview) -> Answer<GoogleOverview> {
@@ -771,7 +794,6 @@ async fn open_google_page(overview: GoogleOverview) -> Answer<GoogleOverview> {
 }
 
 client_commands! {
-    cancel_google_login(attempt: Option<String>) -> Answer<GoogleOverview> => cancel_google_login(attempt.as_deref());
     rename_google_account(account: String, nickname: String) -> Answer<GoogleOverview> => rename_google_account(&account, &nickname);
     set_google_default(service: String, account: String) -> Answer<GoogleOverview> => set_google_default(&service, &account);
     uninstall_google_app(service: String) -> Answer<GoogleOverview> => uninstall_google_app(&service);
