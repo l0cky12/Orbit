@@ -74,6 +74,21 @@ it('reviews legacy connector grants and keeps denials scoped to reads or writes'
   }
 });
 
+it('limits explicit app grants to ordinary chat calls and preserves stronger checks', ({ expect }) => {
+  const grant = { ...action, name: 'mcp__mail__send', rule: 'allow' as const };
+  expect(decide(defaults, grant)).toBe('allow');
+  expect(decide(defaults, { ...grant, outside: true })).toBe('ask');
+  expect(decide(defaults, { ...grant, secret: true })).toBe('review');
+  expect(decide(defaults, { ...grant, scheduled: true })).toBe('review');
+  expect(decide(defaults, { ...grant, name: 'write_file' })).toBe('review');
+  expect(decide({ ...defaults, groups: { 'mcp__mail:writes': 'deny' } }, grant)).toBe('deny');
+  const settings = { ...defaults, askFirst: ['Ask before sending'], neverAllow: ['Block payroll'] };
+  expect(decide(settings, grant)).toBe('review');
+  expect(decide(settings, grant, 'unclear')).toBe('ask');
+  expect(decide(settings, grant, { match: 'block', risk: 'ordinary', reason: 'rule' })).toBe('deny');
+  expect(decide(settings, grant, { match: 'ask', risk: 'ordinary', reason: 'rule' })).toBe('ask');
+});
+
 it('checks plain English rules even for safe defaults', ({ expect }) => {
   const safe = { ...action, tool: { ...tool, access: 'safe' as const } };
   expect(decide(defaults, safe)).toBe('review');

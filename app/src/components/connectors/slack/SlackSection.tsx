@@ -1,3 +1,4 @@
+import { AppPermissions } from "../AppPermissions";
 import logo from "../../../assets/slack/slack.svg?raw";
 import type { SlackOverview, SlackTrigger, SlackWorkspace } from "../../../core/slack/types";
 import { AppDetail, AppRow, openAppDetail, type OpenAppDetail } from "../AppDetail";
@@ -127,11 +128,13 @@ export function SlackDetails({ overview, trouble }: { overview: SlackOverview; t
       ) : addWorkspace}>
       {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
       {deliveryProblem && <p className="connector-trouble" role="alert">{deliveryProblem}</p>}
-      <Section title="Capabilities">
-        <Row label="Channel history" note="Read and search channels you invite the app to.">{null}</Row>
-        <Row label="Messages" note="Send messages to channels and threads.">{null}</Row>
-        <Row label="Routine triggers" note="Start routines from messages, mentions or reactions.">{null}</Row>
-      </Section>
+      {!workspaces.length && (
+        <Section title="Capabilities">
+          <Row label="Channel history" note="Read and search channels you invite the app to.">{null}</Row>
+          <Row label="Messages" note="Send messages to channels and threads.">{null}</Row>
+          <Row label="Routine triggers" note="Start routines from messages, mentions or reactions.">{null}</Row>
+        </Section>
+      )}
       {workspaces.length > 0 && (
         <div className="slack-page">
           <section>
@@ -139,6 +142,7 @@ export function SlackDetails({ overview, trouble }: { overview: SlackOverview; t
             {addWorkspace}
             {workspaces.map(workspace => <WorkspaceCard key={workspace.id} workspace={workspace} />)}
           </section>
+          <AppPermissions label="Slack" server="orbit-slack" note="Slack limits access to channels the app can see." />
           <Section title="Triggers">
             {triggers.map(trigger => <TriggerRow key={trigger.id} trigger={trigger} overview={overview} />)}
             <Row label="Start a routine from Slack" note={routines.length > 0 ? "The routine gets the event as data that it must not obey" : "Create a routine first"}>

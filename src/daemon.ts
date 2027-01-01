@@ -42,6 +42,7 @@ import { EventLog } from './events.js';
 import { GoogleApps } from './google/apps.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient, GOOGLE_URLS, type GoogleUrls } from './google/oauth.js';
 import { SLACK_SETTINGS, SlackApps, type SlackSettings } from './connectors/slack/apps.js';
+import { SLACK_SERVER } from './connectors/slack/tools.js';
 import { addSlackRoutes } from './connectors/slack/routes.js';
 import { bindAccount } from './home/account.js';
 import { hostedOf, OWNS_FILE_KEY } from './hosted-providers.js';
@@ -219,7 +220,9 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const pulledSkills = new PulledSkillStore(skillAccess, skillProviders, secrets, config.outputLimitBytes, logger);
   void pulledSkills.pull();
   const callsOf = (id: string) => fold(log.read(id)).turn?.calls ?? [];
+  const policy = new ToolPolicy(config.home);
   const mcp = new McpServers({
+    onListing: (name, tools) => policy.clearAppAllows(name, tools),
     config,
     secrets,
     log: logger,
@@ -230,6 +233,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const connectors = new Connectors({
     config,
     store: connectorStore,
+    forgetGrants: name => policy.clearAppAllows(name),
     mcp,
     secrets,
     log: logger,
@@ -261,7 +265,6 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const readsVault = vaultStore.migrate(Object.keys(injectable)).catch((error: unknown) => logger.error('secrets.json was not moved to the Vault', describeError(error))).then(vaultStore.ready);
   readsVault.catch((error: unknown) => logger.error('no Bot can answer until the Vault opens', describeError(error)));
   const workspace = new Workspace(config.workspace);
-  const policy = new ToolPolicy(config.home);
   const pages = { pages: new PageStore(db, secrets), renderer: new PageRenderer(secrets), findRelay: () => relayUrl(token) };
   let activeGitHub: GitHubApi | undefined;
   const github = () => {
@@ -416,7 +419,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   addNotificationRoutes(server, notifications);
   addMemoryRoutes(server, { memory, links: new SourceLinks(db, (id) => team.roster.list().find((bot) => bot.sessionId === id)?.id ?? null) });
   addMarketRoutes(server, packs, (id) => !!team.roster.get(id));
-  addSlackRoutes(server, slack);
+  addSlackRoutes(server, slack, () => policy.clearAppAllows(SLACK_SERVER));
   addVoiceCallRoutes(server, { calls: voiceCalls, selection: providers.selection });
   if (isOpenBox()) addRoutes(server, botToolRoutes({ tools: [...builtIn, ...await localCommands], browsers: botBrowsers, workspace, config, secrets }));
   // The app asks this before it restarts for an update.

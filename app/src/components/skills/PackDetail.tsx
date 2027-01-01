@@ -181,6 +181,7 @@ function PackDetail({ entry, done }: { entry: PackEntry; done: () => void }) {
             : connected ? "Connected for all Bots."
               : download ? "This pack has limited access." : "Connecting makes every skill in this pack available to all Bots."}
         </p>
+        <p className="pack-access">Skills use the permissions of the tools they call.</p>
         {offline && <p className="pack-access">The catalog is unavailable. You can still read or uninstall the downloaded skills.</p>}
         {download && !reviewing && action && (
           <button className="pill is-quiet" disabled={busy} onClick={uninstall}>Uninstall</button>

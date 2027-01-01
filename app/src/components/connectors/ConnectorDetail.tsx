@@ -2,12 +2,12 @@ import type { Connector } from "../../core/connectors/types";
 import { Icon } from "../Icon";
 import { Row, Section } from "../dialogs/setting-rows";
 import { AppDetail } from "./AppDetail";
-import { openConnector } from "./ConnectorDialog";
+import { ConnectorPage } from "./ConnectorDialog";
 import { openPreset } from "./ConnectorForm";
 import { GoogleTile } from "./google/GoogleSection";
 import { UninstallApp } from "./UninstallApp";
 import { change, useOverview } from "./state";
-import { LEGACY_WORKSPACE, noteOf, titleOf } from "./words";
+import { LEGACY_WORKSPACE, titleOf } from "./words";
 
 const logos = import.meta.glob<string>("../../assets/marketplace/*.{svg,png}", {
   eager: true, import: "default",
@@ -63,7 +63,7 @@ export function ConnectorDetail({ presetId, name, openCustom }: { presetId: stri
     return (
       <AppDetail preset={preset} label={label} lead={<Tile preset={presetId} name={current.name} />} note={preset?.description ?? "Custom MCP server"}
         action={presetId === LEGACY_WORKSPACE
-          ? <button className="pill is-solid" onClick={() => openConnector(current.name)}>Manage</button>
+          ? null
           : (
             <UninstallApp label={label} submit={uninstall}>
               {presetId === null
@@ -73,13 +73,12 @@ export function ConnectorDetail({ presetId, name, openCustom }: { presetId: stri
               {presetId === "tailscale" && " Skydocked starts signing its devices out of the connected tailnets."}
             </UninstallApp>
           )}>
-        <Section title="Connection">
-          {matches.map(connector => (
-            <Row key={connector.name} label={connector.name} note={noteOf(connector)}>
-              {presetId !== LEGACY_WORKSPACE && <button className="pill is-quiet" onClick={() => openConnector(connector.name)}>Manage</button>}
-            </Row>
-          ))}
-        </Section>
+        {matches.map(connector => (
+          <div key={connector.name} className="app-connection">
+            {(matches.length > 1 || presetId === LEGACY_WORKSPACE) && <h3>{connector.name}</h3>}
+            <ConnectorPage name={connector.name} inline removable={matches.length > 1 || presetId === LEGACY_WORKSPACE} />
+          </div>
+        ))}
       </AppDetail>
     );
   }
@@ -91,7 +90,7 @@ export function ConnectorDetail({ presetId, name, openCustom }: { presetId: stri
   const features = capabilities.get(preset.id);
   return (
     <AppDetail preset={preset} label={preset.label} lead={<Tile preset={preset.id} />} note={preset.description}
-      action={<button className="pill is-solid" onClick={() => openPreset(preset)}>
+      action={<button className="pill is-solid" onClick={() => openPreset(preset, true)}>
         {preset.githubApp ? "Sign in with GitHub" : "Connect"}
       </button>}>
       {features && (

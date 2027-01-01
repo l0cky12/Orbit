@@ -1,3 +1,4 @@
+import { sharedSampleRules } from "../dialogs/tool-rules";
 import type { CliLogin, CliProgram, Connector, ConnectorTool, NewConnector, Preset, ServerInput, ServerView, TailnetAccount } from "../../core/connectors/types";
 import type { ConnectorsClient } from "./client";
 import { oauthOf, TAILNET, tailnetsOf } from "./words";
@@ -22,6 +23,13 @@ const presets: readonly Preset[] = [
       { name: "clientId", label: "Client ID", secret: false },
       { name: "clientSecret", label: "Client secret", secret: true },
     ],
+    cli: null,
+  },
+  {
+    id: "cloudflare", label: "Cloudflare", description: "Cloudflare accounts and services.",
+    setup: "Sign in to Cloudflare and select the resources Skydocked can access.",
+    setupUrl: "https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/",
+    fields: [],
     cli: null,
   },
   {
@@ -82,6 +90,8 @@ const placeOf = (input: NewConnector): Pick<Connector, "name" | "preset" | "serv
   const { preset } = input;
   if (preset === "github" && "values" in input && !input.values.token)
     return { name: preset, preset, server: { type: "http", url: "https://api.githubcopilot.com/mcp/", auth: { type: "oauth", hasClient: true, signedIn: false } } };
+  if (preset === "cloudflare")
+    return { name: preset, preset, server: { type: "http", url: "https://mcp.cloudflare.com/mcp", auth: { type: "oauth", hasClient: false, signedIn: false } } };
   if (preset === "vercel" && "values" in input && input.values.token === undefined)
     return { name: preset, preset, server: { type: "http", url: "https://mcp.vercel.com/", auth: { type: "oauth", hasClient: false, signedIn: false } } };
   if (preset === TAILNET) return { name: preset, preset, server: { type: "tailnet", accounts: [] } };
@@ -92,7 +102,14 @@ const placeOf = (input: NewConnector): Pick<Connector, "name" | "preset" | "serv
 };
 
 const needsSignIn = ({ server }: Connector) => oauthOf(server)?.signedIn === false || (server.type === "tailnet" && server.accounts.length === 0);
-const toolsOf = ({ server }: Connector) => (server.type === "tailnet" ? tailnetTools : tools);
+const toolsOf = ({ server, preset }: Connector) => {
+  if (server.type === "tailnet") return tailnetTools;
+  if (preset === "cloudflare") return [
+    { name: "search", description: "Search the Cloudflare API.", readOnly: true, safe: false },
+    { name: "execute", description: "Run Cloudflare API calls.", readOnly: false, safe: false },
+  ];
+  return tools;
+};
 
 /** Simulated like the rest of the browser build: nothing connects, and what the user typed is dropped. */
 export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } = {}): ConnectorsClient {
@@ -130,7 +147,11 @@ export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } =
 
   return {
     overview: async () => ({ redirectUrl: "http://127.0.0.1:7777/oauth/callback", presets, connectors: [...connectors.values()] }),
-    add: async (input) => connect({ ...placeOf(input), enabled: true, status: "connecting", error: null, toolCount: null, tools: [], login: null, health: unchecked }),
+    async add(input) {
+      const place = placeOf(input);
+      sharedSampleRules().clearGrants(place.name);
+      return connect({ ...place, enabled: true, status: "connecting", error: null, toolCount: null, tools: [], login: null, health: unchecked });
+    },
     async update(name, change) {
       const connector = find(name);
       if ("token" in change) return connector.enabled ? connect(connector) : connector;
@@ -145,7 +166,9 @@ export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } =
     },
     cliLogin: async (program) => cliLogins[program],
     reconnect: async (name) => connect(find(name)),
-    remove: async (name) => void connectors.delete(name),
+    async remove(name) {
+      if (connectors.delete(name)) sharedSampleRules().clearGrants(name);
+    },
     async startLogin(name) {
       const waiting = save({ ...find(name), login: { state: "pending", url: "about:blank", error: null, ...(name === "github" && { userCode: "DEMO-CODE" }) } });
       setTimeout(() => {
@@ -158,7 +181,9 @@ export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } =
     cancelLogin: async (name) => save({ ...find(name), login: null }),
     async removeAccount(name, account) {
       const connector = find(name);
-      return withAccounts(connector, tailnetsOf(connector).filter(({ id }) => id !== account));
+      const remaining = tailnetsOf(connector).filter(({ id }) => id !== account);
+      if (!remaining.length) sharedSampleRules().clearGrants(name);
+      return withAccounts(connector, remaining);
     },
     async check(name) {
       const connector = find(name);

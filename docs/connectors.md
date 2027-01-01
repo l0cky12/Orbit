@@ -37,6 +37,18 @@ You cannot add a custom app or use the sign-in of a command-line program through
 
 If **Apps** says that Home runs an older version, update Skydocked on the computer that runs Home.
 
+## Set permissions for app actions
+
+Open a connected app in Marketplace and expand **Permissions**. Select an action name to see its description and exact tool name. **Reads** contains actions the app marks read-only. **Writes & mixed** includes actions with unknown access and actions that can both read and make changes.
+
+- **Default** follows the review mode in Settings.
+- **Always allow** lets the action run in chats without routine review. Confirm only for actions you trust. A single action such as Cloudflare’s Execute can cover many operations.
+- **Never allow** blocks the action even in Run everything.
+
+**Set all** changes only the listed actions. New actions start on Default. These choices cover every Bot and account on the connection. Bot blocks, mandatory confirmations and provider access limits still apply. Scheduled tasks and outside events retain their review rules. Skill packs inherit the permissions of the tools they call.
+
+Uninstalling the app or removing the last account clears Always allow choices. Saved blocks remain. Skydocked also clears an allow choice when a refreshed list drops the action or changes its read-only status.
+
 ## Block an app for one Bot
 
 Open the Bot’s **Manage** dialog. Under **Block connected apps**, turn on the block and choose **Save**. The block covers every account on that connection, including future sign-ins. It applies to the Bot’s chat, background workers and routines. A different Bot follows its own settings. Turning a block off leaves **Settings > Permissions** in force.
@@ -71,7 +83,7 @@ If the browser did not open, select **Open the sign-in page**. If the final page
 
 ### Other GitHub sign-in methods
 
-Select **Connect** next to GitHub. If the daemon has a GitHub OAuth client ID, Skydocked opens [GitHub's device page](https://github.com/login/device) on the computer you are using. Enter the short code shown in Skydocked and review the permissions. After you approve, Skydocked shows your GitHub username and lists the available tools.
+Select **Connect** next to GitHub. If the daemon has a GitHub OAuth client ID, Skydocked opens [GitHub's device page](https://github.com/login/device) on the computer you are using. Enter the short code shown in Skydocked and review the permissions. After you approve, Skydocked shows your GitHub username. Expand **Permissions** to see available actions.
 
 If the tab did not open, select **Open the sign-in page**. Select **Cancel** to stop a pending request or **Sign in** to get a new code.
 

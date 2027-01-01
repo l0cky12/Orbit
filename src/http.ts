@@ -30,7 +30,7 @@ import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
 import { CalendarOptions } from './google/calendar.js';
 import { GOOGLE_CALLBACK_PATH, GoogleDefault, GoogleNickname, StartGoogleLogin, type GoogleApps } from './google/apps.js';
-import { ServiceId } from './google/services.js';
+import { serverNameOf, ServiceId } from './google/services.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
 import { homeRouteFor } from './home-route.js';
 import type { LinkPreviews } from './link-preview.js';
@@ -45,7 +45,7 @@ import { saveSettled } from './memories/sharing.js';
 import { Observation, propose } from './computer-use.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
 import { AppChange, Permissions } from './permissions.js';
-import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
+import { AppToolChange, allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
 import { AgentAction, NewAgent } from './acp/catalog.js';
 import { AccountAction } from './provider-accounts.js';
 import { SetUpLocalAi, type LocalAiRefusal } from './local-ai/setup.js';
@@ -545,10 +545,25 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
     ],
     ['GET', '/v1/permissions', () => ok(permissionsView())],
     ['PUT', '/v1/permissions', async (request) => {
-      const update = await request.body(z.union([AppChange, Permissions.extend({
+      const update = await request.body(z.union([AppChange, AppToolChange, Permissions.extend({
         inheritedReviewer: Permissions.shape.reviewer,
         certs: z.array(z.string()).max(64), routeActive: z.boolean().optional(), cloud: z.boolean().optional(),
       })]));
+      if ('actions' in update) {
+        const server = update.actions[0]!.name.split('__')[1]!;
+        const offered = new Set((await tools.appSpecs(server)).map(tool => tool.name));
+        for (const { name, previous, readOnly } of update.actions) {
+          const tool = tools.find(name);
+          if (!offered.has(name) || !tool?.hints || tool.readOnly !== readOnly || tools.ruleFor(name, tool) !== previous)
+            throw new HttpError(409, 'The available actions or permissions changed. Reopen this app and try again.');
+          const group = `mcp__${server}:${readOnly ? 'reads' : 'writes'}`;
+          if (settings.current.groups[group] === 'deny' && update.rule === 'allow')
+            throw new HttpError(409, 'This group is blocked in Settings.');
+        }
+        policy.setMany(update.actions, update.rule);
+        engine.closeDeniedApprovals();
+        return ok(permissionsView());
+      }
       if ('blocked' in update) {
         settings.changeApps(update);
         engine.closeDeniedApprovals();
@@ -831,8 +846,18 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
     ['POST', '/v1/google/login/cancel', async (request) => ok(google.cancelLogin((await request.body(Attempt)).attempt))],
     ['PUT', '/v1/google/accounts/:account/nickname', async (request) => ok(await google.rename(param(request, 'account'), (await request.body(GoogleNickname)).nickname))],
     ['PUT', '/v1/google/:service/default', async (request) => ok(google.setDefault(googleService(request), (await request.body(GoogleDefault)).account))],
-    ['DELETE', '/v1/google/:service', async (request) => ok(await google.uninstall(googleService(request)))],
-    ['DELETE', '/v1/google/:service/accounts/:account', async (request) => removed(await google.remove(googleService(request), param(request, 'account')), 'account')],
+    ['DELETE', '/v1/google/:service', async (request) => {
+      const service = googleService(request);
+      const result = await google.uninstall(service);
+      policy.clearAppAllows(serverNameOf(service));
+      return ok(result);
+    }],
+    ['DELETE', '/v1/google/:service/accounts/:account', async (request) => {
+      const service = googleService(request);
+      const result = removed(await google.remove(service, param(request, 'account')), 'account');
+      if (!google.overview().services.find(item => item.id === service)?.accounts.length) policy.clearAppAllows(serverNameOf(service));
+      return result;
+    }],
     ['GET', '/v1/boxes', async () => ok({ hosts: await boxHosts.overview() })],
     ['POST', '/v1/boxes/hosts', async (request) => ok({ host: await boxHosts.attach(await request.body(NewHost)) }, 201)],
     ['POST', '/v1/boxes/hosts/check', async (request) => {
