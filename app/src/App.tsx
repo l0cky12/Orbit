@@ -91,13 +91,12 @@ function EmptyHome({ sync }: { sync: NonNullable<typeof home> }) {
   );
 }
 
-function useSidebarFocus({ single, compact, sidebarOpen }: ReturnType<typeof useLayout>) {
+function useSidebarFocus({ single, sidebarOpen }: ReturnType<typeof useLayout>) {
   useLayoutEffect(() => {
-    const collapsed = `#menu-button, .sidebar ${compact ? ".only-full" : ".only-compact"}`;
-    const drawer = sidebarOpen ? "#chat" : "#sidebar";
-    if (!document.activeElement?.closest(single ? drawer : collapsed)) return;
+    const hidden = single ? (sidebarOpen ? "#chat" : "#sidebar") : "#menu-button";
+    if (!document.activeElement?.closest(hidden)) return;
     document.getElementById(single && !sidebarOpen ? "menu-button" : "sidebar-toggle")?.focus();
-  }, [single, compact, sidebarOpen]);
+  }, [single, sidebarOpen]);
 }
 
 /** Closing the details pane around the focus gives it back to the control that had it before the pane opened. */

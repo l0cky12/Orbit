@@ -4,6 +4,7 @@ import { CHIEF_OF_STAFF, freshWorld } from "../core/fresh";
 import { createMock, type Mock, type SavedCopy } from "../core/mock";
 import { parseCachedWorld, parseWorld, type SavedWorld } from "../core/saved";
 import type { Bot, Item, Mood, Status, World } from "../core/types";
+import { isWaiting } from "../core/routines";
 import { newAnnouncements } from "../core/text";
 import { flag, number, object } from "../lib/parse";
 import { movedKey, openDocument, type StorageTrouble } from "../lib/storage";
@@ -400,6 +401,21 @@ export function pendingClarification(items: readonly Item[]) {
   const last = items.findLast(item => item.kind === "text" && (item.from === "user" || item.clarification));
   return last?.kind === "text" && last.clarification ? last.id : undefined;
 }
+
+/** The last thing in this chat is a question of the Bot, which the user has neither answered nor talked past. */
+function hasOpenQuestion(items: readonly Item[]) {
+  const last = items.findLast((item) => (item.kind === "text" && (item.from === "user" || item.clarification)) || (item.kind === "question" && item.state === "open"));
+  return last?.kind === "question" || (last?.kind === "text" && last.clarification !== undefined);
+}
+
+/** In the app, agentd knows which approvals still count. The sample has only its messages. */
+const asksUser = (world: World, id: string) => {
+  const items = itemsIn(world, id);
+  return (native ? world.status[id]?.waiting === true : isWaiting(items)) || hasOpenQuestion(items);
+};
+export const useAsks = (id: string) => useWorld((world) => asksUser(world, id));
+/** Joined, so that the list draws again only when another Bot asks. */
+export const useAskingBots = () => useWorld((world) => world.bots.flatMap(({ id }) => (asksUser(world, id) ? id : [])).join("\n"));
 
 export const itemsOf = (id: string) => itemsIn(core.snapshot(), id);
 export const useItems = (id: string) => useWorld((world) => itemsIn(world, id));

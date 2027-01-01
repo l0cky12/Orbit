@@ -307,6 +307,8 @@ export type Mood = "idle" | "thinking" | "working" | "speaking" | "sleeping";
 export interface Status {
   readonly state: Mood;
   readonly label: string;
+  /** A request of this Bot waits for the approval of the user, also while another one runs. */
+  readonly waiting?: true;
 }
 
 export type Conversation =

@@ -519,7 +519,7 @@ check("discarding a bot edit after starting offline leaves message drafts on the
   await t.see(".home-settings", "Bots saved to Skydocked Home");
   assert.equal(await t.evaluate("calls.some(c => c.command === 'save_home_profile')"), false);
   await t.open(t.url);
-  await t.until(`document.querySelector('#sidebar [data-bot="ada"]')?.title === "Draft on this device: Keep this message"`);
+  await t.until(`document.querySelector('#sidebar [data-bot="ada"]')?.title.endsWith("\\nDraft on this device: Keep this message")`);
   await t.gone(".home-notice");
   assert.equal(await t.evaluate("JSON.parse(sessionStorage.getItem('doc:skydocked')).value.draftRevision ?? null"), null);
   assert.equal(await t.evaluate("sessionStorage.getItem('revision')"), "9");
@@ -529,7 +529,7 @@ check("bot changes and drafts stay visible while pending, offline and after a re
   await launch(t, true, { saves: true });
   await t.click("#composer-input");
   await t.type("words only this device has");
-  await t.until(`document.querySelector('#sidebar [data-bot="ada"]')?.title === "Draft on this device: words only this device has"`);
+  await t.until(`document.querySelector('#sidebar [data-bot="ada"]')?.title.endsWith("\\nDraft on this device: words only this device has")`);
 
   await t.evaluate("sessionStorage.setItem('fail', 'Skydocked Home is offline.')");
   await t.click('#sidebar [data-bot="ada"]', "right");
@@ -585,7 +585,7 @@ check("bot changes and drafts stay visible while pending, offline and after a re
   await t.see(".home-settings", "Bots saved to Skydocked Home");
   await t.see(".home-settings", "1 message draft");
   await t.open(t.url);
-  await t.until(`document.querySelector('#sidebar [data-bot="ada"]')?.title === "Draft on this device: words only this device has edited"`);
+  await t.until(`document.querySelector('#sidebar [data-bot="ada"]')?.title.endsWith("\\nDraft on this device: words only this device has edited")`);
 }, { query: "theme=dark" });
 
 await run(process.argv.slice(2));
