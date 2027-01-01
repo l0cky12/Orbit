@@ -180,7 +180,8 @@ it('denies commands and file writes that request a Vault key, and never shows a 
     expect(approvals).toHaveLength(0);
     expect((await pip.send(call('write_file', { path: 'key.txt', content: '{{secret:CLOUD_KEY}}' }))).approvals).toHaveLength(0);
     expect((await pip.results()).slice(-2)).toMatchObject([{ status: 'denied' }, { status: 'denied' }]);
-    expect(JSON.stringify(provider.requests)).toContain('CLOUD_PASSWORD');
+    expect(JSON.stringify(provider.requests)).toContain('cloud.example');
+    expect(JSON.stringify(provider.requests)).not.toContain('CLOUD_PASSWORD');
     for (const value of [USER, 'canary-pass-5521', 'canary-key-88213-PLMK', 'KMLP-31288-yek-yranac']) expect(JSON.stringify(provider.requests)).not.toContain(value);
   }
 });

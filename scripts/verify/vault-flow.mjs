@@ -61,6 +61,11 @@ async function useTab(tab, { agent, step, folder, other }) {
     await click('[data-action="save-import"]');
     await becomes(`!document.querySelector('[data-action="save-import"]')`);
   };
+  const toggleLock = async () => {
+    await shows('[data-action="toggle-vault-lock"]:enabled[aria-disabled="false"]');
+    await tab.evaluate(`document.querySelector('[data-action="toggle-vault-lock"]').focus()`);
+    await tab.key('Enter');
+  };
   const { client } = agent;
 
   await step('Settings shows an empty Vault', async () => {
@@ -104,11 +109,11 @@ async function useTab(tab, { agent, step, folder, other }) {
   });
   await step('locking hides the entries and unlocking restores them', async () => {
     await tab.evaluate('Skydocked.openSettings("vault")');
-    await click('[data-action="toggle-vault-lock"]');
+    await toggleLock();
     await says('[data-action="toggle-vault-lock"]', 'Unlock Vault');
     assert.deepEqual(await agent.http('GET', '/v1/vault'), { locked: true, entries: [], presets: [] });
     await shoot('5-locked');
-    await click('[data-action="toggle-vault-lock"]');
+    await toggleLock();
     await shows('[data-entry="STRIPE_SECRET_KEY"]');
     await shoot('5-unlocked');
   });
