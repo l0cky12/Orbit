@@ -1,10 +1,10 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { emptyLayout, groupsOf, isPinned } from "../../core/arrangement";
-import { account } from "../../core/sample";
 import type { Bot } from "../../core/types";
+import { useAccountName } from "../../ui/account";
 import { selectBot, toggleSidebar } from "../../ui/actions";
 import { keepSections, titleOf, toggleSection } from "../../ui/arrange";
-import { core, home, mode, useCurrentBot, useLayout, useMood, useStatus, useView, useWorld } from "../../ui/session";
+import { core, home, useCurrentBot, useLayout, useMood, useStatus, useView, useWorld } from "../../ui/session";
 import { Avatar } from "../Avatar";
 import { openApps } from "../dialogs/apps";
 import { openPalette } from "../dialogs/palette";
@@ -214,6 +214,22 @@ function UpdateButton() {
   );
 }
 
+function AccountButton() {
+  const name = useAccountName();
+  return (
+    <button
+      className="account"
+      data-action="account-menu"
+      aria-label={`Account menu, ${name}`}
+      aria-haspopup="menu"
+      onClick={(event) => openAccountMenu(event.currentTarget)}
+    >
+      <span className="skydocked-mark" aria-hidden="true" />
+      <span className="sidebar-account-name">{name}</span>
+    </button>
+  );
+}
+
 export const Sidebar = () => (
   <>
     <Toggle />
@@ -236,16 +252,7 @@ export const Sidebar = () => (
         <span className="only-full">Apps</span>
       </button>
       <UpdateButton />
-      <button
-        className="account"
-        data-action="account-menu"
-        aria-label={`Account menu, ${mode.kind === "home" ? mode.account.email : account.name}`}
-        aria-haspopup="menu"
-        onClick={(event) => openAccountMenu(event.currentTarget)}
-      >
-        <span className="skydocked-mark" aria-hidden="true" />
-        <span className="sidebar-account-name">{mode.kind === "home" ? mode.account.email : account.name}</span>
-      </button>
+      <AccountButton />
     </div>
   </>
 );
