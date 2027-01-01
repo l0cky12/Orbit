@@ -1,7 +1,7 @@
 mod stand_in;
 
-use skydocked_desktop::{agentd::ApiError, routines::Schedule};
 use serde_json::{Value, json};
+use skydocked_desktop::{agentd::ApiError, routines::Schedule};
 use stand_in::{Daemon, TOKEN};
 
 fn schedule() -> Value {

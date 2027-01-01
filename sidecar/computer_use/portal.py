@@ -22,7 +22,7 @@ from .wl_wire import WaylandError, WaylandUnsupported
 
 BUS, PATH = "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop"
 PORTAL = "org.freedesktop.portal."
-APP_ID = "io.github.l0cky12.Orbit"
+APP_ID = "com.skydocked.Desktop"
 KEYBOARD, POINTER, MONITOR, CURSOR_IN_PICTURE = 1, 2, 1, 2
 # How to undo the orientation that a desktop attaches to its frames.
 TURNS = {"rotate-90": Image.ROTATE_270, "rotate-180": Image.ROTATE_180, "rotate-270": Image.ROTATE_90,

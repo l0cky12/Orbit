@@ -11,14 +11,17 @@ const TAIL_BYTES = 1_048_576;
 const POLL_MS = 200;
 const ANCHOR_BYTES = 256;
 
-const desktopLog = () => join(process.env.XDG_DATA_HOME || join(homedir(), '.local/share'), 'io.github.l0cky12.Orbit', 'agentd.log');
+const desktopLog = (appId: string) => join(process.env.XDG_DATA_HOME || join(homedir(), '.local/share'), appId, 'agentd.log');
+const APP_ID = 'com.skydocked.Desktop';
+/** The folder keeps this name until the app starts for the first time after the rename. */
+const OLD_APP_ID = 'io.github.l0cky12.Orbit';
 
 /** A log that an older setup left behind must not hide the one that agentd writes now, so the newest file wins. */
 export function findLogFile(home: string, file: string | undefined): string {
   if (file !== undefined) return file;
   if (hasJournal(logFolder(home))) return logFolder(home);
-  const places = [join(home, 'agentd.log'), desktopLog()];
-  const found = places.flatMap((path) => {
+  const places = [join(home, 'agentd.log'), desktopLog(APP_ID)];
+  const found = [...places, desktopLog(OLD_APP_ID)].flatMap((path) => {
     const stats = statSync(path, { throwIfNoEntry: false });
     return stats ? [{ path, changed: stats.mtimeMs }] : [];
   });

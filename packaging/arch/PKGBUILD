@@ -45,7 +45,7 @@ build() {
 }
 
 package() {
-  local lib="$pkgdir/usr/lib/skydocked" id=io.github.l0cky12.Orbit
+  local lib="$pkgdir/usr/lib/skydocked" id=com.skydocked.Desktop
   install -Dm755 target/release/skydocked -t "$pkgdir/usr/bin"
   install -Dm755 "$_node/bin/node" -t "$lib"
   install -Dm644 "$_node/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/node"
@@ -62,7 +62,8 @@ package() {
   ln -s skydocked "$pkgdir/usr/bin/orbit"
   ln -s skydocked "$pkgdir/usr/lib/orbit"
   install -Dm644 packaging/agentd.service -t "$pkgdir/usr/lib/systemd/user"
-  install -Dm644 "packaging/$id.desktop" -t "$pkgdir/usr/share/applications"
+  # The old desktop file keeps pinned icons, link settings and shortcuts of older versions working.
+  install -Dm644 "packaging/$id.desktop" packaging/io.github.l0cky12.Orbit.desktop -t "$pkgdir/usr/share/applications"
   install -Dm644 src-tauri/icons/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/$id.png"
   install -Dm644 src-tauri/icons/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
 }

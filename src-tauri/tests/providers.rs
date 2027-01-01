@@ -1,11 +1,11 @@
 mod stand_in;
 
+use serde_json::{Value, json};
 use skydocked_desktop::{
     agentd::{ApiError, Message, VoiceCall},
     memories::{Category, NewMemory},
     providers::{Cli, LoginMethod, Selection},
 };
-use serde_json::{Value, json};
 use stand_in::{Daemon, TOKEN};
 
 fn login(url: &str) -> Value {

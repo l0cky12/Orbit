@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 #[cfg(not(windows))]
 use std::process::{Command, Stdio};
 
@@ -17,6 +18,9 @@ const LONGEST_LINK: usize = 4096;
 
 /// The sky of the startup animation, so the window does not flash white before the page draws it.
 const NIGHT: Color = Color(0x12, 0x12, 0x12, 0xff);
+
+/// The folder in which the web view saves what the pages store.
+pub struct PageData(pub PathBuf);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
@@ -82,12 +86,15 @@ pub fn builder<'a, R: Runtime>(
             address.append_pair(name, value);
         }
     }
-    WebviewWindowBuilder::new(app, label, WebviewUrl::App(address.finish().into()))
-        .on_navigation(|url| route(Request::Navigation, url) == Route::Page)
-        .on_new_window(|url, _| {
-            open_web_page(&url);
-            NewWindowResponse::Deny
-        })
+    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App(address.finish().into()));
+    let window = match app.try_state::<PageData>() {
+        Some(folder) => window.data_directory(folder.0.clone()),
+        None => window,
+    };
+    window.on_navigation(|url| route(Request::Navigation, url) == Route::Page).on_new_window(|url, _| {
+        open_web_page(&url);
+        NewWindowResponse::Deny
+    })
 }
 
 /// Loads the page again for another account. The old page leaves no history entry, because it can do nothing any more.

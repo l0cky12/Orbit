@@ -241,7 +241,7 @@ The icon is tested in the Xfce panel. It is not tested in a Hyprland bar yet.
 
 ## Skydocked does not open at login
 
-**General**, **Open at login** in the settings writes the file `~/.config/autostart/io.github.l0cky12.Orbit.desktop`, or the same file under `$XDG_CONFIG_HOME` if you set it. Your desktop reads that file when you log in.
+**General**, **Open at login** in the settings writes the file `~/.config/autostart/com.skydocked.Desktop.desktop`, or the same file under `$XDG_CONFIG_HOME` if you set it. Your desktop reads that file when you log in.
 
 - After a login, Skydocked starts in the tray and opens no window. If there is no tray after 10 to 15 seconds, the window opens minimized. A compositor that cannot minimize windows, such as Sway, shows it as a normal window.
 - On Hyprland and other compositors without a desktop environment, nothing may read the autostart folder. Start Skydocked from the configuration of the compositor instead, with the command `skydocked --at-login`.

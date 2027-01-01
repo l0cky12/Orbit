@@ -167,7 +167,7 @@ pub fn image<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, Problem> {
 }
 
 pub fn cache<R: Runtime>(app: &AppHandle<R>, channel: ReleaseChannel) -> Result<PathBuf, Problem> {
-    let folder = app.path().app_cache_dir().map_err(io::Error::other)?;
+    let folder = crate::folder_in_use(app.path().app_cache_dir().map_err(io::Error::other)?);
     fs::create_dir_all(&folder)?;
     Ok(folder.join(match channel {
         ReleaseChannel::Stable => "stable.pending",

@@ -67,13 +67,14 @@ function Set-Orbit {
 	Copy-Item "$folder\$program.exe" "$folder\orbit.exe"
 	Remove-Item "$folder\$program.exe"
 	Set-ItemProperty $registry MainBinaryName 'orbit.exe'
-	Set-ItemProperty $startup $startupName "`"\\?\$folder\orbit.exe`" --at-login"
 	$shell = New-Object -ComObject WScript.Shell
 	$link = $shell.CreateShortcut($shortcut)
 	$link.TargetPath = "$folder\orbit.exe"
 	$link.Save()
 	Start-Process "$folder\orbit.exe" -WorkingDirectory $env:SystemRoot
 	Wait-Until 'agentd of Orbit answers' { Invoke-Agentd GET '/v1/health' } | Out-Null
+	# The copy is the new version, which moves the login entry when it starts. The old version would not.
+	Set-ItemProperty $startup $startupName "`"\\?\$folder\orbit.exe`" --at-login"
 }
 
 function Test-OrbitIsReplaced {
