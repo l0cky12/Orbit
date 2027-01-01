@@ -186,10 +186,8 @@ test("the list of Bots ends above the buttons of the compact desktop sidebar", a
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Toggle sidebar", exact: true }).click();
-  // The buttons of the full sidebar stay on the page until the transition ends.
-  await expect(page.locator("#sidebar .only-full").first()).toBeHidden();
   const gap = () => page.evaluate(() => {
-    const top = document.querySelector("#sidebar .rail-button")!.getBoundingClientRect().top;
+    const top = document.querySelector("#sidebar .sidebar-foot")!.getBoundingClientRect().top;
     return top - document.querySelector("#sidebar .sidebar-scroll")!.getBoundingClientRect().bottom;
   });
   await expect.poll(gap).toBeGreaterThanOrEqual(0);

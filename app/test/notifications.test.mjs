@@ -191,11 +191,44 @@ test("the count of unread conversations goes up, and back to zero as they are re
   setFocus(false);
   reply("pip", "It is done.");
   assert.equal(unreadCount(), 2);
-  assert.doesNotMatch(renderToString(React.createElement(Sidebar)), /unread/i);
+  const saidUnread = () => [...renderToString(React.createElement(Sidebar)).matchAll(/aria-label="(\w+), unread"/g)].map(([, name]) => name).toSorted();
+  assert.deepEqual(saidUnread(), ["Marlow", "Pip"]);
   setFocus(true);
   assert.equal(unreadCount(), 1);
   selectBot("marlow");
   assert.equal(unreadCount(), 0);
+  assert.deepEqual(saidUnread(), []);
+});
+
+const asking = () => [...renderToString(React.createElement(Sidebar)).matchAll(/aria-label="(\w+), asks you/g)].map(([, name]) => name);
+
+test("the sidebar says which Bot asks for approval, until every request is decided", () => {
+  const request = (callId) => [
+    { kind: "tool_call", callId, tool: "write_file", input: { path: "notes.md" }, access: "needs_approval" },
+    { kind: "waiting_approval", callId, reason: "Changes a file" },
+  ];
+  const decided = (callId, decision) => ({ kind: "approval_decided", callId, decision });
+  say("marlow", { kind: "turn_started", turnId: "asking", text: "Write it down" });
+  assert.deepEqual(asking(), []);
+  say("marlow", ...request("one"), ...request("two"));
+  assert.deepEqual(asking(), ["Marlow"]);
+  say("marlow", decided("one", "approve"));
+  assert.deepEqual(asking(), ["Marlow"]);
+  say("marlow", decided("two", "deny"));
+  assert.deepEqual(asking(), []);
+  say("marlow", { kind: "turn_ended", status: "completed", reason: "" });
+});
+
+test("a question card keeps asking in the sidebar while the user writes about something else", () => {
+  const ended = { kind: "turn_ended", status: "completed", reason: "" };
+  const questions = [{ id: "when", prompt: "When?", options: [{ id: "now", label: "Now" }] }];
+  say("marlow", { kind: "turn_started", turnId: "card", text: "Plan it" },
+    { kind: "tool_call", callId: "when", tool: "ask_question", input: { questions }, access: "safe" }, { kind: "tool_result", callId: "when", status: "ok", output: "" }, ended);
+  assert.deepEqual(asking(), ["Marlow"]);
+  reply("marlow", "Something else.");
+  assert.deepEqual(asking(), ["Marlow"]);
+  say("marlow", { kind: "turn_started", turnId: "settled", text: "", card: { callId: "when", state: "dismissed" } }, ended);
+  assert.deepEqual(asking(), []);
 });
 
 test("coming back to the window keeps a mark that the user made", () => {

@@ -654,7 +654,7 @@ check("the desktop app keeps density and accent after a restart", async (t) => {
   await openDesktopSettings(t);
   await t.key("Escape");
   const look = `[document.documentElement.dataset.density, getComputedStyle(document.querySelector("#sidebar")).getPropertyValue("--row-height"), getComputedStyle(document.querySelector(".composer-button.is-fill")).backgroundColor]`;
-  equal(await t.evaluate(look), ["compact", "44px", TEAL], "after a restart");
+  equal(await t.evaluate(look), ["compact", "38px", TEAL], "after a restart");
 });
 check("settings saved before density existed open as Cozy, with their theme and accent", async (t) => {
   await t.key(",", { ctrl: true });
@@ -770,7 +770,7 @@ check("Apps lists Google and the connectors, and Settings has the installed skil
   equal(await has(t, '[data-page="skills"]'), true, "Skills page in Settings");
 });
 check("the search in Apps filters Google and the connectors", async (t) => {
-  await t.act("open-apps");
+  await t.open_apps();
   await t.see(OPEN_DIALOG, "Google Sites");
   await t.type("sheets");
   await t.until(`document.querySelectorAll('dialog[open] [data-google-service]').length === 1`);
@@ -784,7 +784,7 @@ check("the search in Apps filters Google and the connectors", async (t) => {
   await t.see(OPEN_DIALOG, "No apps match that search.");
 });
 check("the search in Apps finds Gmail by its connected account", async (t) => {
-  await t.act("open-apps");
+  await t.open_apps();
   await connectGmail(t);
   await t.until(`document.querySelector('dialog[open] [data-google-service="gmail"] [aria-label="Manage Gmail"]')`, 10_000);
   await t.click(`${OPEN_DIALOG} [aria-label="Search apps"]`);
@@ -799,7 +799,7 @@ async function connectGmail(t) {
 check("the search in Apps keeps a Google sign-in that is not finished", async (t) => {
   await beforeLoad(t, `{ const later = window.setTimeout; window.setTimeout = (run, ms, ...rest) => later(run, ms === 2500 ? 60_000 : ms, ...rest); }`);
   await reload(t);
-  await t.act("open-apps");
+  await t.open_apps();
   await connectGmail(t);
   await t.until(`document.querySelector("dialog[open] [data-google-cancel]")`);
   await t.click(`${OPEN_DIALOG} [aria-label="Search apps"]`);
@@ -1624,7 +1624,7 @@ async function openProviders(t) {
 
 const skillNames = (t) => t.evaluate(`[...document.querySelectorAll(".skills [data-skill]")].map((el) => el.dataset.skill)`);
 async function openSkills(t) {
-  await t.act("open-apps");
+  await t.open_apps();
   await press(t, '[data-action="app-categories"]');
   await t.pick("Skills");
   await t.until(`document.querySelector('.skills[aria-busy="false"] [data-skill]')`);
@@ -1875,7 +1875,7 @@ check("the palette shows a provider skill in Settings, and an Obsidian skill on 
   equal(await t.evaluate(`[...document.querySelectorAll(".skill-rows [data-skill]")].map((el) => el.dataset.skill)`), ["slide-deck"], "the skill on the page");
   await t.key("Escape");
   await t.gone("dialog[open]");
-  await t.act("open-apps");
+  await t.open_apps();
   await press(t, '[aria-label="Connect Obsidian"]');
   await t.until(`document.querySelector('.apps-detail-page .switch[aria-label="knap"]')`);
   await t.key("Escape");
@@ -4504,7 +4504,7 @@ async function updatesApp(t) {
 const channelShown = (t) => t.evaluate(`document.querySelector('[data-pick="update-channel"]').innerText.trim()`);
 
 check("the sidebar offers only an available desktop update and opens its details without installing", async (t) => {
-  const button = '[data-action="open-update"]';
+  const button = ".account-update";
   equal(await has(t, '[aria-label="Update ready"]'), false, "no release in the demo");
   await updatesApp(t);
   equal(await has(t, button), false, "before checking");
@@ -4516,7 +4516,8 @@ check("the sidebar offers only an available desktop update and opens its details
   await t.see(OPEN_DIALOG, "Skydocked 0.3.0 is available");
   await t.key("Escape");
   await dialogsGone(t);
-  await t.act("open-update");
+  await t.act("account-menu");
+  await t.pick("Update ready");
   await t.see(OPEN_DIALOG, "Skydocked 0.3.0 is available");
   equal(await t.evaluate("installs"), [], "review before install");
   await t.select("Channel", "Nightly");
@@ -4563,7 +4564,7 @@ check("an update check that fails says why", async (t) => {
   await t.evaluate(`refusal = { kind: "unconfigured", message: "this build has no public key for update signatures" }`);
   await t.act("check-for-update");
   await t.see(".update-trouble", "without the key that verifies them");
-  equal(await has(t, '[data-action="open-update"]'), false, "a failed check has no offer");
+  equal(await has(t, ".account-update"), false, "a failed check has no offer");
 });
 check("the browser build says that updates apply only to the desktop app", async (t) => {
   await t.key(",", { ctrl: true });
@@ -6136,28 +6137,28 @@ async function pressB(t, modifiers) {
 const TOGGLES = { "the button": (t) => t.act("toggle-sidebar"), "Ctrl B": (t) => pressB(t, 2), "Cmd B": (t) => pressB(t, 4) };
 for (const [name, toggle] of Object.entries(TOGGLES))
   check(`${name} collapses and expands the sidebar`, async (t) => {
-    await t.until(sidebarWidth(280));
+    await t.until(sidebarWidth(228));
     equal(await expanded(t), "true", "aria-expanded at the start");
     await toggle(t);
-    await t.until(sidebarWidth(88));
+    await t.until(sidebarWidth(68));
     equal(await expanded(t), "false", "aria-expanded when collapsed");
     await toggle(t);
-    await t.until(sidebarWidth(280));
+    await t.until(sidebarWidth(228));
     equal(await expanded(t), "true", "aria-expanded when expanded");
   });
 check("the sidebar passes through the widths between collapsed and expanded", async (t) => {
   await t.evaluate(`window.widths = []; new ResizeObserver(([{ target }]) => widths.push(target.offsetWidth)).observe(document.getElementById("sidebar"))`);
-  for (const width of [88, 280]) {
+  for (const width of [68, 228]) {
     await t.evaluate("widths.length = 0");
     await t.act("toggle-sidebar");
     await t.until(sidebarWidth(width));
-    equal(await t.evaluate("widths.some((width) => width > 100 && width < 270)"), true, `a width between on the way to ${width}`);
+    equal(await t.evaluate("widths.some((width) => width > 78 && width < 218)"), true, `a width between on the way to ${width}`);
   }
 });
 check("a collapsed sidebar stays collapsed after a reload, and an expanded one expanded", async (t) => {
   await beforeLoad(t, `window.motions = []; document.addEventListener("transitionrun", ({ target }) => target.closest("#sidebar") && motions.push(target.className), true)`);
   await reload(t);
-  for (const width of [88, 280]) {
+  for (const width of [68, 228]) {
     await t.act("toggle-sidebar");
     await t.until(`${sidebarWidth(width)} && motions.length > 0`);
     await reload(t);
@@ -6166,25 +6167,22 @@ check("a collapsed sidebar stays collapsed after a reload, and an expanded one e
     equal(await t.evaluate("motions"), [], `what moves on a load ${width} wide`);
   }
 });
-check("focus moves to the toggle when the control that has it leaves the sidebar", async (t) => {
-  const focused = "document.activeElement.id";
+check("the focus stays on a control that stays, and moves when its sidebar leaves the window", async (t) => {
+  const focused = "document.activeElement.id || document.activeElement.dataset.action";
   const focus = (what) => t.evaluate(`document.querySelector(${js(what)}).focus()`);
   await focus('#sidebar [data-action="open-palette"]');
-  await pressB(t, 2);
-  await t.until(sidebarWidth(88));
-  equal(await t.evaluate(focused), "sidebar-toggle", "focus after a collapse from Search");
-  await focus('#sidebar .only-compact[data-action="open-palette"]');
-  await pressB(t, 2);
-  await t.until(sidebarWidth(280));
-  equal(await t.evaluate(focused), "sidebar-toggle", "focus after an expansion from Search");
+  for (const width of [68, 228]) {
+    await pressB(t, 2);
+    await t.until(sidebarWidth(width));
+    equal(await t.evaluate(focused), "open-palette", `focus on Search at ${width}`);
+  }
   await t.resize(800, 912);
-  await t.until(sidebarWidth(88));
+  await t.until(sidebarWidth(68));
   await pressB(t, 2);
-  await t.until(sidebarWidth(280));
-  await focus('#sidebar [data-action="open-palette"]');
+  await t.until(sidebarWidth(228));
   await t.key("Escape");
-  await t.until(sidebarWidth(88));
-  equal(await t.evaluate(focused), "sidebar-toggle", "focus after Escape closes the open rail");
+  await t.until(sidebarWidth(68));
+  equal(await t.evaluate(focused), "open-palette", "focus after Escape closes the open rail");
   await t.resize(500, 912);
   await t.until(`document.getElementById("sidebar").inert`);
   equal(await t.evaluate(focused), "menu-button", "focus in a narrow window");
@@ -6192,7 +6190,7 @@ check("focus moves to the toggle when the control that has it leaves the sidebar
   await t.until(`!document.getElementById("sidebar").inert`);
   equal(await t.evaluate(focused), "sidebar-toggle", "focus back in a small window");
 });
-for (const [width, wide] of [[1000, 88], [800, 280]])
+for (const [width, wide] of [[1000, 68], [800, 228]])
   check(`the sidebar toggle works beside open Bot details at ${width} wide`, async (t) => {
     await t.act("toggle-details");
     await t.until(`!document.getElementById("details").inert`);
@@ -6203,30 +6201,30 @@ check("the sidebar changes at once with reduced motion", async (t) => {
   await t.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await t.act("toggle-sidebar");
   await t.wait(50);
-  equal(await t.evaluate(sidebarWidth(88)), true, "collapsed after 50 ms");
+  equal(await t.evaluate(sidebarWidth(68)), true, "collapsed after 50 ms");
 });
 check("the sidebar changes at once on a frozen page", async (t) => {
   await t.act("toggle-sidebar");
   equal(await t.evaluate(sidebarMotion), 0, "transitions");
-  equal(await t.evaluate(sidebarWidth(88)), true, "collapsed");
+  equal(await t.evaluate(sidebarWidth(68)), true, "collapsed");
 }, { query: "freeze" });
 check("the rail of a small window opens over the chat and leaves the saved choice alone", async (t) => {
   const chat = `(({ x, width }) => [x, width])(document.getElementById("chat").getBoundingClientRect())`;
   const before = await t.evaluate(chat);
   for (const toggle of Object.values(TOGGLES)) {
-    await t.until(sidebarWidth(88));
+    await t.until(sidebarWidth(68));
     await toggle(t);
-    await t.until(sidebarWidth(280));
+    await t.until(sidebarWidth(228));
     equal(await expanded(t), "true", "aria-expanded over the chat");
     equal(await t.evaluate(chat), before, "place of the chat");
     await toggle(t);
   }
   await t.act("toggle-sidebar");
-  await t.until(sidebarWidth(280));
+  await t.until(sidebarWidth(228));
   await t.click('#sidebar [data-bot="tally"]');
-  await t.until(sidebarWidth(88));
+  await t.until(sidebarWidth(68));
   await t.resize(1200, 912);
-  await t.until(sidebarWidth(280));
+  await t.until(sidebarWidth(228));
 }, { width: 800 });
 check("the drawer of a narrow window opens and closes with every toggle and gives focus back", async (t) => {
   const shut = `document.getElementById("sidebar").inert && document.getElementById("sidebar").getBoundingClientRect().right <= 0`;

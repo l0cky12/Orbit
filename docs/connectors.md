@@ -1,6 +1,6 @@
 # Connect an app
 
-Open **Apps** in the sidebar or press Ctrl+Shift+M. Choose an app to see which tools it offers your Bots.
+Open **Apps** in the account menu or press Ctrl+Shift+M. Choose an app to see which tools it offers your Bots.
 Select **Your apps** to see everything you’ve added, including apps that are turned off or need you to sign in again. Select **Manage** beside an app to check its status or change its settings.
 [Reference](reference.md#connectors) lists the routes and the limits, and [Design](design.md#connectors) explains which tools ask first and where the keys are kept.
 

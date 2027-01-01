@@ -12,7 +12,8 @@ import { bringBack } from "../../native/app-settings";
 import { THEMES, type Theme } from "../../ui/state";
 import { openUpdates } from "../dialogs/updates";
 import { openAbout } from "../dialogs/about";
-import { confirmDelete } from "../dialogs/bot-dialogs";
+import { openApps } from "../dialogs/apps";
+import { confirmDelete, openCreateBot } from "../dialogs/bot-dialogs";
 import { HOME, openSettings } from "../dialogs/settings";
 import { openShare } from "../dialogs/share";
 import { openShortcuts } from "../dialogs/shortcuts";
@@ -96,6 +97,10 @@ const createEntries = (): MenuEntry[] => [
   { label: "Create section", icon: "folderPlus", run: () => askNewSection() },
 ];
 
+/** The plus button. A Bot has one chat, so there is no new chat here. */
+export const openCreateMenu = (anchor: Anchor) =>
+  openMenu(anchor, [{ label: "Create Bot", icon: "person", run: () => openCreateBot() }, ...createEntries()], { side: "above", width: 199 });
+
 /** Without a name, this is the menu of the empty space and of Ungrouped, which nobody can rename or delete. */
 export function openSectionMenu(anchor: Anchor, section = "") {
   if (!section) return openMenu(anchor, createEntries(), { width: 199 });
@@ -135,7 +140,7 @@ export function openRoomMenu(anchor: Anchor, room: RoomSummary) {
 
 const THEME_LABELS = { system: "Follow system", light: "Light", dark: "Dark" } satisfies Record<Theme, string>;
 
-export function openAccountMenu(anchor: Anchor) {
+export function openAccountMenu(anchor: Anchor, updateReady = false) {
   const { theme: current } = view.get();
   const themeEntry = (theme: Theme) => ({
     label: THEME_LABELS[theme],
@@ -145,9 +150,10 @@ export function openAccountMenu(anchor: Anchor) {
   openMenu(
     anchor,
     [
-      { label: "Updates", icon: "update", run: build.simulated ? () => toast("Updates arrive with the packaged app") : openUpdates },
+      { label: updateReady ? "Update ready" : "Updates", icon: "update", run: build.simulated ? () => toast("Updates arrive with the packaged app") : openUpdates },
       { label: "Invite teammates", icon: "people", run: openShare },
       "-",
+      { label: "Apps", icon: "apps", run: openApps },
       { label: "Settings", icon: "gear", run: () => openSettings() },
       {
         label: "More",
