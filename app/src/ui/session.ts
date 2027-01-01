@@ -242,7 +242,7 @@ export const view = createStore<View>({
 // Keep the recovery flag with any defaults saved while disconnected. Clear
 // it only once the old checkpoint can no longer publish those defaults.
 function recoveryRequired() {
-  if (saved) return saved.recoveredPreferences;
+  if (saved) return !!saved.recoveredPreferences;
   if (shellStorage && !shared && appDocument) {
     try { return shellStorage.getItem(PREFERENCE_CHECKPOINT) !== null; }
     catch { return true; }
