@@ -275,7 +275,7 @@ The Quick Chat window can send a message and answer an approval, but it cannot c
 
 ### Connection to agentd
 
-At startup the shell reads its private `home.json` selection. In [Skydocked Home](orbit-home.md) it checks the account with Skydocked Cloud and uses the account's remote daemon. The local daemon stays off. Switching modes restarts the shell so all windows use the same account.
+At startup the shell reads its private `home.json` selection. In [Skydocked Home](skydocked-home.md) it checks the account with Skydocked Cloud and uses the account's remote daemon. The local daemon stays off. Switching modes restarts the shell so all windows use the same account.
 
 In local mode, the shell reads `endpoint.json` and `token` from the home of `agentd` and asks for `/v1/health`.
 If an `agentd` already answers, the shell uses it and leaves it running when Skydocked quits.
@@ -302,7 +302,7 @@ A debug build with neither starts `dist/main.js` from the repository.
 
 ### Saved data in the desktop app
 
-This table describes a local installation. With Skydocked Home the daemon also owns the Bot list, Bot preferences, tasks and chat IDs. The main window keeps the last known revision, its draft changes and the device's settings in an account-specific directory. See [what moves](orbit-home.md#what-moves).
+This table describes a local installation. With Skydocked Home the daemon also owns the Bot list, Bot preferences, tasks and chat IDs. The main window keeps the last known revision, its draft changes and the device's settings in an account-specific directory. See [what moves](skydocked-home.md#what-moves).
 
 | Data | Owner | Place |
 | --- | --- | --- |

@@ -172,7 +172,7 @@ pub fn open_web_page(url: &Url) {
             crate::journal::error("the browser could not open a link", &error);
         }
     } else {
-        eprintln!("orbit: did not open a link that is not a plain web address");
+        eprintln!("skydocked: did not open a link that is not a plain web address");
     }
 }
 

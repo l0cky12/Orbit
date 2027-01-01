@@ -8,7 +8,7 @@ To test the daemon from this checkout, build it first with `npm ci && npm run bu
 
 ```sh
 scripts/smoke-deb/run-all.sh                    # bwrap and agentd
-scripts/smoke-deb/run-all.sh path/to/orbit.deb  # the same, and the package without installing it
+scripts/smoke-deb/run-all.sh path/to/skydocked.deb  # the same, and the package without installing it
 ```
 
 `run-all.sh` ends with a `PASS`, `FAIL` or `SKIP` line for each check. A skipped check does not fail the run unless you add `--strict`, which suits CI.
@@ -40,7 +40,7 @@ When `bwrap` cannot start, `agentd` still runs, but it turns `run_command` off.
 ## verify-deb-install.sh
 
 ```sh
-scripts/smoke-deb/verify-deb-install.sh path/to/orbit.deb
+scripts/smoke-deb/verify-deb-install.sh path/to/skydocked.deb
 ```
 
 Reads the package with `dpkg-deb` and checks:

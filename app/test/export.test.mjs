@@ -145,19 +145,19 @@ test("the JSON file holds the items as the app holds them", () => {
       format: "orbit-conversation", version: 1, exportedAt: "2026-12-01T09:00:00.000Z", bot: { id, name: bot.name }, items,
     });
     assert.equal(type, "application/json");
-    assert.match(name, /^orbit-[a-z-]+\.json$/);
+    assert.match(name, /^skydocked-[a-z-]+\.json$/);
   }
 });
 
 test("a file name is safe on every system", () => {
-  assert.equal(nameFor("Launch crew"), "orbit-launch-crew.md");
-  assert.equal(nameFor("Pip", "json"), "orbit-pip.json");
-  assert.equal(nameFor('..\\a/b:c*d?"e<f>g|h\n.'), "orbit-a-b-c-d-e-f-g-h.md");
-  assert.equal(nameFor("Zoë 日本"), "orbit-zoë-日本.md");
-  assert.equal(nameFor("🎉 / ..."), "orbit-conversation.md");
-  assert.equal(nameFor("❤️"), "orbit-conversation.md");
-  assert.equal(nameFor("❤️ Pip"), "orbit-pip.md");
-  assert.equal(nameFor(""), "orbit-conversation.md");
+  assert.equal(nameFor("Launch crew"), "skydocked-launch-crew.md");
+  assert.equal(nameFor("Pip", "json"), "skydocked-pip.json");
+  assert.equal(nameFor('..\\a/b:c*d?"e<f>g|h\n.'), "skydocked-a-b-c-d-e-f-g-h.md");
+  assert.equal(nameFor("Zoë 日本"), "skydocked-zoë-日本.md");
+  assert.equal(nameFor("🎉 / ..."), "skydocked-conversation.md");
+  assert.equal(nameFor("❤️"), "skydocked-conversation.md");
+  assert.equal(nameFor("❤️ Pip"), "skydocked-pip.md");
+  assert.equal(nameFor(""), "skydocked-conversation.md");
   assert.ok(Buffer.byteLength(nameFor("𠀀".repeat(300), "json")) <= 255);
 });
 

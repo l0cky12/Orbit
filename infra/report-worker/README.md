@@ -1,6 +1,6 @@
 # Skydocked bug reports
 
-Skydocked's desktop app can post a public issue to [l0cky12/Orbit](https://github.com/l0cky12/Orbit/issues) without asking the user to sign in. This Cloudflare Worker holds the GitHub App key. Only the Worker can use it. GitHub shows the app as the issue author.
+Skydocked's desktop app can post a public issue to [l0cky12/Skydocked](https://github.com/l0cky12/Skydocked/issues) without asking the user to sign in. This Cloudflare Worker holds the GitHub App key. Only the Worker can use it. GitHub shows the app as the issue author.
 
 ## Test locally
 
@@ -29,7 +29,7 @@ The visual checks use a local desktop stand-in and headless Chromium. Set `ORBIT
 
 ## Enable direct posting
 
-1. Register a GitHub App under the repository owner's account. Turn off webhooks and user authorization. Grant **Issues** read and write access. GitHub adds read-only metadata access. Install the app only on `l0cky12/Orbit`.
+1. Register a GitHub App under the repository owner's account. Turn off webhooks and user authorization. Grant **Issues** read and write access. GitHub adds read-only metadata access. Install the app only on `l0cky12/Skydocked`.
 2. Record the app's client ID and the installation ID. The installation ID is the number at the end of the installation settings URL.
 3. Generate a private key in the GitHub App settings. Store it outside the checkout. GitHub supplies PKCS#1. Web Crypto needs PKCS#8.
 4. Add your Cloudflare host to the end of [wrangler.toml](wrangler.toml). Replace the example domain with a domain you control.

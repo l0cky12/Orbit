@@ -28,11 +28,11 @@ test("a download is named after the artifact's title and saved with its type", (
   const now = new Date(2026, 11, 25, 9, 5, 7);
   const file = (kind, code) => artifactFile({ kind, code }, now);
   const page = "<!doctype html><title>Q4 &amp; Pricing</title><p>Hi</p>";
-  assert.deepEqual(file("html", page), { name: "orbit-q4-pricing-2026-12-25-090507.html", type: "text/html", text: page });
-  assert.deepEqual(file("svg", "<svg><title>Logo</title></svg>").name, "orbit-logo-2026-12-25-090507.svg");
+  assert.deepEqual(file("html", page), { name: "skydocked-q4-pricing-2026-12-25-090507.html", type: "text/html", text: page });
+  assert.deepEqual(file("svg", "<svg><title>Logo</title></svg>").name, "skydocked-logo-2026-12-25-090507.svg");
   assert.equal(file("svg", "<svg></svg>").type, "image/svg+xml");
-  assert.equal(file("html", "<p>No title</p>").name, "orbit-artifact-2026-12-25-090507.html");
-  assert.equal(file("html", "<title>!!!</title>").name, "orbit-artifact-2026-12-25-090507.html");
+  assert.equal(file("html", "<p>No title</p>").name, "skydocked-artifact-2026-12-25-090507.html");
+  assert.equal(file("html", "<title>!!!</title>").name, "skydocked-artifact-2026-12-25-090507.html");
   for (const kind of ["html", "svg"]) {
     const { name } = file(kind, `<title>${"𠀀".repeat(60)}</title>`);
     assert.ok(Buffer.byteLength(name) <= 255, name);
@@ -140,7 +140,7 @@ test("in a browser, the preview panel sanitizes SVG and isolates HTML from Skydo
     assert.equal(report.source.source, html);
     assert.deepEqual(report.htmlAgain, report.html);
     assert.deepEqual(report.copied, [html]);
-    assert.match(report.saved[0], /^orbit-plan-\d{4}-\d\d-\d\d-\d{6}\.html$/);
+    assert.match(report.saved[0], /^skydocked-plan-\d{4}-\d\d-\d\d-\d{6}\.html$/);
     assert.equal(report.closed.open, false);
     assert.equal(report.otherBot.open, false, "switching Bots closes the preview");
 
@@ -160,9 +160,9 @@ test("artifact names fit one UTF-8 path component across mixed-width title bound
         const { name } = artifactFile({ kind, code: `<title>${title}</title>` }, now);
         const suffix = `-2026-12-25-090507.${kind}`;
         assert.ok(name.endsWith(suffix) && name.isWellFormed() && Buffer.byteLength(name) <= 255, name);
-        const stem = name.slice("orbit-".length, -suffix.length);
+        const stem = name.slice("skydocked-".length, -suffix.length);
         assert.ok(stem && title.startsWith(stem), stem);
-        if (Buffer.byteLength(`orbit-${title}-2026-12-25-090507.html`) <= 255) assert.equal(stem, title);
+        if (Buffer.byteLength(`skydocked-${title}-2026-12-25-090507.html`) <= 255) assert.equal(stem, title);
       }
     }
   }

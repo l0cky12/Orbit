@@ -9,6 +9,8 @@ use std::{
 use crate::store::replace_file;
 
 pub const AT_LOGIN: &str = "--at-login";
+/// The name of the app in the entries that versions before Skydocked wrote.
+const OLD_NAME: &str = "Orbit";
 
 pub struct Autostart {
     entry: PathBuf,
@@ -66,7 +68,8 @@ impl Autostart {
         let text = self.read()?;
         let entry = fields(&text);
         let Some(old) = entry.get("TryExec").map(Path::new) else { return Ok(()) };
-        if !wanted(&entry) || old == self.program.file {
+        let renamed = entry.get("Name") == Some(&OLD_NAME);
+        if !wanted(&entry) || (old == self.program.file && !renamed) {
             return Ok(());
         }
         let Ok(old_quoted) = quoted(old) else { return Ok(()) };
@@ -84,7 +87,7 @@ impl Autostart {
             }
             if main
                 && let Some((key, _)) = line.split_once('=')
-                && matches!(key.trim(), "Exec" | "TryExec")
+                && (matches!(key.trim(), "Exec" | "TryExec") || (renamed && key.trim() == "Name"))
             {
                 updated.push_str(key);
                 updated.push('=');
@@ -303,6 +306,22 @@ mod tests {
             assert!(new.is_on().unwrap());
             assert!(fs::read_to_string(&new.entry).unwrap().contains("Orbit_2.AppImage\" --at-login"));
         }
+    }
+
+    #[test]
+    fn an_update_renames_an_entry_from_before_skydocked() {
+        let (_home, autostart) = installed();
+        autostart.set(true).unwrap();
+        let new = fs::read_to_string(&autostart.entry).unwrap();
+        fs::write(&autostart.entry, new.replace("Name=Skydocked", "Name=Orbit")).unwrap();
+        for _ in 0..2 {
+            autostart.follow_update().unwrap();
+            assert_eq!(fs::read_to_string(&autostart.entry).unwrap(), new);
+        }
+        let own = new.replace("Name=Skydocked", "Name=My assistant");
+        fs::write(&autostart.entry, &own).unwrap();
+        autostart.follow_update().unwrap();
+        assert_eq!(fs::read_to_string(&autostart.entry).unwrap(), own);
     }
 
     #[test]

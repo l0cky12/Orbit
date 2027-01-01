@@ -124,7 +124,7 @@ export function fakeGitHub(): GitHub {
       if (github.loseRevoke) throw new TypeError('network lost');
       return new Response(null, { status: 204 });
     }
-    if (request.method === 'POST' && url.pathname === '/repos/l0cky12/Orbit/issues') {
+    if (request.method === 'POST' && url.pathname === '/repos/l0cky12/Skydocked/issues') {
       if (authorization !== `Bearer ${TOKEN}`) return new Response(null, { status: 401 });
       const issue = { number: 100 + github.issues.length, title: JSON.parse(text).title, body: JSON.parse(text).body };
       const reply = await issueReply(issue);

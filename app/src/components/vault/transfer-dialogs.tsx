@@ -145,7 +145,7 @@ const BackupForm = () => (
       const passphrase = read("passphrase");
       if (passphrase !== read("again")) throw new Error("The two passphrases are different. Type them again.");
       const text = await vault.backUp(passphrase);
-      saveFile({ name: `orbit-vault-${new Date().toLocaleDateString("en-CA")}.json`, type: "application/json", text });
+      saveFile({ name: `skydocked-vault-${new Date().toLocaleDateString("en-CA")}.json`, type: "application/json", text });
     }}
   >
     <p>Saves every entry in one encrypted file. Open it on another computer with Restore.</p>
