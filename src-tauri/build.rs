@@ -227,6 +227,7 @@ const COMMANDS: &[&str] = &[
     "update_vault_entry",
     "vault_code",
     "vault_overview",
+    "set_vault_lock",
     "voice_preflight",
     "stream_speech",
     "follow_voice_call",

@@ -11,7 +11,7 @@ import { change, readable } from "./state";
 const confirmDelete = ({ id, title }: VaultEntry) =>
   ask({
     title: `Delete ${title}?`,
-    text: "Your Bots can no longer use it. You can't undo this, unless you have a backup.",
+    text: "You can recover this item only if you have a backup.",
     confirm: "Delete",
     danger: true,
     onSubmit: () => void change(vault.remove(id)).then(() => toast(`Deleted ${title}`), (error: unknown) => toast(readable(error))),

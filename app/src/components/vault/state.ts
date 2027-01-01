@@ -19,7 +19,7 @@ let newest: Promise<unknown> = Promise.resolve();
 async function refresh(): Promise<void> {
   const asked = vault.overview();
   newest = asked;
-  const answer = await asked.then((overview) => ({ overview, trouble: null }), (error: unknown) => ({ trouble: readable(error) }));
+  const answer = await asked.then((overview) => ({ overview, trouble: null }), (error: unknown) => ({ overview: null, trouble: readable(error) }));
   if (asked === newest) shown.set(answer);
 }
 

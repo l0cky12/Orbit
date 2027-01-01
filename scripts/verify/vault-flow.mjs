@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch } from '../../tools/visual/browser.mjs';
 import { Agent, call, daemonFlow, root, servePage, until } from './harness.mjs';
@@ -91,26 +91,26 @@ async function useTab(tab, { agent, step, folder, other }) {
     await click('.vault-view .is-solid');
     await click('.dialog-settings > .dialog-close');
   });
-  await step('a Bot puts the key, the password and the code in a file after a card, and reads none of them back', async () => {
+  await step('a Bot cannot copy the key, password or code into a file', async () => {
     const { id } = await client.call('POST', '/v1/sessions', { title: 'Scout' });
     const permissions = await client.call('GET', '/v1/permissions');
     await client.call('PUT', '/v1/permissions', { ...permissions, mode: 'run' });
     const names = ['STRIPE_SECRET_KEY', 'GITHUB_PASSWORD', 'GITHUB_TOTP'].map((name) => `{{secret:${name}}}`);
     await client.call('POST', `/v1/sessions/${id}/messages`, { text: call('write_file', { path: 'typed.txt', content: names.join('|') }) });
-    const card = await until('the card', async () => (await agent.events(id)).find(({ kind }) => kind === 'waiting_approval'));
-    assert.equal((await agent.results(id)).length, 0);
-    await client.call('POST', `/v1/sessions/${id}/approvals/${card.callId}`, { decision: 'approve', note: '' });
     await until('the call to end', async () => (await agent.results(id)).length === 1);
-    const [key, password, code] = readFileSync(join(agent.home, 'workspace/typed.txt'), 'utf8').split('|');
-    assert.deepEqual([key, password], [STRIPE_KEY, PASSWORD]);
-    assert.match(code, /^\d{6}$/);
+    assert.equal((await agent.results(id))[0].status, 'denied');
+    assert.equal(existsSync(join(agent.home, 'workspace/typed.txt')), false);
     await client.call('PUT', '/v1/permissions', permissions);
-    await client.call('DELETE', '/v1/library?path=typed.txt');
+  });
+  await step('locking hides the entries and unlocking restores them', async () => {
     await tab.evaluate('Skydocked.openSettings("vault")');
-    await click('[data-entry="STRIPE_SECRET_KEY"]');
-    await says('.vault-view', 'Last used by Scout');
-    await shoot('5-last-used');
-    await click('.vault-view .is-solid');
+    await click('[data-action="toggle-vault-lock"]');
+    await says('[data-action="toggle-vault-lock"]', 'Unlock Vault');
+    assert.deepEqual(await agent.http('GET', '/v1/vault'), { locked: true, entries: [], presets: [] });
+    await shoot('5-locked');
+    await click('[data-action="toggle-vault-lock"]');
+    await shows('[data-entry="STRIPE_SECRET_KEY"]');
+    await shoot('5-unlocked');
   });
   await step('the encrypted backup opens on a new Skydocked with its passphrase only', async () => {
     const { bundle } = await client.call('POST', '/v1/vault/backup', { passphrase: PASSPHRASE });

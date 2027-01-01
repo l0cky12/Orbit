@@ -242,6 +242,7 @@
     "allow-update-vault-entry",
     "allow-vault-code",
     "allow-vault-overview",
+    "allow-set-vault-lock",
     "allow-voice-preflight",
     "allow-voice-sample",
     "allow-voice-status",

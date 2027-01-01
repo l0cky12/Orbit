@@ -12,6 +12,8 @@ const ANSWERED_WITHIN: Duration = Duration::from_secs(120);
 /// Only the fields named here reach the WebView, whatever else agentd answers.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct VaultOverview {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    locked: Option<bool>,
     entries: Vec<Entry>,
     presets: Vec<Preset>,
 }
@@ -128,6 +130,10 @@ struct Backup {
 impl Client {
     pub async fn vault(&self) -> Result<VaultOverview, ApiError> {
         understood(self.ask_vault(Method::GET, &[], None).await?)
+    }
+
+    pub async fn set_vault_lock(&self, locked: bool) -> Result<(), ApiError> {
+        self.ask_vault(Method::PUT, &["lock"], Some(json!({ "locked": locked }))).await.map(drop)
     }
 
     pub async fn add_vault_entry(&self, entry: Value) -> Result<(), ApiError> {

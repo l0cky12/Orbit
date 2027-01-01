@@ -290,6 +290,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         update_vault_entry,
         vault_code,
         vault_overview,
+        set_vault_lock,
         voice_preflight,
         voice_sample,
         voice_status,
@@ -774,6 +775,7 @@ client_commands! {
     destroy_cloud_box(cloud: String, name: String) -> Answer => destroy_cloud_box(&cloud, &name);
     connect_cloud_box(cloud: String, name: String) -> Answer<CloudBoxConnection> => connect_cloud_box(&cloud, &name);
     vault_overview() -> Answer<VaultOverview> => vault();
+    set_vault_lock(locked: bool) -> Answer => set_vault_lock(locked);
     add_vault_entry(entry: Value) -> Answer => add_vault_entry(entry);
     update_vault_entry(id: String, change: Value) -> Answer => update_vault_entry(&id, change);
     delete_vault_entry(id: String) -> Answer => delete_vault_entry(&id);

@@ -604,6 +604,7 @@ export const shell = {
   removeSlackTrigger: (id: string) => invoke<void>("remove_slack_trigger", { id }),
 
   vaultOverview: () => invoke<VaultOverview>("vault_overview"),
+  setVaultLock: (locked: boolean) => invoke<void>("set_vault_lock", { locked }),
   addVaultEntry: (entry: VaultFields & { readonly category: VaultCategory }) => invoke<void>("add_vault_entry", { entry }),
   updateVaultEntry: (id: string, change: VaultFields) => invoke<void>("update_vault_entry", { id, change }),
   deleteVaultEntry: (id: string) => invoke<void>("delete_vault_entry", { id }),

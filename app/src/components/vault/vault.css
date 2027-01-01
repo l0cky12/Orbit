@@ -1,3 +1,4 @@
+.vault-lock { display: flex; align-items: center; gap: 12px; justify-content: space-between; flex-wrap: wrap; color: var(--text-soft); font-size: var(--label-size); }
 .vault { container-type: inline-size; }
 .vault > :where(:not(:first-child)) { margin-top: 16px; }
 .vault > p, .vault-aside, .vault-empty { padding: 0 15px; color: var(--text-soft); font-size: var(--label-size); line-height: 18px; }
