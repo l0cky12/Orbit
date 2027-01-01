@@ -86,6 +86,13 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
     await becomes(`document.querySelector(${JSON.stringify(selector)})?.matches(':not(:disabled)')`);
     await tab.click(selector);
   };
+  const enterKey = async (scope, key) => {
+    const field = `${scope} input[type="password"][name="key"]`;
+    await press(field);
+    assert.equal(await tab.evaluate(`document.activeElement.matches(${JSON.stringify(field)})`), true, 'the key field has focus before typing');
+    await tab.type(key);
+    assert.equal(await tab.evaluate(`document.querySelector(${JSON.stringify(field)}).value.length`), key.length, 'the key field received the whole input');
+  };
   const pressButton = async (scope, label) => {
     const found = `[...document.querySelectorAll(${JSON.stringify(`${scope} button`)})].find((el) => el.innerText.trim() === ${JSON.stringify(label)} && !el.disabled)`;
     await becomes(found);
@@ -230,8 +237,7 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
   await step('a refused API key asks for a new one in the chat, and never records it', async () => {
     await openProvider('openai');
     await pressButton(card('openai'), 'Add API key');
-    await press('.account-form [name="key"]');
-    await tab.type(OLD_KEY);
+    await enterKey('.account-form', OLD_KEY);
     await press('.account-form [type=submit]');
     await until('the account', async () => (await names('openai')).join() === 'API key*');
     await close();
@@ -249,12 +255,12 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
     await tab.evaluate(`document.documentElement.dataset.theme = 'light'`);
     assert.equal(await tab.evaluate(`[...document.querySelectorAll('.access, .access *')].every((el) => el.getBoundingClientRect().right <= innerWidth)`), true, 'the card fits a narrow window');
     await shoot('13-key-card-narrow-light');
-    await tab.call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
-    await tab.evaluate(`document.documentElement.dataset.theme = 'dark'`);
-    await press('.access [name="key"]');
-    await tab.type(NEW_KEY);
+    // Exercise recovery in the narrow layout before resizing can move the input under the pointer.
+    await enterKey('.access', NEW_KEY);
     await pressButton('.access', 'Save key');
     await sees('.access', 'Your message is still here.');
+    await tab.call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+    await tab.evaluate(`document.documentElement.dataset.theme = 'dark'`);
     await shoot('14-key-saved');
     await pressButton('.access', 'Send again');
     await sees('.bubble', 'Here is the first sketch.');
