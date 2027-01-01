@@ -202,7 +202,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   releases.push(() => void db.close());
   const owner = bindAccount(config.home, db, override.managedAccountId);
   const accountId = override.managedAccountId ?? owner?.account.id;
-  const privateHomeCli = !!accountId && process.env.ORBIT_PRIVATE_HOME_CLI === '1';
+  const privateHomeCli = !!accountId && (process.env.SKYDOCKED_PRIVATE_HOME_CLI ?? process.env.ORBIT_PRIVATE_HOME_CLI) === '1';
   const words = new CallWords(db, join(config.home, 'call-words.sqlite'));
   const log = new EventLog(db, secrets, words);
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);

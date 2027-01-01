@@ -47,6 +47,7 @@ describe('GET /oauth/:provider/start', () => {
   });
 
   it.each([
+    'skydocked://oauth/callback',
     'orbit://oauth/callback',
     'http://127.0.0.1:1024/oauth/callback',
     'http://127.0.0.1:65535/oauth/callback',

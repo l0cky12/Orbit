@@ -1343,7 +1343,7 @@ describe('presets', () => {
   const builtIn = (id: string, values: Record<string, string>) => presets.find((preset) => preset.id === id)?.build(values);
 
   it('lists setup fields and browser presets with categories', async ({ expect }) => {
-    vi.stubEnv('ORBIT_GITHUB_CLIENT_ID', 'skydocked-test');
+    vi.stubEnv('SKYDOCKED_GITHUB_CLIENT_ID', 'skydocked-test');
     onTestFinished(() => { vi.unstubAllEnvs(); });
     const { api } = await startInProcess(makeHome());
     const listed = (await overview(api)).presets;

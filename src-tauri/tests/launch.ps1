@@ -7,6 +7,7 @@ $name, $program = if ($Nightly) { 'Skydocked Nightly', 'skydocked-nightly' } els
 $folder = Join-Path $env:LOCALAPPDATA $name
 $registry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name"
 $links = 'HKCU:\Software\Classes\orbit-bot'
+$newLinks = 'HKCU:\Software\Classes\skydocked-bot'
 $shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$name.lnk"
 if (Test-Path $folder) { throw "$folder exists already" }
 
@@ -68,7 +69,7 @@ foreach ($run in 'install', 'install again') {
 		if (Test-Path $links) { throw 'Skydocked Nightly took over the links to Bot templates' }
 		continue
 	}
-	if (-not (Test-Path $links)) { throw "$run did not create $links" }
+	foreach ($key in $links, $newLinks) { if (-not (Test-Path $key)) { throw "$run did not create $key" } }
 	$opens = (Get-Item "$links\shell\open\command").GetValue('')
 	if ($opens -notmatch [regex]::Escape("$folder\orbit.exe") -or $opens -notmatch '%1') { throw "A link to a Bot template opens $opens" }
 }
@@ -84,6 +85,6 @@ foreach ($run in 1..2) {
 }
 
 Start-Process "$folder\uninstall.exe" -ArgumentList '/S' -Wait
-Wait-Until "$name is removed" { -not ((Test-Path $folder) -or (Test-Path $registry) -or (Test-Path $links) -or (Test-Path $shortcut)) } | Out-Null
+Wait-Until "$name is removed" { -not ((Test-Path $folder) -or (Test-Path $registry) -or (Test-Path $links) -or (Test-Path $newLinks) -or (Test-Path $shortcut)) } | Out-Null
 if (-not (Test-Path "$env:AGENTD_HOME\workspace\made.txt")) { throw "Removing $name deleted the files of the user" }
 "$name installs, runs commands in the sandbox, stops agentd with the app, and leaves only the files of the user."

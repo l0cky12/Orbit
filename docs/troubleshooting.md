@@ -179,7 +179,7 @@ Open the settings with **Ctrl+,** and look at **General**, **About this build**,
 
 | Reason | What to do |
 |---|---|
-| "agentd is not running and was not found on this computer" | Install a package that contains `agentd`, or set `ORBIT_AGENTD` to its full path before you start Skydocked. |
+| "agentd is not running and was not found on this computer" | Install a package that contains `agentd`, or set `SKYDOCKED_AGENTD` to its full path before you start Skydocked. |
 | "Unrecognized key", or a line that names `config.json` | Correct `~/.agentd/config.json`. `agentd` does not start with an unknown key or with JSON that is not valid. |
 | A line that says that `secrets.json` or `token` "is readable by other users" | Run the `chmod 600` command from the message. |
 | "another daemon is already running with home" | Another `agentd` uses the same folder. Quit the other Skydocked, or stop the service with `systemctl --user stop agentd`. |

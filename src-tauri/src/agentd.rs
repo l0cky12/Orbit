@@ -212,7 +212,7 @@ impl Launch {
     }
 
     pub fn find() -> Option<Self> {
-        if let Some(named) = env::var_os("ORBIT_AGENTD") {
+        if let Some(named) = env::var_os("SKYDOCKED_AGENTD").or_else(|| env::var_os("ORBIT_AGENTD")) {
             return Some(Self::at(named.into()));
         }
         #[cfg(windows)]

@@ -52,7 +52,7 @@
     ]
   },
   "plugins": {
-    "deep-link": { "desktop": { "schemes": ["orbit-bot"] } },
+    "deep-link": { "desktop": { "schemes": ["skydocked-bot", "orbit-bot"] } },
     "updater": {
       "endpoints": [
         "https://github.com/l0cky12/Skydocked/releases/latest/download/latest.json"

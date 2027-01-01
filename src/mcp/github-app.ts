@@ -30,8 +30,8 @@ const packaged = new URL('./github-app.json', import.meta.url);
 const defaults = existsSync(packaged) ? z.object({ broker: z.string(), slug: z.string() }).parse(JSON.parse(readFileSync(packaged, 'utf8'))) : null;
 
 export function githubApp(): App | null {
-  const broker = process.env['ORBIT_GITHUB_BROKER']?.trim().replace(/\/$/, '');
-  const slug = process.env['ORBIT_GITHUB_APP_SLUG']?.trim();
+  const broker = (process.env['SKYDOCKED_GITHUB_BROKER'] ?? process.env['ORBIT_GITHUB_BROKER'])?.trim().replace(/\/$/, '');
+  const slug = (process.env['SKYDOCKED_GITHUB_APP_SLUG'] ?? process.env['ORBIT_GITHUB_APP_SLUG'])?.trim();
   if (!broker && !slug) return defaults;
   const url = broker && URL.parse(broker);
   if (!url || !broker || url.protocol !== 'https:' || url.origin !== broker || !slug || !/^[a-z0-9-]+$/.test(slug)) return null;

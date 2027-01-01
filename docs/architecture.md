@@ -285,7 +285,7 @@ The daemon and the desktop app write a log to the `logs` folder in the home of `
 `agentd.log` in the data folder of the app has only the standard error of the daemon, up to about 1 MB of log lines. Each start empties it, and the shell reads its last line to say why a daemon ended.
 A daemon that ends too early is started again after a delay that grows with each failure.
 
-The shell starts the program in `ORBIT_AGENTD`, or else the `agentd` on the `PATH`.
+The shell starts the program in `SKYDOCKED_AGENTD`, or else the `agentd` on the `PATH`.
 A debug build with neither starts `dist/main.js` from the repository.
 
 ### The log

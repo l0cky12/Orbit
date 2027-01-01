@@ -67,7 +67,7 @@ It stops before it changes anything if the package is already installed, or if o
 
 Starts `agentd` with a temporary home, a free port and the built-in fake provider, so it needs no API key and does not touch `~/.agentd`. It waits up to 20 seconds for `GET /v1/health` to answer `{"status":"ok"}`, then stops the daemon and checks that it exits cleanly.
 
-It starts `$ORBIT_AGENTD` if that is set, then `agentd` on `PATH`, then `dist/main.js` in this checkout. The first line of the output says which one.
+It starts `$SKYDOCKED_AGENTD` if that is set, then `agentd` on `PATH`, then `dist/main.js` in this checkout. The first line of the output says which one.
 
 To check the daemon you already use, without stopping it:
 

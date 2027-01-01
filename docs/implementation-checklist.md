@@ -277,7 +277,7 @@ A stand-in is a small test program that answers in place of the real service.
 - Routines are saved in the window only and cannot run, because the desktop app has no commands for the routines in `agentd`.
 - The Library, apps, and the computer view are still simulated.
 - The desktop app does not update itself.
-- A release build needs `agentd` on the `PATH`, or its location in `ORBIT_AGENTD`. Milestone 6 packages both.
+- A release build needs `agentd` on the `PATH`, or its location in `SKYDOCKED_AGENTD`. Milestone 6 packages both.
 - GTK 3 does not support the Wayland protocol for fractional scaling. The compositor scales the window, so text can look soft.
 - Some versions of the desktop portal refuse the Quick Chat shortcut until Skydocked is installed with a desktop file. A key that runs `orbit --quick-chat` works without the portal.
 - On Wayland an application cannot place its own window. Quick Chat needs the example window rules to appear where its layout belongs.

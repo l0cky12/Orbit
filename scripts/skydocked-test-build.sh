@@ -44,7 +44,8 @@ export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share" XDG_CA
 mkdir -p "$AGENTD_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
 if [[ ! -e "$AGENTD_HOME/config.json" ]]; then printf '%s\n' '{"port":0}' > "$AGENTD_HOME/config.json"; fi
 export PATH="$root/usr/lib/orbit:/usr/local/bin:/usr/bin:/bin"
-export ORBIT_AGENTD="$root/usr/lib/orbit/dist/main.js"
+export SKYDOCKED_AGENTD="$root/usr/lib/orbit/dist/main.js"
+export ORBIT_AGENTD="$SKYDOCKED_AGENTD"
 unset ORBIT_HOME_ACCOUNT_ID
 cd "$HOME"
 exec "$root/usr/bin/orbit"

@@ -3,7 +3,7 @@
     "name": "Skydocked",
     "slug": "orbit",
     "version": "0.1.0",
-    "scheme": "orbit",
+    "scheme": ["skydocked", "orbit"],
     "platforms": ["ios"],
     "orientation": "default",
     "userInterfaceStyle": "automatic",

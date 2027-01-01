@@ -149,7 +149,7 @@ check_install() {
   # --no-remove stops apt from removing other packages to make room for this one.
   if apt-get install --yes --no-remove "$deb" && [[ $(package_state) == installed ]]; then
     pass "installed $package"
-    ORBIT_AGENTD=/usr/bin/agentd bash "$here/verify-agentd-health.sh" || health=$?
+    SKYDOCKED_AGENTD=/usr/bin/agentd bash "$here/verify-agentd-health.sh" || health=$?
     case $health in
       0) pass 'the installed agentd is healthy' ;;
       "$EXIT_SKIP") note 'the health of the installed agentd was not checked' ;;
