@@ -167,7 +167,17 @@ struct GitHubInstallation {
     selection: String,
 }
 
+impl ConnectorOverview {
+    pub(crate) fn sign_in_url(&self, name: &str) -> Option<&str> {
+        self.connectors.iter().find(|connector| connector.name == name)?.sign_in_url()
+    }
+}
+
 impl Connector {
+    pub(crate) fn sign_in_url(&self) -> Option<&str> {
+        self.login.as_ref().filter(|login| matches!(login.state, SignInState::Pending))?.url.as_deref()
+    }
+
     pub fn browser_sign_in_url(&self) -> Option<&str> {
         let login = self.login.as_ref()?;
         if !matches!(login.state, SignInState::Pending) {
@@ -278,12 +288,20 @@ impl Client {
         changed(self.call_within(SLOW_WITHIN, Method::POST, &path_of(&["connectors", name, "check"]), Some(json!({}))).await?)
     }
 
-    pub async fn start_connector_login(&self, name: &str, attempt: Option<&str>, account: Option<&str>) -> Result<Connector, ApiError> {
+    pub async fn start_connector_login(
+        &self,
+        name: &str,
+        attempt: Option<&str>,
+        account: Option<&str>,
+        callback_port: Option<u16>,
+    ) -> Result<Connector, ApiError> {
         let path = match account {
             Some(id) => path_of(&["connectors", name, "accounts", id, "login"]),
             None => path_of(&["connectors", name, "login"]),
         };
-        changed(self.call_within(SLOW_WITHIN, Method::POST, &path, Some(attempt_body(attempt))).await?)
+        // Only Tailscale has accounts, and it does not come back to this computer.
+        let callback_port = callback_port.filter(|_| account.is_none());
+        changed(self.start_sign_in(&path, attempt_body(attempt), callback_port).await?)
     }
 
     pub async fn remove_connector_account(&self, name: &str, account: &str) -> Result<Connector, ApiError> {
@@ -297,6 +315,20 @@ impl Client {
 
     pub async fn cancel_connector_login(&self, name: &str, attempt: Option<&str>) -> Result<Connector, ApiError> {
         changed(self.call(Method::POST, &path_of(&["connectors", name, "login", "cancel"]), Some(attempt_body(attempt))).await?)
+    }
+
+    /// An older Home does not know `callbackPort`. Without it, Home names its own port.
+    pub(crate) async fn start_sign_in(&self, path: &str, mut body: Value, callback_port: Option<u16>) -> Result<Value, ApiError> {
+        let plain = body.clone();
+        if let Some(port) = callback_port {
+            body["callbackPort"] = json!(port);
+        }
+        match self.call_within(SLOW_WITHIN, Method::POST, path, Some(body)).await {
+            Err(ApiError::Refused(reason)) if callback_port.is_some() && reason.contains("callbackPort") => {
+                self.call_within(SLOW_WITHIN, Method::POST, path, Some(plain)).await
+            }
+            answer => answer,
+        }
     }
 }
 

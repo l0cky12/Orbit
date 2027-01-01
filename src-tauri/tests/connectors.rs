@@ -87,8 +87,8 @@ async fn each_action_asks_its_own_route() {
     client.update_connector("tickets", json!({ "token": "a-new-token" })).await.unwrap();
     client.reconnect_connector("tickets").await.unwrap();
     client.check_connector("tickets").await.unwrap();
-    client.start_connector_login("tickets", None, None).await.unwrap();
-    client.start_connector_login("tickets", Some("attempt-1"), Some("0123456789abcdef")).await.unwrap();
+    client.start_connector_login("tickets", None, None, Some(4567)).await.unwrap();
+    client.start_connector_login("tickets", Some("attempt-1"), Some("0123456789abcdef"), Some(4567)).await.unwrap();
     client.remove_connector_account("tickets", "0123456789abcdef").await.unwrap();
     client.finish_connector_login("tickets", "http://127.0.0.1:7777/oauth/callback?code=1").await.unwrap();
     client.cancel_connector_login("tickets", None).await.unwrap();
@@ -101,7 +101,7 @@ async fn each_action_asks_its_own_route() {
         ("PATCH /v1/connectors/tickets", json!({ "token": "a-new-token" })),
         ("POST /v1/connectors/tickets/reconnect", json!({})),
         ("POST /v1/connectors/tickets/check", json!({})),
-        ("POST /v1/connectors/tickets/login", json!({})),
+        ("POST /v1/connectors/tickets/login", json!({ "callbackPort": 4567 })),
         ("POST /v1/connectors/tickets/accounts/0123456789abcdef/login", json!({ "attempt": "attempt-1" })),
         ("DELETE /v1/connectors/tickets/accounts/0123456789abcdef", Value::Null),
         ("POST /v1/connectors/tickets/login/code", json!({ "callbackUrl": "http://127.0.0.1:7777/oauth/callback?code=1" })),
@@ -139,7 +139,7 @@ async fn only_a_safe_sign_in_page_is_offered() {
     ];
     for (page, offered) in pages {
         let daemon = Daemon::answering(move |_| (202, json!({ "connector": signing_in_at(page) }))).await;
-        let shown = serde_json::to_value(daemon.client.start_connector_login("tickets", None, None).await.unwrap()).unwrap();
+        let shown = serde_json::to_value(daemon.client.start_connector_login("tickets", None, None, None).await.unwrap()).unwrap();
         assert_eq!(shown["login"]["url"], if offered { json!(page) } else { Value::Null }, "{page}");
     }
 }
@@ -166,7 +166,7 @@ async fn github_shows_only_the_public_code() {
         (202, json!({ "connector": pending }))
     })
     .await;
-    let shown = serde_json::to_value(daemon.client.start_connector_login("github", None, None).await.unwrap()).unwrap();
+    let shown = serde_json::to_value(daemon.client.start_connector_login("github", None, None, None).await.unwrap()).unwrap();
     assert_eq!(shown["login"]["userCode"], "ABCD-EFGH");
     assert!(!shown.to_string().contains(TOKEN));
 }
@@ -184,7 +184,7 @@ async fn github_app_opens_the_broker_and_keeps_only_public_installation_details(
         (202, json!({ "connector": pending }))
     })
     .await;
-    let started = daemon.client.start_connector_login("github", None, None).await.unwrap();
+    let started = daemon.client.start_connector_login("github", None, None, None).await.unwrap();
     assert_eq!(started.browser_sign_in_url(), Some(page));
     let shown = serde_json::to_value(started).unwrap();
     assert_eq!(shown["server"]["auth"]["installations"][0]["selection"], "selected");
@@ -200,6 +200,6 @@ async fn a_browser_preset_offers_the_native_browser_its_sign_in_page() {
         (202, json!({ "connector": pending }))
     })
     .await;
-    let started = daemon.client.start_connector_login("linear", None, None).await.unwrap();
+    let started = daemon.client.start_connector_login("linear", None, None, None).await.unwrap();
     assert_eq!(started.browser_sign_in_url(), Some(page));
 }

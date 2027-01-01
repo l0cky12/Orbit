@@ -26,12 +26,12 @@ async fn each_action_asks_its_own_route() {
     .await;
     let client = &daemon.client;
     assert_eq!(serde_json::to_value(client.google().await.unwrap()).unwrap(), overview(PAGE));
-    client.start_google_login("gmail", None, "first").await.unwrap();
-    let waiting = client.start_google_login("gmail", Some("1002"), "second").await.unwrap();
+    client.start_google_login("gmail", None, "first", None).await.unwrap();
+    let waiting = client.start_google_login("gmail", Some("1002"), "second", Some(4567)).await.unwrap();
     assert_eq!(waiting.sign_in_url(), Some(PAGE));
     client.finish_google_login("http://127.0.0.1:7777/callback?code=1").await.unwrap();
     client.cancel_google_login(Some("second")).await.unwrap();
-    client.start_google_login("drive", None, "third").await.unwrap();
+    client.start_google_login("drive", None, "third", None).await.unwrap();
     client.rename_google_account("1002", "work").await.unwrap();
     client.set_google_default("gmail", "1002").await.unwrap();
     client.set_google_default("drive", "1001").await.unwrap();
@@ -40,7 +40,7 @@ async fn each_action_asks_its_own_route() {
     let expected = [
         ("GET /v1/google", Value::Null),
         ("POST /v1/google/login", json!({ "service": "gmail", "attempt": "first" })),
-        ("POST /v1/google/login", json!({ "service": "gmail", "account": "1002", "attempt": "second" })),
+        ("POST /v1/google/login", json!({ "service": "gmail", "account": "1002", "attempt": "second", "callbackPort": 4567 })),
         ("POST /v1/google/login/code", json!({ "callbackUrl": "http://127.0.0.1:7777/callback?code=1" })),
         ("POST /v1/google/login/cancel", json!({ "attempt": "second" })),
         ("POST /v1/google/login", json!({ "service": "drive", "attempt": "third" })),

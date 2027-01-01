@@ -12,6 +12,7 @@ import { errorMessage, type Logger } from '../logger.js';
 import { checkBeforeSend, openStdio, serverEnv, type ListedTool, type McpServers } from '../mcp.js';
 import { ownerEnv } from '../process.js';
 import { MIN_SECRET_LENGTH, OLD_HIDDEN_MS, type Secrets } from '../secrets.js';
+import { callbackAddress, CONNECTOR_CALLBACK_PATH } from './callback.js';
 import { SIGN_IN_COMMANDS, type CliAccounts, type CliProgram } from './cli-accounts.js';
 import { guarded, sendWithoutRedirect, withHeader, withTimeLimit } from './fetch.js';
 import { beginGitHub, githubApp, installations, installUrl, refreshGitHub } from './github-app.js';
@@ -217,7 +218,7 @@ export class Connectors {
 
   #overview(entries: [string, Connector][]) {
     return this.#secrets.redactDeep({
-      redirectUrl: this.#redirectUrl,
+      redirectUrl: this.#callbackAt(),
       presets: this.#presets.map(presetView),
       connectors: entries.map(([name, connector]) => this.#view(name, connector)),
     });
@@ -330,7 +331,7 @@ export class Connectors {
   }
 
   /** Without an account, a Tailscale sign-in adds one. With an account, it signs that one in again, maybe as someone else. */
-  async startLogin(name: string, { account, attempt, isRemote = false }: { account?: string; attempt?: string | undefined; isRemote?: boolean } = {}) {
+  async startLogin(name: string, { account, attempt, callbackPort, isRemote = false }: { account?: string; attempt?: string | undefined; callbackPort?: number | undefined; isRemote?: boolean } = {}) {
     if (account !== undefined) {
       this.#findAccount(name, account);
       this.#refuseOpenCall(name);
@@ -351,8 +352,9 @@ export class Connectors {
     this.#cancelLogin(name);
     this.#logins.set(name, login);
     try {
-      if (github) await this.#startGitHub(name, login, attempt);
-      else login.pending = await beginLogin(url, auth, this.#redirectUrl, (secrets) => this.#hide(signInOf(name), secrets));
+      if (github) await this.#startGitHub(name, login, this.#callbackAt(callbackPort), attempt);
+      // The user gave the service the address of the daemon for a client of their own, and the service may compare the port.
+      else login.pending = await beginLogin(url, auth, this.#callbackAt(auth.ownClient ? undefined : callbackPort), (secrets) => this.#hide(signInOf(name), secrets));
     } catch (error) {
       if (this.#logins.get(name) !== login) throw new ConnectorProblem('conflict', LOGIN_REPLACED);
       login.error = this.#text(error);
@@ -362,12 +364,12 @@ export class Connectors {
     return this.view(name);
   }
 
-  async #startGitHub(name: string, login: Login, attempt?: string): Promise<void> {
+  async #startGitHub(name: string, login: Login, redirectUrl: string, attempt?: string): Promise<void> {
     const controller = new AbortController();
     login.github = { controller, attempt };
     const app = githubApp();
     if (app) {
-      login.pending = await beginGitHub(app, this.#redirectUrl, controller.signal);
+      login.pending = await beginGitHub(app, redirectUrl, controller.signal);
       return;
     }
     const device = await githubLogin(controller.signal);
@@ -541,8 +543,8 @@ export class Connectors {
     return { ...server, auth: server.auth };
   }
 
-  get #redirectUrl(): string {
-    return `${this.#origin}/oauth/callback`;
+  #callbackAt(port?: number): string {
+    return callbackAddress(this.#origin, CONNECTOR_CALLBACK_PATH, port);
   }
 
   #isReserved = (name: string) => Object.hasOwn(this.#config.mcpServers, name);

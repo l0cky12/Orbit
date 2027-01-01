@@ -213,11 +213,12 @@ describe.for(MODES)('Apps on a %s Home', (mode) => {
     events.setEncoding('utf8').on('data', (part: string) => (streamed += part)).on('error', () => undefined);
 
     expect(connectorOf(await ask('POST', '/v1/connectors', { preset: 'linear', values: {} }))).toMatchObject({ name: 'linear', preset: 'linear' });
-    const start = async () => connectorOf(await ask('POST', '/v1/connectors/linear/login', {})).login?.url ?? '';
+    const start = async (body = {}) => connectorOf(await ask('POST', '/v1/connectors/linear/login', body)).login?.url ?? '';
     const cancelled = await callbackAddressOf(await start());
     expect(connectorOf(await ask('POST', '/v1/connectors/linear/login/cancel', {})).login).toBeNull();
     expect((await ask('POST', '/v1/connectors/linear/login/code', { callbackUrl: cancelled })).status).toBe(409);
-    const callbackUrl = await callbackAddressOf(await start());
+    const callbackUrl = await callbackAddressOf(await start({ callbackPort: 45_678 }));
+    expect(callbackUrl).toMatch(/^http:\/\/127\.0\.0\.1:45678\/oauth\/callback\?/);
     expect((await ask('POST', '/v1/connectors/linear/login/code', { callbackUrl })).status).toBe(200);
     await until('the tools', async () => ((await ask('GET', '/v1/connectors')).body as Overview).connectors[0]?.status === 'connected');
     expect(connectorOf(await ask('POST', '/v1/connectors/linear/check', {}))).toMatchObject({ status: 'connected', toolCount: 3 });
@@ -251,6 +252,34 @@ describe.for(MODES)('Apps on a %s Home', (mode) => {
     const overview = view(await paste(await callbackAddressOf(asksAgain?.url ?? '')));
     expect(overview.login).toBeNull();
     expect(overview.services.find(({ id }) => id === 'calendar')?.accounts.map(({ email }) => email)).toEqual([ANA.email]);
+  });
+
+  it('sends the browser of both Google steps to the port of the app, and the next sign-in back to its own', async ({ expect }) => {
+    const google = await MockGoogle.start();
+    const { home, daemon, device } = await startHome(mode, { google: { urls: google.urls } }, makeHome({}, { [CLIENT_ID_NAME]: CLIENT.id, [CLIENT_SECRET_NAME]: CLIENT.secret }));
+    const view = ({ body }: Answer) => body as GoogleOverview;
+    const start = async (body: object) => view(await device('POST', '/v1/google/login', body)).login?.url ?? '';
+    const paste = (callbackUrl: string) => device('POST', '/v1/google/login/code', { callbackUrl });
+
+    await paste(await callbackAddressOf(await start({ service: 'gmail' })));
+    const first = await callbackAddressOf(await start({ service: 'calendar', callbackPort: 45_678 }));
+    const second = await callbackAddressOf(view(await paste(first)).login?.url ?? '');
+    for (const address of [first, second]) expect(address).toMatch(/^http:\/\/127\.0\.0\.1:45678\/callback\?/);
+    expect(view(await paste(second)).services.find(({ id }) => id === 'calendar')?.accounts.map(({ email }) => email)).toEqual([ANA.email]);
+    expect(await callbackAddressOf(await start({ service: 'drive' }))).toMatch(new RegExp(`^${daemon.url}/callback\\?`));
+
+    const logs = readdirSync(logFolder(home.path)).map((name) => readFileSync(join(logFolder(home.path), name), 'utf8')).join('');
+    for (const address of [first, second]) expect(logs).not.toContain(new URL(address).searchParams.get('code') ?? '');
+  });
+
+  it('takes only a port of the computer with the browser, never another address', async ({ expect }) => {
+    const { device } = await startHome(mode);
+    for (const callbackPort of [0, 80, 1_023, 65_536, 4_567.5, '45678', '45678@attacker.example', 'http://attacker.example']) {
+      for (const [path, body] of [['/v1/connectors/linear/login', {}], ['/v1/google/login', { service: 'gmail' }]] as const) {
+        const { status, body: refusal } = await device('POST', path, { ...body, callbackPort });
+        expect([status, JSON.stringify(refusal)], `${path} ${callbackPort}`).toEqual([400, expect.stringContaining('callbackPort')]);
+      }
+    }
   });
 
   it('shows the Tailscale page to the device and opens no browser on the server', async ({ expect }) => {
