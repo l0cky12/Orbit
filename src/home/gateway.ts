@@ -11,7 +11,7 @@ import { describeError } from '../log-fields.js';
 import { CLI_KINDS } from '../selection.js';
 
 const HOME_CLIS: readonly string[] = CLI_KINDS;
-const READ_ONLY = new Set(['health', 'stream', 'agents', 'providers', 'speech-providers', 'tools', 'search', 'link-preview', 'routine-runs', 'usage']);
+const READ_ONLY = new Set(['health', 'stream', 'agents', 'providers', 'speech-providers', 'tools', 'search', 'link-preview', 'routine-runs', 'usage', 'working']);
 const WORKSPACE = new Set([
   'sessions', 'approvals', 'rooms', 'subagents', 'memories', 'cron', 'routines', 'skills', 'pulled-skills', 'skill-packs',
   'library', 'attachments', 'pages', 'draft-cards', 'notifications', 'dictionary', 'transcriptions', 'voice',

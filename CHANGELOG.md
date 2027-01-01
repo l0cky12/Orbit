@@ -167,6 +167,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 ### Fixed
 
 - **Apps** lists GitHub, Google, Slack, Tailscale and all other apps when you are signed in to Skydocked Home, and you can connect them there. Before, it showed "No such Home endpoint." three times. Custom apps and command-line sign-ins stay on the computer that runs Home
+- Tailscale connects on Skydocked Home and in other boxes. Before, their image did not have the part that it needs, and Skydocked told you to build it. An existing Home gets it with its next image
 - The sign-in of an app finishes by itself when Skydocked Home runs on another computer. Before, the last page did not load and you had to paste its address
 - When you go back and forth between topics in one chat, the Bot knows which one you mean, also while it still works on the last answer. Before, "will it work there?" could get an answer about the wrong topic
 - Gemini, OpenRouter and every other API key work on a private Skydocked Home whose owner allows it. Before, only Claude, Codex and Grok did, and the others ended with "No such Home endpoint"

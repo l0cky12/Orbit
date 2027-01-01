@@ -15,6 +15,7 @@ on:
       - scripts/check-box-image.sh
       - scripts/package-github.mjs
       - scripts/package-gmail.mjs
+      - sidecar/tailnet/**
       - src/**
       - test/box-image-live.test.ts
       - tsconfig.json

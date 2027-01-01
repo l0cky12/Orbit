@@ -9,7 +9,7 @@ import { watching } from './page.mjs';
 /** The build step of verify-live makes this program, which is a Tailscale control server for tests. */
 export const controlServer = join(root, 'artifacts/tailnet-control');
 
-async function startControl() {
+export async function startControl() {
   const child = spawn(controlServer, { stdio: ['pipe', 'pipe', 'ignore'] });
   return readyHelper(child);
 }
