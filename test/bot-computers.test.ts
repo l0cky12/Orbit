@@ -376,22 +376,43 @@ describe('recovering private computers', () => {
     expect(boxes.placement().privateBoxes).toEqual([]);
   });
 
+  it.for(['missing', 'present', 'deleting'])('protects another profile’s replacement when the original Docker computer is %s', async (phase) => {
+    const engine = await startEngine();
+    const first = open(makeHome().path);
+    const other = open(makeHome().path);
+    for (const boxes of [first, other]) await boxes.attach({ name: target.host, address: engine.address });
+    if (phase !== 'missing') await first.createBox(target.host, { name: target.box });
+    let reads = 0;
+    let replacement: string | undefined;
+    engine.before = async (line) => {
+      const swap = phase === 'deleting' ? line.startsWith('DELETE ') && line.includes('/containers/') : line.endsWith('/containers/json') && ++reads === 2;
+      if (!swap) return;
+      engine.before = async () => {};
+      if (phase !== 'missing') await other.destroy(target);
+      await other.createBox(target.host, { name: target.box });
+      replacement = engine.only().id;
+    };
+    const outcome = await first.destroy(target).catch((error: unknown) => error);
+    expect(replacement).toBeTruthy();
+    expect([...engine.containers.keys()]).toEqual([replacement]);
+    expect([...engine.volumes.keys()].sort()).toEqual(engine.only().spec.HostConfig.Mounts.map(({ Source }) => Source).sort());
+    expect(outcome).toMatchObject({ kind: 'in_use' });
+  });
+
   it('keeps a delayed release from forgetting a new private Docker computer', async () => {
-    const { path } = await missingDocker();
+    const { path, engine } = await missingDocker();
     const boxes = open(path);
     const provider = boxes.provider(target.host);
     let release = () => {};
     const blocked = new Promise<void>((resolve) => (release = resolve));
     let waiting = false;
-    const status = provider.status.bind(provider);
-    vi.spyOn(provider, 'status').mockImplementationOnce(async (name) => {
-      try {
-        return await status(name);
-      } finally {
+    let reads = 0;
+    engine.before = async (line) => {
+      if (line.endsWith('/containers/json') && ++reads === 2) {
         waiting = true;
         await blocked;
       }
-    });
+    };
     const deleting = boxes.destroy(target);
     try {
       await until('a missing computer awaiting release', () => waiting);

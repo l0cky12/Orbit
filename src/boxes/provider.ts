@@ -9,8 +9,8 @@ export interface BoxProvider {
   provision(name: string, privateBot?: string, commitPlacement?: () => void): Promise<Box>;
   startBox(name: string): Promise<Box>;
   stopBox(name: string): Promise<Box>;
-  /** Deletes the workspace of the box too. */
-  destroyBox(name: string): Promise<void>;
+  /** Check placement against the same computer whose workspace will be deleted. */
+  destroyBox(name: string, check?: (box: Box) => void): Promise<void>;
   status(name: string): Promise<Box>;
   runtime(name: string, bot: string): Promise<BoxRuntime>;
   connectUrl(name: string, bot?: string): Promise<BoxConnection>;

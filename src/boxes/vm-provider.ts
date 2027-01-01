@@ -153,9 +153,10 @@ export class VmHostProvider implements BoxProvider {
     return this.#view(machine);
   }
 
-  async destroyBox(name: string): Promise<void> {
+  async destroyBox(name: string, check?: (box: Box) => void): Promise<void> {
     const machine = this.#all.find((each) => each.name === name);
     if (!machine) return;
+    if (check) check(await this.#view(machine));
     /* The setup stops at its next step, because its machine is not the current one any more. */
     this.#options.machines.put({ ...machine, step: 'failed', detail: 'This computer is being deleted.' });
     try {

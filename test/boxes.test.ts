@@ -175,8 +175,9 @@ describe('the Docker driver', () => {
     engine.volumes.set('skydocked-box-diary-home', {}).set('skydocked-box-diary-workspace', {});
     await provider.createBox({ name: 'diary' });
     expect(engine.only().spec.HostConfig.Mounts.map(({ Source }) => Source)).not.toContain('skydocked-box-diary-home');
+    engine.volumes.set('other-profile', { 'orbit.box': 'diary' });
     await provider.destroyBox('diary');
-    expect([...engine.volumes.keys()]).toEqual(['skydocked-box-diary-home', 'skydocked-box-diary-workspace']);
+    expect([...engine.volumes.keys()]).toEqual(['skydocked-box-diary-home', 'skydocked-box-diary-workspace', 'other-profile']);
   });
 
   it('deletes what an interrupted delete left behind before it makes the box again', async () => {

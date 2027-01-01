@@ -185,14 +185,9 @@ export class BoxHosts {
   }
 
   async #destroy(target: Target): Promise<void> {
-    const provider = this.provider(target.host);
-    const box = await provider.status(target.box).catch((error: unknown) => {
-      if (error instanceof BoxError && error.kind === 'missing') return null;
-      throw error;
+    await this.provider(target.host).destroyBox(target.box, (box) => {
+      if (!box.lost) this.#refuseUsed((used) => isSameTarget(used, target));
     });
-    if (box && !box.lost) this.#refuseUsed((used) => isSameTarget(used, target));
-    // Clearing a missing assignment must never delete a new container that appeared after the check.
-    if (box || !this.#placement.on(target.host).has(target.box)) await provider.destroyBox(target.box);
     this.#placement.forget((used) => isSameTarget(used, target));
   }
 

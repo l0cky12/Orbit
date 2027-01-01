@@ -23,7 +23,11 @@ const GIB = 1024 ** 3;
 const PUBLISH_LABEL = /^orbit\.publish=(100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3})$/;
 
 const Info = z.object({ ServerVersion: z.string(), Labels: z.array(z.string()).nullish() });
-const Row = z.object({ Id: z.string(), State: z.string(), Status: z.string(), Labels: z.object({ 'orbit.box': z.string(), 'orbit.port': z.coerce.number().int().min(FIRST_PORT).max(LAST_PORT), 'orbit.owner': z.string().min(1).optional() }) });
+const Row = z.object({
+  Id: z.string(), State: z.string(), Status: z.string(),
+  Labels: z.object({ 'orbit.box': z.string(), 'orbit.port': z.coerce.number().int().min(FIRST_PORT).max(LAST_PORT), 'orbit.owner': z.string().min(1).optional() }),
+  Mounts: z.array(z.object({ Type: z.string(), Name: z.string().optional() })).nullish(),
+});
 type Row = z.infer<typeof Row>;
 const Created = z.object({ Id: z.string() });
 const Details = z.object({
@@ -47,6 +51,7 @@ function parsed<T>(schema: z.ZodType<T>, { body }: EngineAnswer): T {
   return answer.data;
 }
 const ownerConflict = 'The Docker owner label differs from the private reservation. Ask the host administrator to restore the original computer or back up and remove the replacement before clearing the assignment.';
+const changed = (name: string) => new BoxError('in_use', `${name} changed on the Docker host. Refresh the list and check the computer before trying again.`);
 const missing = (name: string) => new BoxError('missing', `there is no box named ${name}`);
 const imageMissing = () => new BoxError('image_missing', `the host has no ${IMAGE} image. Run scripts/proxmox-box-host.sh there, or build the image.`);
 const ImageDetails = z.object({ Config: z.object({ Labels: z.record(z.string(), z.string()).nullish() }) });
@@ -172,9 +177,8 @@ export class DockerHostProvider implements BoxProvider {
     await this.#ensureImage(tell);
     if (setup.isCancelled || this.#isClosed) return;
     tell('Starting the computer');
-    await this.#create(name, privateBot);
-    if (setup.isCancelled) await this.destroyBox(name);
-    else this.#setups.delete(name);
+    await this.#create(name, privateBot, setup);
+    this.#setups.delete(name);
   }
 
   /** Computers that are made at the same time wait for one image, because the second of two builds fails. */
@@ -225,20 +229,32 @@ export class DockerHostProvider implements BoxProvider {
     }
   }
 
-  async #create(name: string, privateBot?: string): Promise<Box> {
+  async #create(name: string, privateBot?: string, setup?: Setup): Promise<Box> {
     const [rows, { hasImage, publishAddress }] = await Promise.all([this.#rows(), this.#inspectHost(), this.#ensureNetwork()]);
     if (rows.some((row) => row.Labels['orbit.box'] === name)) throw new BoxError('exists', `there is already a box named ${name}`);
     if (!hasImage) throw imageMissing();
-    await this.#deleteVolumes(name);
+    const orphans = await this.#volumes(name);
+    if (orphans.length > 0) {
+      if ((await this.#rows(name)).length > 0) throw changed(name);
+      await this.#deleteVolumes(orphans);
+    }
     const publishOn = ['127.0.0.1', ...(publishAddress === null ? [] : [publishAddress])];
     const defaultMasks = await this.#defaultMasks(name);
     const token = randomBytes(32).toString('hex');
     const used = new Set(rows.map((row) => row.Labels['orbit.port']));
     for (let port = FIRST_PORT; port <= LAST_PORT; port++) {
       if (used.has(port)) continue;
-      const refusal = await this.#run(name, containerFor(name, port, token, publishOn, defaultMasks, privateBot));
-      if (refusal === null) return this.status(name);
-      if (!isPortTaken(refusal)) throw engineFailed(refusal);
+      const spec = containerFor(name, port, token, publishOn, defaultMasks, privateBot);
+      const result = await this.#run(name, spec);
+      if (typeof result === 'string') {
+        const row = await this.#row(name);
+        if (row.Id !== result) throw changed(name);
+        if (setup?.isCancelled) {
+          await this.#takeBack([`/containers/${result}?force=true`, ...spec.HostConfig.Mounts.map(({ Source }) => `/volumes/${Source}`)]);
+        }
+        return this.#view(row);
+      }
+      if (!isPortTaken(result)) throw engineFailed(result);
     }
     throw new BoxError('no_free_port', `the host has no free port from ${FIRST_PORT} to ${LAST_PORT}`);
   }
@@ -256,15 +272,27 @@ export class DockerHostProvider implements BoxProvider {
     return this.status(name);
   }
 
-  async destroyBox(name: string): Promise<void> {
+  async destroyBox(name: string, check?: (box: Box) => void): Promise<void> {
+    const observed = await this.#rows(name);
+    const [row] = observed;
+    if (observed.length > 1) throw changed(name);
     const setup = this.#setups.get(name);
+    const box = row ? this.#view(row) : setup?.box;
+    if (box) check?.(box);
+
+    // Docker names can be reused by another device. Only delete volumes both labelled
+    // for this computer and mounted by the exact container we checked.
+    const mounted = new Set(row?.Mounts?.filter(({ Type }) => Type === 'volume').map(({ Name }) => Name));
+    const volumes = row ? (await this.#volumes(name)).filter((volume) => mounted.has(volume)) : [];
+    const current = await this.#rows(name);
+    if (current.length !== observed.length || current[0]?.Id !== row?.Id) throw changed(name);
     if (setup) setup.isCancelled = true;
     this.#setups.delete(name);
-    for (const { Id, Labels } of await this.#rows(name)) {
-      this.#closeTunnel(Labels['orbit.port']);
-      await this.#call('DELETE', `/containers/${Id}?force=true`, undefined, [404]);
-    }
-    await this.#deleteVolumes(name);
+    if (!row) return;
+    this.#closeTunnel(row.Labels['orbit.port']);
+    const removed = await this.#call('DELETE', `/containers/${row.Id}?force=true`, undefined, [404]);
+    if (removed.status === 404) throw changed(name);
+    await this.#deleteVolumes(volumes);
   }
 
   async status(name: string): Promise<Box> {
@@ -323,8 +351,8 @@ export class DockerHostProvider implements BoxProvider {
     }
   }
 
-  /** Returns the refusal of the engine, or null. It takes back only what it made, because another computer can have made this box again by then. */
-  async #run(name: string, container: ReturnType<typeof containerFor>): Promise<EngineAnswer | null> {
+  /** Returns the new container ID or the refusal of the engine. It takes back only what it made, because another computer can have made this box again by then. */
+  async #run(name: string, container: ReturnType<typeof containerFor>): Promise<EngineAnswer | string> {
     const made = container.HostConfig.Mounts.map(({ Source }) => `/volumes/${Source}`);
     const created = await this.#host.request('POST', `/containers/create?name=${containerName(name)}`, container, CHANGE_WITHIN_MS);
     if (created.status === 409) throw new BoxError('exists', `there is already a container named ${containerName(name)}`);
@@ -335,7 +363,7 @@ export class DockerHostProvider implements BoxProvider {
     }
     const { Id } = parsed(Created, created);
     const started = await this.#host.request('POST', `/containers/${Id}/start`, undefined, CHANGE_WITHIN_MS);
-    if (started.status < 400) return null;
+    if (started.status < 400) return Id;
     await this.#takeBack([`/containers/${Id}?force=true`, ...made]);
     return started;
   }
@@ -346,9 +374,13 @@ export class DockerHostProvider implements BoxProvider {
   }
 
   /** A create or a delete that lost its connection halfway leaves these behind. */
-  async #deleteVolumes(name: string): Promise<void> {
+  async #volumes(name: string): Promise<string[]> {
     const { Volumes: volumes } = parsed(Volumes, await this.#call('GET', `/volumes?filters=${ownedBy(name)}`));
-    for (const { Name } of volumes ?? []) await this.#call('DELETE', `/volumes/${Name}`, undefined, [404]);
+    return (volumes ?? []).map(({ Name }) => Name);
+  }
+
+  async #deleteVolumes(volumes: string[]): Promise<void> {
+    for (const volume of volumes) await this.#call('DELETE', `/volumes/${volume}`, undefined, [404]);
   }
 
   async #tunnelTo(port: number): Promise<number> {
