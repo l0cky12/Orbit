@@ -68,12 +68,18 @@ impl Client {
         understood(self.call(Method::GET, "/v1/google", None).await?)
     }
 
-    pub async fn start_google_login(&self, service: &str, account: Option<&str>, attempt: &str) -> Result<GoogleOverview, ApiError> {
+    pub async fn start_google_login(
+        &self,
+        service: &str,
+        account: Option<&str>,
+        attempt: &str,
+        callback_port: Option<u16>,
+    ) -> Result<GoogleOverview, ApiError> {
         let mut body = json!({ "service": service, "attempt": attempt });
         if let Some(account) = account {
             body["account"] = json!(account);
         }
-        understood(self.call(Method::POST, "/v1/google/login", Some(body)).await?)
+        understood(self.start_sign_in("/v1/google/login", body, callback_port).await?)
     }
 
     pub async fn finish_google_login(&self, callback_url: &str) -> Result<GoogleOverview, ApiError> {

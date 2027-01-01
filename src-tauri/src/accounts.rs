@@ -15,6 +15,7 @@ use crate::{
     agentd::{Launch, Link},
     home::Connection,
     journal,
+    sign_in::SignIns,
     subscriptions::Follows,
     voice::{Voice, downloads::Catalog},
 };
@@ -29,6 +30,7 @@ pub(crate) struct Opened {
     connection: Arc<Connection>,
     pub voice: Voice,
     pub follows: Follows,
+    pub sign_ins: SignIns,
     quit: watch::Sender<bool>,
     supervisor: Mutex<Option<async_runtime::JoinHandle<()>>>,
     helpers: Vec<async_runtime::JoinHandle<()>>,
@@ -69,6 +71,7 @@ impl Opened {
         Self {
             number,
             voice: Voice::new(connection.data.join("voice-models"), Catalog::of_the_page(), crate::search_path(), client),
+            sign_ins: SignIns::new(connection.local_daemon.is_none()),
             connection,
             follows: Follows::default(),
             quit,
@@ -81,6 +84,7 @@ impl Opened {
         self.voice.stop();
         self.voice.downloads.cancel();
         self.follows.stop_all();
+        self.sign_ins.stop_all().await;
         for helper in &self.helpers {
             helper.abort();
         }

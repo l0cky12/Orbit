@@ -29,7 +29,7 @@ import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
 import { CalendarOptions } from './google/calendar.js';
-import { CALLBACK_PATH, GoogleDefault, GoogleNickname, StartGoogleLogin, type GoogleApps } from './google/apps.js';
+import { GOOGLE_CALLBACK_PATH, GoogleDefault, GoogleNickname, StartGoogleLogin, type GoogleApps } from './google/apps.js';
 import { ServiceId } from './google/services.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
 import { homeRouteFor } from './home-route.js';
@@ -37,6 +37,7 @@ import type { LinkPreviews } from './link-preview.js';
 import { calledSession } from './live-call/path.js';
 import { errorMessage, type Logger } from './logger.js';
 import { describeError } from './log-fields.js';
+import { CallbackPort, CONNECTOR_CALLBACK_PATH } from './mcp/callback.js';
 import { CliProgram } from './mcp/cli-accounts.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
 import { ALL_SCOPES, MemoryRefused, type MemoryStore } from './memory.js';
@@ -95,6 +96,7 @@ const SaveKey = z.strictObject({ value: ApiKeyValue });
 const SaveCloudToken = z.strictObject({ value: CloudToken });
 const ChooseBox = z.strictObject({ target: Target.nullable() });
 const Attempt = z.strictObject({ attempt: z.string().min(1).max(100).optional() });
+const StartConnectorLogin = Attempt.extend({ callbackPort: CallbackPort.optional() });
 const FinishLogin = z.strictObject({ callbackUrl: z.url({ protocol: /^https?$/ }).max(8_000) });
 const DecideApproval = z.strictObject({ decision: z.enum(['approve', 'deny']), note: z.string().max(2_000).default('') });
 const cronPattern = {
@@ -770,8 +772,8 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
       'POST',
       '/v1/connectors/:name/login',
       async (request) => {
-        const { attempt } = await request.body(Attempt);
-        return ok({ connector: await connectors.startLogin(permittedConnector(request), { attempt, isRemote: request.viaHome }) }, 202);
+        const input = await request.body(StartConnectorLogin);
+        return ok({ connector: await connectors.startLogin(permittedConnector(request), { ...input, isRemote: request.viaHome }) }, 202);
       },
     ],
     [
@@ -1421,8 +1423,8 @@ export function createApi(deps: ApiDeps): Server {
       const reply = await receiveHook(hook.id ?? '', incoming);
       return send(response, reply);
     }
-    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors.finishBrowserLogin(url.searchParams), response, deps.logger, 'connector');
-    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === CALLBACK_PATH) return finishSignIn(deps.google.finishLogin(url.searchParams), response, deps.logger, 'google');
+    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === CONNECTOR_CALLBACK_PATH) return finishSignIn(deps.connectors.finishBrowserLogin(url.searchParams), response, deps.logger, 'connector');
+    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === GOOGLE_CALLBACK_PATH) return finishSignIn(deps.google.finishLogin(url.searchParams), response, deps.logger, 'google');
     const hooked = await slackHook(deps, incoming, response, url.pathname);
     if (hooked) return send(response, hooked);
     for (const answer of isLocal(incoming) ? (openHandlers.get(server) ?? []) : []) if (await answer(incoming, response)) return;

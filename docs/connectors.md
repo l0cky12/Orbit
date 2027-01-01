@@ -21,8 +21,15 @@ Select **Your apps** to see everything you’ve added, including apps that are t
 When you are signed in to [Skydocked Home](skydocked-home.md#connect-apps), **Apps** shows the apps of the computer that runs Home. You can connect every listed app from any signed-in device.
 
 1. Select **Connect** and sign in on the page that opens in your browser.
-2. If the last page does not load, copy its address. The page belongs to the computer that runs Home, and your browser may not reach it.
-3. Paste the address into the field under the sign-in and select **Finish**. Google can ask a second time. Do the same with the second page.
+2. Return to Skydocked when the page says that you are signed in. Google can ask a second time first.
+
+The desktop app finishes the sign-in by itself. While it waits, it takes the last page of the sign-in on `127.0.0.1` of your computer, where no other device can reach it. It passes the address to Home and stops when the sign-in ends.
+
+If the last page does not load, copy its address, paste it into the field under the sign-in, and select **Finish**. This happens in these cases:
+
+- You sign in on a device without the desktop app.
+- The desktop app or the computer that runs Home has an older version of Skydocked.
+- The app uses a client ID that you made yourself, and another program on your computer uses the port of its address. Skydocked keeps the address that you registered with the service.
 
 Treat the address as private. It works once, and only for the sign-in that waits.
 
@@ -58,7 +65,7 @@ Select **Manage access** to change an installation on GitHub. An organization ow
 
 **Cancel** leaves any previous connection in place. **Disconnect** removes the local grant. To remove the app for everyone on an account, use GitHub's installation settings.
 
-If the browser did not open, select **Open the sign-in page**. If the daemon runs on another computer and the final page cannot load, paste that page's address into the waiting Skydocked dialog. Treat the address as private. If Skydocked shows **Choose repositories**, select it to finish installation.
+If the browser did not open, select **Open the sign-in page**. If the final page cannot load, paste that page's address into the waiting Skydocked dialog. Treat the address as private. If Skydocked shows **Choose repositories**, select it to finish installation.
 
 [View the installation prompt](images/github-install.png) or [an example with two accounts](images/github-access.png).
 

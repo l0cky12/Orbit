@@ -354,6 +354,16 @@ An open session follows the rules in [Memory and summaries](#memory-and-summarie
 A connector is connected only after its server has listed its tools with the current sign-in.
 Marketplace connectors that support browser authorization must offer it by default. Open the page on the computer running the interface, even when the daemon runs elsewhere. Keep provider credentials on the daemon. Test Connect on a clean profile without a CLI or a pasted token, including cancellation and retry. The GitHub browser test in `e2e/github.spec.ts` exercises this rule in CI.
 
+### Where a sign-in through Home comes back
+
+A service ends a sign-in by sending the browser to `127.0.0.1`, which is the computer with the browser. When Home runs on another computer, the desktop app takes that page in `src-tauri/src/sign_in.rs` and sends its address to Home.
+
+- The app opens a free port first and sends only its number. The daemon writes the address itself, so no client can name another host.
+- The daemon registers a new client for each sign-in, so a service that compares the whole address accepts the new port. A client ID that the user made has a fixed address. For it, the daemon keeps its own port and the app tries to listen on the same number.
+- The app listens on `127.0.0.1` only, and only while the sign-in waits. It accepts one path, one `state` and its own `Host`. It stops after a cancel, a sign-out, 15 minutes, or an end on another device.
+- The tokens and the PKCE verifier stay with the daemon. The app holds the code only to pass it on, and logs neither the code nor the address.
+- Pasting the address stays as the fallback. With a local daemon the app does not listen, because the daemon takes the page itself.
+
 GitHub, Google, and Vercel MCP check the token themselves. For a read-only Vercel connection, the daemon checks the token or CLI sign-in before it lists tools. Tailscale is connected when the device of one of its accounts is online.
 If the service refuses the sign-in later, the connector asks for a new one. **Reconnect** repeats the check at once.
 
