@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { initHome } from '../../dist/home/account.js';
 import { desktop } from '../../tools/visual/home-desktop.mjs';
-import { Agent, root } from './harness.mjs';
+import { Agent, listen, root } from './harness.mjs';
 
 const { chromium } = createRequire(join(root, 'e2e/package.json'))('@playwright/test');
 const folder = join(root, 'artifacts/parity/desktop');
@@ -59,10 +59,21 @@ const nativeCommands = [
   'home_status', 'home_sync_status', 'home_sync', 'home_history', 'home_login', 'home_disconnect', 'save_document', 'load_documents',
   'box_placement', 'box_overview', 'byo_clouds', 'vault_overview', 'set_vault_lock', 'add_vault_entry',
   'list_memories', 'list_skills', 'refresh_pulled_skills', 'list_pulled_skills', 'act_on_skill_packs',
-  'weekly_usage', 'usage_limits', 'provider_overview', 'get_permissions',
+  'weekly_usage', 'usage_limits', 'provider_overview', 'provider_account', 'get_permissions',
 ];
 const browser = await chromium.launch({ chromiumSandbox: true, executablePath: process.env.SKYDOCKED_CHROMIUM });
 const agents = [];
+const requests = [];
+const models = await listen(async (req, res) => {
+  const account = /^\/(Work|Personal)\/v1\/models$/.exec(req.url)?.[1];
+  if (!account || req.headers.authorization !== 'Bearer fixture-' + account) {
+    res.writeHead(401).end();
+    return;
+  }
+  requests.push(account);
+  res.setHeader('content-type', 'application/json');
+  res.end(JSON.stringify({ object: 'list', data: [{ id: 'training-model', object: 'model', owned_by: 'fixture' }] }));
+});
 async function boot(name) {
   const dir = join(folder, name);
   mkdirSync(dir, { recursive: true });
@@ -158,6 +169,8 @@ try {
     async function restart() {
       await page.goto('about:blank');
       await device.close();
+      await local.shutDown();
+      await local.boot();
       device = nativeDevice(local.home);
       await page.goto(pathToFileURL(resolve(file)).href);
       await settings();
@@ -199,6 +212,32 @@ try {
   await a.shoot('locked');
   await a.page.getByRole('button', { name: 'Unlock Vault' }).click();
   await a.page.locator('[data-entry="Training login"]').waitFor();
+  const provider = a.page.locator('.provider[data-provider="openai-compatible"] button');
+  const detail = a.page.locator('.account-detail[data-provider="openai-compatible"]');
+  async function addAccount(name) {
+    await a.tab('providers');
+    await a.page.getByRole('button', { name: 'Add provider', exact: true }).click();
+    await a.page.getByRole('searchbox', { name: 'Search providers' }).fill('LM Studio');
+    await provider.click();
+    const form = a.page.getByRole('form', { name: 'Add account' });
+    await form.getByLabel('Account name').fill(name);
+    await form.getByLabel('Server address').fill(models.url + '/' + name + '/v1');
+    await form.getByLabel('API key (optional)').fill('fixture-' + name);
+    await a.shoot('setup-' + name);
+    await form.getByRole('button', { name: 'Verify and save' }).click();
+    await detail.getByRole('button', { name, exact: true }).waitFor();
+    assert(requests.includes(name));
+  }
+  async function checkAccount(name, label) {
+    const account = detail.getByRole('button', { name, exact: true });
+    if (await account.getAttribute('aria-expanded') !== 'true') await account.click();
+    requests.length = 0;
+    await detail.getByRole('button', { name: 'Test connection' }).click();
+    await detail.getByText('Model list received').waitFor();
+    assert(requests.includes(name));
+    await a.shoot(label);
+  }
+  await addAccount('Work');
   await a.enroll(true);
   await b.enroll();
   // The history event stream is a fixture. Encryption, IPC, storage and
@@ -222,7 +261,10 @@ try {
     await device.shoot('transfer');
   }
   await tour('connected');
+  await addAccount('Personal');
+  await checkAccount('Personal', 'accounts');
   await home.shutDown();
+  await checkAccount('Work', 'offline-work');
   await a.tab('general');
   const toggle = '[data-toggle=wordWrap]';
   await a.page.locator(toggle).click();
@@ -253,6 +295,10 @@ try {
       assert.equal(await device.page.locator(control).getAttribute('aria-checked'), 'false', control);
     }
     const docs = await device.page.evaluate(() => window.bridge('load_documents', {}));
+    assert(!JSON.stringify(docs).includes('fixture-'));
+    const overview = await device.page.evaluate(() => window.bridge('provider_overview', { configuredOnly: false }));
+    const names = (overview.accounts ?? []).map(account => account.label).sort();
+    assert.deepEqual(names, device === a ? ['Personal', 'Work'] : []);
     const saved = JSON.parse(docs['home-preferences']);
     assert.equal(saved.attempt, undefined);
     assert.equal(saved.snapshot.appearance.wordWrap, false);
@@ -285,9 +331,14 @@ try {
   assert.equal(await a.page.locator(toggle).getAttribute('aria-checked'), 'false');
   await a.shoot('restarted');
   await tour('restarted');
+  await a.tab('providers');
+  await provider.click();
+  await checkAccount('Personal', 'restarted-account');
+  await checkAccount('Work', 'restarted-work');
   await a.finish();
   await b.finish();
 } finally {
+  models.close();
   for (const child of children) child.kill();
   await browser.close();
   for (const agent of agents) await agent.shutDown();

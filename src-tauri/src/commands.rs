@@ -1408,6 +1408,7 @@ mod home_commands {
                 list_memories,
                 get_permissions,
                 provider_overview,
+                provider_account,
                 weekly_usage,
                 usage_limits,
                 list_skills,
