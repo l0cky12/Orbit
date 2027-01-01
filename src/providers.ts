@@ -4,14 +4,14 @@ import { AcpAgents, type AgentView } from './acp/agents.js';
 import { isAgentKind } from './acp/catalog.js';
 import { AnthropicProvider, hasAnthropicProfile } from './anthropic.js';
 import { noKey, savedKeyName, type ApiKeys, type FoundKey, type KeyStatus } from './api-keys.js';
-import { ApiModels, NOT_READ, type ModelList } from './api-models.js';
+import { ApiModels, NOT_READ, readModels, type ModelList } from './api-models.js';
 import { claudeCli } from './claude-cli.js';
 import { CliInstalls, installCommand, type InstallView } from './cli-install.js';
 import { CliLogins, type LoginView } from './cli-login.js';
 import { CliProvider, loginMethods, readSignIn, readStatus, type CliStatus, type CliTool, type LoginMethod } from './cli-provider.js';
 import type { CliRunner } from './cli-runner.js';
 import { codexCli } from './codex-cli.js';
-import { isStockProvider, type ProviderConfig } from './config.js';
+import { isStockProvider, KEYS_FILE, type ProviderConfig } from './config.js';
 import type { AccessNeeded } from './events.js';
 import { FakeProvider } from './fake.js';
 import { labelOf } from './hosted-providers.js';
@@ -32,7 +32,7 @@ import { offlineOllama } from './voice/offline-model.js';
 export type ApiProviderConfig = Exclude<ProviderConfig, { kind: CliKind | 'fake' }>;
 type ApiProviderView = Selection & ModelList & { name: string; brand: string;  key: KeyStatus | null; problem: string | null };
 type CliView = CliStatus & { worksSignedOut: boolean; methods: LoginMethod[]; login: LoginView | null; install: { command: string; run: InstallView | null } };
-type AccountView = { provider: string; id: string; label: string; isDefault: boolean; isNew: boolean; login: LoginView | null; key: KeyStatus | null };
+type AccountView = { endpoint?: string; provider: string; id: string; label: string; isDefault: boolean; isNew: boolean; login: LoginView | null; key: KeyStatus | null };
 type Overview = {
   configured: Selection & { isStock: boolean };
   api: ApiProviderView[];
@@ -49,6 +49,7 @@ type Overview = {
 
 const CLI_TOOLS: Record<CliKind, CliTool> = { 'claude-cli': claudeCli, 'codex-cli': codexCli, 'grok-cli': grokCli, 'opencode-cli': openCodeCli };
 
+const VERIFY_FAILURE = 'Could not list models. Check the key and server address, then try again.';
 const OLLAMA_URL = 'http://127.0.0.1:11434/v1';
 /** How Ollama says it, in this and in older versions. */
 const CONTEXT_TOO_SMALL = /context (length|size|window)/i;
@@ -153,6 +154,7 @@ export class Providers {
       if (isSignedIn) this.#accounts.rememberSignIn(config.kind);
       return isSignedIn !== false || this.#accounts.wasSignedIn(config.kind);
     }
+    if (config.kind === 'openai-compatible' && !config.baseURL) return false;
     if (needsNoKey(config)) return this.#accounts.hasOthers(config.kind);
     await this.#keys.ready();
     return this.#keys.status(config)?.configured === true || (config.kind === 'anthropic' && (await hasAnthropicProfile()));
@@ -269,7 +271,7 @@ export class Providers {
       const key = this.#key(config);
       if (config.kind === 'anthropic' && !key) return null;
       this.resolve(null);
-      const fingerprint = hash('sha256', JSON.stringify([config, key?.value, config.kind === 'anthropic' ? process.env.ANTHROPIC_BASE_URL : null]));
+      const fingerprint = hash('sha256', JSON.stringify([this.#destination(config), key?.value, config.kind === 'anthropic' ? process.env.ANTHROPIC_BASE_URL : null]));
       return { provider: config.kind, model: config.model, fingerprint };
     } catch (error) {
       // A routine pauses when its route has changed, and a locked key does not tell that.
@@ -282,7 +284,7 @@ export class Providers {
   async overview({ configuredOnly = false } = {}): Promise<Overview> {
     await this.#keys.ready();
     const isWanted = (kind: string) => !configuredOnly || kind === this.#config.kind;
-    const wanted = this.#configs.filter((config) => isWanted(config.kind) && !(config.kind === 'openai-compatible' && !config.baseURL));
+    const wanted = this.#configs.filter((config) => isWanted(config.kind));
     const primaries = new Map<string, boolean>();
     const settled = async (config: ProviderConfig) => void primaries.set(config.kind, await this.#settle(config));
     const [api, cli, agents] = await Promise.all([
@@ -335,13 +337,31 @@ export class Providers {
   }
 
   async changeAccount(provider: string, input: AccountAction) {
+    if (input.action === 'add' && input.endpoint && provider !== 'openai-compatible') throw new Error('Choose a custom OpenAI-compatible provider.');
+    if (input.action === 'check') {
+      const api = this.findApiProvider(provider);
+      if (!api) throw new Error('Choose an API provider.');
+      const target = this.#destination(api, input.id);
+      const key = this.#key(target, input.id);
+      if ((target.kind === 'openai-compatible' && !target.baseURL) || (target.kind !== 'anthropic' && target.apiKeyName && !key)) throw new Error('Set up this provider first.');
+      const active = this.#accounts.defaultOf(provider) === input.id;
+      const result = await (active ? this.#models.list(target, key, { refresh: true }) : readModels(target, key));
+      if (result.modelsProblem !== null) throw new Error(VERIFY_FAILURE);
+      return { id: input.id, login: null };
+    }
     if (isAgentKind(provider)) return this.agents.change(provider, input);
     const cli = findCliTool(provider);
     const api = this.findApiProvider(provider);
-    if (!cli && (!api || (api.kind === 'openai-compatible' && !api.baseURL))) throw new Error('Set up this provider first.');
+    if (api?.kind === 'openai-compatible' && !api.baseURL && input.action === 'add' && !input.endpoint) throw new Error('Set up this provider first.');
     if (input.action === 'add') {
       if (cli && (input.value || !input.method || !cli.login.args[input.method])) throw new Error('Choose a supported sign-in method.');
-      if (api && (!input.value || input.method)) throw new Error('Enter an API key.');
+      if (api && ((!input.value && !input.endpoint) || input.method)) throw new Error('Enter an API key.');
+      if (api && (input.verify || input.endpoint)) {
+        const target = input.endpoint ? { kind: 'openai-compatible' as const, baseURL: input.endpoint } : api;
+        const key = input.value ? { name: 'proposed', value: input.value, source: KEYS_FILE } as const : undefined;
+        const { modelsProblem } = await readModels(target, key);
+        if (modelsProblem !== null) throw new Error(VERIFY_FAILURE);
+      }
     }
     if (input.action === 'replace' && !api) throw new Error('This account uses CLI sign-in.');
     const config = this.#configs.find(({ kind }) => kind === provider);
@@ -366,7 +386,7 @@ export class Providers {
     if (input.action === 'add' || input.action === 'rename' || input.action === 'replace' || input.action === 'default') {
       const primaryLabel = (await this.#hasPrimary(config)) ? this.#primaryLabel(provider) : null;
       const id = await this.#accounts.change(provider, input, primaryLabel);
-      if (input.action === 'add' && input.value) await this.#settle(config);
+      if (input.action === 'add' && (input.value || input.endpoint)) await this.#settle(config);
       if (input.action !== 'rename') this.keysChanged();
       if (input.action !== 'add' || !cli || !input.method) return { id, login: null };
       input = { action: 'login', id, method: input.method };
@@ -445,24 +465,32 @@ export class Providers {
     let problem: string | null = null;
     let named: FoundKey | undefined;
     try {
+      config = this.#destination(config);
       named = this.#accounts.key(config.kind);
       this.#create({ ...config, model: config.model ?? 'any-model' });
     } catch (error) {
       problem = errorMessage(error);
     }
-    const isUnused = !named && this.#accounts.isSetAside(config.kind);
+    const isUnused = this.#accounts.defaultOf(config.kind) === PRIMARY && this.#accounts.isSetAside(config.kind);
     const key: KeyStatus | null = isUnused ? { name: savedKeyName(config) ?? '', configured: false, source: null, shadowedBy: null } : named ? { name: named.name, configured: true, source: named.source, shadowedBy: null } : this.#keys.status(config);
     const canAsk = problem === null && key?.configured !== false;
     return { ...selectionOf(config), ...labelOf(config.kind), key, problem, ...(canAsk ? await this.#models.list(config, this.#key(config)) : NOT_READ) };
   }
 
+  #destination(config: ApiProviderConfig, account?: string): ApiProviderConfig {
+    if (config.kind !== 'openai-compatible') return config;
+    const baseURL = this.#accounts.endpoint(account);
+    return baseURL ? { ...config, baseURL, apiKeyName: undefined } : config;
+  }
+
   #key(config: ApiProviderConfig, account?: string) {
-    return this.#accounts.key(config.kind, account) ?? this.#keys.find(config);
+    return this.#accounts.key(config.kind, account) ?? this.#keys.find(this.#destination(config, account));
   }
 
   #create(config: ProviderConfig, account?: string): Provider {
     if (config.kind === 'fake') return new FakeProvider();
     if (!isApiProvider(config)) return new CliProvider(this.#accounts.tool(CLI_TOOLS[config.kind], account), this.#runner, { model: config.model, effort: publicEffort(config.effort) });
+    config = this.#destination(config, account);
     const key = this.#key(config, account);
     if (config.kind === 'anthropic') return new AnthropicProvider(config, key);
     const { kind, apiKeyName, baseURL, model } = config;

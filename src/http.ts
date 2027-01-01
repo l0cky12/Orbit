@@ -621,6 +621,8 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
         const isAgent = providers.agents.has(provider);
         if (home && isAgent && !(isPrivateHome && privateHomeCli)) throw new HttpError(404, 'Coding agents are unavailable in this Home.');
         const action = await request.body(AccountAction);
+        if (home && action.action === 'check') throw new HttpError(403, 'Check this account on the computer running the provider.');
+        if (home && action.action === 'add' && action.endpoint) throw new HttpError(403, 'Add a custom endpoint on this computer.');
         if (home && isAgent && 'method' in action && action.method && action.method !== 'device') throw new HttpError(403, 'This sign-in only works on the computer that runs the agent. Use an API key.');
         if (remote && 'method' in action && action.method !== remoteMethod(provider)) {
           throw new HttpError(403, 'Choose a sign-in method supported by this server.');

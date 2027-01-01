@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { ApiKeyValue, type FoundKey } from './api-keys.js';
 import type { CliTool } from './cli-provider.js';
-import { ACCOUNTS_KEY, providerAccountFolder, readSecretsFile } from './config.js';
+import { ACCOUNTS_KEY, ApiBase, providerAccountFolder, readSecretsFile } from './config.js';
 import { AccessRefused } from './provider.js';
 import { accountKeyName, writeAccounts, type SavedKeys } from './saved-keys.js';
 import { AccountId } from './selection.js';
@@ -15,6 +15,8 @@ const label = z.string().trim().min(1).max(60).regex(/^[^\p{Cc}]+$/u, 'use a sin
 const method = z.enum(['browser', 'device']);
 const stored = z.object({
   provider: z.string(), id: AccountId, label, isDefault: z.boolean(),
+  endpoint: ApiBase.optional(),
+  keyless: z.literal(true).optional(),
   /** The first sign-in is not over, so this is no account yet. */
   isNew: z.literal(true).optional(),
   /** The user removed the computer's own sign-in or key from Skydocked. It still works outside of it. */
@@ -25,7 +27,8 @@ const stored = z.object({
 type Account = z.infer<typeof stored>;
 
 export const AccountAction = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('add'), label: label.optional(), value: ApiKeyValue.optional(), method: method.optional() }),
+  z.strictObject({ action: z.literal('add'), label: label.optional(), value: ApiKeyValue.optional(), method: method.optional(), endpoint: ApiBase.optional(), verify: z.literal(true).optional() }),
+  z.strictObject({ action: z.literal('check'), id: AccountId }),
   z.strictObject({ action: z.literal('rename'), id: AccountId, label }),
   z.strictObject({ action: z.literal('replace'), id: z.uuid(), value: ApiKeyValue }),
   z.strictObject({ action: z.literal('default'), id: AccountId }),
@@ -103,8 +106,8 @@ export class ProviderAccounts {
 
   /** `primaryLabel` is null when the computer has no sign-in or key of its own. */
   list(provider: string, primaryLabel: string | null) {
-    return this.#group(provider).flatMap(({ id, label, isDefault, isNew = false, isSetAside }) => {
-      if (id !== PRIMARY) return [{ provider, id, label, isDefault, isNew }];
+    return this.#group(provider).flatMap(({ id, label, isDefault, isNew = false, isSetAside, endpoint }) => {
+      if (id !== PRIMARY) return [{ provider, id, label, isDefault, isNew, ...(endpoint && { endpoint }) }];
       return primaryLabel === null || isSetAside ? [] : [{ provider, id, label: label === UNNAMED ? primaryLabel : label, isDefault, isNew }];
     });
   }
@@ -145,11 +148,16 @@ export class ProviderAccounts {
     return account;
   }
 
+  endpoint(id?: string): string | undefined {
+    return this.#find('openai-compatible', id).endpoint;
+  }
+
   key(provider: string, id?: string): FoundKey | undefined {
     const account = this.#find(provider, id);
     if (account.id === PRIMARY) return undefined;
     const name = accountKeyName(account.id);
     const saved = this.#keys.get(name);
+    if (!saved && account.endpoint && account.keyless) return undefined;
     if (!saved) throw new Error('This account needs an API key.');
     return { name, ...saved };
   }
@@ -188,7 +196,7 @@ export class ProviderAccounts {
     };
   }
 
-  /** `add` with a key is an account at once. Without one it waits for `confirm`. */
+  /** Adding a key or a custom server creates an account immediately. CLI sign-ins wait for `confirm`. */
   change(provider: string, input: AccountChange, primaryLabel: string | null): Promise<string> {
     return this.#inOrder(() => this.#change(provider, input, primaryLabel));
   }
@@ -206,7 +214,11 @@ export class ProviderAccounts {
     if (input.action === 'replace') return id;
     // A sign-in can end while the key is saved, so the accounts are read only now.
     const group = this.#group(provider);
-    if (input.action === 'add') group.push({ provider, id, label: input.label ?? this.#freeLabel(provider, input.value ? 'API key' : 'Account', primaryLabel), isDefault: false, ...(!input.value && { isNew: true }) });
+    if (input.action === 'add') group.push({
+      provider, id, label: input.label ?? this.#freeLabel(provider, input.value ? 'API key' : 'Account', primaryLabel), isDefault: false,
+      ...(input.endpoint && { endpoint: input.endpoint, ...(!input.value && { keyless: true }) }),
+      ...(!input.value && !input.endpoint && { isNew: true }),
+    });
     this.#save(provider, group.map((each) => {
       if (input.action === 'default') return { ...each, isDefault: each.id === id };
       if (each.id === id && input.action === 'rename') return { ...each, label: input.label };

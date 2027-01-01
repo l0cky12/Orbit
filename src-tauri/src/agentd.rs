@@ -818,7 +818,7 @@ impl Client {
 
     pub async fn provider_account(&self, provider: &str, action: Value) -> Result<AccountAnswer, ApiError> {
         let path = path_of(&["providers", provider, "accounts"]);
-        understood(self.call(reqwest::Method::POST, &path, Some(action)).await?)
+        understood(self.call_within(KEY_CHANGE_WITHIN, reqwest::Method::POST, &path, Some(action)).await?)
     }
 
     pub async fn add_agent(&self, agent: Value) -> Result<NewAgent, ApiError> {

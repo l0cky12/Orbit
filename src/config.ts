@@ -25,7 +25,7 @@ const KeyName = z
   .regex(/^[A-Z][A-Z0-9_]*$/, 'must be the name of an environment variable or secret in capitals, not the key itself')
   .refine((name) => name !== 'DAEMON_TOKEN', 'must not be DAEMON_TOKEN, which names the token of the daemon');
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
-const ApiBase = z
+export const ApiBase = z
   .url({ protocol: /^https?$/, abort: true })
   .refine((text) => {
     const { protocol, hostname } = new URL(text);

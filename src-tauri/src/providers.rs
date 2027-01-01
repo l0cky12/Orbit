@@ -53,6 +53,8 @@ pub struct Overview {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Account {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    endpoint: Option<String>,
     provider: String,
     id: String,
     label: String,
@@ -181,6 +183,14 @@ struct Model {
     name: String,
     efforts: Vec<Effort>,
     default_effort: Option<Effort>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rates: Option<TokenRates>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct TokenRates {
+    input: f64,
+    output: f64,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
