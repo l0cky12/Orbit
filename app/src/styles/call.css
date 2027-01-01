@@ -23,14 +23,14 @@
 @keyframes call-in { from { opacity: 0; transform: scaleX(0.46); } }
 @keyframes call-part-in { from { opacity: 0; } }
 .is-in-dialog .call-island { top: 0; }
-body:has(.room-speaker) .call-layer:not(.is-in-dialog) .call-island:not(.is-stage) { top: 96px; }
+body[data-room-speaker] .call-layer:not(.is-in-dialog) .call-island:not(.is-stage) { top: 96px; }
 @container call (min-width: 680px) { .call-layer:not(.is-in-dialog) .is-home:not(.is-stage) { top: 11px; } }
-@container chat (min-width: 680px) { body:has(.call-island.is-home) .identity { visibility: hidden; } }
+@container chat (min-width: 680px) { body[data-call-island-home] .identity { visibility: hidden; } }
 .call-island.is-stage { top: 8px; width: calc(100% - 16px); height: calc(100% - 16px); border-radius: 22px; }
 
 /* A dialog leaves room for the pill, and does not move, because a transform would carry the pill along. */
-body:has(.call-island) .dialog { max-height: calc(100vh - 24px - 60px); animation: none; }
-body:has(.call-island) .dialog:not(.dialog-palette) { top: 60px; }
+body[data-call-island] .dialog { max-height: calc(100vh - 24px - 60px); animation: none; }
+body[data-call-island] .dialog:not(.dialog-palette) { top: 60px; }
 
 .call-face { position: absolute; top: 19px; left: 20px; z-index: 1; width: 148px; height: 148px; translate: -50% -50%; scale: 0.162; pointer-events: none; transition: top var(--fold), left var(--fold), scale var(--fold); }
 .is-stage .call-face { top: 34%; left: 50%; scale: 1; }
@@ -92,7 +92,7 @@ body:has(.call-island) .dialog:not(.dialog-palette) { top: 60px; }
 .call-stage > footer { display: flex; justify-content: center; gap: 14px; margin-top: auto; padding-bottom: 20px; }
 .call-stage > footer > div { display: grid; justify-items: center; gap: 6px; color: var(--text-soft); font-size: var(--small-size); line-height: var(--small-line); }
 /* Notices stay clear of the buttons. */
-body:has(.call-island.is-stage) .toast { bottom: 190px; }
+body[data-call-island-stage] .toast { bottom: 190px; }
 .call-key { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: rgba(255, 255, 255, 0.1); color: var(--text); transition: background var(--time-hover), transform var(--time-press); }
 .call-key:hover { background: rgba(255, 255, 255, 0.16); }
 .call-key.is-end:hover { background: color-mix(in srgb, var(--record) 88%, #fff); }

@@ -170,16 +170,18 @@ function Roster() {
           />
         </Section>
       )}
-      <Section title="Roster">
-        {bots.map((bot) => (
-          <Fact
-            key={bot.id}
-            lead={<Avatar bot={bot} size="26px" />}
-            label={bot.name}
-            value={bot.shared ? "Shared room" : bot === chosen ? "Default" : ""}
-          />
-        ))}
-      </Section>
+      <div className="settings-roster">
+        <Section title="Roster">
+          {bots.map((bot) => (
+            <Fact
+              key={bot.id}
+              lead={<Avatar bot={bot} size="26px" still />}
+              label={bot.name}
+              value={bot.shared ? "Shared room" : bot === chosen ? "Default" : ""}
+            />
+          ))}
+        </Section>
+      </div>
     </>
   );
 }

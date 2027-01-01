@@ -123,6 +123,7 @@
 .dialog-settings .dialog-close { top: 9.5px; right: 9px; }
 .setting-card { border: 1px solid var(--panel-border); border-radius: 16px; background: var(--surface); }
 .setting-row { display: flex; align-items: center; gap: 12px; min-height: 56px; margin: 0 14px; padding: 9px 0; }
+.settings-roster .setting-row { content-visibility: auto; contain-intrinsic-block-size: auto 56px; }
 .setting-row:first-child { margin-top: -1px; }
 .setting-row:last-child { margin-bottom: -1px; }
 .setting-row + .setting-row { border-top: 1px solid var(--hairline); }

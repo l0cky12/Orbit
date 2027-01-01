@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useBodyAttr } from "../../lib/body-attr";
 import { isImage, labelOf, type SentFile } from "../../core/attachments/files";
 import { selection } from "../../core/attachments/office";
 import { closeDialog, openDialog } from "../../ui/overlay-state";
@@ -58,6 +59,7 @@ function OfficePreview({ botId, saved }: { botId: string; saved: OfficeFile }) {
 }
 
 export function PendingFiles({ botId, files }: { botId: string; files: readonly Pending[] }) {
+  useBodyAttr("data-pending-files", files.length > 0);
   return (
     <>
       {files.length > 0 && (

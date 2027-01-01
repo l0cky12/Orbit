@@ -17,9 +17,11 @@ export interface AvatarProps {
   label?: string;
   /** Stays hidden until a call opens it. */
   mouth?: boolean;
+  /** Renders without idle blink or wander animations (for dense historical lists). */
+  still?: boolean;
 }
 
-export function Avatar({ bot, size, state = "idle", track, ring, label, mouth }: AvatarProps) {
+export function Avatar({ bot, size, state = "idle", track, ring, label, mouth, still }: AvatarProps) {
   const seed = seedOf(bot.id);
   const [mountedAt] = useState(() => (params.frozen ? 0 : performance.now()));
   const egg = bot.templateId === "dr-eggbot" && bot.shape === "pebble" && bot.color === "amber";
@@ -32,6 +34,7 @@ export function Avatar({ bot, size, state = "idle", track, ring, label, mouth }:
       data-shape={bot.shape}
       data-track={track ? "" : undefined}
       data-plain={bot.color === "white" ? "" : undefined}
+      data-still={still ? "" : undefined}
       {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
       style={cssVars({
         "--size": size,
