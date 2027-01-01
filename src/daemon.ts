@@ -15,7 +15,8 @@ import { Browser } from './browser/browser.js';
 import { removeChromiumProfile } from './browser/chromium.js';
 import { SiteLogins } from './browser/logins.js';
 import { ManagedChrome } from './browser/managed-chrome.js';
-import { startHomeRoute } from './home-route.js';
+import { startHomeRoute, startNetworkRoute } from './home-route.js';
+import { PrivateNetwork } from './boxes/private-network.js';
 import { isBrowsable, startPublicProxy } from './browser/proxy.js';
 import { browserTools } from './browser/tools.js';
 import { BotComputers } from './boxes/bot-computers.js';
@@ -272,6 +273,12 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const availableSkills = new AvailableSkills(skills, pulledSkills, packs, skillAccess);
   const homeRoute = override.managedAccountId ? startHomeRoute(config.home) : undefined;
   if (homeRoute) releases.push(() => homeRoute.close());
+  const networkRoute = homeRoute && startNetworkRoute();
+  const network = networkRoute && new PrivateNetwork(config.home, networkRoute);
+  if (network) {
+    releases.push(() => networkRoute.close(), () => network.close());
+    await network.open();
+  }
   const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills });
   const tools = new ToolRegistry([...builtIn, memorySourceTool({ memory, log }), ...commandTools({ config, workspace, secrets, isLocal: false }), webSearch(secrets, config.outputLimitBytes, homeRoute?.dial), openInBrowser(secrets, process.platform === 'win32' && !homeRoute), weather(secrets, config.outputLimitBytes, homeRoute?.dial), askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const stopping = new AbortController();
@@ -332,7 +339,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
     },
   });
   const followUps = new ChatFollowUps(db, accountId ?? 'local', secrets);
-  const boxHosts = new BoxHosts({ home: config.home, source: { image: config.byoBoxImage, repository: config.boxSource }, secrets, openKeychain: openVault, hasBot: (id) => !!team.roster.get(id) });
+  const boxHosts = new BoxHosts({ home: config.home, source: { image: config.byoBoxImage, repository: config.boxSource }, secrets, openKeychain: openVault, hasBot: (id) => !!team.roster.get(id), network });
   releases.push(() => boxHosts.close());
   const botComputers = new BotComputers({ hosts: boxHosts, workspace, attachments, logins: siteLogins });
   const usage = new UsageHistory(db, secrets);
@@ -430,6 +437,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   addProfileRoutes(server, profile, keys);
   if (accountId) addSyncRoutes(server, db, accountId);
   homeRoute?.attach(server, token);
+  networkRoute?.attach(server, token);
   // An open keyring answers at once, so the first requests find the keys. A locked one must not hold back the start.
   await Promise.race([opensKeys, sleep(KEYS_WAIT_MS, undefined, { ref: false })]);
   const url = await listen(server, config.port);

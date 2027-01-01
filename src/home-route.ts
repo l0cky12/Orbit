@@ -6,16 +6,20 @@ import { Duplex, PassThrough } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { addOpenHandler, hasToken } from './http.js';
 
-const PREFIX = '/v1/home/egress/';
+/** `egress` lends a Bot the internet connection of a desktop. `network` leads to the private hosts that a connector on the network of the owner allows. */
+type Kind = 'egress' | 'network';
+const prefixOf = (kind: Kind) => `/v1/home/${kind}/`;
 const POLL_MS = 10_000;
 const LEASE_MS = 15_000;
 const MAX_TUNNELS = 32;
 const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
-const POLL_PATH = new RegExp(`^${PREFIX}${UUID}/next$`);
-const TUNNEL_PATH = new RegExp(`^${PREFIX}${UUID}/${UUID}$`);
+const POLL_PATH = new RegExp(`^/v1/home/(?:egress|network)/${UUID}/next$`);
+const TUNNEL_PATH = new RegExp(`^/v1/home/(?:egress|network)/${UUID}/${UUID}$`);
 const routes = new Map<string, HomeRoute>();
 
-type Destination = { host: string; port: number };
+/** `vm` shows a connector that Skydocked made the VM at this address, on a host that the connector allows. */
+export type Destination = { host: string; port: number; vm?: { of: { host: string; port: number }; proof: string } };
+export type Dial = (destination: Destination) => Duplex;
 type Poll = { response: ServerResponse; timer: NodeJS.Timeout };
 type Tunnel = {
   destination: Destination;
@@ -33,9 +37,20 @@ export function homeRouteFor(home: string): HomeRoute | undefined {
 }
 
 export function startHomeRoute(home: string): HomeRoute {
-  const route = new HomeRoute(home, () => routes.delete(home));
+  const route = new HomeRoute('egress', () => isRouteAllowed(home), () => routes.delete(home));
   routes.set(home, route);
   return route;
+}
+
+/** The connector decides what it allows, so nothing on Home turns this on. */
+export const startNetworkRoute = () => new HomeRoute('network', () => true, () => {});
+
+function isRouteAllowed(home: string): boolean {
+  try {
+    return JSON.parse(readFileSync(join(home, 'permissions.json'), 'utf8'))?.routeThroughComputer === true;
+  } catch {
+    return false;
+  }
 }
 
 function reply(response: ServerResponse, status: number, body?: unknown): void {
@@ -48,25 +63,19 @@ export function isHomeEgress(method: string, path: string): boolean {
     || (['GET', 'POST', 'DELETE'].includes(method) && TUNNEL_PATH.test(path));
 }
 
-class HomeRoute {
-  readonly #home: string;
+export class HomeRoute {
+  readonly #kind: Kind;
+  readonly #enabled: () => boolean;
   readonly #unregister: () => void;
   readonly #tunnels = new Map<string, Tunnel>();
   #desktop: string | undefined;
   #poll: Poll | undefined;
   #lease?: NodeJS.Timeout;
 
-  constructor(home: string, unregister: () => void) {
-    this.#home = home;
+  constructor(kind: Kind, enabled: () => boolean, unregister: () => void) {
+    this.#kind = kind;
+    this.#enabled = enabled;
     this.#unregister = unregister;
-  }
-
-  #enabled(): boolean {
-    try {
-      return JSON.parse(readFileSync(join(this.#home, 'permissions.json'), 'utf8'))?.routeThroughComputer === true;
-    } catch {
-      return false;
-    }
   }
 
   active(): 'home' | 'direct' {
@@ -125,15 +134,15 @@ class HomeRoute {
 
   attach(server: Server, token: string): void {
     addOpenHandler(server, async (request, response) => {
-      if (!isHomeEgress(request.method ?? '', request.url ?? '')) return false;
+      if (!request.url?.startsWith(prefixOf(this.#kind)) || !isHomeEgress(request.method ?? '', request.url)) return false;
       if (!hasToken(request, token)) reply(response, 401);
-      else await this.#handle(request, response);
+      else await this.answer(request, response);
       return true;
     });
   }
 
-  async #handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    const [desktop, id] = request.url!.slice(PREFIX.length).split('/');
+  async answer(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const [desktop, id] = request.url!.slice(prefixOf(this.#kind).length).split('/');
     if (!this.#enabled()) {
       this.#disconnect();
       return reply(response, 204);

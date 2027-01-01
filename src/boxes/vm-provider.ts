@@ -10,6 +10,7 @@ import { DockerHostProvider } from './docker-provider.js';
 import { withMissingBoxes, type Reservations } from './placement.js';
 import type { BoxProvider } from './provider.js';
 import { BotKey, BoxError, BoxName, type Box, type BoxConnection, type BoxRuntime, type BoxSpec, type HostHealth, type Platform } from './types.js';
+import type { PrivateNetwork } from './private-network.js';
 import { dockerIn, FAILED_MARK, forgetKeys, makeKeys, userData, type Guest } from './vm-guest.js';
 
 type VmState = 'missing' | 'starting' | 'running' | 'stopped' | 'unhealthy';
@@ -80,6 +81,8 @@ type Options = {
   machines: MachineFile;
   placements?: () => Reservations;
   repository: string;
+  /** The way to the VMs when this host is in another network, and the server that a connector there allows. */
+  network?: { network: PrivateNetwork; of: { host: string; port: number } | undefined };
   dockerAt?: (home: string, id: string, guest: Guest) => DockerHost;
   pollMs?: number;
 };
@@ -130,7 +133,7 @@ export class VmHostProvider implements BoxProvider {
       throw error;
     }
     this.#follow(machine, async () => {
-      const keys = await makeKeys(home, machine.id);
+      const keys = await makeKeys(home, machine.id, this.#options.network?.of);
       const driver = await this.#options.driver();
       await driver.create(machine.id, userData(keys, platform, repository));
       /* A delete that ran meanwhile did not find the VM yet. */
@@ -277,7 +280,7 @@ export class VmHostProvider implements BoxProvider {
     if (inside?.at !== at) {
       this.#leave(id);
       if (this.#closed.signal.aborted) throw new BoxError('missing', 'this host is not attached any more');
-      const host = (this.#options.dockerAt ?? dockerIn)(this.#options.home, id, guest);
+      const host = (this.#options.dockerAt ?? ((home, vm, at) => dockerIn(home, vm, at, this.#options.network?.network)))(this.#options.home, id, guest);
       inside = { at, host, docker: new DockerHostProvider(host) };
       this.#inside.set(id, inside);
     }

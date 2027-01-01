@@ -20,7 +20,7 @@ const SYNC = new Set(['GET /v1/home/sync', 'PUT /v1/home/sync', 'GET /v1/home/sy
 const HOME = new Set(['POST /v1/home/avatar', 'GET /v1/home/revision', 'GET /v1/home/profile', 'PUT /v1/home/profile', 'GET /v1/home/import-capabilities', 'POST /v1/home/import', 'POST /v1/home/cancel']);
 
 const BOXES = [
-  'GET boxes', 'GET boxes/discovery', 'GET boxes/placement', 'PUT boxes/placement/default', 'PUT boxes/placement/bots/:',
+  'GET boxes', 'GET boxes/network', 'GET boxes/discovery', 'GET boxes/placement', 'PUT boxes/placement/default', 'PUT boxes/placement/bots/:',
   'POST boxes/hosts', 'POST boxes/hosts/check', 'POST boxes/hosts/:/provision', 'DELETE boxes/hosts/:',
   'GET boxes/hosts/:/boxes/:', 'POST boxes/hosts/:/boxes/:/start', 'POST boxes/hosts/:/boxes/:/stop', 'DELETE boxes/hosts/:/boxes/:',
   'DELETE boxes/hosts/:/boxes/:/instances/:',
@@ -36,7 +36,7 @@ function capabilities(policy: HomeAccess) {
   const { managed, cli } = policy;
   return {
     deployment: managed ? 'managed' : 'private', vault: true,
-    boxes: !managed && policy.boxes, byoBoxes: managed || policy.boxes, editPermissions: managed || policy.permissions,
+    boxes: managed || policy.boxes, byoBoxes: managed || policy.boxes, editPermissions: managed || policy.permissions,
     apiKeys: managed || cli, subscriptions: cli, codingAgents: !managed && cli,
   };
 }

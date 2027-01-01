@@ -1,0 +1,165 @@
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { randomUUID, X509Certificate } from 'node:crypto';
+import { createServer } from 'node:http';
+import { createServer as createHttps } from 'node:https';
+import { connect, createServer as createTcp, type AddressInfo } from 'node:net';
+import { networkInterfaces, tmpdir, userInfo } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { PROOF_NAMESPACE, PROOF_TEXT } from '../src/boxes/vm-proof.js';
+import { ApiClient } from '../src/client.js';
+import { allowedHosts, allowHost, forgetHost, parsePlace, permit, runConnector } from '../src/home/network.js';
+import { forwardHome } from '../src/home/gateway.js';
+import { startNetworkRoute } from '../src/home-route.js';
+import { listen } from '../src/http.js';
+import { makeHome, onFileFinished, startInProcess, until } from './helpers.js';
+
+const folder = () => mkdtempSync(join(tmpdir(), 'home-network-'));
+const id = '00000000-0000-4000-8000-000000000000';
+/* A test needs a machine that is not loopback, and this computer has one address of that kind. */
+const lan = Object.values(networkInterfaces()).flat().find((each) => each?.family === 'IPv4' && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(each.address))?.address;
+
+function keyPair(where: string, name: string) {
+  execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', join(where, name)]);
+  return join(where, name);
+}
+function proofOf(key: string): string {
+  return execFileSync('ssh-keygen', ['-Y', 'sign', '-n', PROOF_NAMESPACE, '-f', key], { input: PROOF_TEXT, stdio: ['pipe', 'pipe', 'ignore'] }).toString();
+}
+
+async function machine() {
+  const at = folder();
+  const host = keyPair(at, 'host');
+  const port = await new Promise<number>((resolve) => {
+    const probe = createTcp().listen(0, lan, () => { const { port: free } = probe.address() as AddressInfo; probe.close(() => resolve(free)); });
+  });
+  const sshd = spawn('/usr/sbin/sshd', ['-D', '-f', '/dev/null', '-o', `ListenAddress=${lan}:${port}`, '-o', `HostKey=${host}`, '-o', 'PidFile=none'], { stdio: 'ignore' });
+  onFileFinished(async () => void sshd.kill());
+  await until('sshd', () => new Promise<boolean>((resolve) => { const socket = connect(port, lan!).on('connect', () => { socket.destroy(); resolve(true); }).on('error', () => resolve(false)); }));
+  return { at, host, port };
+}
+
+describe('what a connector allows', () => {
+  it('accepts a host with a port and nothing else', () => {
+    expect(parsePlace('PVE.home.arpa:8006')).toEqual({ host: 'pve.home.arpa', port: 8006 });
+    expect(parsePlace('[fd00::5]:443')).toEqual({ host: 'fd00::5', port: 443 });
+    for (const text of ['192.168.1.5', 'https://pve:8006', 'user@pve:22', 'pve:0', 'pve:70000', 'pve:22/x', '']) expect(() => parsePlace(text), text).toThrow();
+  });
+
+  it('never allows this computer, a link-local address or the address of cloud metadata', async () => {
+    const at = folder();
+    for (const text of ['127.0.0.1:22', 'localhost:22', '[::1]:22', '169.254.169.254:80', '0.0.0.0:22']) await expect(allowHost(at, text), text).rejects.toThrow(/may never reach/);
+    expect(allowedHosts(at)).toEqual([]);
+  });
+
+  it('refuses another port, another host, and a name that moved', async () => {
+    const hosts = [{ host: '192.168.1.5', port: 8006, address: '192.168.1.5' }, { host: 'localhost', port: 22, address: '192.168.1.9' }];
+    expect((await permit(hosts, { id, host: '192.168.1.5', port: 8006 })).address).toBe('192.168.1.5');
+    for (const place of [{ host: '192.168.1.5', port: 22 }, { host: '192.168.1.6', port: 8006 }, { host: 'localhost', port: 22 }]) {
+      await expect(permit(hosts, { id, ...place }), JSON.stringify(place)).rejects.toThrow(/not allowed|is now/);
+    }
+  });
+});
+
+describe.runIf(process.platform === 'linux' && lan)('a VM', () => {
+  it('is reachable only with a proof made from the key that it holds, on a host that is allowed', async () => {
+    const { at, host, port } = await machine();
+    const of = { host: '192.168.1.5', port: 8006 };
+    const hosts = [{ ...of, address: of.host }];
+    const ask = (proof: string, more = {}) => permit(hosts, { id, host: lan!, port, vm: { of, proof }, ...more });
+    expect((await ask(proofOf(host))).address).toBe(lan);
+    /* A stolen or compromised Home knows the public key of a machine, and can sign only with keys of its own. */
+    await expect(ask(proofOf(keyPair(at, 'other')))).rejects.toThrow(/not a VM that Skydocked made/);
+    await expect(ask(readFileSync(`${host}.pub`, 'utf8'))).rejects.toThrow(/not valid/);
+    await expect(ask(proofOf(host), { vm: { of: { host: 'pve', port: 1 }, proof: proofOf(host) } })).rejects.toThrow(/not allowed/);
+    await expect(ask(proofOf(host), { host: '127.0.0.1' })).rejects.toThrow(/private network/);
+  });
+});
+
+describe.runIf(process.platform === 'linux' && lan)('a managed Home', () => {
+  async function connected() {
+    const home = makeHome();
+    const { daemon, api } = await startInProcess(home, undefined, { managedAccountId: randomUUID() });
+    const gateway = createServer((request, response) => void forwardHome(new ApiClient(daemon.url, daemon.token), request, response, { managed: true, cli: false }).catch(() => response.destroy()));
+    const server = await listen(gateway, 0);
+    const at = folder();
+    const stop = new AbortController();
+    const lines: string[] = [];
+    const connect = () => runConnector({ folder: at, server, token: 'device', signal: stop.signal, log: (line) => lines.push(line) });
+    onFileFinished(async () => { stop.abort(); gateway.closeAllConnections(); gateway.close(); });
+    const ask = async (method: string, path: string, body?: object) => {
+      const reply = await fetch(`${server}/v1/boxes${path}`, { method, headers: { 'content-type': 'application/json' }, ...(body && { body: JSON.stringify(body) }) });
+      return { status: reply.status, body: (await reply.json()) as Record<string, unknown> };
+    };
+    return { api, at, ask, connect, lines, online: () => until('the connector', async () => ((await ask('GET', '/network')).body.network as { connected: boolean }).connected) };
+  }
+
+  it('checks a server and an SSH host only through the connector, and never directly', async () => {
+    const { at, ask, connect, lines, online } = await connected();
+    const files = folder();
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(files, 'key'), '-out', join(files, 'cert'), '-subj', '/CN=pve', '-days', '2'], { stdio: 'ignore' });
+    const seen: string[] = [];
+    const pve = createHttps({ key: readFileSync(join(files, 'key')), cert: readFileSync(join(files, 'cert')) }, (request, response) => {
+      seen.push(`${request.url} ${request.headers.authorization}`);
+      response.writeHead(401).end();
+    }).listen(0, lan);
+    await new Promise((resolve) => pve.once('listening', resolve));
+    onFileFinished(async () => { pve.closeAllConnections(); pve.close(); });
+    const host = { name: 'pve', platform: 'pve', address: `https://${lan}:${(pve.address() as AddressInfo).port}`, token: 'a@pve!b=secret' };
+    const { port } = await machine();
+    const user = userInfo().username;
+    const ssh = { name: 'lab', platform: 'hv', address: `ssh://${user}@${lan}:${port}` };
+
+    /* Both servers answer on this computer, so an error here means that Home did not go around the connector. */
+    for (const each of [host, ssh]) expect(JSON.stringify(await ask('POST', '/hosts/check', each))).toMatch(/Start the connector/);
+    void connect();
+    await online();
+    for (const each of [host, ssh]) expect((await ask('POST', '/hosts/check', each)).status).toBeGreaterThanOrEqual(400);
+    expect(lines.filter((line) => line.includes('is not allowed')).length).toBeGreaterThanOrEqual(2);
+
+    await allowHost(at, `${lan}:${(pve.address() as AddressInfo).port}`);
+    await allowHost(at, `${lan}:${port}`);
+    const { certificate } = (await ask('POST', '/hosts/check', host)).body;
+    expect(certificate).toBe(new X509Certificate(readFileSync(join(files, 'cert'))).fingerprint256);
+    expect(seen).toEqual([]);
+    expect(JSON.stringify(await ask('POST', '/hosts/check', { ...host, settings: { certificate } }))).toMatch(/refused these credentials/);
+    expect(seen[0]).toContain('secret');
+    const key = (await ask('POST', '/hosts/check', ssh)).body.certificate;
+    expect(key).toMatch(/^SHA256:/);
+    expect(JSON.stringify(await ask('POST', '/hosts/check', { ...ssh, settings: { certificate: 'SHA256:' + 'A'.repeat(43) } }))).toMatch(/another key/);
+  }, 40_000);
+
+  it('uses no socket or program of the cloud computer', async () => {
+    const { ask } = await connected();
+    for (const host of [{ address: 'unix:///var/run/docker.sock' }, { address: 'local', platform: 'vb' }]) {
+      expect(JSON.stringify(await ask('POST', '/hosts/check', { name: 'here', ...host }))).toMatch(/Home runs in the cloud/);
+    }
+    expect((await ask('GET', '/discovery')).body).toEqual({ detected: [] });
+  });
+
+  it('ends a connection when its host is forgotten', async () => {
+    const at = folder();
+    const echo = createTcp((socket) => void socket.pipe(socket)).listen(0, lan);
+    await new Promise((resolve) => echo.once('listening', resolve));
+    onFileFinished(async () => void echo.close());
+    const place = { host: lan!, port: (echo.address() as AddressInfo).port };
+    const route = startNetworkRoute();
+    onFileFinished(async () => route.close());
+    const plain = createServer((request, response) => void route.answer(request, response));
+    const server = await listen(plain, 0);
+    onFileFinished(async () => { plain.closeAllConnections(); plain.close(); });
+    await allowHost(at, `${place.host}:${place.port}`);
+    const stop = new AbortController();
+    const running = runConnector({ folder: at, server, token: 'device', signal: stop.signal, log: () => {} });
+    await until('the connector', () => route.active() === 'home');
+    const far = route.dial(place)!;
+    far.on('error', () => {}).write('hello');
+    expect(String(await new Promise((resolve) => far.once('data', resolve)))).toBe('hello');
+    const closed = new Promise((resolve) => far.once('close', resolve));
+    expect(forgetHost(at, `${place.host}:${place.port}`)).toBe(true);
+    await closed;
+    stop.abort();
+    await running;
+  });
+});

@@ -838,7 +838,8 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
     ['POST', '/v1/boxes/hosts/check', async (request) => {
       return ok({ certificate: await boxHosts.check(await request.body(NewHost)) });
     }],
-    ['GET', '/v1/boxes/discovery', async () => ok({ detected: await discover(boxHosts.home) })],
+    ['GET', '/v1/boxes/discovery', async () => ok({ detected: boxHosts.network ? [] : await discover(boxHosts.home) })],
+    ['GET', '/v1/boxes/network', () => ok({ network: boxHosts.network ? { connected: boxHosts.network.isConnected, sshKey: boxHosts.network.publicKey() } : null })],
     ['GET', '/v1/boxes/placement', () => ok({ placement: boxHosts.placement() })],
     ['PUT', '/v1/boxes/placement/default', async (request) => {
       await boxHosts.setDefault((await request.body(ChooseBox)).target);

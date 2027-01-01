@@ -1,3 +1,4 @@
+import type { Dial } from '../home-route.js';
 import { reach, type Server } from './server-vm-tls.js';
 import { BoxError, type BoxState } from './types.js';
 import { conflict, pending, type Management } from './server-vm-api.js';
@@ -7,7 +8,7 @@ import { vsphere } from './server-vm-vsphere.js';
 
 type Host = { platform: 'pve' | 'nas' | 'vs'; address: string; settings: Record<string, string> };
 
-export function serverVm({ platform, address, settings }: Host, token: string) {
+export function serverVm({ platform, address, settings }: Host, token: string, dial?: Dial) {
   let server: Promise<Server> | undefined;
 
   async function run<T>(id: string | null, task: (api: Management) => Promise<T>): Promise<T> {
@@ -19,7 +20,7 @@ export function serverVm({ platform, address, settings }: Host, token: string) {
       if (!token || (id !== null && !/^orbit-[a-f0-9]+$/.test(id))) {
         throw new BoxError('host_denied', 'Missing VM credentials or invalid box ID.');
       }
-      server ??= reach(url.origin, settings.certificate);
+      server ??= reach(url.origin, settings.certificate, dial);
       const reached = await server;
       const api: Management = await ({ pve: proxmox, nas: truenas, vs: vsphere })[platform](reached, settings, token);
       try {

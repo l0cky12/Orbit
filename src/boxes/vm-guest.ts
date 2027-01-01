@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { parseHostAddress } from './address.js';
 import { DockerHost } from './docker-host.js';
+import type { Destination } from '../home-route.js';
 import type { Platform } from './types.js';
+import { PROOF_NAMESPACE, PROOF_TEXT } from './vm-proof.js';
 
 const run = promisify(execFile);
 const USER = 'orbit';
@@ -22,17 +24,28 @@ export type VmKeys = { userKey: string; hostKey: string; hostPublicKey: string }
 const folderOf = (home: string, id: string) => join(home, 'box-keys', id);
 
 /** Each VM gets its own keys. The VM learns its host key from Skydocked, so the first connection is checked too. */
-export async function makeKeys(home: string, id: string): Promise<VmKeys> {
+export async function makeKeys(home: string, id: string, of?: { host: string; port: number }): Promise<VmKeys> {
   const folder = folderOf(home, id);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const make = (name: string) => run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', `skydocked-${name}`, '-f', join(folder, name)], { windowsHide: true });
   await Promise.all([make('user'), make('host')]);
   const read = (name: string) => readFileSync(join(folder, name), 'utf8').trim();
   const keys = { userKey: read('user.pub'), hostKey: read('host'), hostPublicKey: read('host.pub') };
+  if (of) {
+    writeFileSync(join(folder, 'statement'), PROOF_TEXT);
+    await run('ssh-keygen', ['-Y', 'sign', '-n', PROOF_NAMESPACE, '-f', join(folder, 'host'), join(folder, 'statement')], { windowsHide: true });
+    writeFileSync(join(folder, 'proof.json'), JSON.stringify({ of, proof: read('statement.sig') }), { mode: 0o600 });
+    for (const name of ['statement', 'statement.sig']) rmSync(join(folder, name));
+  }
   rmSync(join(folder, 'host'));
   const [type, key] = keys.hostPublicKey.split(' ');
   writeFileSync(join(folder, 'known_hosts'), `${id} ${type} ${key}\n`, { mode: 0o600 });
   return keys;
+}
+
+/** What a connector needs to know that Skydocked made this VM. */
+export function proofOf(home: string, id: string): NonNullable<Destination['vm']> {
+  return JSON.parse(readFileSync(join(folderOf(home, id), 'proof.json'), 'utf8')) as NonNullable<Destination['vm']>;
 }
 
 export const forgetKeys = (home: string, id: string) => rmSync(folderOf(home, id), { recursive: true, force: true });
@@ -76,20 +89,20 @@ ${tools === 'qemu-guest-agent' ? '  - [systemctl, start, --no-block, qemu-guest-
 const SSH = process.platform === 'win32' ? `${(process.env.SystemRoot ?? 'C:/Windows').replaceAll('\\', '/')}/System32/OpenSSH/ssh.exe` : 'ssh';
 
 /** Signs in to the host as the user does, with their own keys. ProxyJump does not pass BatchMode on, so it could wait for a password forever. */
-function through(via: string): string {
+function through(via: string, config?: string): string {
   const host = parseHostAddress(via);
   if (host?.kind !== 'ssh') throw new Error(`${via} is not an ssh address`);
-  return `ProxyCommand=${SSH} -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=6 ${host.port === null ? '' : `-p ${host.port} `}-W [%h]:%p ${host.target}`;
+  return `ProxyCommand=${SSH}${config === undefined ? '' : ` -F "${config}"`} -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=6 ${host.port === null ? '' : `-p ${host.port} `}-W [%h]:%p ${host.target}`;
 }
 
 /** Docker inside the VM, through ssh with the keys of this VM only. */
-export function dockerIn(home: string, id: string, { hostname, port, via }: Guest): DockerHost {
+export function dockerIn(home: string, id: string, { hostname, port, via }: Guest, network?: { sshConfig: string; proxyFor(id: string): string }): DockerHost {
   const folder = folderOf(home, id);
   const control = join(folder, 'ssh');
   const options = [
     `IdentityFile="${join(folder, 'user')}"`, 'IdentitiesOnly=yes', 'IdentityAgent=none', `UserKnownHostsFile="${join(folder, 'known_hosts')}"`, 'GlobalKnownHostsFile=none', `HostKeyAlias=${id}`,
-    ...(via === undefined ? [] : [through(via)]),
+    ...(via === undefined ? (network ? [network.proxyFor(id)] : []) : [through(via, network?.sshConfig)]),
     ...(process.platform !== 'win32' && !/[\s%$"]/.test(control) && control.length <= LONGEST_CONTROL_PATH ? ['ControlMaster=auto', 'ControlPersist=60', `ControlPath=${control}`] : ['ControlMaster=no', 'ControlPath=none']),
   ];
-  return new DockerHost({ kind: 'ssh', target: `${USER}@${hostname}`, port: String(port) }, '', ['ssh', ...options.flatMap((option) => ['-o', option])]);
+  return new DockerHost({ kind: 'ssh', target: `${USER}@${hostname}`, port: String(port) }, '', ['ssh', ...(network ? ['-F', network.sshConfig] : []), ...options.flatMap((option) => ['-o', option])]);
 }
