@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { account } from "../../core/sample";
+import { useAccountName } from "../../ui/account";
 import { openDialog } from "../../ui/overlay-state";
 import { currentBot } from "../../ui/session";
 import { Field } from "./form";
@@ -21,6 +21,7 @@ const Person = ({ name, owner }: { name: string; owner?: boolean }) => (
 );
 
 function Share({ botName }: { botName: string }) {
+  const owner = useAccountName();
   const [added, setAdded] = useState<readonly string[]>([]);
   const [who, setWho] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -44,7 +45,7 @@ function Share({ botName }: { botName: string }) {
         <button className="pill is-solid">Add</button>
       </form>
       <ul className="people">
-        <Person name={account.name} owner />
+        <Person name={owner} owner />
         {added.map((name, index) => (
           <Person key={index} name={name} />
         ))}

@@ -153,6 +153,7 @@ export function firstRunShell(first) {
     },
     collect_diagnostics: () => JSON.stringify(report()),
     list_memories: () => JSON.parse(localStorage.getItem("fixture:memories") ?? "[]"),
+    delete_memory: ({ memoryId }) => localStorage.setItem("fixture:memories", JSON.stringify(answers.list_memories().filter(({ id }) => id !== memoryId))),
     open_session: async ({ botName }) => {
       while (state.holdsName) await new Promise((resolve) => setTimeout(resolve, 20));
       if (state.agentd.state !== "connected") refuse("agentd is not running");
@@ -162,7 +163,8 @@ export function firstRunShell(first) {
     add_memory: ({ memory }) => {
       if (state.agentd.state !== "connected") refuse("agentd is not running");
       const known = answers.list_memories();
-      const added = { ...memory, id: known.length + 1, createdAt: "2026-01-01T00:00:00Z" };
+      const now = new Date().toISOString();
+      const added = { scope: null, ...memory, id: known.length + 1, createdAt: now, updatedAt: now };
       localStorage.setItem("fixture:memories", JSON.stringify([...known, added]));
       return added;
     },

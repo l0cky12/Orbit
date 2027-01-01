@@ -1,6 +1,6 @@
 name: Browser specs
 
-# CI runs seven of these specs on each pull request. This runs all of them while few people wait for a runner.
+# CI runs eight of these specs on each pull request. This runs all of them while few people wait for a runner.
 on:
   schedule:
     - cron: '23 9 * * *'

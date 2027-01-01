@@ -347,6 +347,13 @@ check("while agentd does not answer, Boxes still shows BYO Cloud and Account sti
   await t.see(".home-settings", "Sign in");
 }, { query: "theme=dark" });
 
+check("with Skydocked Home, the sidebar and the share dialog show the Home account", async (t) => {
+  await launch(t, true);
+  await t.see(".sidebar-account-name", "owner@skydocked.test");
+  await t.click('[data-action="share"]');
+  await t.see(".people", "owner@skydocked.test");
+}, { query: "theme=dark" });
+
 check("without a managed address, an operator enters the service address", async (t) => {
   await launch(t, false);
   await openHomeSignIn(t);
