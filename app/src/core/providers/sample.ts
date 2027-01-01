@@ -87,6 +87,7 @@ const api = (provider: string, status: KeyStatus | null, found: Partial<ApiProvi
   provider, key: status, problem: null, models: [], modelsProblem: null, ...found,
 });
 
+/** Mirrors agentd's hosted catalog for the offline browser sample. Checked in the provider tests. */
 const HOSTED: readonly (readonly [provider: string, name: string, variable: string, brand?: string])[] = [
   ["opencode", "OpenCode Zen", "OPENCODE_API_KEY"],
   ["groq", "Groq", "GROQ_API_KEY"],
@@ -94,8 +95,28 @@ const HOSTED: readonly (readonly [provider: string, name: string, variable: stri
   ["deepseek", "DeepSeek", "DEEPSEEK_API_KEY"],
   ["moonshot", "Moonshot AI (Kimi)", "MOONSHOT_API_KEY"],
   ["zai", "Z.ai (GLM)", "ZAI_API_KEY"],
+  ["minimax", "MiniMax", "MINIMAX_API_KEY"],
+  ["qwen", "Qwen (Alibaba Cloud)", "DASHSCOPE_API_KEY"],
+  ["meta", "Meta (Llama API)", "LLAMA_API_KEY"],
+  ["cohere", "Cohere", "COHERE_API_KEY"],
+  ["perplexity", "Perplexity", "PERPLEXITY_API_KEY"],
   ["together", "Together AI", "TOGETHER_API_KEY"],
+  ["fireworks", "Fireworks AI", "FIREWORKS_API_KEY"],
+  ["cerebras", "Cerebras", "CEREBRAS_API_KEY"],
   ["huggingface", "Hugging Face", "HF_TOKEN"],
+  ["nvidia", "NVIDIA", "NVIDIA_API_KEY"],
+  ["vercel", "Vercel AI Gateway", "AI_GATEWAY_API_KEY"],
+  ["deepinfra", "DeepInfra", "DEEPINFRA_API_KEY"],
+  ["sambanova", "SambaNova", "SAMBANOVA_API_KEY"],
+  ["nebius", "Nebius", "NEBIUS_API_KEY"],
+  ["novita", "Novita AI", "NOVITA_API_KEY"],
+  ["siliconflow", "SiliconFlow", "SILICONFLOW_API_KEY"],
+  ["chutes", "Chutes", "CHUTES_API_KEY"],
+  ["requesty", "Requesty", "REQUESTY_API_KEY"],
+  ["venice", "Venice", "VENICE_API_KEY"],
+  ["poe", "Poe", "POE_API_KEY"],
+  ["upstage", "Upstage", "UPSTAGE_API_KEY"],
+  ["stepfun", "StepFun", "STEPFUN_API_KEY"],
   ["ollama-cloud", "Ollama Cloud", "OLLAMA_API_KEY", "ollama"],
 ];
 
@@ -108,6 +129,7 @@ export const sampleOverview: Overview = {
     api("gemini", key("GEMINI_API_KEY", true), { modelsProblem: "Gemini did not accept the API key." }),
     api("openrouter", key("OPENROUTER_API_KEY", true), { models: OPENROUTER.map(([id, name]) => listed(id, ["low", "medium", "high"], name)) }),
     api("xai", key("XAI_API_KEY", false)),
+    api("openai-compatible", null, { name: "OpenAI-compatible server", brand: "openai-compatible" }),
     ...HOSTED.map(([provider, name, variable, brand = provider]) => api(provider, key(variable, false), { name, brand })),
   ],
   takesAgents: true,
@@ -126,7 +148,7 @@ export const sampleOverview: Overview = {
 /** The browser preview outside the demo, where nobody has signed in yet. */
 export const signedOutOverview: Overview = {
   ...sampleOverview,
-  api: sampleOverview.api?.map(({ provider, key }) => api(provider, key && { ...key, configured: false, source: null })) ?? [],
+  api: sampleOverview.api?.map(({ provider, key, name, brand }) => api(provider, key && { ...key, configured: false, source: null }, { ...(name && { name }), ...(brand && { brand }) })) ?? [],
   cli: sampleOverview.cli.map((cli) => ({ ...cli, signedIn: false })),
 };
 
@@ -229,6 +251,7 @@ export function createSampleProviders(first = sampleOverview): SampleProviders {
     },
     providerOverview: async () => overview,
     async providerAccount(provider, action) {
+      if (action.action === "check") throw new Error("The browser demo cannot contact providers. Test this account in the desktop app.");
       const accounts = overview.accounts ?? [];
       if (action.action === "restore") {
         overview = settled(overview, accounts, overview.setAside?.filter((each) => each !== provider));
@@ -259,7 +282,7 @@ export function createSampleProviders(first = sampleOverview): SampleProviders {
         return matches(each) ? { ...each, login, isNew: Boolean(each.isNew) && login?.state !== "completed", ...(action.action === "rename" && { label: action.label }) } : each;
       });
       // Only labels and simulated status live in this preview. Keys and codes are discarded.
-      if (label !== undefined && action.action === "add") next.push({ id, provider, label, login, key: null, isDefault: false, isNew: login !== null });
+      if (label !== undefined && action.action === "add") next.push({ id, provider, label, ...(action.endpoint && { endpoint: action.endpoint }), login, key: null, isDefault: false, isNew: login !== null });
       const removesPrimary = action.action === "remove" && id === PRIMARY;
       if (removesPrimary && primaryKeys.get(provider)?.configured) primaryKeys.set(provider, { ...primaryKeys.get(provider)!, configured: false, source: null });
       overview = settled(overview, next, removesPrimary && primarySignIns.has(provider) ? [...(overview.setAside ?? []), provider] : overview.setAside);

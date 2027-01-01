@@ -25,6 +25,7 @@ export interface Install {
 }
 
 export interface ListedModel {
+  readonly rates?: { readonly input: number; readonly output: number };
   readonly id: string;
   readonly name: string;
   readonly efforts: readonly Effort[];
@@ -97,6 +98,7 @@ export interface ApiProvider {
 }
 
 export interface ProviderAccount {
+  readonly endpoint?: string;
   readonly provider: string;
   readonly id: string;
   readonly label: string;
@@ -108,9 +110,9 @@ export interface ProviderAccount {
 }
 
 export type AccountAction =
-  | { action: "add"; label?: string; method?: LoginMethod; value?: string }
+  | { action: "add"; label?: string; method?: LoginMethod; value?: string; endpoint?: string; verify?: true }
   | { action: "rename"; id: string; label: string }
-  | { action: "default" | "remove" | "status" | "cancel"; id: string }
+  | { action: "check" | "default" | "remove" | "status" | "cancel"; id: string }
   /** Uses the computer's own sign-in or key again, after it was removed. */
   | { action: "restore" }
   | { action: "login"; id: string; method: LoginMethod }

@@ -436,3 +436,12 @@ test("an agent is listed with the other programs, and signs in to an account onc
   assert.deepEqual(actions, [["acp-kiro", { action: "add", method: "device" }]]);
   assert.equal(providers.get().overview.accounts[0].login.state, "pending");
 });
+
+test("the offline sample exposes every hosted integration with the daemon key name and brand", async () => {
+  const { HOSTED, labelOf } = await load("/@fs/" + new URL("../../src/hosted-providers.ts", import.meta.url).pathname);
+  for (const [id, entry] of Object.entries(HOSTED)) {
+    const api = sampleOverview.api.find(({ provider }) => provider === id);
+    assert.equal(api?.key?.name, entry.keyName, id);
+    assert.equal(brandOf(id, sampleOverview).id, labelOf(id).brand, id);
+  }
+});
