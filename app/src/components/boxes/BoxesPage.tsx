@@ -15,7 +15,7 @@ import { NewComputer } from "./Computer";
 import { openConnect, openScreen } from "./ConnectDialog";
 import { AddHost, attachDetected, type Done } from "./HostForms";
 import { BoxIcon, Machine, PlatformIcon } from "./Machine";
-import { directory, isLocal, listOf, platformOf, platforms, runsAs, type Directory } from "./placement";
+import { directory, isLocal, listOf, platformOf, platforms, runsAs, type Directory, type SelectedTarget } from "./placement";
 import { changeOrTell, useOverview, usePolling, useTrouble } from "./state";
 import { Heading, Tip, type Flow } from "./Steps";
 import { badgeOf, canCreate, hasFailed, noteOf } from "./words";
@@ -24,8 +24,8 @@ type Page =
   | { readonly kind: "hosts" | "roster" | "add" }
   | { readonly kind: "new"; readonly host: string }
   | { readonly kind: "bot"; readonly id: string; readonly fromRoster: boolean }
-  | { readonly kind: "assign"; readonly target: Target }
-  | { readonly kind: "default"; readonly target: Target | null };
+  | { readonly kind: "assign"; readonly target: SelectedTarget }
+  | { readonly kind: "default"; readonly target: SelectedTarget | null };
 
 /** The place of BYO Cloud in the list of hosts, and what `find` calls it. A host name has no capitals, so no host has this one. */
 export const BYO_CLOUD = "BYO Cloud";
@@ -76,7 +76,7 @@ function askToMoveFirst({ data, open }: Shown, action: string, targets: readonly
   });
 }
 
-function Members({ data, open, target, box }: Shown & { target: Target; box: Box }) {
+function Members({ data, open, target, box }: Shown & { target: SelectedTarget; box: Box }) {
   const members = data.members(target);
   if (members.length) {
     return members.map((bot) => (
@@ -110,7 +110,7 @@ function Members({ data, open, target, box }: Shown & { target: Target; box: Box
 function Computer({ data, open, host, box }: Shown & { host: BoxHost; box: Box }) {
   const [busy, setBusy] = useState<string | null>(null);
   const { name, state, detail } = box;
-  const target = { host: host.name, box: name };
+  const target = { host: host.name, box: name, instanceId: box.instanceId };
   const isPrivate = !!data.owner(target);
   const isDefault = data.defaultBox?.host === host.name && data.defaultBox.box === name;
   const members = data.members(target);

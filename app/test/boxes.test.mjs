@@ -114,17 +114,19 @@ test("reviews keep the selected instance when polling finds a replacement", asyn
   await client.attach({ name: "homelab", address: "ssh://skydocked@homelab" });
   await client.provision("homelab", "research", null, false);
   const current = async () => directory(await client.overview(), await client.placement(), []);
-  const reviewed = (await current()).review(research);
+  const selected = (await current()).shared[0];
+  const reviewed = (await current()).review(selected);
   assert.equal(reviewed.instanceId, await listedId(client, "research"));
   await client.destroy("homelab", "research", reviewed.instanceId);
   await client.provision("homelab", "research", null, false);
-  assert.equal((await current()).canAssign(reviewed), false);
+  assert.equal((await current()).review(selected), undefined, "polling before Review change must not substitute the replacement");
+  assert.equal((await current()).review(reviewed), undefined);
   await assert.rejects(client.assign("ada", reviewed), /changed/);
   await assert.rejects(client.setDefault(reviewed), /changed/);
   assert.deepEqual(await client.placement(), { defaultBox: null, assignments: [], privateBoxes: [] });
   const legacy = directory([lab], await client.placement(), []);
-  assert.equal(legacy.review(research), undefined);
-  assert.equal(legacy.canAssign(null), true);
+  assert.equal(legacy.review(legacy.select(research)), undefined);
+  assert.equal(legacy.review(null), null);
 });
 
 test("a confirmation stays bound to the displayed computer while the inventory changes", async () => {
@@ -181,7 +183,7 @@ test("the roster has no rooms and no archived bots, and a bot without an assignm
   assert.deepEqual(data.bots.map(({ id }) => id), ["ada", "grace"]);
   assert.deepEqual(data.members(research).map(({ id }) => id), ["grace"]);
   assert.deepEqual(data.members(null), []);
-  assert.deepEqual(data.shared, [research], "a private computer and a failed one cannot be shared");
+  assert.deepEqual(data.shared, [{ ...research, instanceId: undefined }], "a private computer and a failed one cannot be shared");
   assert.deepEqual(data.reserved("ada"), ledger);
   assert.deepEqual([research, ledger, { host: "homelab", box: "broken" }].map(data.inUse), [true, true, false]);
 });

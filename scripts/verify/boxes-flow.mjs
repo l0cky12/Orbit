@@ -108,6 +108,20 @@ async function useTab(tab, { agent, step, folder, address, openDesktop }) {
     await isIn('running');
     await shoot('4-running');
   });
+  if (!realHost) await step('replacing the computer during Bot selection requires a new choice', async () => {
+    await click(`[data-assign="${box}"]`);
+    await says('.box-form', 'Review change');
+    const path = '/v1/boxes/hosts/homelab/boxes';
+    const previous = (await hosts())[0].boxes.find(({ name }) => name === box);
+    await agent.http('DELETE', `${path}/${box}/instances/${previous.instanceId}`);
+    const { box: replacement } = await agent.http('POST', path, { name: box });
+    assert.notEqual(replacement.instanceId, previous.instanceId);
+    await says('.box-form', 'select it again');
+    await shows('.box-form [type="submit"]:disabled');
+    assert.deepEqual((await placement()).assignments, []);
+    await click('.box-form button.box-text');
+    await isIn('running');
+  });
   await step('a new default computer names the Bots that move to it', async () => {
     await click(`[data-default="${box}"]`);
     await says('.box-form', 'Bots that follow the default');
