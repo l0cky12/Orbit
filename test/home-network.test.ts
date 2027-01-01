@@ -6,7 +6,11 @@ import { createServer as createHttps } from 'node:https';
 import { connect, createServer as createTcp, type AddressInfo } from 'node:net';
 import { networkInterfaces, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
+import { duplexPair, type Duplex } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fetch as fetchThrough } from 'undici';
 import { describe, expect, it, vi } from 'vitest';
+import { reach } from '../src/boxes/server-vm-tls.js';
 import { PROOF_NAMESPACE, statementOf } from '../src/boxes/vm-proof.js';
 import { ApiClient } from '../src/client.js';
 import { allowedHosts, allowHost, forgetHost, parsePlace, permit, runConnector } from '../src/home/network.js';
@@ -77,6 +81,33 @@ describe.runIf(process.platform === 'linux' && lan)('a VM', () => {
     await expect(ask(proofOf(host), { port: 443 })).rejects.toThrow(/not a port/);
     await expect(ask(proofOf(host), { host: '127.0.0.1' })).rejects.toThrow(/private network/);
   });
+});
+
+it('fails at once when the way to a server that it checked before is closed', async () => {
+  const at = folder();
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(at, 'key'), '-out', join(at, 'cert'), '-subj', '/CN=pve', '-days', '2'], { stdio: 'ignore' });
+  const cert = readFileSync(join(at, 'cert'));
+  const pve = createHttps({ key: readFileSync(join(at, 'key')), cert }, (request, response) => void (request.url === '/slow' || response.end('ok'))).listen(0, '127.0.0.1');
+  await new Promise((resolve) => pve.once('listening', resolve));
+  onFileFinished(async () => { pve.closeAllConnections(); pve.close(); });
+  const { port } = pve.address() as AddressInfo;
+  const open: Duplex[] = [];
+  let isAllowed = true;
+  const { origin, dispatcher } = await reach(`https://127.0.0.1:${port}`, new X509Certificate(cert).fingerprint256, () => {
+    const [near, far] = duplexPair();
+    open.push(near);
+    if (isAllowed) far.pipe(connect(port, '127.0.0.1')).pipe(far);
+    else setImmediate(() => near.destroy());
+    return near;
+  });
+  const ask = (path: string) => fetchThrough(origin + path, { signal: AbortSignal.timeout(4_000), ...(dispatcher && { dispatcher }) }).then((reply) => reply.text(), (error: Error) => error.name);
+  expect(await ask('/')).toBe('ok');
+  const slow = ask('/slow');
+  await sleep(200);
+  isAllowed = false;
+  for (const each of open) each.destroy();
+  expect(await slow).toBe('TypeError');
+  expect(await ask('/')).toBe('TypeError');
 });
 
 describe.runIf(process.platform === 'linux' && lan)('a managed Home', () => {

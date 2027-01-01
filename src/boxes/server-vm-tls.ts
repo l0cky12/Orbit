@@ -43,7 +43,18 @@ const through = (dial: Dial, trust: ConnectionOptions) => new Agent({
     const host = hostname.replace(/^\[|\]$/g, '');
     try {
       const socket = connect({ socket: dial({ host, port: Number(port || 443) }), ALPNProtocols: ['http/1.1'], ...(isIP(host) === 0 && { servername: host }), host, ...trust });
-      socket.once('secureConnect', () => done(null, socket)).once('error', (error) => done(error, null));
+      const late = setTimeout(() => socket.destroy(), ANSWER_WITHIN_MS);
+      /* A connector that refuses closes the connection without an error. */
+      const fail = (error?: Error | boolean) => {
+        clearTimeout(late);
+        socket.off('close', fail).off('error', fail);
+        done(error instanceof Error ? error : new Error('the connection was closed'), null);
+      };
+      socket.once('close', fail).once('error', fail).once('secureConnect', () => {
+        clearTimeout(late);
+        socket.off('close', fail).off('error', fail);
+        done(null, socket);
+      });
     } catch (error) {
       done(error as Error, null);
     }
