@@ -59,5 +59,5 @@ export async function openUsedWindow(search) {
   const { sampleWithRuns } = await load("/src/core/sample.ts");
   const { firstView } = await load("/src/ui/state.ts");
   const saved = JSON.stringify({ version: 1, value: { world: sampleWithRuns(), view: firstView } });
-  answers.load_documents = () => ({ orbit: saved });
+  answers.load_documents = () => ({ skydocked: saved });
 }

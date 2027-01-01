@@ -209,7 +209,7 @@ The Swift code for the two actions is in `native/ios/Intents`, because `ios/` is
 
 **Settings > Backup and import** opens the iOS share sheet for each file, so you choose where it goes.
 
-- **Back up all chats** writes one JSON file in the format of the desktop app (`orbit-workspace`, version 1). The desktop app can import it.
+- **Back up all chats** writes one JSON file in the format of the desktop app (`skydocked-workspace`, version 1). The desktop app can import it.
 - **Export one chat as a web page** writes one HTML file that loads nothing from the network and runs no scripts. Skydocked cannot import it.
 - **Choose file** opens a JSON file of up to 50 MB from this app or the desktop app. It shows each conversation before it saves anything. The imported conversations are read-only copies on this phone. The app never sends them to your computer, and deleting the app deletes them.
 

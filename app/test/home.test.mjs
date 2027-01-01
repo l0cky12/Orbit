@@ -33,7 +33,7 @@ Object.assign(answers, {
     if (queued) throw "Resume or cancel queued messages in the original chat before removing its Bot.";
     return remote = profile(revision + 1, bots);
   },
-  save_document: ({ key, text }) => { if (key === "orbit") cached = JSON.parse(text).value; },
+  save_document: ({ key, text }) => { if (key === "skydocked") cached = JSON.parse(text).value; },
   follow: ({ botId, updates }) => {
     const emit = channel(updates);
     follows.set(botId, emit);

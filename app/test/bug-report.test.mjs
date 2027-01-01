@@ -7,7 +7,7 @@ const { publicDetails, readDiagnostics } = await load("/src/components/dialogs/c
 const { looksPrivate, describeDetails, hasHiddenCharacters } = await load("/src/core/bug-report.ts");
 
 const diagnostics = (patch = {}) => readDiagnostics(async () => JSON.stringify({
-  orbitVersion: "0.1.0",
+  skydockedVersion: "0.1.0",
   nodeVersion: "v24.22.1",
   os: { platform: "linux", name: "Personal OS", kernel: "private-build", arch: "x64" },
   daemon: { state: "running", home: "/home/person", workspace: "/my/project", provider: "private", config: "readable" },

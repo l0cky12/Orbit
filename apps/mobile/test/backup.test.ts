@@ -57,7 +57,7 @@ const reason = async (input: unknown) => {
   const read = await readImport(saved(typeof input === 'string' ? input : JSON.stringify(input)));
   return read.ok ? 'imported' : read.reason;
 };
-const backup = (over: object = {}) => ({ format: 'orbit-workspace', version: 1, exportedAt: '2026-06-10T09:00:00.000Z', conversations: [conversation([text('t1')])], ...over });
+const backup = (over: object = {}) => ({ format: 'skydocked-workspace', version: 1, exportedAt: '2026-06-10T09:00:00.000Z', conversations: [conversation([text('t1')])], ...over });
 
 describe('the desktop format', () => {
   test('turns the events of a chat into desktop items', () => {
@@ -128,7 +128,7 @@ describe('the desktop format', () => {
   test('writes a backup that it can read back', async () => {
     const file = backupFile([conversation(itemsOf(chat)), conversation([text('t1', HOSTILE)], 'b')], now);
     expect(file).toMatchObject({ name: 'skydocked-backup-2026-06-10-090807.json' });
-    expect(JSON.parse(file.text)).toMatchObject({ format: 'orbit-workspace', version: 1, exportedAt: now.toISOString() });
+    expect(JSON.parse(file.text)).toMatchObject({ format: 'skydocked-workspace', version: 1, exportedAt: now.toISOString() });
     expect((await imported(file.text)).map(({ items }) => items)).toEqual([itemsOf(chat), [text('t1', HOSTILE)]]);
   });
 
@@ -217,8 +217,14 @@ describe('the HTML page', () => {
 
 describe('import', () => {
   test('reads one desktop conversation, drops unknown keys and skips a byte order mark', async () => {
-    const file = { format: 'orbit-conversation', version: 1, exportedAt: '2026-06-10T09:00:00.000Z', bot: { id: 'a', name: 'Plan', color: 'red' }, items: [{ ...text('t1'), extra: 1 }] };
+    const file = { format: 'skydocked-conversation', version: 1, exportedAt: '2026-06-10T09:00:00.000Z', bot: { id: 'a', name: 'Plan', color: 'red' }, items: [{ ...text('t1'), extra: 1 }] };
     expect(await imported(`\uFEFF${JSON.stringify(file)}`)).toEqual([{ ...conversation([text('t1')]), exportedAt: file.exportedAt }]);
+  });
+
+  test('reads the exports that Orbit made', async () => {
+    const [entry] = await imported(JSON.stringify(backup()));
+    expect(await imported(JSON.stringify(backup({ format: 'orbit-workspace' })))).toEqual([entry]);
+    expect(await imported(JSON.stringify({ ...entry, format: 'orbit-conversation', version: 1 }))).toEqual([entry]);
   });
 
   const damaged = (item: object) => backup({ conversations: [{ bot: { id: 'a', name: 'Plan' }, items: [text('t1'), item] }] });

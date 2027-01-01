@@ -11,7 +11,7 @@ const UNAVAILABLE = { state: "unavailable", reason: "agentd stopped" };
 
 const report = (patch = {}) => ({
   collectedAt: NOW.toISOString(),
-  orbitVersion: "0.2.0",
+  skydockedVersion: "0.2.0",
   nodeVersion: "v24.24.0",
   os: { platform: "linux", name: "Debian GNU/Linux 13 (trixie)", kernel: "6.6.87.2-microsoft-standard-WSL2", arch: "x64" },
   bwrap: { available: true, version: "0.11.0" },
@@ -102,6 +102,12 @@ test("diagnostics that fail show no facts, say why, and claim no state the deskt
   assert.equal(describeComputer(null, failed, NOW).health, "unknown");
 });
 
+test("an older computer reports its version under the old name", async () => {
+  const { skydockedVersion, ...older } = report();
+  const view = describeComputer(CONNECTED, await collected({ ...older, orbitVersion: "0.1.9" }), NOW);
+  assert.equal(facts(view)["Skydocked version"], "0.1.9");
+});
+
 test("after a crash the trouble is the error, not its stack or the Node.js version", async () => {
   const crashed = report({
     daemon: { ...report().daemon, state: "stopped" },
@@ -136,7 +142,7 @@ test("Windows names its own sandbox instead of bubblewrap", async () => {
 
 test("an older agentd, missing settings and no sandbox still read plainly", async () => {
   const sparse = report({
-    orbitVersion: null,
+    skydockedVersion: null,
     os: { platform: "linux", name: null, kernel: "6.1.0", arch: "arm64" },
     bwrap: { available: false, version: null },
     daemon: { home: "~/.agentd", state: "stopped", url: null, config: "missing", provider: null },

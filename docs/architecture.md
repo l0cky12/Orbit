@@ -95,8 +95,8 @@ React then leaves every other component alone, which keeps the avatars moving wh
 
 ### Saved data
 
-In a browser, the app keeps the `orbit` document in the local storage, next to one for the interview and one for the memory.
-The `orbit` document has two parts.
+In a browser, the app keeps the `skydocked` document in the local storage, next to one for the interview and one for the memory.
+The `skydocked` document has two parts.
 
 | Part | Contents |
 | --- | --- |
@@ -308,9 +308,10 @@ This table describes a local installation. With Skydocked Home the daemon also o
 | --- | --- | --- |
 | Messages, approvals, and tool calls | `agentd` | `agentd.sqlite` in the home of `agentd` |
 | The session of each Bot, and the sessions whose work must still stop | Shell | `sessions.json` in the data folder of the app |
-| Names of Bots, settings, theme, and drafts | Shell | `documents/orbit.json` in the data folder of the app |
+| Names of Bots, settings, theme, and drafts | Shell | `documents/skydocked.json` in the data folder of the app |
 
 The data folder is `~/.local/share/com.skydocked.Desktop/`.
+Data from before the rename also keeps its old file name, which is a second link to the same document. An older version that you go back to then opens the latest data.
 Only the main window writes the document.
 The Quick Chat window has no permission to write it, so the two windows cannot overwrite each other.
 

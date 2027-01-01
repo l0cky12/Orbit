@@ -47,7 +47,7 @@ function desktop(options) {
       return { messages };
     },
     save_document: ({ key, text }) => {
-      if (key === "orbit" && sessionStorage.getItem("disk-offline")) throw "The disk is unavailable.";
+      if (key === "skydocked" && sessionStorage.getItem("disk-offline")) throw "The disk is unavailable.";
       sessionStorage.setItem("doc:" + key, text);
     },
     load_documents: documents,
@@ -456,7 +456,7 @@ check("discarding a bot edit after starting offline leaves message drafts on the
   await t.open(t.url);
   await t.until(`document.querySelector('#sidebar [data-bot="ada"]')?.title === "Draft on this device: Keep this message"`);
   await t.gone(".home-notice");
-  assert.equal(await t.evaluate("JSON.parse(sessionStorage.getItem('doc:orbit')).value.draftRevision ?? null"), null);
+  assert.equal(await t.evaluate("JSON.parse(sessionStorage.getItem('doc:skydocked')).value.draftRevision ?? null"), null);
   assert.equal(await t.evaluate("sessionStorage.getItem('revision')"), "9");
 }, { query: "theme=dark" });
 
@@ -482,7 +482,7 @@ check("bot changes and drafts stay visible while pending, offline and after a re
   await t.click('.dialog-small[open] [data-action="close-dialog"]');
 
   // The app closes while Skydocked Home cannot be reached.
-  const device = "sessionStorage.getItem('doc:orbit')";
+  const device = "sessionStorage.getItem('doc:skydocked')";
   const cached = await t.evaluate(device);
   assert.equal(JSON.parse(cached).value.draftRevision, 4);
   await t.open(t.url);

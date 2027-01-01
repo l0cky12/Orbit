@@ -124,7 +124,7 @@ describe('collectDiagnostics', () => {
     const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string };
     expect(report).toEqual({
       collectedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
-      orbitVersion: version,
+      skydockedVersion: version,
       nodeVersion: process.version,
       os: { platform: process.platform, name: expect.toBeOneOf([expect.any(String), null]), kernel: expect.any(String), arch: process.arch },
       bwrap: WINDOWS_SANDBOX || { available: true, version: '1.2.3' },

@@ -52,7 +52,7 @@ async function sample(file) {
   }
   const result = await field.evaluate(input => ({
     text: input.value, start: input.selectionStart, end: input.selectionEnd,
-    draft: JSON.parse(localStorage.getItem("orbit")).value.view.drafts[Skydocked.state.selected],
+    draft: JSON.parse(localStorage.getItem("skydocked")).value.view.drafts[Skydocked.state.selected],
     count: document.querySelectorAll("#messages article").length,
   }));
   assert.deepEqual(result, { text: phrase, start: phrase.length, end: phrase.length, draft: phrase, count: n });

@@ -1,7 +1,7 @@
 import type { Conversation } from './items';
 
-export const CONVERSATION_FORMAT = 'orbit-conversation';
-export const WORKSPACE_FORMAT = 'orbit-workspace';
+export const CONVERSATION_FORMAT = 'skydocked-conversation';
+export const WORKSPACE_FORMAT = 'skydocked-workspace';
 export const EXPORT_VERSION = 1;
 
 export type ExportFile = { name: string; text: string };

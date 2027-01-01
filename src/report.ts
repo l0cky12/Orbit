@@ -12,11 +12,11 @@ export function formatEntry({ time, level, source, message, ...fields }: LogEntr
   return [time, level, source === 'service' ? undefined : source, message, ...details].filter((part) => part !== undefined).join(' ');
 }
 
-const systemLines = ({ orbitVersion, nodeVersion, os, bwrap, daemon }: DiagnosticsReport) => [
+const systemLines = ({ skydockedVersion, nodeVersion, os, bwrap, daemon }: DiagnosticsReport) => [
   `Node.js: ${nodeVersion}`,
   `System: ${os.name ?? os.platform}, kernel ${os.kernel}, ${os.arch}`,
   `Sandbox: ${bwrap.available ? (bwrap.version ?? 'available') : 'unavailable'}`,
-  `agentd: ${orbitVersion ?? 'unknown version'}, ${daemon.state}, config ${daemon.config}, provider ${daemon.provider ?? 'unknown'}`,
+  `agentd: ${skydockedVersion ?? 'unknown version'}, ${daemon.state}, config ${daemon.config}, provider ${daemon.provider ?? 'unknown'}`,
 ];
 
 /** The text of a problem report. The desktop app puts the words of the user above it. */

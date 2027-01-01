@@ -19,7 +19,7 @@ const profile = {
 const world = { bots, conversations: {}, library: {}, apps: [] };
 const sent = [];
 Object.assign(answers, {
-  load_documents: () => ({ orbit: JSON.stringify({ version: 1, value: { world, view: { ...firstView, selected: "ada" } } }) }),
+  load_documents: () => ({ skydocked: JSON.stringify({ version: 1, value: { world, view: { ...firstView, selected: "ada" } } }) }),
   home_status: () => ({ kind: "home", server: "https://skydocked.test", account: { id: "me", email: "me@example.com" } }),
   home_profile: () => profile,
   home_revision: () => 3,

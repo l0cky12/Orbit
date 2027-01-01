@@ -64,7 +64,7 @@ function fixture(template, size, native) {
 }
 
 function instrument({ seed, native, profile, delay }) {
-  const storageKey = native ? "bench:shell:orbit" : "orbit";
+  const storageKey = native ? "bench:shell:skydocked" : "skydocked";
   const setItem = Storage.prototype.setItem;
   if (!localStorage.getItem(storageKey)) setItem.call(localStorage, storageKey, seed);
   const bench = window.bench = { active: null };
@@ -85,9 +85,9 @@ function instrument({ seed, native, profile, delay }) {
       async invoke(command, args) {
         switch (command) {
           case "home_status": return { kind: "local" };
-          case "load_documents": return { orbit: localStorage.getItem(storageKey), onboarding_completed: '{"version":1,"value":true}' };
+          case "load_documents": return { skydocked: localStorage.getItem(storageKey), onboarding_completed: '{"version":1,"value":true}' };
           case "save_document": {
-            if (args.key !== "orbit") return;
+            if (args.key !== "skydocked") return;
             const active = bench.active;
             const start = performance.now();
             if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
@@ -156,7 +156,7 @@ async function sample(side, round, name, seed, native, delay) {
 
     const cdp = await context.newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: Number(rate) });
-    const key = native ? "bench:shell:orbit" : "orbit";
+    const key = native ? "bench:shell:skydocked" : "skydocked";
     const expected = structuredClone(seed);
     const hashes = [];
     let heapBefore, heapAfter;
@@ -211,7 +211,7 @@ try {
     await page.locator('.msg[data-kind="text"]').last().click({ button: "right" });
     await page.locator(".menu-reactions [data-emoji]").first().click();
     await page.locator("#composer-input").fill("seed");
-    return page.evaluate(() => JSON.parse(localStorage.getItem("orbit")));
+    return page.evaluate(() => JSON.parse(localStorage.getItem("skydocked")));
   });
   const scenarios = [
     ["ordinary", fixture(template, 8, false), false, 0],

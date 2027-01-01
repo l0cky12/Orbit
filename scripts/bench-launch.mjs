@@ -105,7 +105,7 @@ async function makeProfile({ name }) {
     })();
     db.close();
     writeFileSync(join(paths.data, 'sessions.json'), JSON.stringify({ byBot, forgotten: [] }));
-    writeFileSync(join(paths.data, 'documents/orbit.json'), JSON.stringify({ version: 1, value: { world: { bots, conversations: {}, library: {}, apps: [] }, view: VIEW } }));
+    writeFileSync(join(paths.data, 'documents/skydocked.json'), JSON.stringify({ version: 1, value: { world: { bots, conversations: {}, library: {}, apps: [] }, view: VIEW } }));
   }
   writeFileSync(join(root, 'made'), '');
   return { ...paths, isNew: true };

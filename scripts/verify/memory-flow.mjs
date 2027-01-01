@@ -103,12 +103,12 @@ async function usePage({ agent, step, folder, bots }) {
       await tab.open(`${page.url}/?theme=dark`);
       await shows('.dialog-onboarding[open]');
       // The app writes its own document first. The second visit finds the Bots of agentd in it.
-      const saved = await until('the app to save its Bots', () => tab.evaluate(`globalThis.asked.findLast(([command, args]) => command === 'save_document' && args.key === 'orbit')?.[1].text`));
+      const saved = await until('the app to save its Bots', () => tab.evaluate(`globalThis.asked.findLast(([command, args]) => command === 'save_document' && args.key === 'skydocked')?.[1].text`));
       const { version, value } = JSON.parse(saved);
       const [first] = value.world.bots;
       const team = Object.keys(bots).map((id, index) => ({ ...first, id, name: id[0].toUpperCase() + id.slice(1), primary: index === 0 }));
       const profile = JSON.stringify({ version, value: { ...value, view: { ...value.view, selected: team[0].id }, world: { ...value.world, bots: team } } });
-      await tab.call('Page.addScriptToEvaluateOnNewDocument', { source: `globalThis.savedDocuments = ${JSON.stringify({ orbit: profile, onboarding_completed: JSON.stringify({ version: 1, value: true }) })}` });
+      await tab.call('Page.addScriptToEvaluateOnNewDocument', { source: `globalThis.savedDocuments = ${JSON.stringify({ skydocked: profile, onboarding_completed: JSON.stringify({ version: 1, value: true }) })}` });
       await tab.open(`${page.url}/?theme=dark`);
       await shows('#composer-input');
       await becomes(`[...document.querySelectorAll('.msg-shared')].some((line) => line.innerText.includes('Shared with all your Bots: Works until 3. It replaces: Works until 5'))`);

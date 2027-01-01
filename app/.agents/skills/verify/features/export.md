@@ -22,7 +22,7 @@ Run `app/.agents/skills/verify/run export`.
 
 - Right-click `#sidebar [data-bot="marlow"]`. Register `page.waitForEvent("download")` before clicking each menu item.
 - Choose Export as Markdown. Check the toast and read `skydocked-marlow.md`. Expect a Marlow heading, both speaker labels and the first visible user message. Exclude the simulation notice.
-- Choose Export as JSON in a fresh test. Parse `skydocked-marlow.json`. Expect format `orbit-conversation`, version 1, Marlow's identity, a valid date and both speakers' messages.
+- Choose Export as JSON in a fresh test. Parse `skydocked-marlow.json`. Expect format `skydocked-conversation`, version 1, Marlow's identity, a valid date and both speakers' messages.
 - Open `/?demo&bot=sprocket`, click Deny and export Sprocket as Markdown. Check `skydocked-sprocket.md` for the approval question and the denied outcome.
 
 ## Gotchas

@@ -125,7 +125,7 @@ async function useTab(tab, { agent, step, folder, other }) {
     await tab.click('.vault-tools summary');
     await click('[data-action="restore-vault"]');
     await shows('.dialog-small [name="passphrase"]');
-    await chooseFile('orbit-vault.json', bundle);
+    await chooseFile('skydocked-vault.json', bundle);
     await tab.click('.dialog-small [name="passphrase"]');
     await tab.type('a wrong passphrase');
     await click('.dialog-small [type="submit"]');
