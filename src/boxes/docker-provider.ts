@@ -143,10 +143,12 @@ export class DockerHostProvider implements BoxProvider {
     this.#creating.add(name);
   }
 
-  async provision(name: string, privateBot?: string): Promise<Box> {
+  async provision(name: string, privateBot?: string, commitPlacement?: () => void): Promise<Box> {
     this.#claim(name);
     try {
       if ((await this.#rows(name)).length > 0) throw new BoxError('exists', `there is already a box named ${name}`);
+      if (this.#isClosed) throw new BoxError('missing', 'this host is not attached any more');
+      commitPlacement?.();
     } catch (error) {
       this.#creating.delete(name);
       throw error;

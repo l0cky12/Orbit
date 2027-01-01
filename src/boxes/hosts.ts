@@ -140,9 +140,9 @@ export class BoxHosts {
       this.#reserving.add(owner);
     }
     try {
-      const box = await this.provider(host).provision(name, owner ?? undefined);
-      if (bot !== null) this.#placement.assign(bot, { host, box: name }, isPrivate);
-      return box;
+      return await this.provider(host).provision(name, owner ?? undefined, () => {
+        if (bot !== null) this.#placement.assign(bot, { host, box: name }, isPrivate);
+      });
     } finally {
       if (owner !== null) this.#reserving.delete(owner);
     }

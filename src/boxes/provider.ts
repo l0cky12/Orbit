@@ -5,8 +5,8 @@ export interface BoxProvider {
   health(): Promise<HostHealth>;
   listBoxes(): Promise<Box[]>;
   createBox(spec: BoxSpec, privateBot?: string): Promise<Box>;
-  /** Begins to set up everything that the box needs, and answers before that is done. `listBoxes` shows how far it is. */
-  provision(name: string, privateBot?: string): Promise<Box>;
+  /** Commit placement after checking the host and name but before starting any background work. */
+  provision(name: string, privateBot?: string, commitPlacement?: () => void): Promise<Box>;
   startBox(name: string): Promise<Box>;
   stopBox(name: string): Promise<Box>;
   /** Deletes the workspace of the box too. */

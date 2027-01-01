@@ -111,13 +111,21 @@ export class VmHostProvider implements BoxProvider {
     return this.provision(name, privateBot);
   }
 
-  async provision(name: string, privateBot?: string): Promise<Box> {
+  async provision(name: string, privateBot?: string, commitPlacement?: () => void): Promise<Box> {
     this.#refuseTaken(name);
     await (await this.#options.driver()).check();
+    if (this.#closed.signal.aborted) throw new BoxError('missing', 'this host is not attached any more');
     this.#refuseTaken(name);
     const { home, host, platform, repository } = this.#options;
     const machine: Machine = { host, name, id: `orbit-${randomBytes(8).toString('hex')}`, step: 'creating', ...(privateBot !== undefined && { privateBot }) };
     this.#options.machines.put(machine);
+    // No keys or VM exist yet. A failed placement must leave the old assignment intact.
+    try {
+      commitPlacement?.();
+    } catch (error) {
+      this.#options.machines.remove(machine.id);
+      throw error;
+    }
     this.#follow(machine, async () => {
       const keys = await makeKeys(home, machine.id);
       const driver = await this.#options.driver();

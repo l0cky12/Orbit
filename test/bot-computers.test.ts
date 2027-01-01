@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -216,6 +216,60 @@ describe('who may use a computer', () => {
     expect(engine.containers.size + engine.volumes.size).toBe(0);
     await api.call('DELETE', '/v1/boxes/hosts/here');
     expect(await placementOf(api)).toEqual({ defaultBox: null, assignments: [], privateBoxes: [] });
+  });
+});
+
+describe('saving placement before provisioning', () => {
+  it.for([
+    ['docker', 'box-placement.json'],
+    ['vb', 'box-placement.json'],
+    ['vb', 'box-machines.json'],
+  ] as const)('on %s, preserves the old assignment and starts only the retry when writing %s fails', async ([platform, refused]) => {
+    const { path } = makeHome();
+    const file = join(path, 'box-placement.json');
+    const target = { host: 'previous', box: 'team' };
+    const original = { defaultBox: target, assignments: [{ bot: 'ada', target }], privateBoxes: [] };
+    config.writePrivateJson(file, original);
+    const engine = await startEngine();
+    const creates: string[] = [];
+    const unexpected = async () => { throw new Error('Unexpected VM operation'); };
+    const driver: VmDriver = {
+      check: async () => {},
+      create: async (id: string) => {
+        creates.push(id);
+        throw new Error('Stop the simulated VM before guest installation');
+      },
+      status: unexpected, start: unexpected, stop: unexpected, destroy: unexpected, guest: unexpected,
+    };
+    const open = () => new BoxHosts({
+      home: path, source: { image: '', repository: 'https://example.test/repo.git#main' }, secrets: { hide: () => {} }, hasBot: () => true,
+      openKeychain: () => openKeychain({ home: path, backend: 'encrypted-file' }), driverOf: async () => driver,
+    });
+    const boxes = open();
+    onFileFinished(async () => boxes.close());
+    await boxes.attach({ name: 'lab', platform, address: platform === 'docker' ? engine.address : 'local' });
+    const request = { name: 'first', bot: 'ada', isPrivate: true };
+    const blocked = join(path, `${refused}.new`);
+    mkdirSync(blocked);
+    try {
+      await expect(boxes.provision('lab', request)).rejects.toThrow();
+    } finally {
+      rmdirSync(blocked);
+    }
+    expect(boxes.placement()).toEqual(original);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(original);
+    expect(await boxes.provider('lab').listBoxes()).toEqual([]);
+    expect(existsSync(join(path, 'box-keys'))).toBe(false);
+    boxes.close();
+    const reopened = open();
+    onFileFinished(async () => reopened.close());
+    expect(reopened.placement()).toEqual(original);
+    expect(await reopened.provider('lab').listBoxes()).toEqual([]);
+    await reopened.provision('lab', { ...request, name: 'retry' });
+    if (platform === 'docker') await until('the retry to run', async () => (await reopened.provider('lab').status('retry')).state === 'running');
+    else await until('the VM create request', () => creates.length > 0);
+    expect(creates.length + engine.containers.size).toBe(1);
+    expect(reopened.placement().privateBoxes).toEqual([{ bot: 'ada', target: { host: 'lab', box: 'retry' } }]);
   });
 });
 
