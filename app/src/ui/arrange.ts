@@ -28,7 +28,6 @@ export const sectionOf = (entry: Entry) =>
 
 export function moveTo(entry: Entry, spot: Spot) {
   const bot = entry.kind === "bot" ? botOf(entry.id) : undefined;
-  if (bot?.primary) return;
   if (bot && (isPinned(bot) || bot.hidden)) {
     core.arrangeBots([{ id: bot.id, section: spot.section }]);
     keepSections();

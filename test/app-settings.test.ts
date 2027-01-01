@@ -1,12 +1,14 @@
+import Database from 'better-sqlite3';
 import { it } from 'vitest';
 import { writeFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ApiClient } from '../src/client.js';
 import type { DesktopChange, Shown } from '../src/app-settings/change.js';
 import { FakeProvider } from '../src/fake.js';
 import { enlist, Cast, turnWith } from './cast.js';
 import { call, makeHome, runEverything, Session, shell, startInProcess } from './helpers.js';
 
-const SHOWN: Shown = { primaryBot: 'bot-quill', pinnedBots: [], theme: 'light', accent: 'Blue', density: 'cozy', sendKey: 'enter', sound: true, notifications: true };
+const SHOWN: Shown = { pinnedBots: [], theme: 'light', accent: 'Blue', density: 'cozy', sendKey: 'enter', sound: true, notifications: true };
 const dark = call('change_setting', { change: { setting: 'theme', value: 'dark' } });
 
 /** Applies each change the way the desktop does: once for each id, and then it says so. */
@@ -32,7 +34,7 @@ class Desktop {
     this.applied.push(change);
     if (change.setting === 'theme') this.shown = { ...this.shown, theme: String(change.value) };
     if (change.setting === 'notifications') this.shown = { ...this.shown, notifications: change.value === true };
-    if (change.setting === 'primary_bot') this.shown = { ...this.shown, primaryBot: change.bot ?? null };
+    if (change.setting === 'bot_pinned') this.shown = { ...this.shown, pinnedBots: change.value === true ? [change.bot!] : [] };
   }
   async run() {
     while (this.#on) {
@@ -53,15 +55,40 @@ async function open(mode: 'auto' | 'run' = 'auto', provider = new FakeProvider()
   return { home, api, daemon, desktop, provider, pip: Pip!, quill: Quill! };
 }
 
-it('makes the Bot that is asked the default Bot, without a card, and says the old and the new one', async ({ expect }) => {
+it('pins the Bot that is asked, without a card, and says the old and the new value', async ({ expect }) => {
   const { desktop, pip } = await open();
   const running = desktop.run();
-  const view = await pip.send(call('change_setting', { change: { setting: 'primary_bot' } }));
+  const view = await pip.send(call('change_setting', { change: { setting: 'bot_pinned', value: true } }));
   desktop.stop();
   await running;
   expect(view.approvals).toEqual([]);
-  expect(await pip.results()).toEqual([{ status: 'ok', output: 'Changed the default Bot from Quill to Pip. The user can undo it in the app.' }]);
-  expect(desktop.applied).toMatchObject([{ setting: 'primary_bot', bot: 'bot-pip' }]);
+  expect(await pip.results()).toEqual([{ status: 'ok', output: 'Changed the pin of Pip from off to on. The user can undo it in the app.' }]);
+  expect(desktop.applied).toMatchObject([{ setting: 'bot_pinned', bot: 'bot-pip' }]);
+});
+
+it('has no default Bot to change', async ({ expect }) => {
+  const { desktop, pip } = await open();
+  await pip.send(call('change_setting', { change: { setting: 'primary_bot' } }));
+  expect(await pip.results()).toMatchObject([{ status: 'error' }]);
+  expect(await desktop.sync()).toEqual([]);
+});
+
+/* Older desktop apps and databases still hold the default Bot, which had its own setting. */
+it('takes the settings of an older desktop, and shows a Bot no default Bot', async ({ expect }) => {
+  const { home, api, daemon, pip } = await open();
+  await api.call('POST', '/v1/desktop/settings', { shown: { ...SHOWN, primaryBot: 'bot-quill' }, done: [] });
+  await pip.send(call('read_settings', {}));
+  expect(JSON.parse((await pip.results())[0]!.output).settings).toEqual(SHOWN);
+  await daemon.stop();
+  const db = new Database(join(home.path, 'agentd.sqlite'));
+  db.prepare('UPDATE app_settings_shown SET shown = ?').run(JSON.stringify({ ...SHOWN, primaryBot: 'bot-quill' }));
+  db.prepare('INSERT INTO app_setting_changes (id, change) VALUES (?, ?)').run('old', JSON.stringify({ setting: 'primary_bot', bot: 'bot-pip' }));
+  db.close();
+  const again = (await startInProcess(home)).api;
+  const sync = (done: object[]) => again.call<{ changes: DesktopChange[] }>('POST', '/v1/desktop/settings', { shown: { ...SHOWN, primaryBot: null }, done });
+  expect((await sync([])).changes).toEqual([{ id: 'old', setting: 'primary_bot', bot: 'bot-pip' }]);
+  expect((await sync([{ id: 'old', problem: 'this version of the desktop app does not know the setting or the value' }])).changes).toEqual([]);
+  expect(await again.call('GET', '/v1/rooms')).not.toHaveProperty('pendingSettings');
 });
 
 it('tells a Bot which model each Bot uses, and nothing about accounts', async ({ expect }) => {
@@ -165,11 +192,11 @@ it('has no way to loosen permissions, change the reviewer or read a secret', asy
   expect((await pip.results()).map(({ status }) => status)).toEqual(['error', 'error', 'error', 'error', 'error']);
   await api.call('POST', '/v1/vault/entries', { category: 'api_key', name: 'SOME_KEY', value: 'canary-key-88213-PLMK' });
   await pip.send(call('request_setting_change', { change: { setting: 'bot_name', value: '{{secret:SOME_KEY}}' } }));
-  expect((await pip.results()).at(-1)).toMatchObject({ status: 'error', output: expect.stringContaining('cannot hold a secret') });
+  expect((await pip.results()).at(-1)).toMatchObject({ status: 'denied', output: expect.stringContaining('Vault') });
   expect(await api.call('GET', '/v1/permissions')).toEqual(before);
 });
 
-it('asks before every command that uses a Vault key, and never shows a Bot a user name', async ({ expect }) => {
+it('denies commands and file writes that request a Vault key, and never shows a Bot a user name', async ({ expect }) => {
   const USER = 'canary-user-7f3a91@example.test';
   for (const mode of ['auto', 'run'] as const) {
     const { api, pip, provider } = await open(mode);
@@ -177,11 +204,11 @@ it('asks before every command that uses a Vault key, and never shows a Bot a use
     await api.call('POST', '/v1/vault/entries', { category: 'api_key', name: 'CLOUD_KEY', value: 'canary-key-88213-PLMK' });
     await pip.send(call('vault_list', {}));
     const { approvals } = await pip.send(shell({ sh: 'printf %s "$K" | rev', js: '' }, { env: { K: '{{secret:CLOUD_KEY}}' } }));
-    expect(approvals).toHaveLength(1);
-    await pip.decideNext('deny');
-    expect((await pip.send(call('write_file', { path: 'key.txt', content: '{{secret:CLOUD_KEY}}' }))).approvals).toHaveLength(1);
-    await pip.decideNext('deny');
-    expect(JSON.stringify(provider.requests)).toContain('CLOUD_PASSWORD');
+    expect(approvals).toHaveLength(0);
+    expect((await pip.send(call('write_file', { path: 'key.txt', content: '{{secret:CLOUD_KEY}}' }))).approvals).toHaveLength(0);
+    expect((await pip.results()).slice(-2)).toMatchObject([{ status: 'denied' }, { status: 'denied' }]);
+    expect(JSON.stringify(provider.requests)).toContain('cloud.example');
+    expect(JSON.stringify(provider.requests)).not.toContain('CLOUD_PASSWORD');
     for (const value of [USER, 'canary-pass-5521', 'canary-key-88213-PLMK', 'KMLP-31288-yek-yranac']) expect(JSON.stringify(provider.requests)).not.toContain(value);
   }
 });

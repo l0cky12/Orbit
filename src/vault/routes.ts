@@ -19,7 +19,16 @@ const Restore = z.strictObject({ bundle: BundleText, passphrase: z.string().max(
 const STATUS: Record<VaultProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, locked: 503 };
 
 const routes = (vault: VaultStore): Route[] => [
-  ['GET', '/v1/vault', async () => ok({ entries: await vault.list(), presets: presetList })],
+  ['GET', '/v1/vault', async () => ok(vault.locked ? { locked: true, entries: [], presets: [] } : { entries: await vault.list(), presets: presetList })],
+  [
+    'PUT',
+    '/v1/vault/lock',
+    async (request) => {
+      const { locked } = await request.body(z.strictObject({ locked: z.boolean() }));
+      await vault.setLocked(locked);
+      return ok({ locked: vault.locked });
+    },
+  ],
   ['POST', '/v1/vault/entries', async (request) => ok({ entry: await vault.add(await request.body(Draft)) }, 201)],
   ['PATCH', '/v1/vault/entries/:id', async (request) => ok({ entry: await vault.update(param(request, 'id'), await request.body(z.unknown())) })],
   [

@@ -74,7 +74,8 @@ test('providers that work come first, and the others say what is missing', () =>
   expect(groups[0]?.models[0]?.efforts).toEqual(['low']);
   expect(selectionText({ provider: 'claude-cli', model: 'opus' }, groups)).toBe('Opus');
   expect(selectionText({ provider: 'ollama', model: 'llama3' }, groups)).toBe('llama3');
-  expect(selectionText(null)).toBe('Default model');
+  expect(selectionText(overview.configured, groups)).toBe('claude-opus-5-6');
+  expect(selectionText(null)).toBe('Model');
 });
 
 test('rounded minute boundaries never display a sixtieth second', () => {

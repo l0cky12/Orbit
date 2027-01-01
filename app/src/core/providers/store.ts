@@ -43,7 +43,7 @@ const inOne = ({ agents, ...overview }: OverviewAnswer): Overview => ({
   ...overview,
   ...(agents && {
     takesAgents: true,
-    cli: [...overview.cli, ...agents.map(({ brand, description, website, isCustom, keyName, ...cli }) => ({ ...cli, agent: { brand, description, website, isCustom, keyName } }))],
+    cli: [...overview.cli, ...agents.map(({ brand, description, website, isCustom, keyName, configuration, ...cli }) => ({ ...cli, agent: { brand, description, website, isCustom, keyName, ...(configuration && { configuration }) } }))],
   }),
 });
 
@@ -183,12 +183,22 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
       await reload();
       return provider;
     },
+    async manageAgent(provider: string, action: import("./types").AgentAction) {
+      const result = await service.manageAgent(provider, action);
+      await reload();
+      return result;
+    },
     async removeAgent(provider: string) {
       await service.removeAgent(provider);
       await reload();
     },
     loadConfigured,
     account,
+    async accountModels(provider: string, id: string) {
+      const answer = await service.providerAccount(provider, { action: "check", id });
+      if (answer.id !== id || !answer.models) throw new Error("The provider did not return a model list for this account.");
+      return answer.models;
+    },
     start: async (provider: Cli, method: LoginMethod) => settle(provider, await service.startLogin(provider, method)),
     submit: async (provider: Cli, code: string) => settle(provider, await service.submitLoginCode(provider, code)),
     cancel: async (provider: Cli) => settle(provider, await service.cancelLogin(provider)),

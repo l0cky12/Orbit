@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { brandOf, brands, brandsIn, EFFORT_NAMES, isConnected, isUsable, matchesProvider, modelsOf, type Brand } from "../../core/providers/catalog";
 import type { AccountAction, ApiProvider, CliStatus, Overview, ProviderAccount } from "../../core/providers/types";
-import { troubleOf } from "../../native/bridge";
+import { isSimulated, troubleOf } from "../../native/bridge";
 import { aimAt, opensSignIn, providers } from "../../ui/models";
 import { Icon } from "../Icon";
 import { BrandLogo } from "../models/BrandLogo";
@@ -11,6 +11,7 @@ import { chipOf, CliAction, CliNote, cliNoteOf, InstallState, LoginState, OtherM
 import { KeyForm, sourceOf } from "./provider-keys";
 import { ApiPricing } from "./provider-pricing";
 import { Chip, ProviderModels, type Tone } from "./provider-row";
+import { AddAccount, Pricing, type AccountMethod } from "./provider-setup";
 import "./provider-accounts.css";
 
 type Entry = {
@@ -27,6 +28,7 @@ const PRIMARY = "primary";
 
 function statusOf({ cli, api, accounts, requiresLocalSignIn }: Entry): [Tone, string] {
   if (requiresLocalSignIn) return ["quiet", "Unavailable in Home"];
+  if (api?.provider === "openai-compatible" && !accounts.length && api.problem) return ["quiet", "Set up"];
   if (accounts.some(({ login }) => login?.state === "pending")) return ["wait", "Signing in"];
   if (cli) return chipOf(cli);
   if (api?.key && !api.key.configured) return ["quiet", "No key"];
@@ -41,6 +43,7 @@ function accountStatus(entry: Entry, account: ProviderAccount): [Tone, string] {
   if (login && login.state !== "completed") return ["bad", "Check sign-in"];
   if (account.isDefault) return entry.cli ? chipOf(entry.cli) : statusOf(entry);
   if (login?.state === "completed") return ["good", "Signed in"];
+  if (account.endpoint) return ["quiet", "Server saved"];
   if (account.key?.configured || (entry.api && account.id !== PRIMARY)) return ["good", "Key saved"];
   return ["quiet", account.key ? "No key" : "Not checked"];
 }
@@ -57,6 +60,20 @@ const takesKey = ({ cli, api }: Entry, siblings: readonly Entry[]) =>
 interface Row {
   readonly brand: Brand;
   readonly entries: readonly Entry[];
+}
+
+function methodsOf({ entries }: Row): AccountMethod[] {
+  const methods: AccountMethod[] = [];
+  for (const entry of entries) {
+    const { cli, provider, name } = entry;
+    if (cli && !isUsable(cli)) continue;
+    for (const method of cli?.methods ?? []) {
+      methods.push({ provider, method, name: `${name} · ${method === "device" ? "Use a device code" : "Sign in with browser"}`, opensBrowser: method === cli?.methods[0] });
+    }
+    if (provider === "openai-compatible") methods.push({ provider, name: "Server with optional API key", api: true });
+    else if (takesKey(entry, entries)) methods.push({ provider, name: cli?.agent?.keyName ?? `${name} API key`, api: Boolean(entry.api) });
+  }
+  return methods;
 }
 
 /** What a provider asks for before anybody has set it up. */
@@ -161,6 +178,7 @@ function AccountDetail({ entry, siblings, overview, home }: { home: boolean; ent
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [checked, setChecked] = useState<string | null>(null);
   const active = accounts.find((each) => each.isDefault);
   const chosen = accounts.find(({ id }) => id === selected);
   const signInName = useRef<HTMLInputElement>(null);
@@ -186,10 +204,12 @@ function AccountDetail({ entry, siblings, overview, home }: { home: boolean; ent
     select(id);
     setEdit(form);
     setError("");
+    setChecked(null);
   };
   const change = async (action: AccountAction) => {
     setError("");
     setBusy(true);
+    setChecked(null);
     if (action.action === "add") {
       const label = action.label ?? (action.method && signInName.current?.value.trim());
       if (label) action = { ...action, label };
@@ -199,6 +219,7 @@ function AccountDetail({ entry, siblings, overview, home }: { home: boolean; ent
     }
     try {
       const id = await providers.account(provider, action);
+      if (action.action === "check") return setChecked(id);
       if (action.action === "add" && signInName.current) signInName.current.value = "";
       focusDefault.current = action.action === "default";
       setQuery("");
@@ -211,10 +232,11 @@ function AccountDetail({ entry, siblings, overview, home }: { home: boolean; ent
   };
   const isInstalled = !cli || isUsable(cli);
   const hasSignIn = isInstalled && signsIn(entry);
-  const hasKey = isInstalled && takesKey(entry, siblings);
+  const custom = provider === "openai-compatible";
+  const hasKey = !active?.endpoint && isInstalled && takesKey(entry, siblings);
   const canAdd = hasSignIn || hasKey;
   const [method, otherMethod] = cli?.methods ?? [];
-  const note = cli ? cliNoteOf(cli) : api?.key ? "Uses an API key, billed per use" : provider === "ollama" ? "Runs on your own computer" : "Set up in config.json";
+  const note = cli ? cliNoteOf(cli) : custom && active?.endpoint ? active.endpoint : api?.key ? "Uses an API key, billed per use" : provider === "ollama" ? "Runs on your own computer" : "Set up in config.json";
   const issue = api?.modelsProblem ?? (api?.key?.configured !== false && api?.problem);
   const showDefault = count > 1 && canAdd && tone !== "wait";
   const isSetAside = overview.setAside?.includes(provider);
@@ -271,7 +293,7 @@ function AccountDetail({ entry, siblings, overview, home }: { home: boolean; ent
               <li key={id} data-account={id} ref={open ? expanded : undefined}>
                 <div className="account-line">
                   <button className="account-name" ref={isDefault ? newDefault : undefined} aria-description={state} aria-expanded={open} disabled={busy} onClick={() => show(open ? null : id)}>
-                    <i aria-hidden="true" className="account-dot" title={state} data-tone={accountTone} />
+                    <i className="account-dot" aria-hidden="true" title={state} data-tone={accountTone} />
                     <span title={label}>{label}</span>
                     <Icon name={open ? "chevronDown" : "chevronRight"} size={13} />
                   </button>
@@ -287,12 +309,15 @@ function AccountDetail({ entry, siblings, overview, home }: { home: boolean; ent
                       <AccountForm entry={entry} account={chosen} edit={edit} busy={busy} onSubmit={change} cancel={() => show(id)} />
                     ) : (
                       <>
+                        {!isDefault && account.endpoint && <p>{account.endpoint}</p>}
                         {isPrimary && account.key && (account.key.configured && account.key.source !== "environment"
                           ? <KeyForm brand={{ id: provider, name }} status={account.key} problem={null} hint="" onSave={(value) => providers.saveKey(provider, value)} />
                           : account.key.configured && <p>{sourceOf(account.key)}</p>)}
                         {isPrimary && api && !api.key && !account.key && <p>{KEYLESS[provider === "ollama" ? "ollama" : "server"]}</p>}
                         <div className="account-actions">
                           {!isDefault && accountTone === "good" && <span role="status" className="account-connected">{state}</span>}
+                          {api && !home && <button className="pill is-quiet" disabled={busy} onClick={() => void change({ action: "check", id })}>Test connection</button>}
+                          {checked === id && <span role="status" className="account-connected">{isSimulated ? "Sample models only. Test in the desktop app." : "Model list received"}</span>}
                           {target && canAdd && <CliAction cli={target} />}
                           {!isPrimary && (api || (cli?.agent && !signsIn(entry))) && <button className="pill is-quiet" onClick={() => show(id, "replace")}>Replace key</button>}
                           <button className="link-button" onClick={() => show(id, "rename")}>Rename</button>
@@ -319,13 +344,14 @@ function AccountDetail({ entry, siblings, overview, home }: { home: boolean; ent
       {count === 0 && siblings.length === 1 && canAdd && !isConnected(overview, provider) && <p className="account-help">The models of {name} show up in the model picker once you have an account.</p>}
       {count > 1 && (api?.key?.configured === false || (cli?.signedIn === false && !cli.worksSignedOut)) && (
         <p className="account-help">
-          Connect {active?.label} or set a connected account as default to load its models.
+          {api && !home ? "Choose another API account in the model picker to load its models." : <>Connect {active?.label} or set a connected account as default to load its models.</>}
         </p>
       )}
       {configured && <p className="account-help">Configured model · {configured.name}{overview.configured.effort && ` · ${EFFORT_NAMES[overview.configured.effort]}`}</p>}
       <ProviderModels provider={provider} name={name} models={models} />
       {cli && !entry.requiresLocalSignIn && <details className="account-info" open={!isUsable(cli)}><summary>Program details</summary><CliNote cli={cli} /></details>}
-      {!home && cli?.agent?.isCustom && <><AgentControls cli={cli} /><RemoveAgent cli={cli} /></>}
+      {!home && cli?.agent?.configuration && <AgentControls cli={cli} provider={cli.provider} config={cli.agent.configuration} />}
+      {!home && cli?.agent?.isCustom && <RemoveAgent cli={cli} />}
     </div>
   );
 }
@@ -376,12 +402,14 @@ export function AccountDirectory({ first, overview, home, checking }: { first?: 
   const [opened, setOpened] = useState(first ?? null);
   const [query, setQuery] = useState("");
   const [showsAll, setShowsAll] = useState(false);
+  const [adding, setAdding] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const readOnly = home && overview.privateHomeCli === false;
   const root = useRef<HTMLDivElement>(null);
   const previous = useRef<{ id: string; scrollTop: number } | null>(null);
   const open = (id: string) => {
     previous.current = { id, scrollTop: root.current?.closest(".settings-page")?.scrollTop ?? 0 };
+    if (!home && id === "openai-compatible" && !overview.accounts?.some((item) => item.provider === id) && !overview.api?.find((item) => item.provider === id)?.key) setAdding(true);
     setOpened(id);
   };
   const { rows, entries } = useMemo(() => directoryOf(overview, home), [overview, home]);
@@ -390,31 +418,36 @@ export function AccountDirectory({ first, overview, home, checking }: { first?: 
   const matches = ({ brand, entries }: Row) => matchesProvider(brand, entries.flatMap(({ provider, name, cli }) =>
     [provider, name, ...(cli?.agent ? ["ACP agent"] : []), ...(provider === "openai-compatible" ? ["LM Studio", "custom endpoint"] : [])]), wanted);
   const isMajor = ({ brand, entries }: Row) => brands.some(({ id }) => id === brand.id) || entries.some((entry) => countOf(entry) || statusOf(entry)[0] === "wait" || entry.cli?.agent?.isCustom);
-  const listed = rows.filter(wanted ? matches : showsAll ? () => true : isMajor);
+  const listed = rows.filter(wanted ? matches : showsAll || adding ? () => true : isMajor);
+  const methods = row && !home ? methodsOf(row) : [];
+  const setup = adding && methods.length > 0;
   const page = row ? "row" : opened === OWN_AGENT && !home && overview.takesAgents ? OWN_AGENT : null;
   useLayoutEffect(() => {
     const settings = root.current?.closest(".settings-page");
     if (page) {
       settings?.scrollTo(0, 0);
-      root.current?.querySelector<HTMLButtonElement>(".account-back")?.focus({ preventScroll: true });
+      root.current?.querySelector<HTMLElement>(setup ? ".provider-setup [name=label]" : ".account-back")?.focus({ preventScroll: true });
     } else if (previous.current) {
       const { id, scrollTop } = previous.current;
       settings?.scrollTo(0, scrollTop);
       root.current?.querySelector<HTMLButtonElement>(`[data-provider="${CSS.escape(id)}"] button`)?.focus({ preventScroll: true });
       previous.current = null;
     }
-  }, [page, opened]);
+  }, [page, opened, setup]);
   return (
     <div ref={root} className="account-directory">
       <div className="account-toolbar">
-        <h2>{row ? row.brand.name : page ? "Add your own agent" : "Providers"}</h2>
+        <h2>{row ? row.brand.name : page ? "Add your own agent" : adding ? "Add provider" : "Providers"}</h2>
         {page ? (
-          <button className="pill is-quiet account-back" onClick={() => setOpened(null)}><Icon name="chevronRight" size={14} />All providers</button>
+          <button className="pill is-quiet account-back" onClick={() => { setOpened(null); setAdding(false); }}><Icon name="chevronRight" size={14} />All providers</button>
         ) : <>
-          <span>{accountCount(entries.reduce((sum, item) => sum + countOf(item), 0))}</span>
-          {!readOnly && <button className="pill is-quiet" onClick={() => { setQuery(""); setShowsAll(true); search.current?.focus(); }}>
-            <Icon name="plus" size={14} />Add provider
-          </button>}
+          {!adding && <span>{accountCount(entries.reduce((sum, item) => sum + countOf(item), 0))}</span>}
+          {!readOnly && <button className="pill is-quiet" onClick={() => {
+            if (home) setShowsAll(true);
+            else setAdding(!adding);
+            setQuery("");
+            search.current?.focus();
+          }}>{adding ? "Cancel" : <><Icon name="plus" size={14} />Add provider</>}</button>}
         </>}
       </div>
       {readOnly && <p className="providers-home" role="note">
@@ -423,13 +456,19 @@ export function AccountDirectory({ first, overview, home, checking }: { first?: 
       {row && home && row.brand.cli && !row.entries.some(({ cli }) => cli) && (
         <p className="providers-home">Subscription sign-in is unavailable here. Ask the Home owner to enable sign-in and install the provider’s CLI on the server.</p>
       )}
-      {row && row.entries.map((entry) => readOnly ? (
+      {row && <Pricing brand={row.brand.id} />}
+      {setup && <AddAccount methods={methods} done={() => setAdding(false)} />}
+      {setup && row?.entries.map(({ cli }) => cli && !isUsable(cli) && cli.install && (
+        <button key={cli.provider} className="link-button account-help" onClick={() => setAdding(false)}>Set up {cli.name} for sign-in</button>
+      ))}
+      {row && !setup && methods.length > 0 && <button className="pill is-quiet add-named-account" onClick={() => setAdding(true)}>Add named account</button>}
+      {row && !setup && row.entries.map((entry) => readOnly ? (
         <div className="account-detail" key={entry.provider}>
           <p className="account-help">{entry.name} · {statusOf(entry)[1]}</p>
           <ProviderModels provider={entry.provider} name={entry.name} models={modelsOf(overview).filter((model) => model.provider === entry.provider)} />
         </div>
       ) : <AccountDetail entry={entry} siblings={row.entries} overview={overview} home={home} key={entry.provider} />)}
-      {page === OWN_AGENT && <AgentForm onAdded={setOpened} />}
+      {page === OWN_AGENT && <AgentForm onAdded={setOpened} agents={overview.cli} />}
       {!page && (
         <>
           <label className="library-search">
@@ -439,7 +478,7 @@ export function AccountDirectory({ first, overview, home, checking }: { first?: 
           <ul className="setting-card" aria-label="Providers">
             {listed.map((item) => <Summary key={item.brand.id} row={item} open={() => open(item.brand.id)} />)}
             {!listed.length && <li className="account-empty" role="status">{rows.length ? "No matching providers" : "No providers reported. Check the connection and try again."}</li>}
-            {!wanted && !showsAll && listed.length < rows.length && (
+            {!wanted && !adding && !showsAll && listed.length < rows.length && (
               <li><button className="account-summary" data-action="all-providers" onClick={() => setShowsAll(true)}><b>Show all {rows.length} providers</b><Icon name="chevronDown" size={14} /></button></li>
             )}
             {overview.takesAgents && !home && (

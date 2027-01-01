@@ -153,7 +153,8 @@ export class DaemonClient {
   subagents = async (sessionId: string) => (await this.#call(`/v1/subagents?session=${seg(sessionId)}`, Subagents)).subagents;
   stopSubagent = async (id: string) => (await this.#call(`/v1/subagents/${seg(id)}/stop`, StoppedSubagent, { method: 'POST', body: {} })).subagent;
 
-  overview = () => this.#call('/v1/providers', Overview, { timeoutMs: OVERVIEW_MS });
+  /** `configuredOnly` leaves out every other provider, so the answer comes sooner. */
+  overview = (configuredOnly = false) => this.#call(configuredOnly ? '/v1/providers?configured=1' : '/v1/providers', Overview, { timeoutMs: OVERVIEW_MS });
 
   routines = async () => (await this.#call('/v1/routines', Routines)).routines;
   routine = (id: string) => this.#call(`/v1/routines/${seg(id)}`, Routine);

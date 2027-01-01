@@ -16,16 +16,19 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 ### Skydocked Home
 
-See [deployment parity](home-parity.md), [provider accounts](home-providers.md), [custom agents](home-acp.md) and [host requirements](home-boxes.md).
+See [local-first desktop parity](local-first.md), [remote deployment parity](home-parity.md), [provider accounts](home-providers.md), [custom agents](home-acp.md) and [host requirements](home-boxes.md).
 
 | Feature | Reached through | Check |
 |---|---|---|
+| Sync appearance while keeping the local daemon and device settings | Settings, Account, `POST /v1/home/sync/login`, `GET /v1/home/sync`, `PUT /v1/home/sync` | `npx vitest run test/home-sync.test.ts`, `npm run verify:home-parity` |
+| List or revoke private sync enrollments with the server stopped | `agentctl home sync-devices`, `agentctl home revoke-sync` | `npx vitest run test/home-sync.test.ts`, `npx vitest run test/cli-completions.test.ts`, `npm run verify:home-parity` |
+| Transfer one encrypted read-only chat copy | Settings, Account, `GET /v1/home/sync/history`, `PUT /v1/home/sync/history` | `node --test app/test/home-history.test.mjs`, `npm run verify:home-parity` |
+| Continue work in a remote workspace with the first installation off | Settings, Account, `POST /v1/home/login`, `GET /v1/home/account`, `DELETE /v1/home/session` | `npm run verify:live -- home` |
 | Check Home capabilities, permission edits and weekly limits | `GET /v1/home/capabilities`, Settings | `npx vitest run test/home-gateway.test.ts` |
 | Manage isolated Home Vault items and lock a session | `POST /v1/home/vault` | `npm run verify:live -- home`, `node tools/visual/home-settings.mjs "Home Vault"` |
 | Check a host and manage a private computer on Home | Settings, Boxes | `npx vitest run test/bot-computers.test.ts`, `node tools/visual/home-settings.mjs "Home Boxes"` |
 | Search providers and name accounts | Settings, Providers | `npm --prefix e2e test -- provider-directory.spec.ts`, `npm run verify:live -- provider-accounts` |
 | Review a registry entry or test a custom ACP command | Settings, Providers, Add your own agent | `npm --prefix e2e test -- acp-agent.spec.ts`, `npx vitest run test/acp-agents.test.ts` |
-| Continue work on a second installation with the first one off | Settings, Account, `POST /v1/home/login`, `GET /v1/home/account`, `DELETE /v1/home/session` | `npm run verify:live -- home` |
 | Sign in or out on a headless computer, or initialize a private test host | `agentctl home login`, `agentctl home status`, `agentctl home logout`, `agentctl home init` | `npx vitest run test/cli-home.test.ts` |
 | Load bots and tasks, check for changes and protect newer edits | `GET /v1/home/revision`, `GET /v1/home/profile`, `PUT /v1/home/profile` | `npx vitest run test/home-profile.test.ts` |
 | Generate a bot profile picture from a description with OpenAI | `POST /v1/home/avatar` | `npx vitest run test/home-profile.test.ts` |
@@ -75,7 +78,7 @@ See [deployment parity](home-parity.md), [provider accounts](home-providers.md),
 | Set private reminders from chat or Meet notes, track completion and prepare for an event | `POST /v1/sessions/:id/reminders`, `POST /v1/reminders/claim` | `npx vitest run test/reminders.test.ts`, `node --test app/test/reminders.test.mjs` |
 | An event without guests is saved without a question when the time is free | `mcp__orbit-calendar__create_event` | `npx vitest run test/google.test.ts -t "is saved without a question when the time is free"` |
 | Auto-review judges a routine by its saved instructions | `POST /v1/routines` | `npx vitest run test/unattended-approvals.test.ts -t "shows the reviewer the saved prompt of a routine"` |
-| Deleting, paying, sharing and publishing always ask in Auto-review | `GET /v1/approvals` | `npx vitest run test/unattended-approvals.test.ts -t "asks before a tool that deletes, pays, shares or publishes"` |
+| Auto-review stops payments and checks deletion, sharing and publishing even with a broad rule | `GET /v1/approvals` | `npx vitest run test/unattended-approvals.test.ts -t "checks the actual effect even for an apparently safe tool"` |
 | A routine proposes a Bot, and the user decides | `create_bot` | `npx vitest run test/unattended-approvals.test.ts -t "lets a routine propose a bot but never create one alone"` |
 | Deny a call with a note | `agentctl deny`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Two clients approve, the call runs once | `POST /v1/sessions/:id/approvals/:callId` | `npx vitest run test/approval-gate.test.ts -t "runs a call once when two clients approve it at the same time"` |
@@ -231,7 +234,7 @@ See [deployment parity](home-parity.md), [provider accounts](home-providers.md),
 | Choose the default computer, and the computer of a Bot | `GET /v1/boxes/placement`, `PUT /v1/boxes/placement/default`, `PUT /v1/boxes/placement/bots/:bot` | `npm run verify:live -- boxes`, `npx vitest run test/bot-computers.test.ts -t "who may use a computer"` |
 | Open the screen of one Bot | `POST /v1/boxes/placement/bots/:bot/screen` | `npm run verify:live -- boxes` |
 | A Bot reads, writes, runs commands and browses in its box only | `POST /v1/box/calls`, `POST /v1/box/file-version`, `PUT /v1/box/files` | `npx vitest run test/bot-computers.test.ts -t "the computer of a Bot"`, `npx vitest run test/bot-computers-live.test.ts` |
-| Delete a box and its files | `DELETE /v1/boxes/hosts/:host/boxes/:box` | `npm run verify:live -- boxes` |
+| Delete the selected box and its files, refusing stale or name-only requests | `DELETE /v1/boxes/hosts/:host/boxes/:box/instances/:instance`, `DELETE /v1/boxes/hosts/:host/boxes/:box` | `npm run verify:live -- boxes`, `npx vitest run test/boxes.test.ts -t "refuses a stale confirmation even when the replacement predates the first delete lookup"` |
 | Detach a host | `DELETE /v1/boxes/hosts/:host` | `npm run verify:live -- boxes` |
 
 ### Skydocked Cloud
@@ -245,13 +248,14 @@ See [deployment parity](home-parity.md), [provider accounts](home-providers.md),
 | Feature | Reached through | Check |
 |---|---|---|
 | Save, edit and delete API keys, logins, contacts and cards | `GET /v1/vault`, `POST /v1/vault/entries`, `PATCH /v1/vault/entries/:id`, `DELETE /v1/vault/entries/:id`, Settings, Vault | `npx vitest run test/vault.test.ts -t "adds, lists, edits and deletes an entry of every category"` |
-| Bots use an entry with no approval, and it shows who used it | `{{secret:NAME}}` | `npm run verify:live -- vault`, `npx vitest run test/vault.test.ts -t "uses an entry that was saved during the chat with no approval"` |
-| Bots see what is saved, without the secrets | `vault_list` | `npx vitest run test/vault.test.ts -t "lists entries for a Bot with names to use and no secret"` |
+| Lock Vault and Website Logins across restarts | `PUT /v1/vault/lock` | `npm run verify:live -- vault`, `npx vitest run test/vault.test.ts -t "keeps the lock after restart"` |
+| Block secret references in tool arguments | `agentd` | `npx vitest run test/vault.test.ts -t "never sends a Vault value to a file"` |
+| Bots see what is saved, without the secrets | `vault_list` | `npx vitest run test/vault.test.ts -t "lists entries for a Bot with field names and no secret"` |
 | The current 2FA code of a login | `GET /v1/vault/entries/:id/code` | `npm run verify:live -- vault`, `npx vitest run test/vault-parsing.test.ts -t "match RFC 6238"` |
 | Test a key with its provider | `POST /v1/vault/entries/:id/test` | `npx vitest run test/vault.test.ts -t "once, with the key only in a header"` |
 | Import a `.env` file, or an export of 1Password, Bitwarden or Chrome | `POST /v1/vault/import/preview`, `POST /v1/vault/import` | `npm run verify:live -- vault`, `npx vitest run test/vault-parsing.test.ts` |
 | Encrypted backup, and restore on another computer | `POST /v1/vault/backup`, `POST /v1/vault/restore` | `npm run verify:live -- vault`, `npx vitest run test/vault.test.ts -t "refuses a wrong passphrase"` |
-| Secrets in `secrets.json` move to the Vault | `agentd` | `npx vitest run test/vault.test.ts -t "moves them to API keys without changing how Bots use them"` |
+| Secrets in `secrets.json` move to the Vault | `agentd` | `npx vitest run test/vault.test.ts -t "preserves moved API keys across restarts and keeps provider credentials separate"` |
 | Secrets of the Vault stay out of the model, storage, API and logs | `agentd` | `npx vitest run test/vault.test.ts -t "keeps every secret out of the model"` |
 
 ### Workspace files
@@ -427,10 +431,10 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 
 | Feature | Reached through | Check |
 |---|---|---|
-| Claude | `provider.kind`: `anthropic` | `npx vitest run test/secret-redaction.test.ts -t "keeps secrets out of the database, the wire, the API and the logs while tools receive them"` |
+| Claude | `provider.kind`: `anthropic` | `npx vitest run test/secret-redaction.test.ts -t "keeps secrets out of the database, the wire, the API and the logs when tools encounter them in workspace files"` |
 | Hosted OpenAI-style providers | `provider.kind`: `openai`, `xai`, `openrouter`, `opencode`, `groq`, `mistral`, `deepseek`, `moonshot`, `zai`, `minimax`, `qwen`, `meta`, `cohere`, `perplexity`, `together`, `fireworks`, `cerebras`, `huggingface`, `nvidia`, `vercel`, `deepinfra`, `sambanova`, `nebius`, `novita`, `siliconflow`, `chutes`, `requesty`, `venice`, `poe`, `upstage`, `stepfun`, `ollama-cloud` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"`, `npx vitest run test/api-models.test.ts -t "runs a chat on every hosted provider with its own key"`, `node scripts/hosted-providers/check.mjs` |
 | Coding agents that speak ACP | Settings → Providers, `POST /v1/providers/:provider/install` | `npx vitest run test/acp-agents.test.ts`, `node scripts/acp-agents/check.mjs` |
-| Add or remove an agent of your own | **Add your own agent** in Settings → Providers, `POST /v1/providers/agents`, `DELETE /v1/providers/agents/:provider` | `npx vitest run test/acp-agents.test.ts` |
+| Add, test, edit, disable or remove an agent of your own | **Add your own agent** in Settings → Providers, `POST /v1/providers/agents`, `POST /v1/providers/agents/:provider`, `DELETE /v1/providers/agents/:provider` | `npx vitest run test/acp-agents.test.ts` |
 | Find a provider, and sign in or save a key without a name | Settings → Providers | `npm --prefix e2e test -- smoke.spec.ts` |
 | Local or custom servers | `provider.kind`: `ollama`, `openai-compatible` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"`, `npx vitest run test/providers.test.ts -t "needs no key for a local server, and says what to set when the server wants one"` |
 | Gemini | `provider.kind`: `gemini` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"` |
@@ -634,7 +638,6 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Edit a Bot and block connected apps across accounts | Bot settings | `node tools/visual/saving.mjs "Bot settings save the name and profile as they are typed"`, `npx vitest run test/bot-apps.test.ts` |
 | Give a Bot its own rules, model and reasoning level | Bot settings | `npx vitest run test/personas.test.ts -t "follow an edit on the next turn"` |
 | Delete a Bot | Bot settings, Bot menu | `node tools/visual/saving.mjs "a deleted Bot is gone after a confirmation, also after a reload"` |
-| Make a Bot the default Bot | Bot menu | `node tools/visual/saving.mjs "a Bot becomes the default Bot from its menu"` |
 | Pin or archive a Bot, or mark it unread | Bot menu for pin and archive, Ctrl Shift U for unread | `node tools/visual/saving.mjs "pinned, archived and unread Bots survive a reload"` |
 | Open the archived Bots and unarchive one | Archived, below the Bots | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "a Bot can be pinned, archived and unarchived from its menu" "pinning an archived Bot takes it out of the archive" "the Bot shortcuts reach an archived Bot only while the archive is open"` |
 | A Bot that answers in the background is unread | Notification state | `node tools/visual/saving.mjs "a Bot that answers in the background marks itself unread"` |
@@ -677,6 +680,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Theme and accent | Settings | `node tools/visual/saving.mjs "theme, accent, panes and the chosen tab survive a reload"` |
 | Pick an accent from swatches, readable in light and dark | Settings | `node tools/visual/saving.mjs "arrow keys move through the accent swatches" "text on every accent is readable in light and dark"` |
 | Compact or Cozy chat density | Settings | `node tools/visual/saving.mjs "Cozy is the first density" "the desktop app keeps density and accent" "settings saved before density existed"` |
+| Find a page, a section or a setting | **Search settings** in Settings | `npm --prefix e2e test -- settings-search.spec.ts`, `node --test app/test/settings-search.test.mjs` |
 | Other settings | Settings, Ctrl , | `node tools/visual/saving.mjs "every switch in Settings keeps its new position"` |
 | Open Skydocked at login, in the desktop app | Settings | `node tools/visual/saving.mjs "Open at login shows the entry of the desktop" "Open at login keeps its position and says why"` |
 | Get a notification for a reply, an approval, a failure or a routine run, and click it to open that chat or run | Settings, Notifications | `npm run verify:live -- routines-app` for the runs, and app/test/notifications.test.mjs for the notifications |
@@ -704,7 +708,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See your Skydocked Cloud plan and how many boxes it has left, upgrade, and create, open or delete a box | Settings, Account | `npm run verify:live -- cloud` for the page, and app/test/cloud.test.mjs for its states |
 | Save a conversation as a web page | Settings, Backup and import | `node tools/visual/saving.mjs "a conversation is saved as a web page"` |
 | See the state of this computer and agentd | Details, Computer | `node tools/visual/saving.mjs "the computer view shows this computer and a running agentd" "the computer view says when agentd is stopped"`, `npx vitest run test/diagnostics.test.ts -t "names the workspace that config.json chooses"` |
-| Open on the default Bot after the window closes or Skydocked quits, and choose that Bot | Settings, Bot | `node tools/visual/saving.mjs "closing the desktop window" "the default Bot"` |
+| Open on the last Bot after the window closes or Skydocked quits | Start of the app | `node tools/visual/saving.mjs "closing the desktop window" "the desktop app starts on the last Bot"` |
 | Chat in a small window in one of four layouts | Super Space, tray menu, `skydocked --quick-chat`; the layout is in Settings, Quick Chat | `node tools/visual/saving.mjs "the picker fits every Quick Chat window"` |
 | Choose whether to send crash and health reports | Settings | `node tools/visual/saving.mjs "crash and health reports are off until the user turns them on"` |
 | Choose the Stable or Nightly update channel, check for an update, read its notes, and update and restart | Settings, Updates | `node tools/visual/saving.mjs "the desktop Updates section shows the installed version" "notes as text and installs with progress" "an update check that fails says why" "updates apply only to the desktop app"` |

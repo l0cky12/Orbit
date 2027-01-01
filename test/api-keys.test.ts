@@ -1,3 +1,4 @@
+import { ordinary } from './review-fixture.js';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -268,7 +269,7 @@ describe.concurrent('provider for each turn', () => {
   });
 
   it('continues with Anthropic after another provider called a tool', async ({ expect }) => {
-    const openrouter = await startServer(sse(callPart(0, 'call.1', 'list_files', '{"path":"."}'), callPart(1, 'call_2e1', 'list_files', '{"path":"."}'), delta({}, 'tool_calls')), says('listed'));
+    const openrouter = await startServer(sse(callPart(0, 'call.1', 'list_files', '{"path":"."}'), callPart(1, 'call_2e1', 'list_files', '{"path":"."}'), delta({}, 'tool_calls')), says(JSON.stringify(ordinary)), says(JSON.stringify(ordinary)), says('listed'));
     const anthropic = await startServer(claude('hi'));
     const providers = [
       { kind: 'openrouter', model: 'm', baseURL: openrouter.url },

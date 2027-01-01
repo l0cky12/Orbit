@@ -1,6 +1,5 @@
 import { setPref } from "../components/dialogs/setting-rows";
 import { isMissing } from "../components/multi-agent/client";
-import { defaultBot } from "../core/default-bot";
 import type { Store } from "../lib/store";
 import { toast } from "../ui/overlay-state";
 import { botComputers, chatChange, core, saveNow, settingRequests, view, type Place } from "../ui/session";
@@ -10,7 +9,8 @@ import { shell, troubleOf, type DesktopStatus } from "./bridge";
 const KEPT_IDS = 200;
 
 export interface ShownSettings {
-  readonly primaryBot: string | null;
+  /** An agentd from before the default Bot went refuses settings without this field. */
+  readonly primaryBot: null;
   readonly pinnedBots: readonly string[];
   readonly theme: string;
   readonly accent: string;
@@ -36,7 +36,7 @@ export function shownSettings(): ShownSettings {
   const { bots } = core.snapshot();
   const { theme, prefs } = view.get();
   return {
-    primaryBot: defaultBot(bots)?.id ?? null,
+    primaryBot: null,
     pinnedBots: bots.flatMap(({ id, pinned }) => (pinned ? id : [])),
     theme,
     accent: prefs.accent,
@@ -62,19 +62,8 @@ function apply({ setting, bot: botId, value }: SettingChange): Applied | string 
   const { theme, prefs } = view.get();
   const bot = bots.find(({ id }) => id === botId);
   switch (setting) {
-    case "primary_bot": {
-      if (!bot) return BOT_IS_GONE;
-      const before = defaultBot(bots);
-      core.setDefaultBot(bot.id);
-      return { text: `${bot.name} is now your default Bot`, undo: () => {
-        if (!before) return;
-        core.setDefaultBot(before.id);
-        core.updateBot({ botId: bot.id, patch: { pinned: bot.pinned ?? false, hidden: bot.hidden ?? false } });
-      } };
-    }
     case "bot_pinned": {
       if (!bot) return BOT_IS_GONE;
-      if (bot.primary) return "the default Bot is always pinned";
       const { pinned = false, hidden = false } = bot;
       core.updateBot({ botId: bot.id, patch: value === true ? { pinned: true, hidden: false } : { pinned: false } });
       return { text: `${bot.name} is ${value === true ? "pinned" : "not pinned"}`, undo: () => core.updateBot({ botId: bot.id, patch: { pinned, hidden } }) };

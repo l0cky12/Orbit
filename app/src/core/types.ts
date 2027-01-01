@@ -111,7 +111,6 @@ export interface Bot extends Look {
   /** The model for the Bot's messages when the chat bar has no choice. Without it agentd uses its configured model. */
   readonly selection?: Selection | undefined;
   readonly section?: string;
-  readonly primary?: boolean;
   readonly shared?: boolean;
   readonly resting?: boolean;
   readonly unread?: boolean;
@@ -371,8 +370,6 @@ export interface Core {
 
   createBot(look: BotDraft): string;
   updateBot(change: { botId: string; patch: BotPatch }): void;
-  /** The Bot that was the default becomes an ordinary one. */
-  setDefaultBot(botId: string): void;
   /** Gives these Bots their sections and this order. The other Bots stay where they are, and a pinned Bot stays pinned. */
   arrangeBots(order: readonly { readonly id: string; readonly section: string }[]): void;
   deleteBot(botId: string): void | Promise<void>;

@@ -1,3 +1,4 @@
+import { ordinary } from './review-fixture.js';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -382,7 +383,8 @@ describe('provider skills in agentd', () => {
     const home = makeHome({ provider: { kind: 'claude-cli' } });
     const load = { answer: { text: '', tool_calls: [{ name: 'skill_load', input: '{"slug":"review"}' }] } };
     const done = { answer: { text: 'done', tool_calls: [] } };
-    const stubs = installStubs(home, { claude: { replies: [load, done] }, codex: { replies: [load, done] } });
+    const review = { answer: { text: JSON.stringify(ordinary), tool_calls: [] } };
+    const stubs = installStubs(home, { claude: { review, replies: [load, done] }, codex: { review, replies: [load, done] } });
     const env = { PATH: stubs.path, USERPROFILE: folder };
     const first = await spawnDaemon(home, { env });
 

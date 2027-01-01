@@ -1,5 +1,6 @@
 import { arranged } from "./arrangement";
 import { forgetFiles } from "./attachments/store";
+import { isLastBot } from "./first-bot";
 import { sampleWithRuns } from "./sample";
 import { activeRun, isActive, isWaiting, runScript } from "./routines";
 import type { SavedWorld } from "./saved";
@@ -373,10 +374,10 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
       void run(id, greet(look.name));
       return id;
     },
-    updateBot: ({ botId, patch }) => editBot(botId, (bot) => ({ ...bot, ...patch })),
-    setDefaultBot(botId) {
-      if (!botOf(botId)) return;
-      update({ bots: world.bots.map(({ primary: _, ...bot }) => (bot.id === botId ? { ...bot, primary: true, hidden: false } : bot)) });
+    updateBot({ botId, patch }) {
+      // An open menu or Undo can ask for this after the other Bots went out of sight.
+      const stays = patch.hidden && isLastBot(world.bots, botId);
+      editBot(botId, (bot) => ({ ...bot, ...patch, ...(stays && { hidden: false }) }));
     },
     arrangeBots: (order) => update({ bots: arranged(world.bots, order) }),
     deleteBot(botId) {

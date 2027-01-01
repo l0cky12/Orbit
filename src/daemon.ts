@@ -1,3 +1,4 @@
+import { ruleTool } from './app-settings/rule.js';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -49,6 +50,7 @@ import { addHomeVault } from './home/vault.js';
 import { Moves } from './home/move.js';
 import { addImportRoutes } from './home/snapshot.js';
 import { addProfileRoutes, HomeProfile } from './home/profile.js';
+import { addSyncRoutes } from './home/sync.js';
 import { addRoutes, createApi, HttpError, listen, ok } from './http.js';
 import { sharedKeychain, type Keychain, type KeychainKind } from './keychain.js';
 import { Library } from './library.js';
@@ -317,7 +319,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   reloadBrowserTrust = () => {
     void browser.reloadTrust().catch((error: unknown) => logger.error('browser trust could not reload', describeError(error)));
   };
-  const siteLogins = new SiteLogins(openVault, secrets);
+  const siteLogins = new SiteLogins(openVault, secrets, vaultStore.requireUnlocked);
   chrome.onInstalled(() => browser.recheck());
   chrome.keepUpdated();
   tools.add(browserTools({ browser: hasTools ? browser : null, logins: siteLogins, attachments, config, secrets }));
@@ -345,7 +347,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); meetings?.forget(bot); moved?.forget(bot); }, isOnCall: (sessionId) => voiceCalls.isLive(sessionId) });
   // Skydocked Home has no single desktop that owns these settings.
   const appSettings = accountId ? null : new AppSettings({ db, bots: team.roster, secrets });
-  if (appSettings) tools.add(appSettingsTools(appSettings));
+  if (appSettings) tools.add([...appSettingsTools(appSettings), ruleTool(policy.permissions)]);
   if (meetings) {
     const chat = new ChatNotes(engine, log);
     releases.push(() => chat.close());
@@ -426,6 +428,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   addCallRoutes(server, { calls, log, token, logger });
   if (meetings) addMeetRoutes(server, meetings, team.roster);
   addProfileRoutes(server, profile, keys);
+  if (accountId) addSyncRoutes(server, db, accountId);
   homeRoute?.attach(server, token);
   // An open keyring answers at once, so the first requests find the keys. A locked one must not hold back the start.
   await Promise.race([opensKeys, sleep(KEYS_WAIT_MS, undefined, { ref: false })]);

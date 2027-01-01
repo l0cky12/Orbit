@@ -41,8 +41,8 @@ export async function initialize(agent: Connection) {
   return about;
 }
 
-export async function openSession(agent: Connection, about: z.infer<typeof Initialized>, folder?: string): Promise<Opened> {
-  const { sessionId, configOptions, models } = await agent.request('session/new', { cwd: workFolder(folder), mcpServers: [] }, Session);
+export async function openSession(agent: Connection, about: z.infer<typeof Initialized>, directory?: string): Promise<Opened> {
+  const { sessionId, configOptions, models } = await agent.request('session/new', { cwd: workFolder(directory), mcpServers: [] }, Session);
   const option = configOptions?.find(({ category }) => category === 'model');
   const listed = option ? option.options.flat().map(({ value, name }) => ({ id: value, name })) : (models?.availableModels ?? []).map(({ modelId, name }) => ({ id: modelId, name }));
   return {
@@ -103,7 +103,7 @@ export class AcpProvider implements Provider {
     let text = '';
     try {
       const ended = await this.#run(signal, async (connection) => {
-        const session = await openSession(connection, await initialize(connection), agent.folder);
+        const session = await openSession(connection, await initialize(connection), agent.directory);
         if (this.#model !== undefined) await session.choose(this.#model);
         if (image && !session.takesImages) throw new RequestRejected(`${agent.name} cannot take an image. Choose a model of another provider for this conversation`);
         connection.onUpdate = (update) => {

@@ -5,7 +5,7 @@ import { Writable } from 'node:stream';
 import { z } from 'zod';
 import { nextAfter, type CronPattern } from './cron.js';
 import { lockHome, openDatabase } from './db.js';
-import { Account, createPrivate, DeviceToken, homeOrigin, initHome, readSession, sessionPath } from './home/account.js';
+import { Account, createPrivate, DeviceToken, homeOrigin, initHome, loadAccount, readSession, sessionPath } from './home/account.js';
 
 async function password(): Promise<string> {
   const terminal = Boolean(process.stdin.isTTY);
@@ -92,6 +92,28 @@ export async function homeCommand(home: string, args: string[], serverRetired = 
     const { account, port } = await initHome(home, first, await password(), second === undefined ? undefined : Number(second));
     return `Created Skydocked Home for ${account.email}. Restart agentd to listen on 127.0.0.1:${port}.`;
   }
+  if (command === 'sync-devices' || command === 'revoke-sync') {
+    const list = command === 'sync-devices';
+    if (list ? args.length !== 1 : args.length !== 2 || !first || !/^[a-f0-9]{16}$/.test(first)) {
+      throw new Error('Usage: agentctl home sync-devices or agentctl home revoke-sync <device ID>');
+    }
+    // The running gateway caches grants. Only operate on the stopped
+    // server under its exclusive daemon lock, never on the CLI session.
+    const lock = lockHome(home);
+    try {
+      const owner = loadAccount(home);
+      if (!owner) throw new Error('Run this command on the private Home server.');
+      const grants = owner.syncGrants();
+      if (list) return grants.map(([id, expires]) => id.slice(0, 16) + ' expires ' + new Date(expires).toISOString()).join('\n') || 'No active sync devices.';
+      const matches = grants.filter(([id]) => id.slice(0, 16) === first);
+      const grant = matches[0];
+      if (!grant || matches.length !== 1) throw new Error('No unique active sync device with that ID. Check agentctl home sync-devices.');
+      owner.revoke(grant[0], true);
+      return `Revoked sync device ${first}.`;
+    } finally {
+      lock.close();
+    }
+  }
   const session = readSession(home);
   if (command === 'login') {
     if (!first || !second || args.length !== 3) throw new Error('Usage: agentctl home login <server> <email>');
@@ -107,7 +129,7 @@ export async function homeCommand(home: string, args: string[], serverRetired = 
     createPrivate(home, sessionPath(home), { server, token: login.data.token });
     return `Signed in to ${server} as ${login.data.account.email}.`;
   }
-  if ((command !== 'status' && command !== 'logout') || args.length !== 1) throw new Error('Usage: agentctl home <init|login|status|logout|restore>');
+  if ((command !== 'status' && command !== 'logout') || args.length !== 1) throw new Error('Usage: agentctl home <init|login|status|logout|restore|sync-devices|revoke-sync>');
   if (!session) return 'Not signed in to Skydocked Home.';
   const headers = { authorization: `Bearer ${session.token}` };
   if (command === 'status') {

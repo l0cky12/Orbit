@@ -36,11 +36,11 @@ H2 and M1, the two findings to fix before v1, are fixed. Much of the code that l
 
 The checks use fake keys, a throwaway `AGENTD_HOME`, and servers on this computer only. Use Node 24 and install `bubblewrap` first.
 
-The first test below is for the open part of L1. It passes while that part is open, and does not run in CI, so a later fix does not break the build.
+Update since this audit. L1 now has a mandatory test that rejects Vault arguments before a command starts. This replaces the original opt-in reproduction. The findings below describe the earlier behavior. See [Vault storage and access](vault-parity.md).
 
 ```sh
 npm ci && npm run build
-SECURITY_REPRO=1 npx vitest run test/security-findings.test.ts --reporter=verbose
+npx vitest run test/security-findings.test.ts --reporter=verbose
 
 npm --prefix app ci && npm --prefix app run build
 (cd src-tauri && cargo test --locked --test security -- --ignored)

@@ -1,10 +1,18 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
 const buildCommand = process.platform === 'win32' ? 'npm run build:tailnet:windows' : 'npm run build:tailnet';
 const MAX_STDERR_LENGTH = 300;
+
+/** Only a checkout has the source of the program, so nobody else is told to build it. */
+export const missingProgram = (isCheckout = existsSync(fileURLToPath(new URL('../../sidecar/tailnet/go.mod', import.meta.url)))) =>
+  isCheckout
+    ? `the Tailscale part of Skydocked is missing; build it with "${buildCommand}"`
+    : 'Tailscale is missing from this version of Skydocked; update Skydocked on the computer or server that it runs on';
 
 const Self = z.object({ login: z.string(), tailnet: z.string() });
 export type Self = z.infer<typeof Self>;
@@ -42,7 +50,7 @@ export class TailnetNode {
     this.#process = spawn(file, args, { cwd, env, windowsHide: true });
     this.#ended = new Promise((resolve) => this.#process.once('close', resolve));
     this.#process.once('error', (error: NodeJS.ErrnoException) =>
-      this.#end(error.code === 'ENOENT' ? `the Tailscale part of Skydocked is missing; build it with "${buildCommand}"` : error.message),
+      this.#end(error.code === 'ENOENT' ? missingProgram() : error.message),
     );
     this.#process.once('close', () => this.#end(this.#stderr.trim() || 'the Tailscale part of Skydocked stopped'));
     this.#process.stdin.on('error', () => undefined);

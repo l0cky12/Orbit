@@ -40,7 +40,7 @@ type Listing = { specs: ToolSpec[]; listed: ListedTool[]; outputSchemas: Map<str
 type Connection = { client: Client; listing: Promise<Listing> | null; wasListed: boolean; users: number };
 type Permit = { tool: string; connection: Connection | null; refusal: string | null };
 
-export type ListedTool = { name: string; description: string; readOnly: boolean };
+export type ListedTool = { name: string; description: string; readOnly: boolean; annotations?: unknown };
 
 export type McpServer = {
   owner?: object;
@@ -75,7 +75,7 @@ export function openStdio(command: string, args: string[], cwd: string, env: Rec
   return new StdioClientTransport({ command, args, env, cwd, stderr: 'pipe' });
 }
 
-type Entry = { reads?: Set<string>; name: string; server: McpServer; closing: AbortController; connecting: Promise<Connection> | null; replaced: Set<Connection>; permits: Set<Permit> };
+type Entry = { hints?: Map<string, NonNullable<Tool['hints']>>; reads?: Set<string>; name: string; server: McpServer; closing: AbortController; connecting: Promise<Connection> | null; replaced: Set<Connection>; permits: Set<Permit> };
 
 const lastCheck = new AsyncLocalStorage<() => void>();
 export const checkBeforeSend = (): void => lastCheck.getStore()?.();
@@ -181,8 +181,10 @@ export class McpServers {
     const entry = this.#entries.get(serverName);
     if (!entry) return null;
     const { prepare } = entry.server;
+    const hints = entry.hints?.get(toolName);
     return {
       ...(entry.server.owner && { owner: entry.server.owner }),
+      ...(hints && { hints }),
       readOnly: entry.reads?.has(toolName) ?? false,
       access: entry.server.isSafe(toolName) ? 'safe' : 'needs_approval',
       approvalReason: `calls ${toolName} on the MCP server ${serverName}`,
@@ -247,7 +249,7 @@ export class McpServers {
         const { home, workspace } = this.#config;
         const cwd = mcpFolder(home);
         mkdirSync(cwd, { recursive: true, mode: 0o700 });
-        const env = { ...serverEnv(workspace), ...this.#secrets.inject(server.env), ...ownerEnv(home, `mcp:${name}`) };
+        const env = { ...serverEnv(workspace), ...this.#secrets.mcpEnvironment(server.env), ...ownerEnv(home, `mcp:${name}`) };
         return openStdio(server.command, server.args, cwd, env);
       },
     };
@@ -322,8 +324,9 @@ export class McpServers {
       if (connection.listing !== started) return listing;
       connection.wasListed = true;
       if (!signal.aborted) {
+        entry.hints = new Map(listing.listed.map(({ name, description, annotations }) => [name, { description, annotations }]));
         entry.reads = new Set(listing.listed.filter((tool) => tool.readOnly).map((tool) => tool.name));
-        entry.server.listed?.(listing.listed);
+        entry.server.listed?.(listing.listed.map(({ name, description, readOnly }) => ({ name, description, readOnly })));
       }
       return listing;
     });
@@ -354,7 +357,7 @@ export class McpServers {
           continue;
         }
         specs.push({ name, description: tool.description ?? '', inputSchema: tool.inputSchema });
-        listed.push({ name: tool.name, description: tool.description ?? '', readOnly: tool.annotations?.readOnlyHint === true });
+        listed.push({ name: tool.name, annotations: tool.annotations, description: tool.description ?? '', readOnly: tool.annotations?.readOnlyHint === true });
       }
       cursor = page.nextCursor;
     } while (cursor !== undefined);

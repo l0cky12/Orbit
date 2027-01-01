@@ -18,11 +18,13 @@ const KEEP_PROBLEM_MS = 30_000;
 const MAX_PAGES = 20;
 
 const OllamaTags = z.object({ models: z.array(z.object({ name: z.string(), capabilities: z.array(z.string()).optional() })) });
+const tokenRate = z.string().regex(/^\d+(?:\.\d+)?$/).transform((text) => Number(text) * 1_000_000).pipe(z.number());
 const OpenRouterModels = z.object({
   data: z.array(
     z.object({
       id: z.string(),
       name: z.string(),
+      pricing: z.object({ prompt: tokenRate, completion: tokenRate }).optional().catch(undefined),
       architecture: z.object({ output_modalities: z.array(z.string()) }),
       reasoning: z.object({ supported_efforts: z.array(z.string()).nullish(), default_effort: z.string().nullish() }).nullish(),
     }),
@@ -66,7 +68,8 @@ async function listOpenRouter({ url, ...source }: Source): Promise<ListedModel[]
   const { data } = await getJson({ ...source, url: `${url}/models/user`, authorize: bearer }, OpenRouterModels);
   return data
     .filter(({ architecture }) => architecture.output_modalities.includes('text'))
-    .map(({ id, name, reasoning }) => ({
+    .map(({ id, name, reasoning, pricing }) => ({
+      ...(pricing && { rates: { input: pricing.prompt, output: pricing.completion } }),
       id,
       name,
       efforts: reasoning?.supported_efforts === null ? [...EFFORTS] : publicEfforts(reasoning?.supported_efforts ?? []),
@@ -122,7 +125,7 @@ async function listHosted(kind: string, source: Source): Promise<ListedModel[]> 
 
 const LISTS: Partial<Record<string, (source: Source) => Promise<ListedModel[]>>> = { ollama: listOllama, openrouter: listOpenRouter, gemini: listGemini, xai: listXai };
 
-async function read(config: ApiProviderConfig, key: FoundKey | undefined): Promise<ModelList> {
+export async function readModels(config: ApiProviderConfig, key: FoundKey | undefined): Promise<ModelList> {
   const signal = AbortSignal.timeout(config.kind === 'ollama' ? OLLAMA_TIMEOUT_MS : TIMEOUT_MS);
   try {
     const { kind, baseURL = '' } = config;
@@ -138,10 +141,10 @@ async function read(config: ApiProviderConfig, key: FoundKey | undefined): Promi
 export class ApiModels {
   readonly #kept = new Map<string, { until: number; list: Promise<ModelList> }>();
 
-  list(config: ApiProviderConfig, key: FoundKey | undefined): Promise<ModelList> {
+  list(config: ApiProviderConfig, key: FoundKey | undefined, { refresh = false } = {}): Promise<ModelList> {
     const known = this.#kept.get(config.kind);
-    if (known && Date.now() < known.until) return known.list;
-    const list = read(config, key);
+    if (!refresh && known && Date.now() < known.until) return known.list;
+    const list = readModels(config, key);
     const kept = { until: Number.POSITIVE_INFINITY, list };
     this.#kept.set(config.kind, kept);
     void list.then(({ modelsProblem }) => {

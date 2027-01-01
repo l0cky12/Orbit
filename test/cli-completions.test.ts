@@ -27,7 +27,7 @@ async function bashOffers(line: string): Promise<string[]> {
 async function usage(): Promise<Map<string, string[]>> {
   const { stdout } = await runCli(home, '--help');
   const commands = new Map<string, string[]>();
-  for (const [, name = '', subcommand] of stdout.matchAll(/(?:^ {2}|\| )([a-z]+)(?: ([a-z]+))?/gm)) {
+  for (const [, name = '', subcommand] of stdout.matchAll(/(?:^ {2}|\| )([a-z]+)(?: ([a-z-]+))?/gm)) {
     commands.set(name, [...(commands.get(name) ?? []), ...(subcommand ? [subcommand] : [])]);
   }
   return commands;

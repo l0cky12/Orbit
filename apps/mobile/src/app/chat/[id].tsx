@@ -49,6 +49,16 @@ function useOverview() {
   return { ...state, load };
 }
 
+/** What answers in a chat without a model of its own. Without a connection the label names no model. */
+function useConfigured(isWanted: boolean) {
+  const client = useClient();
+  const [configured, setConfigured] = useState<Overview['configured'] | null>(null);
+  useEffect(() => {
+    if (isWanted) client.overview(true).then((overview) => setConfigured(overview.configured), () => {});
+  }, [client, isWanted]);
+  return configured;
+}
+
 function ChatView({ sessionId, draft }: { sessionId: string | null; draft: string }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -82,6 +92,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
   const { transcript, outgoing, phase, deciding, stopping, problem, link } = state;
   const showsProblem = problem !== null && !(isOffline && phase === 'loading');
   const selection = selectionOf(state);
+  const configured = useConfigured(selection === null && !isOffline);
   const status = statusOf(transcript);
   const entries = useMemo(() => chatEntries(transcript), [transcript]);
   const stop = useCallback(() => {
@@ -177,7 +188,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
           onChangeText={chat.type}
           saved={draftStatus(draftSaving, text !== '')}
           isSaveFailing={draftSaving === 'failed'}
-          model={selectionText(selection, overview && providerGroups(overview))}
+          model={selectionText(selection ?? overview?.configured ?? configured, overview && providerGroups(overview))}
           status={status}
           canSend={(phase === 'new' || phase === 'ready') && !followUps.busy}
           onSend={(message) => {

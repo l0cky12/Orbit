@@ -53,6 +53,8 @@ pub struct Overview {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Account {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    endpoint: Option<String>,
     provider: String,
     id: String,
     label: String,
@@ -67,6 +69,8 @@ struct Account {
 pub struct AccountAnswer {
     id: String,
     login: Option<Login>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    models: Option<Vec<Model>>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -136,34 +140,31 @@ struct AgentAbout {
     is_custom: bool,
     key_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    disabled: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    configuration: Option<AgentSettings>,
+    configuration: Option<AgentConfiguration>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct AgentSettings {
-    provider: String,
+struct AgentConfiguration {
     name: String,
     command: String,
     args: Vec<String>,
+    disabled: bool,
+    environment: std::collections::BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    folder: Option<String>,
+    directory: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     accent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     key_variable: Option<String>,
-    env: AgentEnvironment,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-struct AgentEnvironment {
+pub struct AgentResult {
     #[serde(skip_serializing_if = "Option::is_none")]
-    lang: Option<String>,
+    models: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    no_color: Option<String>,
+    images: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -184,6 +185,14 @@ struct Model {
     name: String,
     efforts: Vec<Effort>,
     default_effort: Option<Effort>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rates: Option<TokenRates>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct TokenRates {
+    input: f64,
+    output: f64,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -263,7 +272,8 @@ pub(crate) struct LoginAnswer {
 /// agentd knows which providers exist. The shell only keeps out what cannot be one, and the provider that exists for tests.
 fn provider_id<'de, D: Deserializer<'de>>(source: D) -> Result<String, D::Error> {
     let id = String::deserialize(source)?;
-    let is_valid = (1..=64).contains(&id.len()) && id != "fake" && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    let is_valid =
+        (1..=64).contains(&id.len()) && id != "fake" && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
     if is_valid { Ok(id) } else { Err(serde::de::Error::custom("this is not the ID of a provider")) }
 }
 

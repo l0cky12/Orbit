@@ -21,11 +21,10 @@ test("applies a change of a Bot once, saves its id with it, and undoes it", asyn
   };
   answers.save_document = ({ key, text }) => { if (key === "skydocked") files.push(JSON.parse(text).value); };
   await start();
-  const chief = core.snapshot().bots[0].id;
   const other = core.createBot({ name: "Mail", shape: "pebble", color: "blue" });
   await runMainWindow();
   await settled();
-  assert.equal(syncs.at(-1).shown.primaryBot, chief);
+  assert.equal(syncs.at(-1).shown.primaryBot, null, "an agentd from before this field went still asks for it");
   assert.doesNotMatch(JSON.stringify(syncs), /telemetry|account|email/i);
 
   const ask = async (...changes) => {
@@ -43,22 +42,23 @@ test("applies a change of a Bot once, saves its id with it, and undoes it", asyn
       if (action.done.length) waiting = [];
       return { changes: waiting };
     };
-    return ask({ id: "a", setting: "primary_bot", bot: other }, { id: "b", setting: "theme", value: "light" }, { id: "c", setting: "theme", value: "pink" }, { id: "d", setting: "permissions", value: "run" });
+    return ask({ id: "a", setting: "bot_pinned", bot: other, value: true }, { id: "old", setting: "primary_bot", bot: other }, { id: "b", setting: "theme", value: "light" }, { id: "c", setting: "theme", value: "pink" }, { id: "d", setting: "permissions", value: "run" });
   })();
   const told = heard.find(({ done }) => done.length);
-  assert.deepEqual(told.done.map(({ id, problem }) => [id, problem === null]), [["a", true], ["b", true], ["c", false], ["d", false]]);
-  assert.equal(told.shown.primaryBot, other);
+  assert.deepEqual(told.done.map(({ id, problem }) => [id, problem === null]), [["a", true], ["old", false], ["b", true], ["c", false], ["d", false]]);
+  assert.ok(told.shown.pinnedBots.includes(other));
   const bots = () => core.snapshot().bots;
-  assert.deepEqual(bots().filter(({ primary }) => primary).map(({ id }) => id), [other]);
+  const isPinned = () => bots().find(({ id }) => id === other).pinned === true;
+  assert.equal(isPinned(), true);
   const withId = files.filter(({ view: saved }) => saved.appliedChanges?.includes("a"));
   assert.ok(withId.length > 0);
-  for (const file of files) assert.equal(file.world.bots.find(({ id }) => id === other)?.primary === true, file.view.appliedChanges?.includes("a") === true);
+  for (const file of files) assert.equal(file.world.bots.find(({ id }) => id === other)?.pinned === true, file.view.appliedChanges?.includes("a") === true);
 
   overlays.get().toast.undo();
   assert.equal(view.get().theme, "dark");
-  core.setDefaultBot(chief);
-  await ask({ id: "a", setting: "primary_bot", bot: other });
-  assert.equal(bots().find(({ primary }) => primary).id, chief, "a repeated change undid a newer choice of the user");
+  core.updateBot({ botId: other, patch: { pinned: false } });
+  await ask({ id: "a", setting: "bot_pinned", bot: other, value: true });
+  assert.equal(isPinned(), false, "a repeated change undid a newer choice of the user");
 });
 
 test("does not say that a change is done when the file could not be saved", async () => {

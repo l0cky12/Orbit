@@ -820,11 +820,16 @@ impl Client {
 
     pub async fn provider_account(&self, provider: &str, action: Value) -> Result<AccountAnswer, ApiError> {
         let path = path_of(&["providers", provider, "accounts"]);
-        understood(self.call(reqwest::Method::POST, &path, Some(action)).await?)
+        understood(self.call_within(KEY_CHANGE_WITHIN, reqwest::Method::POST, &path, Some(action)).await?)
     }
 
     pub async fn add_agent(&self, agent: Value) -> Result<NewAgent, ApiError> {
         understood(self.call(reqwest::Method::POST, "/v1/providers/agents", Some(agent)).await?)
+    }
+
+    pub async fn manage_agent(&self, provider: &str, action: Value) -> Result<crate::providers::AgentResult, ApiError> {
+        let path = path_of(&["providers", "agents", provider]);
+        understood(self.call_within(OVERVIEW_WITHIN, reqwest::Method::POST, &path, Some(action)).await?)
     }
 
     pub async fn remove_agent(&self, provider: &str) -> Result<(), ApiError> {

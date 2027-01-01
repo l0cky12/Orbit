@@ -6,6 +6,19 @@ test.beforeEach(async ({ page }) => {
   await openSettingsPage(page, "vault");
 });
 
+test("keyboard lock hides entries and clears the previous search", async ({ page }) => {
+  await page.getByRole("button", { name: "Search Vault" }).click();
+  await page.getByRole("searchbox").fill("github");
+  await page.getByRole("button", { name: "Lock Vault" }).press("Enter");
+  const unlock = page.getByRole("button", { name: "Unlock Vault" });
+  await expect(unlock).toBeFocused();
+  await expect(page.locator(".vault-entry, .vault-tools")).toHaveCount(0);
+  await expect(page.getByRole("searchbox")).toHaveCount(0);
+  await unlock.press("Space");
+  await expect(page.getByRole("button", { name: "Lock Vault" })).toBeFocused();
+  await expect(page.locator(".vault-entry")).toHaveCount(6);
+});
+
 test("Vault filters the current section and returns focus after search", async ({ page }) => {
   const rows = page.locator(".vault-entry");
   await expect(rows).toHaveCount(6);

@@ -139,21 +139,17 @@ async function measureOne(browser, engineName, file, sizeName, rate, profileFile
         } else if (action === "messageMenu") {
           const msg = [...document.querySelectorAll('.msg[data-kind="text"]')].at(-1);
           msg.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 600, clientY: 400 }));
-        } else if (action === "settingsBotsTab") {
-          document.querySelector('.settings-nav [data-page="bots"]').click();
+        } else if (action === "settingsProvidersTab") {
+          document.querySelector('.settings-nav [data-page="providers"]').click();
         } else if (action === "botSwitch") {
           document.querySelector('[data-action="select-bot"][data-bot="sprocket"]').click();
         }
         const deadline = start + 10_000;
         while (performance.now() < deadline) {
-          const el = selector === "ROSTER"
-            ? [...document.querySelectorAll(".settings-page h3")].find((h) => h.textContent === "Roster")
-            : document.querySelector(selector);
+          const el = document.querySelector(selector);
           if (el && el.getBoundingClientRect().height > 0) {
             await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-            const live = selector === "ROSTER"
-              ? [...document.querySelectorAll(".settings-page h3")].find((h) => h.textContent === "Roster")
-              : document.querySelector(selector);
+            const live = document.querySelector(selector);
             return { ms: performance.now() - start, painted: Boolean(live && live.getBoundingClientRect().height > 0) };
           }
           await new Promise((r) => requestAnimationFrame(r));
@@ -258,8 +254,8 @@ async function measureOne(browser, engineName, file, sizeName, rate, profileFile
       taskMs: setT0Task !== null && setT1Task !== null ? Math.round((setT1Task - setT0Task) * 10) / 10 : null,
     };
 
-    stepLog("6. settingsBotsTab");
-    metrics.settingsBotsTab = await timed("settingsBotsTab", "ROSTER");
+    stepLog("6. settingsProvidersTab");
+    metrics.settingsProvidersTab = await timed("settingsProvidersTab", '.settings-nav [data-page="providers"][aria-current="page"]');
     await page.keyboard.press("Escape");
     await page.locator(".dialog-settings").waitFor({ state: "detached" });
 

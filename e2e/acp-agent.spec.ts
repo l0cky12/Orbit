@@ -5,15 +5,15 @@ test("reviews a registry entry, preserves spaced arguments and manages a custom 
   await openApp(page);
   const settings = await openSettingsPage(page, "providers");
   await settings.getByRole("button", { name: "Add your own agent" }).click();
-  await settings.getByText("Browse a custom ACP registry").press("Enter");
+  await settings.getByText("Search the ACP registry").press("Enter");
   const agents = Array.from({ length: 1000 }, (_, i) => ({
     name: `Research Agent ${i}`,
     distribution: { npx: { package: `@example/research-assistant-${i}@1.2.3`, args: ["--profile", "Personal research"] } },
   }));
-  await settings.getByLabel("Registry file").setInputFiles({
+  await settings.getByLabel(/^Add registry source/).setInputFiles({
     name: "registry.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ agents })),
   });
-  await settings.getByRole("searchbox", { name: "Search registry" }).fill("Agent 924");
+  await settings.getByRole("searchbox", { name: "Search agents" }).fill("Agent 924");
   await settings.getByRole("button", { name: /Research Agent 924/ }).press("Enter");
   await expect(settings.getByLabel("Name", { exact: true })).toBeFocused();
   await expect(settings.getByLabel("Argument 2", { exact: true })).toHaveValue("Personal research");
@@ -23,11 +23,16 @@ test("reviews a registry entry, preserves spaced arguments and manages a custom 
   await settings.getByText("Advanced settings", { exact: true }).click();
   await settings.getByLabel("Working folder inside the sandbox").fill("Daily research");
   await settings.getByLabel("Accent color").fill("#659fea");
+  const trust = settings.getByRole("checkbox", { name: /^I trust/ });
+  await trust.check();
   await settings.getByRole("button", { name: "Add agent", exact: true }).click();
   await expect(settings.getByRole("heading", { name: "Research Agent 924" })).toBeVisible();
   await settings.getByRole("button", { name: "Edit agent" }).click();
   await expect(settings.getByLabel("Argument 2", { exact: true })).toHaveValue("Personal research");
-  await settings.getByRole("button", { name: "Save agent" }).click();
+  await settings.getByText("Advanced settings", { exact: true }).click();
+  await expect(settings.getByLabel("Working folder inside the sandbox")).toHaveValue("Daily research");
+  await trust.check();
+  await settings.getByRole("button", { name: "Save changes" }).click();
   await settings.getByRole("button", { name: "Disable agent" }).click();
   await expect(settings.getByRole("button", { name: "Enable agent" })).toBeVisible();
 });
@@ -40,6 +45,7 @@ test("private Home only offers ACP installs with a usable authentication path", 
       install: { command: `npm install ${brand}@1.0.0`, run: null },
     });
     const answers: Record<string, unknown> = {
+      desktop_status: { agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" } },
       home_status: { kind: "home", server: "https://skydocked.test", account: { id: "owner", email: "owner@skydocked.test" } },
       home_profile: { revision: 1, byBot: { ada: "chat" }, botByRoutine: {}, bots: [{ id: "ada", name: "Ada", profile: null, selection: null, instructions: "" }] },
       home_revision: 1,
@@ -51,6 +57,7 @@ test("private Home only offers ACP installs with a usable authentication path", 
     };
     Object.assign(globalThis, {
       isTauri: true,
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label: "main" } },
         transformCallback: () => 1, unregisterCallback() {},

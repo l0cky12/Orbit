@@ -12,6 +12,13 @@ on:
       - sidecar/computer_use/**
       - app/src/core/voice/downloads.json
       - app/test/voice-shell.json
+      - app/src/native/preference-sync.ts
+      - app/src/native/home-history.ts
+      - app/src/ui/session.ts
+      - app/src/components/dialogs/home-settings.tsx
+      - app/src/components/dialogs/history-transfer.tsx
+      - scripts/verify/home-parity.mjs
+      - src/home/**
       - .github/workflows/desktop.yml
   push:
     branches: [main]
@@ -42,7 +49,7 @@ jobs:
       - run: npm ci && npm run build
       - run: npm --prefix app ci && npm --prefix app run build
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libgtk-3-dev librsvg2-dev libwebkit2gtk-4.1-dev
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends bubblewrap libgtk-3-dev librsvg2-dev libwebkit2gtk-4.1-dev
       # Compiling the dependencies takes about half of this job. Only main saves them, so a pull request cannot change what another one restores.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cargo
@@ -54,6 +61,13 @@ jobs:
           key: desktop-ubuntu-26.04-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/Cargo.toml') }}
           restore-keys: desktop-ubuntu-26.04-${{ env.RUSTUP_TOOLCHAIN }}-
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --no-fail-fast
+      - name: Verify local desktop operations during Home sync and an outage
+        run: |
+          npm --prefix e2e ci
+          cd e2e && npx playwright install ffmpeg && cd ..
+          npm run verify:home-parity
+        env:
+          SKYDOCKED_CHROMIUM: /usr/bin/google-chrome-stable
       - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.cargo.outputs.cache-hit != 'true' }}
         run: cargo clean --manifest-path src-tauri/Cargo.toml --package skydocked-desktop
       - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.cargo.outputs.cache-hit != 'true' }}

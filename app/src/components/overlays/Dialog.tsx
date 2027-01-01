@@ -19,6 +19,8 @@ export function Dialog({ id, className, title, icon, label, body, onClose, stays
       ref={ref}
       className={`dialog ${className ?? ""}${closing ? " is-closing" : ""}`}
       aria-label={label ?? title}
+      inert={closing}
+      aria-hidden={closing || undefined}
       data-stays-open={staysOpen || undefined}
       onPointerDown={({ target }) => {
         pressed.current = target;

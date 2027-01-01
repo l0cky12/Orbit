@@ -11,6 +11,11 @@ const textOf = ({ content }) => (typeof content === 'string' ? content : (conten
 /** Answers the checks by simple rules. scripts/memory-sharing/evaluate.mjs scores real models on them. */
 async function judge(system, input) {
   const { CONFLICT_PROMPT, SOURCE_PROMPT, TOPIC_PROMPT } = await import('../../dist/memories/checks.js');
+  if (system.startsWith('Review one Skydocked action.') &&
+      (input.action.name === 'memory_look_up' || (input.action.name === 'memory_write' && input.action.input.share && !/between us/i.test(input.messages.at(-1))))) {
+    return { requested: true, reversible: true, impact: 'ordinary', audience: 'self', authority: 'none', ruleIndex: null,
+      summary: 'Use a fact within your Bots.', match: 'none', risk: 'ordinary', reason: 'unknown' };
+  }
   if (system === TOPIC_PROMPT) return { topic: /insulin|doctor|asthma/i.test(input.fact) ? 'health' : /rent|savings/i.test(input.fact) ? 'money' : 'none' };
   if (system === SOURCE_PROMPT) return { told: false, official: false, reason: input.messages.some((text) => /between us/i.test(text)) ? 'private' : 'fine' };
   if (system === CONFLICT_PROMPT) return { conflict: input.saved.filter(({ fact }) => /until \d/.test(fact) && /until \d/.test(input.new.fact)).map(({ n }) => n) };

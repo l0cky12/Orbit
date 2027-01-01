@@ -23,7 +23,7 @@ check("composer menu opens from the plus button and Escape closes it", async (t)
 });
 check("right-click on a Bot opens its menu", async (t) => {
   await t.click('#sidebar [data-bot="fern"]', "right");
-  await t.see(".menu", "Make default bot");
+  await t.see(".menu", "Archive");
   await t.key("Escape");
   await t.gone(".menu");
 });

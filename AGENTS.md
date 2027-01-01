@@ -1,5 +1,11 @@
 # Instructions for agents
 
+## Deploy to the computer and Home
+
+When asked to deploy or redeploy, run `scripts/deploy.sh`. It updates the desktop app and the Skydocked Home server to the last commit. Do not update only one of them: apps such as Tailscale run on Home, so a fix in the desktop app alone does not reach them.
+
+See [Deploy your own changes](docs/install.md#deploy-your-own-changes) for the settings and how to go back.
+
 ## Launch a preview build
 
 Use `scripts/skydocked-test-build.sh` to run an Arch package from the **Package** workflow. The `skydocked-arch` artifact contains the same script. For a build without it, take the script from `main`.

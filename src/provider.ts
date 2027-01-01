@@ -15,7 +15,7 @@ export type Message = { role: 'user'; content: UserBlock[] } | { role: 'assistan
 export type Usage = { contextTokens: number; outputTokens: number; estimated?: true };
 export type StopReason = 'tool_use' | 'end_turn' | 'max_tokens' | 'refusal' | 'unsupported';
 
-export type ModelRequest = { system: string; tools: ToolSpec[]; messages: Message[]; allowTools: boolean; dictation?: 'built-in' | 'custom'; /** Someone on a call waits for the first words. */ spoken?: true; outputSchema?: Record<string, unknown> };
+export type ModelRequest = { /** Local metadata for scripted providers, never part of the prompt. */ scriptedRoutine?: boolean; system: string; tools: ToolSpec[]; messages: Message[]; allowTools: boolean; dictation?: 'built-in' | 'custom'; /** Someone on a call waits for the first words. */ spoken?: true; outputSchema?: Record<string, unknown> };
 export type ModelReply = { content: AssistantBlock[]; stopReason: StopReason; stopDetail: string; usage: Usage; model: string };
 
 export class RequestRejected extends Error {}

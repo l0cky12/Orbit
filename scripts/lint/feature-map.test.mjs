@@ -37,7 +37,7 @@ const commands = [
   { form: /^npm run verify:live -- (\S+)$/, exists: (flow) => flows.includes(flow) },
   { form: /^npm run (eval:memory) -- \S+ (?:development|holdout)$/, exists: (script) => script in JSON.parse(read('package.json')).scripts },
   { form: /^node (scripts\/[\w-]+\/check\.mjs)$/, exists: (file) => existsSync(join(root, file)) },
-  { form: /^npm run (verify:browser)$/, exists: (script) => script in JSON.parse(read('package.json')).scripts },
+  { form: /^npm run (verify:browser|verify:home-parity)$/, exists: (script) => script in JSON.parse(read('package.json')).scripts },
   { form: /^node --test (app\/test\/[\w-]+\.test\.mjs)$/, exists: (file) => existsSync(join(root, file)) },
   { form: /^npm --prefix e2e test -- ([\w-]+\.spec\.ts)$/, exists: (file) => existsSync(join(root, 'e2e', file)) },
   { form: /^npx vitest run (test\/\S+\.test\.ts)$/, exists: (file) => existsSync(join(root, file)) },
@@ -49,8 +49,8 @@ const commands = [
 const routesIn = (text) => matches(text, /'((?:GET|POST|PUT|PATCH|DELETE)',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' '));
 
 const shipped = {
-  'agentctl command': matches(/const USAGE = `([^`]+)`/.exec(read('src/cli.ts'))[1], /(?:^ {2}|\| )((?:cron |memory |skill |home )?[a-z]+)/gm).map((command) => `agentctl ${command}`),
-  'Home route': routesIn(read('src/home/profile.ts') + read('src/home/snapshot.ts') + read('src/home/vault.ts')),
+  'agentctl command': matches(/const USAGE = `([^`]+)`/.exec(read('src/cli.ts'))[1], /(?:^ {2}|\| )((?:cron |memory |skill |home )?[a-z-]+)/gm).map((command) => `agentctl ${command}`),
+  'Home route': routesIn(read('src/home/profile.ts') + read('src/home/snapshot.ts') + read('src/home/vault.ts') + read('src/home/sync.ts')),
   'HTTP route': routesIn(read('src/http.ts') + read('src/pages/routes.ts') + read('src/skills/market-routes.ts')),
   'memory route': routesIn(read('src/memories/routes.ts')),
   'HTTP route of a card': globSync('src/cards/*/routes.ts', { cwd: root }).flatMap((file) => routesIn(read(file))),

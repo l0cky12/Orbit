@@ -5,6 +5,7 @@
 !tsconfig.json
 !tsconfig.build.json
 !src
+!sidecar/tailnet
 !scripts/package-gmail.mjs
 !scripts/package-github.mjs
 !apps/mobile/relay

@@ -38,6 +38,8 @@ const USAGE = `Usage: agentctl <command>
   skill review <id>                    print a provider skill
   skill on <slug> | skill off <slug>   let Bots use a provider skill, or not
   home init <email> [port]             set up a private Home on this host
+  home sync-devices                    list sync devices on this stopped private Home server
+  home revoke-sync <device ID>         revoke one sync device on this stopped server
   home login <server> <email>          sign in using the prompt or standard input
   home status | home logout            check or end this device's session
   home restore --server-retired        reopen the paused original after retiring the server

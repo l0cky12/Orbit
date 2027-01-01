@@ -11,17 +11,19 @@ import { describeError } from '../log-fields.js';
 import { CLI_KINDS } from '../selection.js';
 
 const HOME_CLIS: readonly string[] = CLI_KINDS;
-const READ_ONLY = new Set(['health', 'stream', 'agents', 'providers', 'speech-providers', 'tools', 'search', 'link-preview', 'routine-runs', 'usage']);
+const READ_ONLY = new Set(['health', 'stream', 'agents', 'providers', 'speech-providers', 'tools', 'search', 'link-preview', 'routine-runs', 'usage', 'working']);
 const WORKSPACE = new Set([
   'sessions', 'approvals', 'rooms', 'subagents', 'memories', 'cron', 'routines', 'skills', 'pulled-skills', 'skill-packs',
   'library', 'attachments', 'pages', 'draft-cards', 'notifications', 'dictionary', 'transcriptions', 'voice',
 ]);
+const SYNC = new Set(['GET /v1/home/sync', 'PUT /v1/home/sync', 'GET /v1/home/sync/history', 'PUT /v1/home/sync/history']);
 const HOME = new Set(['POST /v1/home/avatar', 'GET /v1/home/revision', 'GET /v1/home/profile', 'PUT /v1/home/profile', 'GET /v1/home/import-capabilities', 'POST /v1/home/import', 'POST /v1/home/cancel']);
 
 const BOXES = [
   'GET boxes', 'GET boxes/discovery', 'GET boxes/placement', 'PUT boxes/placement/default', 'PUT boxes/placement/bots/:',
   'POST boxes/hosts', 'POST boxes/hosts/check', 'POST boxes/hosts/:/provision', 'DELETE boxes/hosts/:',
   'GET boxes/hosts/:/boxes/:', 'POST boxes/hosts/:/boxes/:/start', 'POST boxes/hosts/:/boxes/:/stop', 'DELETE boxes/hosts/:/boxes/:',
+  'DELETE boxes/hosts/:/boxes/:/instances/:',
 ].map((route) => route.split('/'));
 const BYO = [
   'GET byo-boxes', 'PUT byo-boxes/:/token', 'DELETE byo-boxes/:/token', 'POST byo-boxes/:/boxes',
@@ -82,6 +84,7 @@ function allowed(method: string, target: string, access: ReturnType<typeof capab
     if (access.boxes && matches(BOXES, method, parts)) return true;
     if (access.byoBoxes && matches(BYO, method, parts)) return true;
     if (path === '/v1/home/vault') return method === 'POST';
+    if (path === '/v1/reminders/claim') return method === 'POST';
     if (path === '/v1/usage-limits' || path === '/v1/permissions') return method === 'GET' || method === 'PUT';
     if (access.apiKeys && (method === 'PUT' || method === 'DELETE')) {
       if (group === 'speech-providers' && parts.length === 3 && parts[2] === 'key') return true;
@@ -94,7 +97,10 @@ function allowed(method: string, target: string, access: ReturnType<typeof capab
     return (method === 'GET' && (action === 'stream' || action === 'report'))
       || (method === 'POST' && (action === 'turns' || action === 'end'));
   }
-  if (group === 'home') return HOME.has(`${method} ${target}`);
+  if (group === 'home') {
+    const operation = `${method} ${target}`;
+    return HOME.has(operation) || (access.deployment === 'private' && SYNC.has(operation));
+  }
   if (group === 'point-and-chat') return method === 'POST' && parts.length === 1;
   if (group === 'triggers') return method === 'POST' && path === '/v1/triggers/test';
   if (path === target && matches(APPS, method, parts)) return true;
@@ -185,7 +191,8 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
 
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const { method = '', url = '' } = request;
-    if (method === 'POST' && url === '/v1/home/login') {
+    const syncLogin = url === '/v1/home/sync/login';
+    if (method === 'POST' && (syncLogin || url === '/v1/home/login')) {
       const input = await credentials(request);
       const now = Date.now();
       while (attempts[0] !== undefined && attempts[0] <= now - 60_000) attempts.shift();
@@ -193,7 +200,7 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
       attempts.push(now);
       signingIn = true;
       try {
-        const login = await owner.login(input, stopped.signal);
+        const login = await owner.login(input, stopped.signal, syncLogin);
         if (!login) return answer(response, 401, { error: 'Incorrect email or password.' });
         attempts.length = 0;
         return answer(response, 200, login);
@@ -205,10 +212,13 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
     if (!device) return answer(response, 401, { error: 'Sign in to Skydocked Home.' });
     if (method === 'GET' && url === '/v1/home/account') return answer(response, 200, { account: owner.account });
     if (method === 'DELETE' && url === '/v1/home/session') {
-      owner.revoke(device.id);
+      owner.revoke(device.id, device.syncOnly);
       for (const [open, id] of active) if (id === device.id) open.destroy();
-      await api.call('POST', '/v1/sessions/follow-ups/pause').catch(() => {});
+      if (!device.syncOnly) await api.call('POST', '/v1/sessions/follow-ups/pause').catch(() => {});
       return answer(response, 200, { ok: true });
+    }
+    if (device.syncOnly !== SYNC.has(`${method} ${url}`)) {
+      return answer(response, 404, { error: 'No such Home endpoint.' });
     }
     active.set(response, device.id);
     const expiry = setTimeout(() => response.destroy(), device.expires - Date.now());

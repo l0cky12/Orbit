@@ -28,6 +28,7 @@
     "lint:name": "node scripts/old-name.mjs",
     "lint:rules": "node --test scripts/lint/*.test.mjs",
     "verify:live": "node scripts/verify-live.mjs",
+    "verify:home-parity": "node scripts/verify/home-parity.mjs",
     "verify:browser": "npm run build && node scripts/verify/managed-browser.mjs",
     "verify:room-routing": "npm run build && node scripts/verify/room-routing.mjs",
     "test:e2e": "npm --prefix e2e test",
@@ -88,6 +89,8 @@
           "tools/visual/*.mjs",
           "scripts/*.mjs",
           "scripts/verify/slack-daemon.mjs",
+          "scripts/verify/acp-opencode.mjs",
+          "scripts/verify/acp-services.mjs",
           "scripts/{acp-agents,hosted-providers}/{check,update}.mjs",
           "scripts/model-defaults/{evaluate,summary,assistant-server}.mjs",
           "scripts/lint/*.test.mjs"

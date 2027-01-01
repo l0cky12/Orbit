@@ -1,6 +1,13 @@
 # Build it from the root of the repository:
 #   docker build -t orbit-box:debian13 -f docker/orbit-box-debian13/Dockerfile .
 # Add --build-arg HOME_CLI=1 for a server that sets HOME_CLI=1, so that a Home has Claude Code, Codex and Grok.
+FROM golang:1.27.4-trixie AS tailnet
+WORKDIR /tailnet
+COPY sidecar/tailnet/go.mod sidecar/tailnet/go.sum ./
+RUN go mod download
+COPY sidecar/tailnet ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /orbit-tailnet .
+
 FROM node:24.24.0-trixie-slim AS build
 WORKDIR /opt/orbit
 COPY package.json package-lock.json ./
@@ -36,6 +43,8 @@ RUN apt-get update \
   && ln -s /opt/orbit/dist/cli.js /usr/local/bin/agentctl
 COPY --from=build /opt/novnc /opt/novnc
 COPY --from=build /opt/orbit /opt/orbit
+COPY --from=tailnet /orbit-tailnet /opt/orbit/dist/orbit-tailnet
+RUN /opt/orbit/dist/orbit-tailnet --help
 ARG HOME_CLI=0
 RUN if [ "$HOME_CLI" = 1 ]; then \
     npm install --global --no-fund --no-audit $(node /opt/orbit/docker/orbit-box-debian13/home-cli.mjs) && npm cache clean --force; \

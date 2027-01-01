@@ -100,7 +100,7 @@ export class AppSettings {
 
   #resolved(change: Change, self: string | null): Omit<DesktopChange, 'id'> {
     if (this.#secrets.mentionedIn(change).length > 0) throw new Error('a setting cannot hold a secret');
-    if (!('bot' in change) && !['primary_bot', 'bot_pinned', 'bot_name'].includes(change.setting)) return change as Omit<DesktopChange, 'id'>;
+    if (!('bot' in change) && !['bot_pinned', 'bot_name'].includes(change.setting)) return change as Omit<DesktopChange, 'id'>;
     const wanted = 'bot' in change ? change.bot : undefined;
     const bot = wanted === undefined ? self : this.#bots.resolve(wanted).id;
     if (bot === null) throw new Error('say which Bot. read_settings lists them');

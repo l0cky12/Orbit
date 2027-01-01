@@ -8,6 +8,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 |---|---|
 | `config.json` | Your configuration. Optional. |
 | `vault.enc` | The entries of the Vault, encrypted. The key is in the Secret Service, or in `keychain/`. |
+| `vault.locked` | An empty marker while access to Vault and Website Logins is paused on this computer. |
 | `provider-keys.enc` | The API keys of model and speech providers, encrypted. The key is in the Secret Service, or in `keychain/`. |
 | `secrets.json` | The Google client and your connectors. You can add API keys here, and the daemon encrypts them when it starts. Optional. Must have mode `0600`. |
 | `google-accounts.json`, `google-accounts-<client hash>.json` | Google accounts, their services, and each service’s default account. The packaged Google client has a separate file and keychain entries. Tokens stay in the keychain. |
@@ -144,9 +145,7 @@ This example adds a file server and gives another server a secret:
 
 Save secrets in **Settings > Vault**. You can also put them in `secrets.json`: a name has only letters, digits, and underscores, and a value has at least 8 characters. When `agentd` starts, it moves them to the Vault as API keys, and the names stay the same. The API keys of providers move to `provider-keys.enc`, where they replace a saved key of the same name, and no Bot can use them. The Google client and a value over 60,000 characters stay in the file. So does a name that the Vault already has with another value: the Vault's value is the one in use.
 
-The model sees only the names. It writes `{{secret:NAME}}` in a tool argument, and the daemon puts the value in when the tool runs.
-Auto-review checks saved secrets against the recent request and the intended service. See [Approvals](../SECURITY.md#approvals).
-If a value comes back in tool output, the daemon replaces it with `[redacted:NAME]`.
+Tool arguments cannot expand `{{secret:NAME}}`. You can still configure a trusted MCP server with an API key in its environment. An approved browser sign-in uses Website Logins. See [Vault storage and access](vault-parity.md) for redaction limits and upgrade instructions.
 
 ### Logins for websites
 
@@ -242,15 +241,16 @@ There is no `tcp://` address, because an open Docker port gives control of the h
 | `DELETE /v1/boxes/hosts/:host` | Forgets a host. Its containers keep running. Refused while a Bot uses it, or while Skydocked has VMs on it. |
 | `POST /v1/boxes/hosts/:host/provision` | Begins to set up a box from `{name, bot, isPrivate}`, with its image or VM, and answers at once. `bot` can be `null`. |
 | `GET /v1/boxes/placement` | Returns the default box, the box of each Bot, and the private boxes |
-| `PUT /v1/boxes/placement/default` | Sets the default from `{target}`, which is `{host, box}` or `null` for this computer |
-| `PUT /v1/boxes/placement/bots/:bot` | Gives a Bot a box from `{target}`. `null` makes it follow the default. |
+| `PUT /v1/boxes/placement/default` | Sets the default from `{target}`. Send `{host, box, instanceId}` from the reviewed computer or `null` for this computer. |
+| `PUT /v1/boxes/placement/bots/:bot` | Gives a Bot a box from `{target}`. Send the reviewed `{host, box, instanceId}` or `null` to follow the default. |
 | `POST /v1/boxes/placement/bots/:bot/screen` | Returns `desktopUrl` for the screen of one Bot |
 | `POST /v1/boxes/hosts/:host/boxes` | Creates and starts a box from `{name}` |
 | `GET /v1/boxes/hosts/:host/boxes/:box` | Reads one box |
 | `POST /v1/boxes/hosts/:host/boxes/:box/start` | Starts a box |
 | `POST /v1/boxes/hosts/:host/boxes/:box/stop` | Stops a box and keeps its files |
 | `POST /v1/boxes/hosts/:host/boxes/:box/connect` | Returns `desktopUrl`, and the address and token for a phone |
-| `DELETE /v1/boxes/hosts/:host/boxes/:box` | Deletes a box and its files |
+| `DELETE /v1/boxes/hosts/:host/boxes/:box/instances/:instance` | Deletes the instance selected from `GET /v1/boxes`. Use the listed `instanceId` from the confirmation, even when releasing a missing reservation. A changed instance returns 409. Refresh and confirm again. |
+| `DELETE /v1/boxes/hosts/:host/boxes/:box` | Older clients receive 409. Update the client and server before deleting a box. |
 
 The state of a box is `starting`, `running`, `unhealthy`, or `stopped`. `detail` says what a setup is doing, or why it failed. `lost` is `true` for a box that never worked or whose VM is gone, and only such a box can be deleted while a Bot uses it. Names have up to 32 lowercase letters, digits, and hyphens.
 A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 processes. Up to 16 Bots can have a screen in one box.
@@ -265,24 +265,27 @@ The `agentd` in a box also has these routes. The `agentd` that holds the convers
 
 ## Tools
 
-The table describes a user-started chat in Auto-review. Safe tools and allowed actions run automatically unless a rule or saved secret requires a check. For other actions the reviewer can approve the call or ask you. See [approval order and exceptions](../SECURITY.md#approvals).
+The table describes a user-started chat in Auto-review. Auto-review uses three levels for built-ins and all connected apps. Requested, low-impact work can run. Saved rules apply within their limits, with Never allow before Ask first before Never ask. Significant changes and messages to people need your decision unless specifically pre-approved. Spending and possible loss of access always stop. The reviewer treats tool descriptions as hints. A failed check asks you. A Bot can propose a new rule, and only your approval saves it. See [approval order and exceptions](../SECURITY.md#approvals).
+
+In the Access column, `safe` describes the tool’s default classification. Auto-review still checks the requested action and your rules.
 
 | Tool | Access | Input |
 |---|---|---|
+| `propose_permission_rule` | always asks | On desktop, propose the exact `rule` and `list` you requested. Only your tap saves it. |
 | `open_in_browser` | safe, for a message from the user | Opens an http or https `url` in a new tab of the default browser. Windows only. It shows a card once the conversation holds text from outside. |
 | `weather_forecast` | safe | Public `city`, optional two-letter `country` code and `region` name. Open-Meteo supplies the location, current conditions and local daily forecast. |
 | `web_search` | safe | `query`, up to 500 characters. Skydocked sends the search terms to Bing. |
 | `read_file` | safe | `path`, and `containing` for only the lines that have this exact text |
 | `list_files` | safe | `path` |
-| `write_file` | auto-review, and always asks with a Vault value | `path`, and either `content` for the whole file or `find` and `replace` for one exact match |
+| `write_file` | auto-review | `path`, and either `content` for the whole file or `find` and `replace` for one exact match |
 | `ask_question` | safe | `questions`, 1 to 8, each with `id`, `prompt`, 1 to 9 `options` of `{id, label, style?}`, `select?`, `allowCustom?` |
-| `run_command` | simple reads allowed, otherwise auto-review. Always asks with a Vault value | `program`, `args`, `cwd`, `env`, `timeoutMs` |
-| `run_command_with_network` | auto-review, and always asks with a Vault value | Same arguments as `run_command`. Scheduled runs ask by default. |
+| `run_command` | simple reads allowed, otherwise auto-review | `program`, `args`, `cwd`, `env`, `timeoutMs` |
+| `run_command_with_network` | auto-review | Same arguments as `run_command`. Scheduled runs ask by default. |
 | `browser_open` | auto-review | `url`, which starts with `http://` or `https://` |
 | `browser_read` | safe | `from`, the line to start at, optional. Without it, a repeated read can return only the lines that changed. |
 | `browser_click` | auto-review | `site`, `element`, `label` |
 | `browser_type` | auto-review | `site`, `element`, `label`, `text`, and `submit` to press Enter afterwards |
-| `browser_sign_in` | auto-review | `site`, and `username`, `password`, or both. Each is a field, as `element` and `label`. |
+| `browser_sign_in` | always asks | `site`, and `username`, `password`, or both. Each is a field, as `element` and `label`. |
 | `browser_screenshot` | safe | |
 | `memory_write` | auto-review; with `share`, the [sharing rules](design.md#facts-that-bots-share) | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters, `share`, `source` with a `kind` and an exact `quote`, `applies`, `ends` as YYYY-MM-DD, `changes_often` |
 | `memory_forget` | auto-review | `fact`, the exact text, and its `subject` if it has one |
@@ -294,7 +297,7 @@ The table describes a user-started chat in Auto-review. Safe tools and allowed a
 | `use_cloud_computer` | always asks, with a form | `bot`, `cloud`, `computer`, `provider`, `model` |
 | `list_teammates` | safe | |
 | `read_settings` | safe | |
-| `change_setting` | safe, and always asks after the chat held text from outside | `change`, with `setting` and `bot` or `value`. The settings are `primary_bot`, `bot_pinned`, `theme`, `accent`, `density`, `send_key` and `sound`. |
+| `change_setting` | safe, and always asks after the chat held text from outside | `change`, with `setting` and `bot` or `value`. The settings are `bot_pinned`, `theme`, `accent`, `density`, `send_key` and `sound`. |
 | `request_setting_change` | always asks | `change`, with `setting` `notifications` or `bot_name`, and `value` |
 | `send_to_agent` | safe | `to`, `message`, `priority` |
 | `read_transcript` | safe | `agent`, `limit` |
@@ -337,14 +340,16 @@ The tools from `list_teammates` to `stop_subagent` move work between Bots. [Desi
 
 ## Vault
 
-| Entry | Names for `{{secret:NAME}}` |
+Use **Lock Vault** to pause access on this device. **Unlock Vault** checks the device credential store. Existing signed-in sessions stay active.
+
+| Entry | Field names visible to Bots |
 |---|---|
 | API key | Its own name, such as `STRIPE_SECRET_KEY` |
-| Website login | `GITHUB_USERNAME`, `GITHUB_PASSWORD`, and `GITHUB_TOTP` for the current 2FA code. The first part comes from the title |
+| Website login | None. `vault_list` shows only the validated hostname when available. |
 | Payment card | `CARD_4242_NUMBER`, `CARD_4242_EXPIRY`, `CARD_4242_ZIP` |
 | Contact | None. `vault_list` shows contacts to Bots |
 
-A new title does not change the names, so routines keep working. A second login with the same title gets `GITHUB_2`.
+Renaming a login preserves its stored identifiers. Login titles and identifiers stay private because they can contain an earlier username or URL. The field names shown for other entries identify fields only.
 An import of a `.env` file does not tick values that look like settings, such as `production` or `localhost:3000`, because `agentd` would hide those words in every chat.
 A backup is one JSON file. Its key comes from your passphrase with scrypt (N=131072, r=8, p=1), and the content is encrypted with AES-256-GCM. A restore adds what is missing and keeps the newer version of each entry.
 While `agentd` cannot read the Vault, for example with a locked keyring, no Bot can answer, because `agentd` could not keep the saved values out of the chat.

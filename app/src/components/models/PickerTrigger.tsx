@@ -1,4 +1,4 @@
-import { accountsOf, currentOf, EFFORT_NAMES, shortNameOf } from "../../core/providers/catalog";
+import { accountsOf, currentOf, EFFORT_NAMES, noModelName, shortNameOf } from "../../core/providers/catalog";
 import { openMenu } from "../../ui/overlay-state";
 import { useChoice, useProviders } from "../../ui/models";
 import { useView } from "../../ui/session";
@@ -31,7 +31,7 @@ export function PickerTrigger({ look }: { look?: NonNullable<Prefs["selector"]> 
   const suffix = choice?.account || (accounts && accounts.length > 1) ? ` · ${account?.label ?? (overview ? "Account unavailable" : "…")}` : "";
   const saved = useView((v) => v.prefs.selector ?? "a");
   const shown = look ?? saved;
-  const name = current?.name ?? (!overview?.connected ? "Default model" : overview.connected.length ? "Choose a model" : "Connect a provider");
+  const name = current?.name ?? noModelName(overview);
   const effort = current?.effort && EFFORT_NAMES[current.effort];
   const label = `${name}${suffix}${effort ? `, ${effort} reasoning` : ""}`;
   return (

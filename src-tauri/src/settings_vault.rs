@@ -12,6 +12,8 @@ const ANSWERED_WITHIN: Duration = Duration::from_secs(120);
 /// Only the fields named here reach the WebView, whatever else agentd answers.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct VaultOverview {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    locked: Option<bool>,
     entries: Vec<Entry>,
     presets: Vec<Preset>,
 }
@@ -130,6 +132,10 @@ impl Client {
         understood(self.ask_vault(Method::GET, &[], None).await?)
     }
 
+    pub async fn set_vault_lock(&self, locked: bool) -> Result<(), ApiError> {
+        self.ask_vault(Method::PUT, &["lock"], Some(json!({ "locked": locked }))).await.map(drop)
+    }
+
     pub async fn add_vault_entry(&self, entry: Value) -> Result<(), ApiError> {
         self.ask_vault(Method::POST, &["entries"], Some(entry)).await.map(drop)
     }
@@ -207,7 +213,14 @@ fn home_answer(action: &str, value: Value) -> Result<Value, ApiError> {
 impl Client {
     pub async fn home_vault(&self, input: Value) -> Result<Value, ApiError> {
         let action = input["action"].as_str().unwrap_or_default().to_owned();
-        let value = self.call_within(ANSWERED_WITHIN, Method::POST, "/v1/home/vault", Some(json!({ "client": self.vault_client.to_string(), "input": input }))).await?;
+        let value = self
+            .call_within(
+                ANSWERED_WITHIN,
+                Method::POST,
+                "/v1/home/vault",
+                Some(json!({ "client": self.vault_client.to_string(), "input": input })),
+            )
+            .await?;
         home_answer(&action, value)
     }
 }

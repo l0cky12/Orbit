@@ -41,16 +41,14 @@ function targetAt(dragged: Entry, x: number, y: number): Target | null {
   }
 
   const bot = dragged.kind === "bot" ? core.snapshot().bots.find(({ id }) => id === dragged.id) : undefined;
-  const isFixed = bot?.primary === true;
   const staysPinned = bot !== undefined && isPinned(bot);
   const groups = groupsNow();
   const headOf = (section: string) => roster.querySelector(`[data-section="${CSS.escape(section)}"]`);
   const into = (section: string): Target | null => {
     const el = headOf(section);
-    return el && !isFixed && !(staysPinned && sectionOf(dragged) === section) ? { kind: "section", el, spot: { section, before: groups.find(({ name }) => name === section)?.entries[0] ?? null } } : null;
+    return el && !(staysPinned && sectionOf(dragged) === section) ? { kind: "section", el, spot: { section, before: groups.find(({ name }) => name === section)?.entries[0] ?? null } } : null;
   };
   const between = (spot: Spot, line: number): Target | null => {
-    if (isFixed) return null;
     if (staysPinned) return into(spot.section);
     const entries = groups.find(({ name }) => name === spot.section)?.entries ?? [];
     const at = entries.findIndex((each) => sameEntry(each, dragged));

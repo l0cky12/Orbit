@@ -83,7 +83,7 @@ jobs:
       - name: Check shortcuts, pane layout, accounts and Google Meet
         if: ${{ !cancelled() && matrix.suite == 'specs' }}
         working-directory: e2e
-        run: npm test -- account-name.spec.ts github.spec.ts gmail.spec.ts google.spec.ts google-sharing.spec.ts meetings.spec.ts desktop-shortcuts.spec.ts chat-layout.spec.ts
+        run: npm test -- acp.spec.ts acp-agent.spec.ts providers.spec.ts provider-directory.spec.ts vault.spec.ts account-name.spec.ts github.spec.ts gmail.spec.ts google.spec.ts google-sharing.spec.ts meetings.spec.ts desktop-shortcuts.spec.ts chat-layout.spec.ts
       - if: matrix.suite == 'pages'
         run: npm run test:interact
         env:
@@ -106,7 +106,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.24.0
-      - run: shellcheck scripts/check-box-image.sh scripts/proxmox-box-host.sh scripts/skydocked-test-build.sh docker/orbit-box-debian13/entrypoint.sh docker/orbit-box-debian13/desktop.sh
+      - run: shellcheck scripts/check-box-image.sh scripts/proxmox-box-host.sh scripts/skydocked-test-build.sh scripts/deploy.sh scripts/update-home.sh docker/orbit-box-debian13/entrypoint.sh docker/orbit-box-debian13/desktop.sh
       - run: npm ci
       - run: docker build --tag orbit-box:debian13 --file docker/orbit-box-debian13/Dockerfile .
       # Debian, which a box host runs, has no such limit.

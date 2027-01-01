@@ -15,7 +15,7 @@ export const appSettingsTools = (settings: AppSettings): BuiltInTool[] => [
   }),
   defineTool({
     name: CHANGE_SETTING,
-    description: `Change one setting of the Skydocked app: the default Bot (also called the primary Bot), a pin, the theme, the accent color, the density, the send key or the sound. ${ONLY} Permissions, rules and saved secrets cannot be changed this way.`,
+    description: `Change one setting of the Skydocked app: a pin, the theme, the accent color, the density, the send key or the sound. ${ONLY} Permissions, rules and saved secrets cannot be changed this way.`,
     schema: z.strictObject({ change: Look }),
     access: 'safe',
     approvalReason: 'changes a setting of the app',

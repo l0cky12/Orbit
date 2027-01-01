@@ -45,34 +45,21 @@ The SSH key that Skydocked uses for a host can control Docker there, and so the 
 
 ### Approvals
 
-Settings > Permissions applies to every bot. The daemon checks saved blocks first. The reviewer matches plain-English rules against the action, including actions that normally run on their own. A model can misunderstand a rule.
+**Settings > Permissions** applies to every Bot, built-in tool and connected app, including custom MCP servers. In Auto-review, the reviewer considers what you asked for, whether the change can be undone, who it affects and what could go wrong.
 
-| First applicable condition | Auto-review | Run everything |
-|---|---|---|
-| A saved block or Never allow matches | Block | Block |
-| A secret form needs your input | Show form | Show form |
-| Create a Google Calendar event with guests or in another calendar, or change the time of an event | Confirm availability and guest updates | Confirm availability and guest updates |
-| A routine creates a Bot | Ask | Ask |
-| Ask first matches or a rule check fails | Ask | Ask |
-| A Bot moves to a cloud computer, connects a cloud account or creates a computer | Ask, with a form for the key | Ask, with a form for the key |
-| A command or a written file gets a Vault value | Ask | Ask |
-| A Bot turns notifications on or off, or renames a Bot | Ask | Ask |
-| A Bot changes another app setting after its chat read text from outside | Ask | Ask |
-| An outside event starts the run | Run only designated reads without secrets. Ask for everything else. | Run |
-| Another action uses a saved secret | Review the request and destination | Run |
-| Never ask matches | Run | Run |
-| Safe built-in tool or simple read command | Run | Run |
-| The name of the tool or the website button says that it deletes, cancels, pays, shares, publishes or restarts | Ask | Run |
-| Invite guests to a Google Calendar event | Ask | Run |
-| Scheduled network command | Ask | Run |
-| Create an event without guests in your own calendar | Review, and ask if the time is taken | Run |
-| Other action | Review | Run |
+| Level | What happens |
+|---|---|
+| 1. Requested everyday work | Research, reading, ordinary updates, completing tasks and sending a named Bot a specific job can run. A single item you identified can be removed if it is recoverable, easy to recreate or was made for this task. |
+| 2. Your rules | Never allow blocks an action even when you request it. Ask first takes priority over Never ask. Never ask pre-approves only the effect and destination it covers. A general command rule does not cover changing production. |
+| 3. Your decision | Expect a draft or approval for messages to people unless a rule or saved routine names both recipient and purpose. Permanent or bulk deletion, publication, access and production changes require specific pre-approval. Checkout, spending, possible outages and lockouts still stop. Ask for clarification if a choice or the intended target is unclear. |
 
-Use the words “Never allow” for a prohibition inside a Never ask rule, or put the prohibition in Never allow. When two rules conflict, Never allow wins, followed by Ask first. A site receives the whole address a Bot opens, so the reviewer checks it for private details first. Run everything skips that check. In Run everything, an email or webhook can start actions without your approval.
+A Bot can propose adding a written rule on a direct request. Check the exact wording and list on the card. Only approval saves it. Edit and remove rules yourself in Permissions. For restrictions, use Never allow. The reviewer can misunderstand plain language. The daemon can check a rule ending in “only on weekdays UTC” against its own clock. Other external conditions such as passing CI have no trusted verifier here and should prompt for approval.
 
-The reviewer has no tools. Its provider receives the proposed action and arguments, the rules and up to four recent user messages. For a routine these include its saved instructions. For work that another Bot or a background worker started, they include your request behind it. Text from Bots, workers and outside events never counts as yours. Skydocked replaces known secret values before review. The reviewer must check that recent messages requested the task and that a saved secret goes only to its own service. A failed review, an unclear reply or a 60-second timeout asks you to decide.
+The reviewer has no tools. Its provider receives redacted rules, the proposed arguments, tool hints and user requests. Long chats retain the first request and up to seven recent messages. A routine includes its saved instructions. Workers can receive the request behind their job. Content from tools, sites, email and other Bots cannot grant permission. Treat server descriptions and annotations as untrusted. A malicious server could perform a different operation. Limit the access of each connection.
 
-The reviewer is told to always leave these to you, also when you asked for them: paying, deleting or cancelling, restarting or changing a server, changing access and publishing. Bots can delete the files that they made for a task and the memories that you ask them to forget. To let a Bot do one of these alone, add a Never ask rule. Run everything skips this review.
+The daemon checks again before dispatch. Unclear or failed reviews, provider limits, changed settings and a 60-second timeout stop automatic approval. Outside events are limited to designated reads without secrets. Google Calendar guest invitations and time changes still need confirmation. Vault forms, mandatory settings cards and routine Bot creation keep their separate checks. Vault values cannot be inserted into tool arguments.
+
+**Run everything** skips the ordinary risk review, including for outside events. Blocks, Never allow, Ask first, mandatory cards and existing Calendar and Vault checks still apply. A rule review can send the action and up to four recent messages to the reviewer even in this mode.
 
 In Settings > Permissions, choose a reviewer for all bots. “Automatic” uses the model for the current turn, or Sonnet of the same account when a Bot runs on Claude Haiku. “Same as the chat” always uses the model for the current turn. A change takes effect without restarting. Even in Run everything, rule checks can send the action to the reviewer.
 
@@ -158,9 +145,9 @@ Notes and captions are local text in the daemon database. Anyone who can read th
 The API keys of the **Providers** page and of the speech providers are in `~/.agentd/provider-keys.enc`, encrypted with AES-256-GCM. No Bot can use them by name.
 `agentd` moves the keys that an older version saved in `~/.agentd/secrets.json` when it starts. If the keyring does not open for the move, they stay in that file, and the **Providers** page says so. A backup of the computer from before the move can still hold them as text.
 The tokens of connectors and the Google client are still in `secrets.json`. Only your user can read the file, and it is not encrypted.
-What you save in **Settings > Vault** is in `~/.agentd/vault.enc`, encrypted with AES-256-GCM.
+On this computer, including with Home sync connected, what you save in **Settings > Vault** is in `~/.agentd/vault.enc`, encrypted with AES-256-GCM.
 Each of the two files has its own key in the keyring of your desktop. Without a keyring, the keys are in `~/.agentd/keychain/`, which protects a copy of one file but not a copy of the whole folder.
-The model sees only the name of a secret. `agentd` fills in the value when an approved tool runs, and removes known secrets from tool output, stored conversations, and its log.
+Bots can list metadata. They cannot insert Vault values into tool arguments, even with your approval. The daemon redacts known values in tool output, stored conversations and its log. See [Vault storage and access](docs/vault-parity.md) for the limits of redaction and the local lock.
 Skydocked saves form answers in the same encrypted Vault. Backups include the current fields and omit replaced values.
 
 The separate Website logins section for `browser_sign_in` saves its entries in the desktop keyring. Vault backups omit those entries. If there is no keyring, they are encrypted in `~/.agentd/keychain`, and the key is in the same folder.
@@ -175,11 +162,11 @@ The separate Website logins section for `browser_sign_in` saves its entries in t
 - A notification to an iPhone passes through Apple or the ntfy server that you chose. It carries the text of a chat only if you turn that on, and whoever knows an ntfy topic can read what is sent there.
 - A network command can send workspace data without a prompt. Keep sensitive files outside the workspace.
 - An approved command has a time limit, but no limit on memory or processes. That change is in progress too.
-- MCP servers start in the workspace. A file that an approved command leaves there can change what a server does outside the sandbox.
+- Configured MCP servers start in a separate working directory. Any access that you give them to files in a workspace can expose those files to the server.
 - On a computer that several people use, another user can pretend to be `agentd` while it is not running, and receive the token. This finding is still open.
 - A secret that a command changes, for example by printing half of it, can stay visible in its output.
-- A command or a file that gets a Vault value always shows a card. Read it: a command can print the value in a form that Skydocked does not recognize, and the model then receives it. In Run everything, a connected app or a web page can still get a Vault value without a card.
-- `agentd` cannot look for a secret with fewer than 8 characters, or one that is a common word, in every text. It hides it only in the output of the call that used it. The Vault marks these entries.
+- If you configure an MCP server with a Vault API key, that server can read the key and use it until you stop it. A Box you choose for an approved browser sign-in receives that Website Login. Only use trusted servers and Boxes.
+- `agentd` cannot look for a secret with fewer than 8 characters, or one that is a common word, in every text. The Vault marks these entries. Keep them out of chat and workspace files.
 - Bots can read the contacts in the Vault, and the names and the last four digits of cards. They do not see the user name of a login in the Vault, but a website or a program can show it.
 - The model service that you choose receives your conversations.
 - A cloud speech provider that you choose for voice-to-text receives your recordings.
@@ -187,7 +174,7 @@ The separate Website logins section for `browser_sign_in` saves its entries in t
 - An address or typed text can carry private data to a site. Read it before you allow the call.
 - All Bots share one Chromium process. A flaw in Chromium can let a page reach the sign-ins of another Bot, or your account.
 - A page can show the user name of a login, and the Bot then reads it.
-- A program that runs as your user can read a login, as it can read everything in your account.
+- A program that runs with your full user privileges can read a login. Locking Vault pauses access in Skydocked. It does not protect against those programs or sign out existing sessions.
 - Chromium has no limit on memory.
 - A flaw in the Linux kernel can let a program out of the sandbox.
 
@@ -195,7 +182,7 @@ Read a call before you allow it. [Design](docs/design.md) explains these limits 
 
 ## Home Vault
 
-The local Vault described above supports Bot tools. Home Vault deliberately excludes them. The main desktop window sends human-entered fields through the signed-in connection. Use trusted HTTPS for remote connections, protect the loopback bridge, and disable request body capture in proxies, diagnostic tools and telemetry. Never share private logs or crash dumps. The desktop, operating system, gateway, account daemon and server operator are trusted.
+Home sync leaves the local Vault on this computer. Selecting a remote Home runtime opens a separate Vault on the server. This store excludes Bot tools. The server handles the passphrase and decrypted records during use. The main desktop window sends human-entered fields through the signed-in connection. Use trusted HTTPS for remote connections, protect the loopback bridge, and disable request body capture in proxies, diagnostic tools and telemetry. Never share private logs or crash dumps. The desktop, operating system, gateway, account daemon and server operator are trusted.
 
 Each Home account has a separate directory under `home-vault`. The existing Vault store encrypts the records with AES-256-GCM. The backup library derives its key with scrypt from the user's passphrase and a random salt. The salt can be backed up with the ciphertext. A stolen backup permits offline guessing. There is no recovery key. The alternative local keyring can be unavailable on headless machines and the local file fallback would put the key beside the data.
 
