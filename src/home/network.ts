@@ -14,7 +14,7 @@ import { pipeline } from 'node:stream/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import { PROOF_NAMESPACE, PROOF_TEXT } from '../boxes/vm-proof.js';
+import { PROOF_NAMESPACE, statementOf } from '../boxes/vm-proof.js';
 import { writePrivateJson } from '../config.js';
 import { errorMessage } from '../logger.js';
 
@@ -37,8 +37,8 @@ export class Refused extends Error {}
 
 /* This computer itself, the addresses that a cloud answers secrets on, and everything that is not one machine. */
 const never = new BlockList();
-for (const [net, bits] of [['0.0.0.0', 8], ['127.0.0.0', 8], ['169.254.0.0', 16], ['224.0.0.0', 3]] as const) never.addSubnet(net, bits, 'ipv4');
-for (const [net, bits] of [['::', 127], ['fe80::', 10], ['ff00::', 8]] as const) never.addSubnet(net, bits, 'ipv6');
+for (const [net, bits] of [['0.0.0.0', 8], ['127.0.0.0', 8], ['169.254.0.0', 16], ['224.0.0.0', 3], ['100.100.100.200', 32]] as const) never.addSubnet(net, bits, 'ipv4');
+for (const [net, bits] of [['::', 127], ['fe80::', 10], ['ff00::', 8], ['fd00:ec2::254', 128]] as const) never.addSubnet(net, bits, 'ipv6');
 const isNever = (address: string) => never.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4');
 const home = new BlockList();
 for (const [net, bits] of [['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16]] as const) home.addSubnet(net, bits, 'ipv4');
@@ -79,13 +79,13 @@ export function forgetHost(folder: string, text: string): boolean {
 }
 
 /** The fingerprint of the key that signed the proof. Only the maker of a VM had its private key, so Home cannot prove this for another machine. */
-async function provenKey(proof: string): Promise<string> {
+async function provenKey({ of, proof }: NonNullable<Connection['vm']>): Promise<string> {
   const folder = mkdtempSync(join(tmpdir(), 'skydocked-proof-'));
   try {
     const file = join(folder, 'proof');
     writeFileSync(file, proof, { mode: 0o600 });
     const check = run('ssh-keygen', ['-Y', 'check-novalidate', '-n', PROOF_NAMESPACE, '-s', file], { timeout: CONNECT_WITHIN_MS });
-    check.child.stdin?.on('error', () => {}).end(PROOF_TEXT);
+    check.child.stdin?.on('error', () => {}).end(statementOf(of));
     const found = /\b(SHA256:[\w+/]{43})/.exec((await check).stdout)?.[1];
     if (found) return found;
   } catch {
@@ -96,7 +96,7 @@ async function provenKey(proof: string): Promise<string> {
   throw new Refused('the proof of this VM is not valid');
 }
 
-/** The key that the machine holds now. ssh-keyscan finishes the key exchange, so the machine cannot only repeat a public key. */
+/** The key that the machine shows now. A machine could repeat the key of another one, and then the ssh of Home ends the connection, because it checks the signature too. */
 async function keyAt(address: string, port: number): Promise<string | undefined> {
   const { stdout } = await run('ssh-keyscan', ['-T', '5', '-t', 'ed25519', '-p', String(port), address], { timeout: CONNECT_WITHIN_MS });
   if (!stdout.trim()) return undefined;
@@ -115,7 +115,9 @@ export async function permit(hosts: readonly Allowed[], { host, port, vm }: Conn
     return { address, by };
   }
   if (isIP(host) !== 4 || !home.check(host)) throw new Refused(`${host} is not an address on a private network`);
-  const [proven, held] = await Promise.all([provenKey(vm.proof), keyAt(host, port).catch(() => undefined)]);
+  if (port !== 22 && (port < 20_000 || port > 29_999)) throw new Refused(`${port} is not a port that Skydocked gives to a VM`);
+  const proven = await provenKey(vm);
+  const held = await keyAt(host, port).catch(() => undefined);
   if (held === undefined) throw new Error('the VM does not answer yet');
   if (held !== proven) throw new Refused(`${host}:${port} is not a VM that Skydocked made`);
   return { address: host, by };
@@ -127,6 +129,7 @@ type Options = { folder: string; server: string; token: string; signal: AbortSig
 export async function runConnector({ folder, server, token, signal, log }: Options): Promise<void> {
   const base = `${server}/v1/home/network/${randomUUID()}`;
   const open = new Map<Socket, Allowed>();
+  let relays = 0;
   const ask = async (method: string, url: string, { body, withinMs }: { body?: Readable; withinMs?: number } = {}): Promise<IncomingMessage> => {
     const send = url.startsWith('https:') ? httpsRequest : httpRequest;
     const signals = withinMs === undefined ? signal : AbortSignal.any([signal, AbortSignal.timeout(withinMs)]);
@@ -139,6 +142,7 @@ export async function runConnector({ folder, server, token, signal, log }: Optio
   const relay = async (connection: Connection) => {
     const url = `${base}/${connection.id}`;
     let near: Socket | undefined;
+    relays++;
     try {
       const { address, by } = await permit(allowedHosts(folder), connection);
       near = connect({ host: address, port: connection.port, allowHalfOpen: true });
@@ -149,6 +153,7 @@ export async function runConnector({ folder, server, token, signal, log }: Optio
     } catch (error) {
       if (error instanceof Refused) log(`Refused: ${error.message}.`);
     } finally {
+      relays--;
       near?.destroy();
       if (near) open.delete(near);
       await ask('DELETE', url, { withinMs: CONNECT_WITHIN_MS }).then((reply) => reply.resume(), () => {});
@@ -170,7 +175,7 @@ export async function runConnector({ folder, server, token, signal, log }: Optio
         const { statusCode: status } = reply;
         if (status === 200) {
           const connection = Connection.safeParse(await json(reply));
-          if (connection.success && open.size < MAX_CONNECTIONS) void relay(connection.data);
+          if (connection.success && relays < MAX_CONNECTIONS) void relay(connection.data);
           continue;
         }
         reply.resume();

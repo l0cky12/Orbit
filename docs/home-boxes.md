@@ -60,8 +60,8 @@ WantedBy=default.target
 ### What Home can reach
 
 - **The hosts that you allowed.** Each entry is one address and one port. A name keeps the address that it had when you allowed it. When the address changes, allow the name again.
-- **The VMs that Skydocked made.** Skydocked makes the SSH host key of each VM and signs a statement with it. The connector opens an address only when the machine there holds that key. No other machine on your network can pass this check.
-- **Nothing else.** The connector refuses its own computer, link-local addresses and cloud metadata addresses.
+- **The VMs that Skydocked made.** Skydocked makes the SSH host key of each VM and signs a statement with it. The connector checks the signature, and then opens an address only when the machine there shows that key. To see the key, it starts an SSH connection to that private address, on port 22 or a port from 20000 to 29999, and sends nothing from Home.
+- **Nothing else.** The connector refuses loopback, link-local addresses and cloud metadata addresses.
 
 `agentctl home network list` shows the list. `agentctl home network forget 192.168.1.5:8006` ends the access within a second or two, and also closes the open connections to that host and its VMs. The VMs themselves keep running.
 

@@ -45,6 +45,10 @@ const serverAt = (address: string) => {
   const { hostname, port } = new URL(address);
   return { host: hostname.replace(/^\[|\]$/g, ''), port: Number(port || 443) };
 };
+/** A managed Home uses nothing of the computer that it runs on, also for a host that was saved before. */
+const notHere = new Proxy({} as BoxProvider, {
+  get: (_, name) => (name === 'close' ? () => {} : () => Promise.reject(new BoxError('host_denied', 'Home runs in the cloud. Enter the SSH address of a computer on your network, such as ssh://user@192.168.1.5.'))),
+});
 /* The colon keeps this name out of {{secret:NAME}}, so no tool call of a Bot can ask for one. */
 const tokenEntry = (host: string) => `box-host:${host}`;
 
@@ -97,8 +101,7 @@ export class BoxHosts {
     const { network } = this.#options;
     if (network && !needsToken(host)) {
       const address = parseHostAddress(host.address);
-      if (address?.kind !== 'ssh') throw new BoxError('host_denied', 'Home runs in the cloud. Enter the SSH address of a computer on your network, such as ssh://user@192.168.1.5.');
-      const fingerprint = await network.trust(address, host.settings?.certificate);
+      const fingerprint = address?.kind === 'ssh' ? await network.trust(address, host.settings?.certificate) : null;
       if (fingerprint !== null) return fingerprint;
     }
     if (needsToken(host) && host.settings?.certificate === undefined) {
@@ -318,6 +321,7 @@ export class BoxHosts {
   #connect(host: BoxHost, token = this.#saved(host)): BoxProvider {
     const { home, source, driverOf = realDriver, network } = this.#options;
     const { name, address, platform = 'docker' } = host;
+    if (network && !needsToken(host) && parseHostAddress(address)?.kind !== 'ssh') return notHere;
     const placements = () => this.#placement.on(name);
     if (platform !== 'docker') {
       let made: Promise<VmDriver> | undefined;

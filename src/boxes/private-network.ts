@@ -108,12 +108,12 @@ export class PrivateNetwork {
     return existsSync(file) ? readFileSync(file, 'utf8').trim() : '';
   }
 
-  /** The fingerprint of the key that the host has now. Signing in may fail here, because the owner compares the key first. */
+  /** The fingerprint of the key that the host has now. This offers the host no key of Home, because the owner compares the fingerprint first. */
   async #keyOf({ target, port }: SshAddress): Promise<{ lines: string; fingerprint: string }> {
     const folder = mkdtempSync(join(tmpdir(), 'skydocked-scan-'));
     const file = join(folder, 'known');
     try {
-      await run('ssh', ['-F', this.sshConfig, '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'HashKnownHosts=no', '-o', 'UpdateHostKeys=no', '-o', `UserKnownHostsFile=${file}`,
+      await run('ssh', ['-F', this.sshConfig, '-T', '-o', 'BatchMode=yes', '-o', 'PreferredAuthentications=none', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'HashKnownHosts=no', '-o', 'UpdateHostKeys=no', '-o', `UserKnownHostsFile=${file}`,
         ...(port === null ? [] : ['-p', port]), '--', target, 'exit'], { timeout: SCAN_WITHIN_MS }).catch(() => {});
       if (!existsSync(file)) {
         if (!this.isConnected) this.dial({ host: target, port: 22 });

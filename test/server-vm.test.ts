@@ -51,6 +51,7 @@ async function listen(answer: (call: Call) => Answer): Promise<{ server: Server;
       for (const [name, value] of form) body[name] = typeof value === 'string' ? value : { name: value.name, text: await value.text() };
     } else if (bytes.length > 0) body = JSON.parse(bytes.toString());
     const { status = 200, body: out, text } = answer({ method: request.method!, path: url.pathname, query: url.searchParams, headers: request.headers, body });
+    if (status === 0) return void request.socket.destroy();
     response.writeHead(status, { 'content-type': 'application/json' }).end(text ?? (out === undefined ? '' : JSON.stringify(out)));
   });
   server.on('upgrade', () => void requests++);
@@ -262,7 +263,7 @@ async function fakeTrueNas(): Promise<Fake & { vms: Map<number, NasVm>; datasets
 
 type VcVm = { name: string; power_state: string; disks: Record<string, { backing: { vmdk_file: string } }> };
 
-async function fakeVCenter(): Promise<Fake & { vms: Map<string, VcVm>; tags: Map<string, { name: string; description: string; vms: string[] }>; cloning: number }> {
+async function fakeVCenter(): Promise<Fake & { vms: Map<string, VcVm>; tags: Map<string, { name: string; description: string; vms: string[] }>; cloning: number; isAnswerLost: boolean; finishClone(): void }> {
   const token = 'vc-secret';
   const disk = (file: string) => ({ backing: { vmdk_file: file } });
   const vms = new Map<string, VcVm>([['vm-1', { name: 'template', power_state: 'POWERED_OFF', disks: { 2000: disk('[ds] template/template.vmdk') } }]]);
@@ -273,7 +274,7 @@ async function fakeVCenter(): Promise<Fake & { vms: Map<string, VcVm>; tags: Map
   let seed = '';
   let last = 1;
   const sessions = new Set<string>();
-  const fake = { cloning: 0 };
+  const fake = { cloning: 0, isAnswerLost: false, finishClone: () => void clone(ID) };
   const ok = (body?: unknown) => ({ body });
   const clone = (name: string) => {
     const id = `vm-${++last}`;
@@ -339,6 +340,7 @@ async function fakeVCenter(): Promise<Fake & { vms: Map<string, VcVm>; tags: Map
       }
       case 'POST /vcenter/vm':
         if (body.source !== 'vm-1' || body.power_on !== false || query.get('vmw-task') !== 'true') return REFUSED;
+        if (fake.isAnswerLost) return { status: 0 };
         clone(body.name as string);
         return { status: 202, body: 'task-1' };
       case 'GET /cis/tagging/category': return ok([...categories.keys()]);
@@ -607,11 +609,22 @@ describe('vCenter', () => {
   it('waits for a clone that outlived its caller, then removes the VM', async () => {
     const fake = await fakeVCenter();
     const vm = connect('vs', fake);
-    fake.changes.breakAt = 3;
+    fake.changes.breakAt = 4;
     await refusal(vm.create(ID, USER_DATA), fake);
     expect([...fake.tags.values()]).toMatchObject([{ name: ID, vms: [] }]);
-    fake.tags.get('tag-1')!.description += '\ntask-1';
+    fake.tags.get('tag-1')!.description += 'task-1';
     fake.cloning = 2;
+    await vm.destroy(ID);
+    expect(fake.leftovers()).toEqual([]);
+  });
+
+  it('keeps track of a VM when the connection broke before vCenter named its task', async () => {
+    const fake = await fakeVCenter();
+    const vm = connect('vs', fake);
+    fake.isAnswerLost = true;
+    expect((await refusal(vm.create(ID, USER_DATA), fake)).kind).toBe('host_unreachable');
+    expect((await refusal(vm.destroy(ID), fake)).message).toMatch(/may still be copying/);
+    fake.finishClone();
     await vm.destroy(ID);
     expect(fake.leftovers()).toEqual([]);
   });

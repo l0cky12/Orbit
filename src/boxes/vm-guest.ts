@@ -6,7 +6,7 @@ import { parseHostAddress } from './address.js';
 import { DockerHost } from './docker-host.js';
 import type { Destination } from '../home-route.js';
 import type { Platform } from './types.js';
-import { PROOF_NAMESPACE, PROOF_TEXT } from './vm-proof.js';
+import { PROOF_NAMESPACE, statementOf } from './vm-proof.js';
 
 const run = promisify(execFile);
 const USER = 'orbit';
@@ -32,7 +32,7 @@ export async function makeKeys(home: string, id: string, of?: { host: string; po
   const read = (name: string) => readFileSync(join(folder, name), 'utf8').trim();
   const keys = { userKey: read('user.pub'), hostKey: read('host'), hostPublicKey: read('host.pub') };
   if (of) {
-    writeFileSync(join(folder, 'statement'), PROOF_TEXT);
+    writeFileSync(join(folder, 'statement'), statementOf(of));
     await run('ssh-keygen', ['-Y', 'sign', '-n', PROOF_NAMESPACE, '-f', join(folder, 'host'), join(folder, 'statement')], { windowsHide: true });
     writeFileSync(join(folder, 'proof.json'), JSON.stringify({ of, proof: read('statement.sig') }), { mode: 0o600 });
     for (const name of ['statement', 'statement.sig']) rmSync(join(folder, name));

@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID, X509Certificate } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createServer as createHttps } from 'node:https';
@@ -7,7 +7,7 @@ import { connect, createServer as createTcp, type AddressInfo } from 'node:net';
 import { networkInterfaces, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { PROOF_NAMESPACE, PROOF_TEXT } from '../src/boxes/vm-proof.js';
+import { PROOF_NAMESPACE, statementOf } from '../src/boxes/vm-proof.js';
 import { ApiClient } from '../src/client.js';
 import { allowedHosts, allowHost, forgetHost, parsePlace, permit, runConnector } from '../src/home/network.js';
 import { forwardHome } from '../src/home/gateway.js';
@@ -24,15 +24,16 @@ function keyPair(where: string, name: string) {
   execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', join(where, name)]);
   return join(where, name);
 }
+const of = { host: '192.168.1.5', port: 8006 };
 function proofOf(key: string): string {
-  return execFileSync('ssh-keygen', ['-Y', 'sign', '-n', PROOF_NAMESPACE, '-f', key], { input: PROOF_TEXT, stdio: ['pipe', 'pipe', 'ignore'] }).toString();
+  return execFileSync('ssh-keygen', ['-Y', 'sign', '-n', PROOF_NAMESPACE, '-f', key], { input: statementOf(of), stdio: ['pipe', 'pipe', 'ignore'] }).toString();
 }
 
 async function machine() {
   const at = folder();
   const host = keyPair(at, 'host');
   const port = await new Promise<number>((resolve) => {
-    const probe = createTcp().listen(0, lan, () => { const { port: free } = probe.address() as AddressInfo; probe.close(() => resolve(free)); });
+    const probe = createTcp().listen(20_000 + Math.floor(Math.random() * 10_000), lan, () => { const { port: free } = probe.address() as AddressInfo; probe.close(() => resolve(free)); });
   });
   const sshd = spawn('/usr/sbin/sshd', ['-D', '-f', '/dev/null', '-o', `ListenAddress=${lan}:${port}`, '-o', `HostKey=${host}`, '-o', 'PidFile=none'], { stdio: 'ignore' });
   onFileFinished(async () => void sshd.kill());
@@ -49,7 +50,7 @@ describe('what a connector allows', () => {
 
   it('never allows this computer, a link-local address or the address of cloud metadata', async () => {
     const at = folder();
-    for (const text of ['127.0.0.1:22', 'localhost:22', '[::1]:22', '169.254.169.254:80', '0.0.0.0:22']) await expect(allowHost(at, text), text).rejects.toThrow(/may never reach/);
+    for (const text of ['127.0.0.1:22', 'localhost:22', '[::1]:22', '169.254.169.254:80', '0.0.0.0:22', '100.100.100.200:80', '[fd00:ec2::254]:80']) await expect(allowHost(at, text), text).rejects.toThrow(/may never reach/);
     expect(allowedHosts(at)).toEqual([]);
   });
 
@@ -65,21 +66,23 @@ describe('what a connector allows', () => {
 describe.runIf(process.platform === 'linux' && lan)('a VM', () => {
   it('is reachable only with a proof made from the key that it holds, on a host that is allowed', async () => {
     const { at, host, port } = await machine();
-    const of = { host: '192.168.1.5', port: 8006 };
-    const hosts = [{ ...of, address: of.host }];
+    const hosts = [{ ...of, address: of.host }, { ...of, host: '192.168.1.6', address: '192.168.1.6' }];
     const ask = (proof: string, more = {}) => permit(hosts, { id, host: lan!, port, vm: { of, proof }, ...more });
     expect((await ask(proofOf(host))).address).toBe(lan);
     /* A stolen or compromised Home knows the public key of a machine, and can sign only with keys of its own. */
     await expect(ask(proofOf(keyPair(at, 'other')))).rejects.toThrow(/not a VM that Skydocked made/);
     await expect(ask(readFileSync(`${host}.pub`, 'utf8'))).rejects.toThrow(/not valid/);
     await expect(ask(proofOf(host), { vm: { of: { host: 'pve', port: 1 }, proof: proofOf(host) } })).rejects.toThrow(/not allowed/);
+    await expect(ask(proofOf(host), { vm: { of: { ...of, host: '192.168.1.6' }, proof: proofOf(host) } }), 'the proof for another server').rejects.toThrow(/not a VM|not valid/);
+    await expect(ask(proofOf(host), { port: 443 })).rejects.toThrow(/not a port/);
     await expect(ask(proofOf(host), { host: '127.0.0.1' })).rejects.toThrow(/private network/);
   });
 });
 
 describe.runIf(process.platform === 'linux' && lan)('a managed Home', () => {
-  async function connected() {
+  async function connected(saved: object[] = []) {
     const home = makeHome();
+    writeFileSync(join(home.path, 'box-hosts.json'), JSON.stringify({ hosts: saved }));
     const { daemon, api } = await startInProcess(home, undefined, { managedAccountId: randomUUID() });
     const gateway = createServer((request, response) => void forwardHome(new ApiClient(daemon.url, daemon.token), request, response, { managed: true, cli: false }).catch(() => response.destroy()));
     const server = await listen(gateway, 0);
@@ -131,8 +134,11 @@ describe.runIf(process.platform === 'linux' && lan)('a managed Home', () => {
   }, 40_000);
 
   it('uses no socket or program of the cloud computer', async () => {
-    const { ask } = await connected();
-    for (const host of [{ address: 'unix:///var/run/docker.sock' }, { address: 'local', platform: 'vb' }]) {
+    const saved = [{ name: 'docker', address: 'unix:///var/run/docker.sock' }, { name: 'vb', address: 'local', platform: 'vb' }];
+    const { ask } = await connected(saved);
+    const { hosts } = (await ask('GET', '')).body as { hosts: { status: unknown }[] };
+    expect(hosts.map(({ status }) => JSON.stringify(status))).toEqual([expect.stringMatching(/Home runs in the cloud/), expect.stringMatching(/Home runs in the cloud/)]);
+    for (const { name: _, ...host } of saved) {
       expect(JSON.stringify(await ask('POST', '/hosts/check', { name: 'here', ...host }))).toMatch(/Home runs in the cloud/);
     }
     expect((await ask('GET', '/discovery')).body).toEqual({ detected: [] });

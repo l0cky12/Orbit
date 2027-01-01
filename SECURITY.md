@@ -48,11 +48,11 @@ The SSH key that Skydocked uses for a host can control Docker there, and so the 
 A managed Home runs in the cloud and has no way into your network. `agentctl home network run` on one of your computers connects out to it. That computer enforces the list, so a compromised Home or a stolen device session cannot extend it.
 
 - It opens only the address and port pairs that you allowed there, at the address that each name had then.
-- It opens a VM only when the machine at that address holds an SSH host key that Skydocked made. Home proves this with a signature from that key. Skydocked deletes its copy of the private key after it signs.
+- It opens a VM only when the machine at that address shows an SSH host key that Skydocked made for the server that you allowed. Home proves this with a signature from that key. Skydocked deletes its copy of the private key after it signs. To see the key, the connector starts an SSH connection itself, only to private addresses, on port 22 or a port from 20000 to 29999. A compromised Home can learn from this whether an SSH server answers there.
 - It refuses loopback, link-local, multicast and metadata addresses.
 - TLS and SSH run from Home to the host. The connector and Skydocked Cloud carry encrypted bytes. You confirm the certificate or the SSH key of each host.
 
-Home holds the API token or the SSH key for each host. Whoever controls your Home can use these credentials on the hosts that you allowed, so give them only the permissions in [VM requirements](docs/vm-hosts.md). A signed-in device can add a host, create and delete computers, and take the place of the connector while none is connected. It cannot read the traffic.
+Home holds the API token or the SSH key for each host. Whoever controls your Home can use these credentials on the hosts that you allowed, so give them only the permissions in [VM requirements](docs/vm-hosts.md). A VM that it creates is a computer on your network, and the connector does not limit what that VM can reach. To limit it, put the VMs on a separate VLAN or bridge. A signed-in device can add a host, create and delete computers, and take the place of the connector while none is connected. It cannot read the traffic.
 
 ### Approvals
 
