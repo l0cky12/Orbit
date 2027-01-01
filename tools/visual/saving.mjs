@@ -764,7 +764,7 @@ check("the order of the Library survives a reload", async (t) => {
 });
 const servicesShown = (t) => t.evaluate(`[...document.querySelectorAll('dialog[open] [data-google-service]')].map((el) => el.dataset.googleService)`);
 const presetsShown = (t) => t.evaluate(`[...document.querySelectorAll('dialog[open] [data-preset]')].map((el) => el.dataset.preset)`);
-const PRESETS = ["github", "tailscale", "vercel"];
+const PRESETS = ["cloudflare", "github", "tailscale", "vercel"];
 check("Apps lists Google and the connectors, and Settings has the installed skills", async (t) => {
   await t.key("M", { ctrl: true, shift: true });
   await t.see(OPEN_DIALOG, "Google Sites");
