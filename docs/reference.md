@@ -58,12 +58,59 @@ The `kind` of the provider decides which other keys it takes:
 | Kind | Service | Keys |
 |---|---|---|
 | `anthropic` | Anthropic API | `model` (default `claude-opus-5-6`), `effort` (default `medium`), `baseURL` |
-| `openai`, `xai`, `openrouter` | The API of that service | `model` (required), `effort`, `baseURL`, `apiKeyName` |
+| `openai`, `xai`, `openrouter`, `opencode`, `groq`, `mistral`, `deepseek`, `moonshot`, `zai`, `minimax`, `qwen`, `meta`, `cohere`, `perplexity`, `together`, `fireworks`, `cerebras`, `huggingface`, `nvidia`, `vercel`, `deepinfra`, `sambanova`, `nebius`, `novita`, `siliconflow`, `chutes`, `requesty`, `venice`, `poe`, `upstage`, `stepfun`, `ollama-cloud` | The API of that service, see [hosted providers](#hosted-providers) | `model` (required), `effort`, `baseURL`, `apiKeyName` |
 | `gemini` | Gemini API | `model` (required), `baseURL`, `apiKeyName` |
 | `ollama` | Ollama, on this computer by default | `model` (required), `effort`, `baseURL`, `apiKeyName` |
 | `openai-compatible` | Another server with an OpenAI-compatible API | `model` (required), `baseURL` (required), `effort`, `apiKeyName` |
 | `claude-cli`, `codex-cli`, `grok-cli`, `opencode-cli` | The installed Claude Code, Codex, Grok, or OpenCode program, with its own sign-in | `model`, `effort` |
 | `fake` | None. It follows `call <tool> <json>` and `recall <word>` lines in the message. | |
+
+#### Hosted providers
+
+Every one of these takes an API key in **Settings > Providers**. Name it in `config.json` only to change its address, its model or the name of its key. agentd reads a key with the name below from its environment. It reads one from `secrets.json` for `openai`, `xai` and `openrouter`, and for each provider that `config.json` names. Otherwise a name such as `HF_TOKEN` stays a secret of your Bots.
+
+| Kind | Service | Key |
+|---|---|---|
+| `openai` | OpenAI | `OPENAI_API_KEY` |
+| `xai` | xAI | `XAI_API_KEY` |
+| `openrouter` | OpenRouter | `OPENROUTER_API_KEY` |
+| `opencode` | OpenCode Zen | `OPENCODE_API_KEY` |
+| `groq` | Groq | `GROQ_API_KEY` |
+| `mistral` | Mistral | `MISTRAL_API_KEY` |
+| `deepseek` | DeepSeek | `DEEPSEEK_API_KEY` |
+| `moonshot` | Moonshot AI (Kimi) | `MOONSHOT_API_KEY` |
+| `zai` | Z.ai (GLM) | `ZAI_API_KEY` |
+| `minimax` | MiniMax | `MINIMAX_API_KEY` |
+| `qwen` | Qwen (Alibaba Cloud) | `DASHSCOPE_API_KEY` |
+| `meta` | Meta (Llama API) | `LLAMA_API_KEY` |
+| `cohere` | Cohere | `COHERE_API_KEY` |
+| `perplexity` | Perplexity | `PERPLEXITY_API_KEY` |
+| `together` | Together AI | `TOGETHER_API_KEY` |
+| `fireworks` | Fireworks AI | `FIREWORKS_API_KEY` |
+| `cerebras` | Cerebras | `CEREBRAS_API_KEY` |
+| `huggingface` | Hugging Face | `HF_TOKEN` |
+| `nvidia` | NVIDIA | `NVIDIA_API_KEY` |
+| `vercel` | Vercel AI Gateway | `AI_GATEWAY_API_KEY` |
+| `deepinfra` | DeepInfra | `DEEPINFRA_API_KEY` |
+| `sambanova` | SambaNova | `SAMBANOVA_API_KEY` |
+| `nebius` | Nebius | `NEBIUS_API_KEY` |
+| `novita` | Novita AI | `NOVITA_API_KEY` |
+| `siliconflow` | SiliconFlow | `SILICONFLOW_API_KEY` |
+| `chutes` | Chutes | `CHUTES_API_KEY` |
+| `requesty` | Requesty | `REQUESTY_API_KEY` |
+| `venice` | Venice | `VENICE_API_KEY` |
+| `poe` | Poe | `POE_API_KEY` |
+| `upstage` | Upstage | `UPSTAGE_API_KEY` |
+| `stepfun` | StepFun | `STEPFUN_API_KEY` |
+| `ollama-cloud` | Ollama Cloud | `OLLAMA_API_KEY` |
+
+#### Coding agents
+
+agentd can also use a coding agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com). Its kind starts with `acp-`, and `config.json` does not name it. You install it in **Settings > Providers**. This needs Linux and `bwrap`.
+
+The agent only writes the answer. It runs in a sandbox without your files, the workspace or the home of agentd, and it holds only its own account. agentd stops it when it starts a tool of its own or asks for a permission. The tools of the Bot run in agentd, with your permissions. The sandbox shares the network, so an agent can reach the internet, this computer and the local network. A program of your own must be in a folder of its own, outside the workspace and the home of agentd, because the agent can read that folder.
+
+agentd installs a version that it knows: an npm package without install scripts, or a download with a known SHA-256. An agent of your own is an npm package with an exact version, or the full path of a program.
 
 An MCP server has these keys:
 
@@ -542,8 +589,10 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/routines/:id/hook-secret` | | 201 and `{secret}`. Makes a new secret for a webhook, and the old one stops working at once. |
 | `POST /v1/triggers/test` | `{schedule, routineId?}` | `{results}`: which samples and recent events the filter matches. Starts and records nothing. |
 | `POST /hooks/:id` | An event, signed | 202 and `{accepted}`. Needs no token and accepts any `Host` header. It takes up to 256 KB, which must arrive within 5 seconds. |
-| `GET /v1/providers` | | `{configured, cli, api, accounts, connected, setAside}`. Each entry in `cli` and `api` lists its `models`. `worksSignedOut` says that some models of a program need no account. `plan` is the provider's word for the plan, or null. `usesApiKey` says that a program pays with an API key. `configured.isStock` says that config.json names no provider. |
+| `GET /v1/providers` | | `{configured, cli, agents, api, accounts, connected, setAside}`. Each entry in `cli`, `agents` and `api` lists its `models`. An entry in `agents` and `api` has a `brand`, which is the same for each way to reach one product. `worksSignedOut` says that some models of a program need no account. `plan` is the provider's word for the plan, or null. `usesApiKey` says that a program pays with an API key. `configured.isStock` says that config.json names no provider. |
 | `POST /v1/providers/:provider/accounts` | A [provider account action](#provider-accounts) | `{id, login}`. The reply never contains an API key. |
+| `POST /v1/providers/agents` | `{name, command, args?, keyVariable?}`. `command` is an npm package with its version, or the full path of a program. | 201 and `{provider}`. Not available through Skydocked Home. |
+| `DELETE /v1/providers/agents/:provider` | | `{removed}`. Removes an agent that you added, with its accounts. Not available through Skydocked Home. |
 | `PUT /v1/providers/:provider/key` | `{value}` | The entry of the provider in `api`. The reply never contains the key. |
 | `DELETE /v1/providers/:provider/key` | | The entry of the provider in `api` |
 | `GET /v1/providers/:provider/login` | | `{login}` |
@@ -681,7 +730,7 @@ Set `selection.account` to an ID to pin that account. Omit it to follow the prov
 
 Send one of these actions to `POST /v1/providers/:provider/accounts`.
 
-- Add an API key with `{action: "add", label, value}` or start a CLI sign-in with `{action: "add", label, method}`. Use a method listed by the CLI, either `browser` or `device`.
+- Add an API key with `{action: "add", value}` or start a sign-in with `{action: "add", method}`. A `label` is optional, and agentd picks a free one without it. Use a method listed by the CLI, either `browser` or `device`.
 - Rename an account with `{action: "rename", id, label}` or set the default with `{action: "default", id}`.
 - For an additional account, replace its key with `{action: "replace", id, value}` or reconnect its CLI with `{action: "login", id, method}`. Use `{action: "status", id}`, `{action: "submit", id, code}` or `{action: "cancel", id}` to manage that sign-in.
 - Remove an account with `{action: "remove", id}`. First cancel any pending sign-in. Requests pinned to a removed account fail until you choose another account.
@@ -689,7 +738,7 @@ Send one of these actions to `POST /v1/providers/:provider/accounts`.
 
 ### Installations and sessions
 
-An installation has a `state` of `pending`, `completed`, `failed`, `cancelled`, or `timed_out`, an `error`, and the last 8 KB of `output`. `POST /v1/providers/:provider/install` runs the command that `GET /v1/providers` shows in `install.command`. That command is `npm install --global --prefix ~/.local` with one package, and it never uses `sudo`.
+An installation has a `state` of `pending`, `completed`, `failed`, `cancelled`, or `timed_out`, an `error`, and the last 8 KB of `output`. `POST /v1/providers/:provider/install` runs the command that `GET /v1/providers` shows in `install.command`. For a CLI, that command is `npm install --global --prefix ~/.local` with one package, and it never uses `sudo`. A coding agent goes into the home of agentd instead.
 
 A session has a `status` of `idle`, `running`, or `waiting_approval`. A `decision` is `approve` or `deny`.
 

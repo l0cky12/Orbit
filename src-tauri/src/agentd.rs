@@ -32,7 +32,7 @@ use windows::serves_port;
 
 use crate::{
     journal::{self, Level},
-    providers::{AccountAnswer, ApiProvider, Cli, Install, LocalAi, LocalAiRun, Login, LoginAnswer, LoginMethod, Overview, Selection},
+    providers::{AccountAnswer, ApiProvider, Install, LocalAi, LocalAiRun, Login, LoginAnswer, LoginMethod, NewAgent, Overview, Selection},
     store::Sessions,
 };
 
@@ -821,6 +821,14 @@ impl Client {
         understood(self.call(reqwest::Method::POST, &path, Some(action)).await?)
     }
 
+    pub async fn add_agent(&self, agent: Value) -> Result<NewAgent, ApiError> {
+        understood(self.call(reqwest::Method::POST, "/v1/providers/agents", Some(agent)).await?)
+    }
+
+    pub async fn remove_agent(&self, provider: &str) -> Result<(), ApiError> {
+        self.call(reqwest::Method::DELETE, &path_of(&["providers", "agents", provider]), None).await.map(drop)
+    }
+
     pub async fn save_key(&self, provider: &str, value: &str) -> Result<ApiProvider, ApiError> {
         understood(self.call_within(KEY_CHANGE_WITHIN, reqwest::Method::PUT, &key_path(provider), Some(json!({ "value": value }))).await?)
     }
@@ -829,21 +837,21 @@ impl Client {
         understood(self.call_within(KEY_CHANGE_WITHIN, reqwest::Method::DELETE, &key_path(provider), None).await?)
     }
 
-    pub async fn login(&self, cli: Cli) -> Result<Option<Login>, ApiError> {
-        login_in(self.call(reqwest::Method::GET, cli.login_path(), None).await?)
+    pub async fn login(&self, provider: &str) -> Result<Option<Login>, ApiError> {
+        login_in(self.call(reqwest::Method::GET, &cli_path(provider, &["login"]), None).await?)
     }
 
-    pub async fn start_login(&self, cli: Cli, method: LoginMethod) -> Result<Option<Login>, ApiError> {
-        login_in(self.call(reqwest::Method::POST, cli.login_path(), Some(json!({ "method": method }))).await?)
+    pub async fn start_login(&self, provider: &str, method: LoginMethod) -> Result<Option<Login>, ApiError> {
+        login_in(self.call(reqwest::Method::POST, &cli_path(provider, &["login"]), Some(json!({ "method": method }))).await?)
     }
 
-    pub async fn submit_login_code(&self, cli: Cli, code: &str) -> Result<Option<Login>, ApiError> {
-        let path = format!("{}/code", cli.login_path());
+    pub async fn submit_login_code(&self, provider: &str, code: &str) -> Result<Option<Login>, ApiError> {
+        let path = cli_path(provider, &["login", "code"]);
         login_in(self.call(reqwest::Method::POST, &path, Some(json!({ "code": code }))).await?)
     }
 
-    pub async fn cancel_login(&self, cli: Cli) -> Result<Option<Login>, ApiError> {
-        let path = format!("{}/cancel", cli.login_path());
+    pub async fn cancel_login(&self, provider: &str) -> Result<Option<Login>, ApiError> {
+        let path = cli_path(provider, &["login", "cancel"]);
         login_in(self.call(reqwest::Method::POST, &path, Some(json!({}))).await?)
     }
 
@@ -859,16 +867,16 @@ impl Client {
         understood(self.call(reqwest::Method::POST, "/v1/local-ai/cancel", Some(json!({}))).await?)
     }
 
-    pub async fn install(&self, cli: Cli) -> Result<Option<Install>, ApiError> {
-        understood(self.call(reqwest::Method::GET, cli.install_path(), None).await?)
+    pub async fn install(&self, provider: &str) -> Result<Option<Install>, ApiError> {
+        understood(self.call(reqwest::Method::GET, &cli_path(provider, &["install"]), None).await?)
     }
 
-    pub async fn start_install(&self, cli: Cli) -> Result<Option<Install>, ApiError> {
-        understood(self.call(reqwest::Method::POST, cli.install_path(), Some(json!({}))).await?)
+    pub async fn start_install(&self, provider: &str) -> Result<Option<Install>, ApiError> {
+        understood(self.call(reqwest::Method::POST, &cli_path(provider, &["install"]), Some(json!({}))).await?)
     }
 
-    pub async fn cancel_install(&self, cli: Cli) -> Result<Option<Install>, ApiError> {
-        let path = format!("{}/cancel", cli.install_path());
+    pub async fn cancel_install(&self, provider: &str) -> Result<Option<Install>, ApiError> {
+        let path = cli_path(provider, &["install", "cancel"]);
         understood(self.call(reqwest::Method::POST, &path, Some(json!({}))).await?)
     }
 
@@ -1043,6 +1051,10 @@ pub(crate) fn path_of(parts: &[&str]) -> String {
 
 fn key_path(provider: &str) -> String {
     path_of(&["providers", provider, "key"])
+}
+
+fn cli_path(provider: &str, action: &[&str]) -> String {
+    path_of(&[&["providers", provider], action].concat())
 }
 
 pub(crate) fn understood<T: DeserializeOwned>(answer: Value) -> Result<T, ApiError> {

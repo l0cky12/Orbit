@@ -1,52 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Cli {
-    ClaudeCli,
-    CodexCli,
-    GrokCli,
-    OpencodeCli,
-}
-
-impl Cli {
-    pub(crate) fn login_path(self) -> &'static str {
-        match self {
-            Self::ClaudeCli => "/v1/providers/claude-cli/login",
-            Self::CodexCli => "/v1/providers/codex-cli/login",
-            Self::GrokCli => "/v1/providers/grok-cli/login",
-            Self::OpencodeCli => "/v1/providers/opencode-cli/login",
-        }
-    }
-
-    pub(crate) fn install_path(self) -> &'static str {
-        match self {
-            Self::ClaudeCli => "/v1/providers/claude-cli/install",
-            Self::CodexCli => "/v1/providers/codex-cli/install",
-            Self::GrokCli => "/v1/providers/grok-cli/install",
-            Self::OpencodeCli => "/v1/providers/opencode-cli/install",
-        }
-    }
-}
-
-/// Every provider that agentd can run a turn on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Provider {
-    ClaudeCli,
-    CodexCli,
-    GrokCli,
-    OpencodeCli,
-    Anthropic,
-    Openai,
-    Xai,
-    Openrouter,
-    Ollama,
-    OpenaiCompatible,
-    Gemini,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Effort {
     Low,
@@ -60,7 +14,8 @@ pub enum Effort {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {
-    pub provider: Provider,
+    #[serde(deserialize_with = "provider_id")]
+    pub provider: String,
     pub model: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
@@ -82,6 +37,9 @@ pub struct Overview {
     #[serde(default)]
     api: Vec<ApiProvider>,
     cli: Vec<CliStatus>,
+    /// The coding agents that speak ACP. Missing from an older agentd.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agents: Option<Vec<CliStatus>>,
     #[serde(rename = "privateHomeCli", skip_serializing_if = "Option::is_none")]
     private_home_cli: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -115,6 +73,10 @@ pub struct AccountAnswer {
 #[serde(rename_all = "camelCase")]
 pub struct ApiProvider {
     provider: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    brand: Option<String>,
     key: Option<KeyStatus>,
     problem: Option<String>,
     #[serde(default)]
@@ -143,7 +105,7 @@ struct Configured {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CliStatus {
-    provider: Cli,
+    provider: String,
     name: String,
     path: Option<String>,
     version: Option<String>,
@@ -159,6 +121,25 @@ struct CliStatus {
     methods: Vec<LoginMethod>,
     login: Option<Login>,
     install: Option<Installer>,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    agent: Option<AgentAbout>,
+}
+
+/// What agentd adds about a program that speaks ACP.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentAbout {
+    brand: String,
+    description: String,
+    #[serde(deserialize_with = "https_only")]
+    website: Option<String>,
+    is_custom: bool,
+    key_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct NewAgent {
+    provider: String,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -248,6 +229,13 @@ pub struct LocalAiRun {
 #[derive(Deserialize)]
 pub(crate) struct LoginAnswer {
     pub login: Option<Login>,
+}
+
+/// agentd knows which providers exist. The shell only keeps out what cannot be one, and the provider that exists for tests.
+fn provider_id<'de, D: Deserializer<'de>>(source: D) -> Result<String, D::Error> {
+    let id = String::deserialize(source)?;
+    let is_valid = (1..=64).contains(&id.len()) && id != "fake" && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if is_valid { Ok(id) } else { Err(serde::de::Error::custom("this is not the ID of a provider")) }
 }
 
 /// The app opens this link in the browser of the user, so a link that is not https never leaves the shell.

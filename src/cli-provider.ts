@@ -29,7 +29,7 @@ export type Query = (args: string[], input?: string, until?: (output: string) =>
 /** The plan is the program's own word for it, such as `pro`. A program that bills an API key uses no plan. */
 export type Plan = { plan: string | null; usesApiKey: boolean };
 
-const Answer = z.object({ text: z.string(), tool_calls: z.array(z.object({ name: z.string(), input: z.string() })) });
+export const Answer = z.object({ text: z.string(), tool_calls: z.array(z.object({ name: z.string(), input: z.string() })) });
 /** `refused` means that a saved sign-in no longer works. A program with `missing` finds none, and may also say so about one that expired. */
 type SignInTrouble = 'missing' | 'refused';
 type Catalogue = { account: string | undefined; models: ListedModel[]; until: number };
@@ -72,9 +72,9 @@ export type CliStatus = { provider: CliKind; name: string; path: string | null; 
 
 const TURN_TIMEOUT_MS = 30 * 60_000;
 const QUERY_TIMEOUT_MS = 20_000;
-const TOO_LONG = /prompt is too long|context[_ ](window|length)|maximum context/i;
+export const TOO_LONG = /prompt is too long|context[_ ](window|length)|maximum context/i;
 const TOKEN_LIKE = /\b(?:sk|sess|rt|at)-[\w-]{8,}|eyJ[\w.-]+|[\w+/=-]{32,}/g;
-const SCHEMA = JSON.stringify({
+export const SCHEMA = JSON.stringify({
   type: 'object',
   properties: {
     text: { type: 'string' },
@@ -107,17 +107,17 @@ const CLAUDE_PROTOCOL = [
 const CLAUDE_TEXT = 'The input is the conversation so far, with one JSON object on each line. Write the text of the next assistant message.';
 const NO_TOOLS = 'No tools are available in this step. Leave tool_calls empty and answer in text.';
 
-const scrub = (text: string) => text.replace(TOKEN_LIKE, '[redacted]').slice(0, 500);
+export const scrub = (text: string) => text.replace(TOKEN_LIKE, '[redacted]').slice(0, 500);
 
-function renderInstructions({ system, tools, allowTools }: ModelRequest, kind: CliKind): string {
+export function renderInstructions({ system, tools, allowTools }: ModelRequest, kind?: CliKind): string {
   const offered = `Tools:\n${tools.map(({ name, description, inputSchema }) => JSON.stringify({ name, description, input_schema: inputSchema })).join('\n')}`;
   if (kind === 'claude-cli') return [...(allowTools ? [CLAUDE_PROTOCOL, offered] : [CLAUDE_TEXT]), system].join('\n\n');
   return [PROTOCOL, ...(allowTools ? [USE_TOOLS, offered] : [NO_TOOLS]), system].join('\n\n');
 }
 
-const newestImage = (messages: Message[]) => messages.flatMap(({ content }) => content.filter((block) => block.type === 'image')).at(-1);
+export const newestImage = (messages: Message[]) => messages.flatMap(({ content }) => content.filter((block) => block.type === 'image')).at(-1);
 
-function renderMessage({ role, content }: Message, _index: number, messages: Message[]): object[] {
+export function renderMessage({ role, content }: Message, _index: number, messages: Message[]): object[] {
   return content.flatMap((block): object[] => {
     if (block.type === 'text') return [{ role, text: block.text }];
     if (block.type === 'tool_use') return [{ role, tool_call: { id: block.id, name: block.name, input: block.input } }];

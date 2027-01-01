@@ -94,7 +94,7 @@ function ReviewerRow({ model, pick }: { model: Reviewer; pick(model: Reviewer): 
   useEffect(() => void providers.load(), []);
   const listed = overview ? enabledOf(modelsOf(overview), disabled) : [];
   const models = listed.flatMap(({ key, name, selection }) => selection ? [{ key, name, selection }] : []);
-  const choices = models.map(({ key, name, selection }) => ({ value: key, label: `${shortNameOf(name)}, ${brandOf(selection.provider)?.name ?? selection.provider}` }));
+  const choices = models.map(({ key, name, selection }) => ({ value: key, label: `${shortNameOf(name)}, ${brandOf(selection.provider, overview)?.name ?? selection.provider}` }));
   if (model && !choices.some(choice => choice.value === keyOf(model.provider, model.model))) {
     choices.push({ value: keyOf(model.provider, model.model), label: model.model });
   }

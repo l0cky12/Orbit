@@ -101,11 +101,13 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
     await becomes(`!document.querySelector('dialog[open]')`);
     await press('[data-action="skip-interview"]');
   };
-  const openProvider = async (provider) => {
+  const card = (provider) => `.account-detail[data-provider="${provider}"]`;
+  const claude = card('claude-cli');
+  const openProvider = async (brand) => {
     await tab.key(',', { ctrl: true });
     await press('[data-page="providers"]');
     await sees('.account-directory h2', 'Providers');
-    if (provider) await press(`.provider[data-provider="${provider}"] .account-summary`);
+    if (brand) await press(`.provider[data-provider="${brand}"] .account-summary`);
   };
   const close = async () => {
     await press('dialog[open] [data-action="close-dialog"]');
@@ -121,12 +123,6 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
     await tab.type('good-code');
     await tab.key('Enter');
   };
-  const addAccount = async (label) => {
-    await press('.account-heading .is-solid');
-    await press('.account-form [name="label"]');
-    await tab.type(label);
-    await press('.account-form [type=submit]');
-  };
   const overview = () => agent.http('GET', '/v1/providers');
   const names = async (provider) => (await overview()).accounts.filter((each) => each.provider === provider && !each.isNew).map(({ label, isDefault }) => label + (isDefault ? '*' : ''));
   const lastEnd = async () => (await agent.events(session)).findLast(({ kind }) => kind === 'turn_ended');
@@ -134,7 +130,7 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
   const expire = () => { for (const id of readdirSync(profiles)) writeFileSync(join(profiles, id, 'sign-in'), 'expired'); };
 
   await tab.call('Page.addScriptToEvaluateOnNewDocument', { source: `(${standInShell})(${JSON.stringify(session)})` });
-  await step('nobody signed in, so every provider has 0 accounts and none is in the picker', async () => {
+  await step('nobody signed in, so every provider offers its ways in and none is in the picker', async () => {
     assert.deepEqual((await overview()).accounts, []);
     await open();
     await sees('.picker-trigger', 'Connect a provider');
@@ -143,25 +139,27 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
     await shoot('1-picker-empty');
     await tab.key('Escape');
     await openProvider();
-    await sees('.provider[data-provider="claude-cli"]', '0 accounts');
+    await sees('.account-toolbar', '0 accounts');
+    await sees('.provider[data-provider="anthropic"]', 'Sign in or API key');
     await shoot('2-providers');
-    await press('.provider[data-provider="claude-cli"] .account-summary');
-    await sees('.account-heading', '0 accounts');
+    await press('.provider[data-provider="anthropic"] .account-summary');
+    await sees(`${claude} .account-heading`, 'Sign in');
+    await sees(`${card('anthropic')} .account-heading`, 'Add API key');
     assert.equal(await tab.evaluate(`document.querySelectorAll('[data-account]').length`), 0);
     await shoot('3-claude-empty');
   });
-  await step('the first sign-in makes the only account, which is used at once', async () => {
-    await addAccount('Work');
+  await step('one click signs in without a name and makes the only account, which is used at once', async () => {
+    await pressButton(claude, 'Sign in');
     await becomes('globalThis.openedPages.length > 0');
     assert.deepEqual(await tab.evaluate('globalThis.openedPages'), [await tab.evaluate(`document.querySelector('.login-panel a').href`)]);
     await finishSignIn('.account-options');
-    await until('the account', async () => (await names('claude-cli')).join() === 'Work*');
+    await until('the account', async () => (await names('claude-cli')).join() === 'Account*');
     await sees('.account-detail', 'Configured model');
     assert.equal(await tab.evaluate(`document.querySelectorAll('.account-default').length`), 0);
     await shoot('4-claude-one');
-    await addAccount('Home');
+    await pressButton(claude, 'Add account');
     await finishSignIn('.account-options');
-    await until('the second account', async () => (await names('claude-cli')).join() === 'Work*,Home');
+    await until('the second account', async () => (await names('claude-cli')).join() === 'Account*,Account 2');
     await sees('.account-default', 'Default');
     await shoot('5-claude-two');
     await close();
@@ -174,12 +172,12 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
   });
   await step('an expired sign-in asks to sign in again, and Send again gets the answer', async () => {
     expire();
-    assert.deepEqual(await names('claude-cli'), ['Work*', 'Home']);
+    assert.deepEqual(await names('claude-cli'), ['Account*', 'Account 2']);
     await send('Draw the seed swap poster');
     await sees('.access', 'Sign in to Claude Code again');
-    await sees('.access', '“Work”');
+    await sees('.access', '“Account”');
     const { status, access } = await lastEnd();
-    assert.deepEqual([status, access.trouble, access.provider, access.account.label], ['failed', 'sign_in', 'claude-cli', 'Work']);
+    assert.deepEqual([status, access.trouble, access.provider, access.account.label], ['failed', 'sign_in', 'claude-cli', 'Account']);
     await shoot('7-sign-in-card');
     await pressButton('.access', 'Sign in again');
     await sees('.access', 'Open the sign-in page');
@@ -193,8 +191,8 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
     await shoot('10-answered');
   });
   await step('removing the default moves it, and removing the last account leaves none', async () => {
-    await openProvider('claude-cli');
-    for (const [label, left] of [['Work', 'Home*'], ['Home', '']]) {
+    await openProvider('anthropic');
+    for (const [label, left] of [['Account', 'Account 2*'], ['Account 2', '']]) {
       await pressButton('.account-list', label);
       await press('.remove-account');
       if (!left) await shoot('11-remove');
@@ -202,7 +200,7 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
       await until(`${label} to go`, async () => (await names('claude-cli')).join() === left);
       await becomes(`![...document.querySelectorAll('.account-name')].some((el) => el.innerText.trim() === ${JSON.stringify(label)})`);
     }
-    await sees('.account-heading', '0 accounts');
+    await sees(`${claude} .account-heading`, 'Sign in');
     await close();
     await send('Are you still there?');
     await sees('.access', 'Sign in to Claude Code');
@@ -210,13 +208,11 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
   });
   await step('a refused API key asks for a new one in the chat, and never records it', async () => {
     await openProvider('openai');
-    await press('.account-heading .is-solid');
-    await press('.account-form [name="label"]');
-    await tab.type('Studio');
+    await pressButton(card('openai'), 'Add API key');
     await press('.account-form [name="key"]');
     await tab.type(OLD_KEY);
     await press('.account-form [type=submit]');
-    await until('the account', async () => (await names('openai')).join() === 'Studio*');
+    await until('the account', async () => (await names('openai')).join() === 'API key*');
     await close();
     await press('.composer .picker-trigger');
     await press('.picker [data-model="openai:gpt-6.3-astra"]');
@@ -225,7 +221,7 @@ async function useTab(tab, { agent, step, folder, page, session, api }) {
     api.renewKey();
     await send('Make the seed packet bigger');
     await sees('.access', 'OpenAI needs a new API key');
-    await sees('.access', '“Studio”');
+    await sees('.access', '“API key”');
     assert.equal((await lastEnd()).access.trouble, 'api_key');
     await shoot('13-key-card');
     await tab.call('Emulation.setDeviceMetricsOverride', { width: 400, height: 820, deviceScaleFactor: 1, mobile: false });

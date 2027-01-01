@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { brandOf, currentOf, EFFORT_NAMES, modelsOf, shortNameOf, type Model } from "../../core/providers/catalog";
+import { currentOf, EFFORT_NAMES, modelsOf, nameOf, shortNameOf, type Model } from "../../core/providers/catalog";
 import { EFFORTS, type Effort, type Overview, type Selection } from "../../core/providers/types";
 import type { Bot } from "../../core/types";
 import { cx } from "../../lib/cx";
@@ -22,7 +22,7 @@ function ownModel(selection: Selection | undefined, overview: Overview | null) {
 }
 
 const makerOf = (provider: string, overview: Overview | null) =>
-  overview?.cli.find((cli) => cli.provider === provider)?.name ?? brandOf(provider)?.name ?? provider;
+  nameOf(provider, overview) ?? provider;
 
 interface ChoiceProps {
   readonly provider: string | null;

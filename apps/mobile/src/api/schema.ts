@@ -63,8 +63,8 @@ export const Sessions = z.object({ sessions: z.array(Session) });
 
 const CliModel = z.object({ id: z.string(), name: z.string(), efforts: z.array(z.string()).transform((all) => all.filter(isEffort)), defaultEffort: KnownEffort.optional() });
 const CliProvider = z.object({ provider: z.string(), name: z.string(), path: z.string().nullable(), signedIn: z.boolean().nullable(), models: z.array(CliModel) });
-const ApiProvider = z.object({ ...Choice.shape, key: z.object({ configured: z.boolean() }).nullable(), problem: z.string().nullable() });
-export const Overview = z.object({ configured: Choice, api: z.array(ApiProvider).default([]), cli: z.array(CliProvider).default([]), connected: z.array(z.string()).optional() });
+const ApiProvider = z.object({ ...Choice.shape, name: z.string().optional(), key: z.object({ configured: z.boolean() }).nullable(), problem: z.string().nullable() });
+export const Overview = z.object({ configured: Choice, api: z.array(ApiProvider).default([]), cli: z.array(CliProvider).default([]), agents: z.array(CliProvider).default([]), connected: z.array(z.string()).optional() });
 export type Overview = z.infer<typeof Overview>;
 
 const Schedule = z.discriminatedUnion('kind', [

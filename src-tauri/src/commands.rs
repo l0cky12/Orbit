@@ -34,7 +34,7 @@ use crate::{
     pages::{Format, Page, PageFile, Share, Theme},
     point_and_chat::{self, Question, Region},
     policies::{HistoryFormat, Rule, ToolRule},
-    providers::{AccountAnswer, ApiProvider, Cli, Install, LocalAi, LocalAiRun, Login, LoginMethod, Overview, Selection},
+    providers::{AccountAnswer, ApiProvider, Install, LocalAi, LocalAiRun, Login, LoginMethod, NewAgent, Overview, Selection},
     reports::{self, IssueStatus, Sent},
     routine_suggestions::{ReadAccess, Settings as SuggestionSettings, Suggested, SuggestionDraft},
     routines::{Listing, RoutineChange, Run, Schedule},
@@ -64,6 +64,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         act_in_browser,
         act_on_cloud,
         act_on_skill_packs,
+        add_agent,
         add_connector,
         add_dictionary_words,
         add_memory,
@@ -201,6 +202,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         provider_overview,
         reconnect_connector,
         refresh_pulled_skills,
+        remove_agent,
         remove_connector,
         remove_connector_account,
         remove_dictionary_word,
@@ -663,6 +665,8 @@ client_commands! {
     change_usage_limits(change: Value) -> Answer<Value> => change_usage_limits(change);
     provider_account(provider: String, action: Value) -> Answer<AccountAnswer> => provider_account(&provider, action);
     provider_overview(configured_only: bool) -> Answer<Overview> => providers(configured_only);
+    add_agent(agent: Value) -> Answer<NewAgent> => add_agent(agent);
+    remove_agent(provider: String) -> Answer => remove_agent(&provider);
     save_provider_key(provider: String, value: String) -> Answer<ApiProvider> => save_key(&provider, &value);
     delete_provider_key(provider: String) -> Answer<ApiProvider> => delete_key(&provider);
     act_on_skill_packs(action: PackAction) -> Answer<Value> => act_on_skill_packs(action);
@@ -770,16 +774,16 @@ client_commands! {
     add_slack_trigger(trigger: Value) -> Answer => add_slack_trigger(trigger);
     update_slack_trigger(id: String, change: Value) -> Answer => update_slack_trigger(&id, change);
     remove_slack_trigger(id: String) -> Answer => remove_slack_trigger(&id);
-    login_status(provider: Cli) -> Answer<Option<Login>> => login(provider);
-    start_login(provider: Cli, method: LoginMethod) -> Answer<Option<Login>> => start_login(provider, method);
-    submit_login_code(provider: Cli, code: String) -> Answer<Option<Login>> => submit_login_code(provider, &code);
-    cancel_login(provider: Cli) -> Answer<Option<Login>> => cancel_login(provider);
+    login_status(provider: String) -> Answer<Option<Login>> => login(&provider);
+    start_login(provider: String, method: LoginMethod) -> Answer<Option<Login>> => start_login(&provider, method);
+    submit_login_code(provider: String, code: String) -> Answer<Option<Login>> => submit_login_code(&provider, &code);
+    cancel_login(provider: String) -> Answer<Option<Login>> => cancel_login(&provider);
     local_ai() -> Answer<LocalAi> => local_ai();
     set_up_local_ai(cloud: bool) -> Answer<LocalAiRun> => set_up_local_ai(cloud);
     cancel_local_ai() -> Answer<LocalAiRun> => cancel_local_ai();
-    install_status(provider: Cli) -> Answer<Option<Install>> => install(provider);
-    start_install(provider: Cli) -> Answer<Option<Install>> => start_install(provider);
-    cancel_install(provider: Cli) -> Answer<Option<Install>> => cancel_install(provider);
+    install_status(provider: String) -> Answer<Option<Install>> => install(&provider);
+    start_install(provider: String) -> Answer<Option<Install>> => start_install(&provider);
+    cancel_install(provider: String) -> Answer<Option<Install>> => cancel_install(&provider);
 }
 
 #[tauri::command]

@@ -21,7 +21,7 @@
 .account-heading .provider-chip { white-space: normal; font-size: var(--small-size); }
 .account-detail .setting-card > .library-search { margin: 6px var(--inset); border-radius: 9px; }
 .account-detail .account-list { max-height: 330px; overflow-y: auto; overscroll-behavior: contain; }
-.account-list > li + li { border-top: 1px solid var(--hairline); }
+.account-list > li + li, .account-directory .setting-card > li + li { border-top: 1px solid var(--hairline); }
 .account-line { min-height: 51px; padding-inline: var(--inset); }
 .account-name { flex: 1; align-self: stretch; min-width: 0; border-radius: 8px; }
 .account-name[aria-expanded="true"] > span { padding-block: 8px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
@@ -61,6 +61,13 @@
 .picker-reasoning .account-select { margin: 0; padding: 10px 12px; color: var(--text-soft); border-bottom: 1px solid var(--menu-separator); }
 .picker-reasoning .account-select select { height: 30px; padding-inline: 6px; font-size: 12px; }
 .picker-reasoning:has(.account-select) { min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
+.account-directory > .library-search { margin: 0 0 12px; }
+.account-detail + .account-detail { margin-top: 16px; }
+.account-heading { flex-wrap: wrap; }
+.account-heading small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text-soft); font-size: var(--small-size); }
+.account-other { padding: 0 var(--inset) 10px; }
+.agent-form { display: grid; gap: 12px; padding: 14px var(--inset); }
+.agent-form .account-actions { justify-content: flex-end; }
 @media (hover: hover) {
   .account-summary:hover { background: var(--row-hover); }
   .account-name:hover > .icon { color: var(--text); }

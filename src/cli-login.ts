@@ -19,12 +19,23 @@ type Login = { view: LoginView; output: string; input: Writable | null; controll
 
 const LOGIN_TIMEOUT_MS = 15 * 60_000;
 const OUTPUT_LIMIT = 65_536;
-const DEVICE_CODE = /(?:^|\bcode:)\s*([A-Z0-9]{4,}-[A-Z0-9]{4,})\s*$/m;
+const DEVICE_CODE = /(?:^|\bcode:)[ \t]*([A-Z0-9]{4,}-[A-Z0-9]{4,})[ \t\r]*$/m;
 
-function signInUrl(output: string, domains: string[]): string | null {
-  const urls = output.match(/https:\/\/\S+(?=\s)/g) ?? [];
-  return urls.find((url) => URL.canParse(url) && domains.some((domain) => `.${new URL(url).hostname}`.endsWith(`.${domain}`))) ?? null;
+/** Without `domains`, any https page counts. The last word may still grow, so it does not count yet. */
+export function signInUrl(output: string, domains?: string[]): string | null {
+  const urls = output.split(/\s/).slice(0, -1).flatMap((word) => {
+    const start = word.indexOf('https://');
+    return start < 0 ? [] : [word.slice(start)];
+  });
+  return urls.find((url) => {
+    if (!URL.canParse(url)) return false;
+    const { hostname, username, password } = new URL(url);
+    // A user name can look like the host of the page.
+    return !username && !password && (domains?.some((domain) => `.${hostname}`.endsWith(`.${domain}`)) ?? true);
+  }) ?? null;
 }
+
+export const deviceCode = (output: string): string | null => DEVICE_CODE.exec(output)?.[1] ?? null;
 
 function ending({ outcome }: CommandResult, cancelled: boolean): Pick<LoginView, 'state' | 'error'> {
   if (outcome.kind === 'exited' && outcome.code === 0) return { state: 'completed', error: null };
@@ -110,7 +121,7 @@ export class CliLogins {
       login.output += chunk.toString();
       const output = stripVTControlCharacters(login.output);
       login.view.url = signInUrl(output, tool.login.domains);
-      if (login.view.method === 'device') login.view.code = DEVICE_CODE.exec(output)?.[1] ?? null;
+      if (login.view.method === 'device') login.view.code = deviceCode(output);
     };
     const feed = (input: Writable) => {
       login.input = input;

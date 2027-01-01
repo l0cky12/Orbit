@@ -1,5 +1,6 @@
 .brand-logo { display: inline-grid; flex: none; place-items: center; width: var(--logo, 20px); height: var(--logo, 20px); font-size: var(--logo, 20px); }
 .brand-logo i { display: grid; }
+.brand-logo b { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 28%; color: var(--text-soft); background: var(--composer-button-fill); font-size: 0.6em; font-weight: var(--weight-medium); line-height: 1; }
 .brand-logo svg { display: block; width: var(--logo, 20px); height: var(--logo, 20px); }
 
 .picker-trigger {

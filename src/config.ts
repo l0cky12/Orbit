@@ -5,6 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { BoxImage, BoxSource } from './boxes/byo-image.js';
+import { HOSTED, HOSTED_KINDS } from './hosted-providers.js';
 import { ModelName } from './selection.js';
 import { windowsPrivateStorage } from './windows-storage.js';
 
@@ -39,8 +40,8 @@ const subscription = { model: ModelName.optional(), effort: z.enum(['low', 'medi
 
 function realProviders<Model extends z.ZodType, Address extends z.ZodType>(model: Model, address: Address) {
   const compatible = { model, effort: z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).optional() };
-  const hosted = <const Kind extends string>(kind: Kind, baseURL: string, apiKeyName: string) =>
-    z.strictObject({ kind: z.literal(kind), ...compatible, baseURL: ApiBase.default(baseURL), apiKeyName: KeyName.default(apiKeyName) });
+  const hosted = HOSTED_KINDS.map((kind) =>
+    z.strictObject({ kind: z.literal(kind), ...compatible, baseURL: ApiBase.default(HOSTED[kind].baseURL), apiKeyName: KeyName.default(HOSTED[kind].keyName) }));
   return [
     z.strictObject({
       kind: z.literal('anthropic'),
@@ -48,9 +49,7 @@ function realProviders<Model extends z.ZodType, Address extends z.ZodType>(model
       effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('medium'),
       baseURL: ApiBase.optional(),
     }),
-    hosted('openai', 'https://api.openai.com/v1', 'OPENAI_API_KEY'),
-    hosted('xai', 'https://api.x.ai/v1', 'XAI_API_KEY'),
-    hosted('openrouter', 'https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY'),
+    ...hosted,
     z.strictObject({ kind: z.literal('ollama'), ...compatible, baseURL: ApiBase.default('http://127.0.0.1:11434/v1'), apiKeyName: KeyName.optional() }),
     z.strictObject({ kind: z.literal('openai-compatible'), ...compatible, baseURL: address, apiKeyName: KeyName.optional() }),
     z.strictObject({
@@ -131,7 +130,7 @@ export function isInside(root: string, path: string): boolean {
 }
 
 /** The path that `path` has, or will have once it is created, with every symbolic link that exists followed. */
-function realPath(path: string): string {
+export function realPath(path: string): string {
   if (existsSync(path)) return realpathSync(path);
   const parent = dirname(path);
   return parent === path ? path : join(realPath(parent), basename(path));

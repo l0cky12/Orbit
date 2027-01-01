@@ -1,5 +1,5 @@
 import { asksForPlan, plansOf, UNSURE, whyPicked } from "../../core/providers/defaults";
-import { brandOf } from "../../core/providers/catalog";
+import { nameOf } from "../../core/providers/catalog";
 import type { Overview } from "../../core/providers/types";
 import { setPlan } from "../../ui/models";
 import { useView } from "../../ui/session";
@@ -8,7 +8,7 @@ import { useView } from "../../ui/session";
 export function Picked({ provider, overview }: { provider: string; overview: Overview }) {
   const { picksModel, fitsPlan, plans, setUp } = useView(({ prefs }) => prefs);
   if (!picksModel || !fitsPlan) return null;
-  const name = overview.cli.find((each) => each.provider === provider)?.name ?? brandOf(provider)?.name ?? "This server";
+  const name = nameOf(provider, overview) ?? "This server";
   if (asksForPlan(provider, overview, plans)) {
     return (
       <div className="onboarding-plan" role="group" aria-label={`Your ${name} plan`}>

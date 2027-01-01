@@ -16,7 +16,7 @@ const Event = z.object({
   error: z.object({ message: z.string().optional() }).optional(),
 });
 
-const withoutFence = (text: string) => /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/.exec(text)?.[1] ?? text;
+export const withoutFence = (text: string) => /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/.exec(text)?.[1] ?? text;
 
 export const openCodeCli: CliTool = {
   kind: 'opencode-cli',
