@@ -164,6 +164,22 @@ async function useTab(tab, { agent, step, folder, address, openDesktop }) {
     await hides(`[data-computer="${box}"] [data-bot]`);
     assert.equal((await placement()).defaultBox, null);
   });
+  if (!realHost) await step('a new private reservation interrupts a second setup with a recovery action', async () => {
+    await click('[data-action="roster"]');
+    await click(`.box-group [data-bot="${bot}"]`);
+    await click('.box-option [value="private"]');
+    await shows('.box-form [name="name"]');
+    const name = `${box}-peer`;
+    await agent.http('POST', '/v1/boxes/hosts/homelab/provision', { name, bot, isPrivate: true });
+    await says('.box-form', 'already has a private computer');
+    await shows('.box-form [type="submit"]:disabled');
+    await click('[data-action="review-reservation"]');
+    await isIn('running', name);
+    await agent.http('PUT', `/v1/boxes/placement/bots/${bot}`, { target: null });
+    const peer = (await hosts())[0].boxes.find((item) => item.name === name);
+    await agent.http('DELETE', `/v1/boxes/hosts/homelab/boxes/${name}/instances/${peer.instanceId}`);
+    await hides(`[data-box="${name}"]`);
+  });
   await step('a Bot gets a private computer from its own page', async () => {
     await click('[data-action="roster"]');
     await click(`.box-group [data-bot="${bot}"]`);

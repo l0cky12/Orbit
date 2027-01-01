@@ -162,6 +162,12 @@ export function BotSettings({ flow, bot, fromRoster }: { flow: Flow; bot: Bot; f
           note={reserved ? data.labelOf(reserved) : "Give this bot its own VM or Docker container."} icon={<BoxIcon name="lock" />}
           name="use" value="private" checked={mode === "private"} onChange={() => { setPrivateTarget(reserved && data.select(reserved)); setMode("private"); }} />
       </div>
+      {mode === "private" && !privateTarget && reserved && (
+        <Tip callout>
+          {bot.name} already has a private computer. Review {data.labelOf(reserved)} before changing its assignment.{" "}
+          <button className="box-text" type="button" data-action="review-reservation" onClick={() => flow.home("", reserved.host)}>View host</button>
+        </Tip>
+      )}
       {stale && <ReviewAgain />}
       {mode === "shared" && (data.shared.length ? (
         <div className="box-panel">
