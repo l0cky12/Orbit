@@ -26,6 +26,7 @@
     "allow-adopt-model",
     "allow-attach-box-host",
     "allow-back-up-vault",
+    "allow-box-network",
     "allow-box-overview",
     "allow-browser-setup",
     "allow-bug-report-status",
