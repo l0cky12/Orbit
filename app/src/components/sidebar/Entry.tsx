@@ -1,5 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import { calm } from "../../lib/calm";
+import type { ReactNode } from "react";
 import { Notch } from "./Notch";
 
 export interface EntryState {
@@ -38,24 +37,8 @@ function observeAvatar(button: HTMLButtonElement | null) {
   return () => observer.unobserve(button);
 }
 
-const HOP: Keyframe[] = [
-  { transform: "none" },
-  { transform: "scale(1.08, 0.88)", offset: 0.15 },
-  { transform: "translateY(-7px) scale(0.96, 1.06)", offset: 0.45 },
-  { transform: "scale(1.04, 0.96)", offset: 0.75 },
-  { transform: "none" },
-];
-
 /** One line of the sidebar: a Bot or a room. Its face moves only for one of the reasons in `EntryState`. */
 export function Entry({ kind, id, name, detail, selected, face, badge, asleep = false, asks, busy, unread = false, draft, onSelect }: EntryProps) {
-  const faceRef = useRef<HTMLSpanElement>(null);
-  const wasBusy = useRef(busy);
-  useEffect(() => {
-    const finished = wasBusy.current && !busy && !asks;
-    wasBusy.current = busy;
-    if (finished && !calm()) faceRef.current?.animate(HOP, { duration: 620, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
-  }, [busy, asks]);
-
   const word = asks ? "Asks you" : busy ? "Working" : "";
   const label = [name, word.toLowerCase(), unread && "unread", draft && "draft not sent"].filter(Boolean).join(", ");
   const title = [name, detail, draft && `Draft on this device: ${draft}`].filter(Boolean).join("\n");
@@ -77,7 +60,7 @@ export function Entry({ kind, id, name, detail, selected, face, badge, asleep = 
     >
       {selected && <Notch />}
       <span className="row-lean">
-        <span className="row-place" ref={faceRef}>
+        <span className="row-place">
           {face}
           {asks && <b className="row-ask">?</b>}
           {unread && !asks && <i className="row-new" />}

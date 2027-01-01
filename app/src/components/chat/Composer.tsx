@@ -11,7 +11,7 @@ import {
   cancelDictation, finishDictation, focusComposer, startDictation, startVoiceChat, writeMessage,
 } from "../../ui/actions";
 import { useQuestion } from "../../ui/interview";
-import { pendingClarification, useItems, useView, view } from "../../ui/session";
+import { hasOpenQuestion, useItems, useView, view } from "../../ui/session";
 import { cancelSetup, submitRoutine } from "../routines/RoutineSetup";
 import { Icon } from "../Icon";
 import { useMeetingMenu } from "../meetings/Meetings";
@@ -129,7 +129,7 @@ function Writing({ armed, bot, draft, spelling, wordWrap, dictating, canSend }: 
 }) {
   const openMeetings = useMeetingMenu(bot);
   const items = useItems(bot.id);
-  const asked = pendingClarification(items) || items.some((item) => item.kind === "question" && item.state === "open");
+  const asked = hasOpenQuestion(items);
   const question = useQuestion(bot.id);
   const hint = question === null ? undefined : QUESTIONS[question]?.hint;
   const slash = useSlashMenu(bot.id, draft);

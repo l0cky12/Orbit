@@ -5,7 +5,7 @@ const row = (page: Page, id: string) => page.locator(`#sidebar [data-bot="${id}"
 
 /** What moves in the avatar of a row now, paused or not. */
 const moving = (page: Page, id: string) => row(page, id).evaluate((el) =>
-  [...new Set(el.getAnimations({ subtree: true }).flatMap((one) => (one instanceof CSSAnimation ? one.animationName : [])))].toSorted());
+  [...new Set(el.getAnimations({ subtree: true }).flatMap((one) => (one instanceof CSSTransition ? [] : one instanceof CSSAnimation ? one.animationName : "script")))].toSorted());
 
 const change = (page: Page, id: string, bot: object) => page.evaluate(([id, bot]) => {
   const { data } = window.Skydocked!;
@@ -60,6 +60,11 @@ test("a row that asks out of sight gets a button that leads to it", async ({ pag
   await openApp(page);
   await page.setViewportSize({ width: 1280, height: 300 });
   const away = page.getByRole("button", { name: "2 need you. Show Tally" });
+  for (const width of [200, 228]) {
+    await page.evaluate((sidebarWidth) => { const { state } = window.Skydocked!; state.prefs = { ...state.prefs, sidebarWidth }; }, width);
+    await expect(page.locator("#sidebar")).toHaveCSS("width", `${width}px`);
+    await page.locator("#sidebar").getByRole("button", { name: "Search" }).click({ trial: true, position: { x: 30, y: 16 } });
+  }
   await away.click();
   await expect(row(page, "tally")).toBeFocused();
   await expect(row(page, "tally")).toBeInViewport();

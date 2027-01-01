@@ -402,11 +402,9 @@ export function pendingClarification(items: readonly Item[]) {
   return last?.kind === "text" && last.clarification ? last.id : undefined;
 }
 
-/** The last thing in this chat is a question of the Bot, which the user has neither answered nor talked past. */
-function hasOpenQuestion(items: readonly Item[]) {
-  const last = items.findLast((item) => (item.kind === "text" && (item.from === "user" || item.clarification)) || (item.kind === "question" && item.state === "open"));
-  return last?.kind === "question" || (last?.kind === "text" && last.clarification !== undefined);
-}
+/** A question card stays open until it is answered or skipped, whatever the user writes in between. */
+export const hasOpenQuestion = (items: readonly Item[]) =>
+  pendingClarification(items) !== undefined || items.some((item) => item.kind === "question" && item.state === "open");
 
 /** In the app, agentd knows which approvals still count. The sample has only its messages. */
 const asksUser = (world: World, id: string) => {
