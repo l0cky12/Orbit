@@ -716,7 +716,7 @@ The conversation, the model, the rules and the approvals stay in the `agentd` of
 3. `BotComputers` sends the call through the loopback port or the `ssh` tunnel, with the token of the box. If the box does not answer, the call fails. It never runs on the computer of the user instead.
 4. The `agentd` in the box checks the input of the tool again, and runs it in its own sandbox and workspace.
 
-A box has no vault. The value of a secret or a saved login travels only with the call that needs it.
+A Box has no copy of the local Vault. Only an approved browser sign-in sends its separate Website Login to the selected Box. Tool arguments never expand Vault values. See [Vault storage and access](vault-parity.md).
 In a box, `screens.mjs` starts one X server for each Bot, and Chromium runs there with a profile of its own. The commands of a Bot cannot reach these screens. The ticket for the screen of a Bot opens only that screen.
 
 A VM gets a new SSH key pair and its host key from Skydocked through cloud-init, so the first connection is checked too. It then builds the image from `boxSource` with `scripts/proxmox-box-host.sh`, which also sets the firewall.
