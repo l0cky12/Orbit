@@ -213,7 +213,14 @@ fn home_answer(action: &str, value: Value) -> Result<Value, ApiError> {
 impl Client {
     pub async fn home_vault(&self, input: Value) -> Result<Value, ApiError> {
         let action = input["action"].as_str().unwrap_or_default().to_owned();
-        let value = self.call_within(ANSWERED_WITHIN, Method::POST, "/v1/home/vault", Some(json!({ "client": self.vault_client.to_string(), "input": input }))).await?;
+        let value = self
+            .call_within(
+                ANSWERED_WITHIN,
+                Method::POST,
+                "/v1/home/vault",
+                Some(json!({ "client": self.vault_client.to_string(), "input": input })),
+            )
+            .await?;
         home_answer(&action, value)
     }
 }
