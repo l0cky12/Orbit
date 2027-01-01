@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { currentOf, EFFORT_NAMES, modelsOf, nameOf, shortNameOf, type Model } from "../../core/providers/catalog";
-import { EFFORTS, type Effort, type Overview, type Selection } from "../../core/providers/types";
+import { currentOf, EFFORT_NAMES, modelsOf, nameOf, noModelName, selectionOf, shortNameOf, type Model } from "../../core/providers/catalog";
+import { EFFORTS, type Effort, type ModelChoice, type Overview, type Selection } from "../../core/providers/types";
 import type { Bot } from "../../core/types";
 import { cx } from "../../lib/cx";
-import { providers, useProviders } from "../../ui/models";
+import { providers, useCommonChoice, useProviders } from "../../ui/models";
 import { closeMenus, openMenu } from "../../ui/overlay-state";
 import { useWorld } from "../../ui/session";
 import { Icon } from "../Icon";
@@ -12,21 +12,28 @@ import { BrandLogo } from "../models/BrandLogo";
 import { useAccountModels } from "../models/useAccountModels";
 import { MenuBody, MenuSearch, SEARCH_FROM, Setting } from "./Setting";
 
-type Save = (selection: Selection | undefined) => void;
+type Save = (selection: Selection) => void;
 
-/** The Bot's own model. A model that no provider lists right now keeps its row and its reasoning level. */
-function ownModel(selection: Selection | undefined, overview: Overview | null) {
-  if (!selection) return null;
-  const current = currentOf({ ...selection, name: selection.model }, overview)!;
+/** The model that answers. One that no provider lists right now keeps its row and its reasoning level. */
+function modelOf(choice: ModelChoice | undefined, overview: Overview | null) {
+  const current = currentOf(choice, overview);
+  if (!current) return null;
   const listed = overview ? modelsOf(overview).find(({ key }) => key === current.key) : undefined;
-  return { ...current, name: shortNameOf(current.name), efforts: listed?.efforts ?? [], defaultEffort: listed?.defaultEffort ?? null, isListed: !!listed?.selection };
+  return { ...current, name: shortNameOf(current.name), efforts: listed?.efforts ?? [], defaultEffort: listed?.defaultEffort ?? null, isListed: !!listed?.selection, selection: choice ? selectionOf(choice) : listed?.selection };
+}
+
+/** A Bot without a model of its own shows the one that its chat uses. */
+function useAnswering(selection: Selection | undefined) {
+  const { overview } = useProviders();
+  const common = useCommonChoice();
+  return modelOf(selection ? { ...selection, name: selection.model } : common, overview);
 }
 
 const makerOf = (provider: string, overview: Overview | null) =>
   nameOf(provider, overview) ?? provider;
 
 interface ChoiceProps {
-  readonly provider: string | null;
+  readonly provider: string;
   readonly name: string;
   readonly note: string;
   readonly chosen: boolean;
@@ -35,7 +42,7 @@ interface ChoiceProps {
 }
 const Choice = ({ provider, name, note, chosen, value, onChoose }: ChoiceProps) => (
   <button type="button" className="bot-choice" data-stop data-model={value} aria-pressed={chosen} onClick={onChoose}>
-    <i className="bot-tile">{provider === null ? <span className="skydocked-mark" /> : <BrandLogo provider={provider} />}</i>
+    <i className="bot-tile"><BrandLogo provider={provider} /></i>
     <span><b>{name}</b><small>{note}</small></span>
     {chosen && <Icon name="check" size={16} />}
   </button>
@@ -45,18 +52,18 @@ function ModelMenu({ botId, save }: { botId: string; save: Save }) {
   const { overview, trouble } = useProviders();
   const selection = useWorld((world) => world.bots.find(({ id }) => id === botId)?.selection);
   const [query, setQuery] = useState("");
-  const own = ownModel(selection, overview);
+  const own = useAnswering(selection);
   const catalog = useAccountModels(overview, selection);
   const models = catalog.models.filter((model) => model.selection);
-  const chosen = (key: string) => key === own?.key && selection && (catalog.accountFor(selection.provider) ?? "") === (selection.account ?? "");
+  const chosen = (key: string) => key === own?.key && (!selection || (catalog.accountFor(selection.provider) ?? "") === (selection.account ?? ""));
   const wanted = query.trim().toLowerCase();
   const shown = models.filter(({ name, provider }) => `${name} ${makerOf(provider, overview)}`.toLowerCase().includes(wanted));
-  const done = (next: Selection | undefined) => {
+  const done = (next: Selection) => {
     save(next);
     closeMenus({ restoreFocus: true });
   };
   const choose = ({ key, selection: picked, efforts }: Model) => {
-    if (!picked || chosen(key)) return closeMenus({ restoreFocus: true });
+    if (!picked || (selection && chosen(key))) return closeMenus({ restoreFocus: true });
     const effort = selection?.effort;
     const account = catalog.accountFor(picked.provider);
     done({
@@ -79,8 +86,7 @@ function ModelMenu({ botId, save }: { botId: string; save: Save }) {
           <AccountSelect key={provider} label={`${makerOf(provider, overview)} API account`} provider={provider} account={catalog.accountFor(provider)} onChange={(account) => catalog.select({ provider, account })} />
         ))}
         {catalog.status && <p role="status">{catalog.status} {catalog.retry && <button className="link-button" onClick={catalog.retry}>Try again</button>}</p>}
-        {!wanted && <Choice provider={null} name="Default model" note={currentOf(undefined, overview)?.name ?? "Set in agentd"} chosen={!selection} value="" onChoose={() => done(undefined)} />}
-        {!wanted && own && !own.isListed && !models.some(({ key }) => key === own.key) && (
+        {!wanted && selection && own && !own.isListed && !models.some(({ key }) => key === own.key) && (
           <Choice provider={own.provider} name={own.name} note={overview ? "Not available right now" : makerOf(own.provider, overview)} chosen value={own.key} onChoose={() => closeMenus({ restoreFocus: true })} />
         )}
         {shown.map((model) => (
@@ -105,11 +111,11 @@ export function ModelSettings({ bot, save }: { bot: Bot; save: Save }) {
     if (!providers.get().overview) void providers.load();
   }, []);
   const { selection } = bot;
-  const own = ownModel(selection, overview);
-  const effort = selection?.effort;
+  const own = useAnswering(selection);
+  const effort = own?.effort;
   const setEffort = (next: Effort | null) => {
-    if (!selection) return;
-    const { effort: _before, ...rest } = selection;
+    if (!own?.selection) return;
+    const { effort: _before, ...rest }: Selection = own.selection;
     save({ ...rest, ...(next && { effort: next }) });
   };
   const openLevels = (anchor: HTMLElement) => own && openMenu(anchor, [
@@ -119,13 +125,13 @@ export function ModelSettings({ bot, save }: { bot: Bot; save: Save }) {
   return (
     <>
       <Setting
-        name="model" label="Model" value={own?.name ?? "Default model"} opens="dialog"
+        name="model" label="Model" value={own?.name ?? noModelName(overview)} opens="dialog"
         picture={<i className="bot-tile">{own ? <BrandLogo provider={own.provider} /> : <span className="skydocked-mark" />}</i>}
         onOpen={(anchor) => openMenu(anchor, [{ body: <ModelMenu botId={bot.id} save={save} /> }], { width: 320, className: "bot-menu-frame", dialogLabel: "Model" })}
       />
       <Setting
         name="reasoning" label="Reasoning" value={effort ? EFFORT_NAMES[effort] : "Default"} opens="menu"
-        picture={<Level effort={effort ?? own?.defaultEffort ?? null} />} disabled={!own?.efforts.length} onOpen={openLevels}
+        picture={<Level effort={effort ?? own?.defaultEffort ?? null} />} disabled={!own?.selection || !own.efforts.length} onOpen={openLevels}
       />
     </>
   );

@@ -1,11 +1,9 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ComponentType } from "react";
-import { defaultBot } from "../../core/default-bot";
 import type { IconName } from "../../lib/icon-paths";
 import { closeDialog, openDialog } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
-import { core, mode, routineSuggestions, useView, useWorld, view } from "../../ui/session";
+import { mode, routineSuggestions, useView, view } from "../../ui/session";
 import { ACCENTS, type Accent, type Density, type Theme } from "../../ui/state";
-import { Avatar } from "../Avatar";
 import { BoxesPage, BYO_CLOUD } from "../boxes/BoxesPage";
 import { CloudPage } from "../cloud-subscription/CloudPage";
 import { Icon } from "../Icon";
@@ -29,7 +27,7 @@ import { Updates } from "./updates";
 import { Usage } from "./usage";
 import { Voice } from "./voice-settings";
 
-export type SettingsPage = "general" | "providers" | "voice" | "account" | "usage" | "bots" | "memory" | "skills" | "boxes" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "voice" | "account" | "usage" | "memory" | "skills" | "boxes" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -158,34 +156,6 @@ function Account({ go, find }: PageProps) {
   return build.desktopSettings && find === HOME ? <HomePage back={() => go("account")} /> : <LocalAccount go={go} />;
 }
 
-function Roster() {
-  const bots = useWorld((world) => world.bots);
-  const chosen = defaultBot(bots);
-  const choices = bots.filter((bot) => !bot.shared && (!bot.hidden || bot === chosen)).map(({ id, name }) => ({ value: id, label: name }));
-  return (
-    <>
-      {chosen && (
-        <Section>
-          <PickRow
-            label="Default bot" name="defaultBot" note="Skydocked opens on this bot and keeps it at the top of the sidebar"
-            choices={choices} value={chosen.id} onPick={core.setDefaultBot}
-          />
-        </Section>
-      )}
-      <Section title="Roster">
-        {bots.map((bot) => (
-          <Fact
-            key={bot.id}
-            lead={<Avatar bot={bot} size="26px" />}
-            label={bot.name}
-            value={bot.shared ? "Shared room" : bot === chosen ? "Default" : ""}
-          />
-        ))}
-      </Section>
-    </>
-  );
-}
-
 /** `go` lets a page point at another page of the same Settings window. */
 interface PageProps {
   readonly go: (page: SettingsPage, find?: string) => void;
@@ -198,7 +168,6 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "voice", label: "Voice", icon: "mic", Content: Voice },
   { id: "account", label: "Account", title: "", icon: "person", Content: Account },
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
-  { id: "bots", label: "Bot", icon: "bot", Content: Roster },
   { id: "memory", label: "Memory", icon: "star", Content: Memory },
   { id: "skills", label: "Skills", title: "", icon: "page", Content: SkillsPage },
   { id: "boxes", label: "Boxes", title: "", icon: "window", Content: BoxesPage },

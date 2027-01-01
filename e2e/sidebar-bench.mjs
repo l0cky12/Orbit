@@ -21,7 +21,7 @@ try {
     await page.evaluate((count) => {
       const bot = Skydocked.current();
       Skydocked.data.bots = Array.from({ length: count }, (_, i) => ({
-        ...bot, id: "bench" + i, name: "Helper " + i, pinned: i < 3, primary: i === 0,
+        ...bot, id: "bench" + i, name: "Helper " + i, pinned: i < 3,
         unread: false, hidden: false, resting: false, routines: [],
       }));
       Skydocked.data.conversations = {};

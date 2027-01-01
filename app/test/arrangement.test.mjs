@@ -17,7 +17,7 @@ function save({ bots, rooms, layout }, groups) {
 const look = ({ bots, rooms, layout }) => groupsOf(bots, rooms, layout);
 const move = (state, entry, spot) => save(state, moveEntry(look(state), entry, spot));
 
-const start = () => ({ bots: [bot("chief", { primary: true }), bot("a"), bot("b"), bot("pin", { pinned: true }), bot("c")], rooms: ["r1", "r2"], layout: emptyLayout });
+const start = () => ({ bots: [bot("chief", { pinned: true }), bot("a"), bot("b"), bot("pin", { pinned: true }), bot("c")], rooms: ["r1", "r2"], layout: emptyLayout });
 
 test("without sections there is one group, with rooms after the Bots", () => {
   assert.deepEqual(shown(look(start())), ["-: a b c #r1 #r2"]);

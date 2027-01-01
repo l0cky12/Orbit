@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { defaultBot } from "../core/default-bot";
+import { firstBot } from "../core/first-bot";
 import { CHIEF_OF_STAFF, freshWorld } from "../core/fresh";
 import { createMock, type Mock, type SavedCopy } from "../core/mock";
 import { parseCachedWorld, parseWorld, type SavedWorld } from "../core/saved";
@@ -99,6 +99,7 @@ let world = ownsProfile || mode.kind === "error" || (shared && !saved?.world)
   ? { ...(saved?.world ?? freshWorld()), bots: [] }
   : saved?.world ?? (showsSample ? undefined : freshWorld());
 
+let hasOpened = false;
 export const home = ownsProfile ? createHomeSync(shell, (bots, replaced) => {
   const device = new Map((core.snapshot().bots.length ? core.snapshot().bots : saved?.world?.bots ?? []).map((bot) => [bot.id, bot]));
   native?.adopt({
@@ -114,8 +115,9 @@ export const home = ownsProfile ? createHomeSync(shell, (bots, replaced) => {
     for (const id of replaced) delete replyTargets[id];
     view.set({ replyTargets });
   }
-  const bot = currentBot();
+  const bot = hasOpened ? currentBot() : openingBot(core.snapshot().bots);
   if (bot) {
+    hasOpened = true;
     if (bot.id !== view.get().selected || replaced.includes(bot.id)) view.set({ ...freshChat, selected: bot.id });
     core.open(bot.id);
   }
@@ -188,7 +190,7 @@ export const native = isNative
   ? createNative({
       shell,
       saved: savedCopy,
-      opensFirst: (bots) => pick(bots, view.get().selected)?.id,
+      opensFirst: (bots) => openingBot(bots)?.id,
       ...(routineSuggestions && { routineSuggestions }),
       ...(shared && { hasSession: (id: string) => home?.knows(id) ?? true }),
       onRefused({ botId, text, replyTo }, error) {
@@ -235,8 +237,7 @@ export const view = createStore<View>({
   ...NO_CALL,
   replyTargets: savedView.replyTargets ?? {},
   theme: THEMES.find((theme) => theme === params.theme) ?? savedView.theme,
-  // Without a choice, the main window of the desktop app starts on the default Bot, once the Bots are known.
-  selected: params.bot ?? (isNative && isMainWindow && params.point === null ? "" : savedView.selected),
+  selected: params.bot ?? savedView.selected,
 });
 
 // Keep the recovery flag with any defaults saved while disconnected. Clear
@@ -373,7 +374,13 @@ export function useTheme(): "light" | "dark" {
 export const useWorld = <S>(select: (world: World) => S): S => useStore({ get: core.snapshot, subscribe: core.subscribe }, select);
 export const useView = <S>(select: (value: View) => S): S => useStore(view, select);
 
-const pick = (bots: readonly Bot[], selected: string) => bots.find((bot) => bot.id === selected) ?? defaultBot(bots);
+const pick = (bots: readonly Bot[], selected: string) => bots.find((bot) => bot.id === selected) ?? firstBot(bots);
+
+/** The Bot that the window opens on: the last one, unless it is gone or archived. An address can name an archived one. */
+export function openingBot(bots: readonly Bot[]): Bot | undefined {
+  const bot = pick(bots, view.get().selected);
+  return bot?.hidden && bot.id !== params.bot ? firstBot(bots) : bot;
+}
 
 export const hasChief = () => core.snapshot().bots.some(({ id }) => id === CHIEF_OF_STAFF.id);
 
@@ -445,7 +452,7 @@ export async function start() {
       timer = setTimeout(update, 750);
     });
   }
-  const bot = currentBot();
+  const bot = openingBot(core.snapshot().bots);
   if (!bot) return;
   view.set({ selected: bot.id });
   appDocument?.markCurrent(content());

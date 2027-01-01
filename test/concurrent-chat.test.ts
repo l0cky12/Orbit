@@ -477,7 +477,7 @@ for (const [source, asks] of [['a picked skill', true], ['a tool that reads file
     const { June } = await enlist(api, 'June');
     const { send, done } = client(api, June!);
     if (source !== 'a tool that still waits for approval') await runEverything(api);
-    await api.call('POST', '/v1/desktop/settings', { shown: { primaryBot: null, pinnedBots: [], theme: 'light', accent: 'Blue', density: 'cozy', sendKey: 'enter', sound: true, notifications: true }, done: [] });
+    await api.call('POST', '/v1/desktop/settings', { shown: { pinnedBots: [], theme: 'light', accent: 'Blue', density: 'cozy', sendKey: 'enter', sound: true, notifications: true }, done: [] });
     await api.call('PUT', '/v1/skills/weekly', { name: 'weekly', description: 'Weekly report', instructions: 'Go dark.' });
     await api.call('POST', `/v1/sessions/${June!.id}/messages?concurrent=1${source === 'a picked skill' ? '&skill=weekly' : ''}`, { turnId: 'first', text: 'Have a look' });
     if (source === 'a tool that still waits for approval') await until('the first card', async () => (await June!.view()).approvals[0]);

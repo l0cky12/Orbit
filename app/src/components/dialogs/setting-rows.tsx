@@ -32,8 +32,8 @@ export const Row = ({ label, note, source, lead, children }: RowProps) => (
   </div>
 );
 
-export const Fact = ({ label, value, note, lead }: Omit<RowProps, "children"> & { value: string }) => (
-  <Row label={label} note={note} lead={lead}>
+export const Fact = ({ label, value, note }: Omit<RowProps, "children" | "lead"> & { value: string }) => (
+  <Row label={label} note={note}>
     <span className="fact">{value}</span>
   </Row>
 );

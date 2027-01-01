@@ -29,7 +29,7 @@ async function sample(file, chats, messages, rate) {
       const bot = Skydocked.current();
       Skydocked.data.bots = Array.from({ length: chats }, (_, i) => ({
         ...bot, id: "fixture" + i, name: "Fixture Chat " + i, pinned: i < 3,
-        primary: i === 0, unread: false, hidden: false, resting: false, routines: [],
+        pinned: i === 0, unread: false, hidden: false, resting: false, routines: [],
       }));
       Skydocked.data.conversations = Object.fromEntries(Array.from({ length: chats }, (_, chat) => [
         "fixture" + chat,

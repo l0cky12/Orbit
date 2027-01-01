@@ -236,15 +236,6 @@ check("pinned, archived and unread Bots survive a reload", async (t) => {
   await reload(t);
   equal([await has(t, '#roster [data-bot="fern"]'), await has(t, "#archived")], [true, false], "the Bot in the main list and an Archived list");
 });
-check("a Bot becomes the default Bot from its menu", async (t) => {
-  await botMenu(t, "juno", "Make default bot");
-  await reload(t);
-  await t.until(`document.querySelector('#pinned [data-bot="juno"] .badge-primary')`);
-  equal(await primaryBot(t), ["juno"], "the default Bot");
-  await botMenu(t, "pip", "Make default bot");
-  await reload(t);
-  await t.until(`document.querySelector('#pinned [data-bot="pip"] .badge-primary')`);
-});
 check("a new section and its Bots survive a reload", async (t) => {
   await botMenu(t, "juno", "Move to new section");
   await fill(t, "name", "Travel");
@@ -1580,28 +1571,6 @@ check("a running task stays out of chat and its steps open in the Activity log",
   await t.gone(".log .steps");
   await t.until(`document.querySelector(".log-entry")?.innerText.includes("4s")`, 6000);
   await t.gone("#messages .tool, .log .steps");
-});
-check("a disabled menu item opens no submenu", async (t) => {
-  await botMenu(t, "marlow", "Move to new section");
-  await fill(t, "name", "Work");
-  await submit(t);
-  await botMenu(t, "pip");
-  await t.until(`document.querySelector(".menu")`);
-  const at = (label) => t.evaluate(`(() => {
-    const box = [...document.querySelectorAll(".menu-item")].find((el) => el.innerText.trim().startsWith(${js(label)})).getBoundingClientRect();
-    return [box.x + 30, box.y + box.height / 2];
-  })()`);
-  const hover = async (label) => {
-    await t.mouse("mouseMoved", ...(await at(label)));
-    await t.settle();
-  };
-  await hover("Move to section");
-  equal(await t.evaluate(`document.querySelectorAll(".menu").length`), 1, "menus for Pip");
-  await t.key("Escape");
-  await botMenu(t, "quill");
-  await t.until(`document.querySelector(".menu")`);
-  await hover("Move to section");
-  equal(await t.evaluate(`document.querySelectorAll(".menu").length`), 2, "menus for Quill");
 });
 check("find marks a capital letter that has no plain small letter", async (t) => {
   await t.send("\u0130zmir");
@@ -6978,40 +6947,21 @@ async function openJunosPage(t) {
   await t.click('[data-action="open-page"]');
   await t.until(`document.querySelector(${js(SHOWN_PAGE)})`);
 }
-const pickDefault = async (t, name) => {
-  await t.key(",", { ctrl: true });
-  await t.click('.settings-nav [data-page="bots"]');
-  await t.click('[data-pick="defaultBot"]');
-  await t.pick(name);
-};
-const primaryBot = (t) => t.evaluate(`[...document.querySelectorAll("#sidebar .badge-primary")].map((el) => el.closest("[data-bot]").dataset.bot)`);
-
-check("closing the desktop window to the tray leaves the Page and goes to the default Bot", async (t) => {
+check("closing the desktop window to the tray leaves the Page and keeps the Bot", async (t) => {
   await openJunosPage(t);
   await writeDraft(t, "Half a thought");
   await t.evaluate(HIDE_MAIN);
-  await opensOn(t, "pip");
-  await t.gone(SHOWN_PAGE);
-  await openJuno(t);
-  equal([await composer(t), await has(t, SHOWN_PAGE)], ["Half a thought", false], "the draft and the Page of the other Bot");
-});
-check("closing the desktop window closes a Page of the default Bot too", async (t) => {
-  await openJunosPage(t);
-  await t.click(SHOWN_PAGE);
-  await pickDefault(t, "Juno");
-  await cancel(t);
-  await t.click('[data-action="open-page"]');
-  await t.until(`document.querySelector(${js(SHOWN_PAGE)})`);
-  await t.evaluate(HIDE_MAIN);
   await t.gone(SHOWN_PAGE);
   await opensOn(t, "juno");
+  equal([await composer(t), await has(t, SHOWN_PAGE)], ["Half a thought", false], "the draft and the Page of the other Bot");
 });
 check("closing the desktop window leaves the room", async (t) => {
   await openUsedDesktop(t, junoWorks);
+  await openJuno(t);
   await t.click('#sidebar [data-room="r1"]');
   await t.until(`document.querySelector('#sidebar [data-room="r1"][aria-current="true"]')`);
   await t.evaluate(HIDE_MAIN);
-  await opensOn(t, "pip");
+  await opensOn(t, "juno");
   equal(await has(t, '#sidebar [data-room="r1"][aria-current="true"]'), false, "the open room");
 });
 check("closing the desktop window closes Settings, the dialog over it and menus", async (t) => {
@@ -7020,13 +6970,13 @@ check("closing the desktop window closes Settings, the dialog over it and menus"
   await askForReset(t, "Start over", "Start over?");
   await t.evaluate(HIDE_MAIN);
   await dialogsGone(t);
-  await opensOn(t, "pip");
+  await opensOn(t, "juno");
   equal(await t.evaluate("document.activeElement.id"), "composer-input", "the focus");
   await botMenu(t, "juno");
   await t.until(`document.querySelector(".menu")`);
   await t.evaluate(HIDE_MAIN);
   await t.gone(".menu");
-  await opensOn(t, "pip");
+  await opensOn(t, "juno");
 });
 check("closing the desktop window halfway through setup keeps the setup wizard", async (t) => {
   await firstLaunch(t);
@@ -7042,26 +6992,36 @@ check("a notification opens its Bot after the desktop window was closed", async 
   await tell(t, "bot-opened", "quill");
   await opensOn(t, "quill");
 });
-check("the desktop app starts on the default Bot, not on the last one", async (t) => {
+check("the desktop app starts on the last Bot", async (t) => {
   await openJunosPage(t);
   await t.until(`JSON.parse(localStorage.getItem("test:skydocked"))?.value.view.selected === "juno"`);
   await t.open(installed);
-  await opensOn(t, "pip");
-  await t.see(".hero-name", "Pip");
-  equal(await has(t, SHOWN_PAGE), false, "an open Page");
-});
-check("Settings changes the default Bot, and the desktop app starts on it", async (t) => {
-  await openUsedDesktop(t, junoWorks);
-  await pickDefault(t, "Juno");
-  await t.see('[data-pick="defaultBot"]', "Juno");
-  await cancel(t);
-  equal(await primaryBot(t), ["juno"], "the primary Bot");
-  await t.until(`JSON.parse(localStorage.getItem("test:skydocked"))?.value.world.bots.find(({ id }) => id === "juno").primary`);
-  await t.open(installed);
   await opensOn(t, "juno");
-  equal(await primaryBot(t), ["juno"], "the primary Bot after a restart");
-  await botMenu(t, "pip", "Archive");
-  await t.gone('#sidebar [data-bot="pip"].pin');
+  await t.see(".hero-name", "Juno");
+  equal(await has(t, SHOWN_PAGE), false, "an open Page");
+  await botMenu(t, "juno", "Archive");
+  await t.until(`JSON.parse(localStorage.getItem("test:skydocked"))?.value.world.bots.find(({ id }) => id === "juno").hidden`);
+  await t.open(installed);
+  await opensOn(t, "pip");
+});
+check("an old default Bot stays pinned after the update, until somebody unpins it", async (t) => {
+  await openUsedDesktop(t, junoWorks);
+  await t.click('#sidebar [data-bot="quill"]');
+  await t.until(`JSON.parse(localStorage.getItem("test:skydocked"))?.value.view.selected === "quill"`);
+  await t.evaluate(`{
+    const saved = JSON.parse(localStorage.getItem("test:skydocked"));
+    for (const bot of saved.value.world.bots) { delete bot.pinned; if (bot.id === "juno") bot.primary = true; }
+    localStorage.setItem("test:skydocked", JSON.stringify(saved));
+  }`);
+  const pins = `[...document.querySelectorAll("#pinned [data-bot]")].map((el) => el.dataset.bot)`;
+  await t.open(installed);
+  await opensOn(t, "quill");
+  equal(await t.evaluate(pins), ["juno"], "the pinned Bots");
+  await botMenu(t, "juno", "Unpin");
+  await t.until(`JSON.parse(localStorage.getItem("test:skydocked"))?.value.world.bots.every(({ pinned, primary }) => !pinned && primary === undefined)`);
+  await t.open(installed);
+  await opensOn(t, "quill");
+  equal(await t.evaluate(pins), [], "the pinned Bots after a restart");
 });
 
 await run(process.argv.slice(2));
