@@ -95,7 +95,7 @@ describe.concurrent('vault entries', () => {
     expect(await list(again.api)).toHaveLength(4);
   });
 
-  it('gives two sites with one name their own names for Bots, and keeps a name after a rename', async ({ expect }) => {
+  it('reserves each login handle after a rename without exposing the previous title to Bots', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const { id } = await add(api, LOGIN);
     await add(api, { ...LOGIN, username: 'bo' });
@@ -104,7 +104,8 @@ describe.concurrent('vault entries', () => {
     await session.send(call('vault_list', {}));
     const [{ output } = { output: '' }] = await session.results();
     expect(output).toContain('"title":"Work account"');
-    expect(output).toContain('{{secret:GITHUB_PASSWORD}}');
+    expect(output).not.toContain('{{secret:GITHUB_PASSWORD}}');
+    await expect(add(api, { ...API_KEY, name: 'GITHUB_PASSWORD' })).rejects.toThrow('already uses the name GITHUB_PASSWORD');
     expect(output).toContain('{{secret:GITHUB_2_PASSWORD}}');
   });
 
@@ -243,6 +244,29 @@ describe.concurrent('Bots and the vault', () => {
     for (const text of [JSON.stringify(await session.events()), JSON.stringify(provider.requests), ...filesIn(home.path)]) expect(text).not.toContain(value);
   });
 
+  it('exposes only validated login hostnames to Bots and keeps the original URL in Settings', async ({ expect }) => {
+    const provider = new FakeProvider();
+    const { api } = await startInProcess(makeHome(), provider);
+    const url = 'https://privateUser:privatePass@Accounts.Example:8443/reset/privatePath?token=privateQuery#privateFragment';
+    const login = await add(api, { ...LOGIN, url, title: url });
+    await add(api, { ...LOGIN, title: 'Bad URL', url: 'https://broken host/privateBad' });
+    await add(api, { ...LOGIN, title: 'Local', url: 'file://privateLocal.example/privateFile' });
+    await add(api, { ...LOGIN, title: 'Other', url: 'privateScheme.example://untrusted.example/privateFile' });
+    await add(api, { ...LOGIN, title: 'Shop', url: 'shop.example/privateBare' });
+    await importAll(api, 'name,url,username,password\n,,privateAlias,dummy-password\n');
+    const session = await Session.create(api);
+    await session.send(call('vault_list', {}));
+    const output = (await session.results())[0]?.output ?? '';
+    expect(output).toContain('"hostname":"accounts.example"');
+    expect(output).toContain('"hostname":"shop.example"');
+    expect(output).not.toContain('8443');
+    await session.send(call('vault_list', { query: '8443' }));
+    expect((await session.results())[1]?.output).toBe('nothing in the Vault matches');
+    const visible = JSON.stringify([provider.requests, await session.events()]);
+    expect(visible).not.toMatch(/private(User|Pass|Path|Query|Fragment|Bad|Local|File|Bare|Alias|Scheme)/i);
+    expect((await list(api)).find(({ id }) => id === login.id)).toMatchObject({ url, title: url });
+  });
+
   it('lists entries for a Bot with field names and no secret, and finds one by its words', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     for (const entry of ALL) await add(api, entry);
@@ -252,7 +276,7 @@ describe.concurrent('Bots and the vault', () => {
     const [all, found] = await session.results();
     expect(all?.output.split('\n').map((line) => JSON.parse(line) as unknown)).toEqual([
       { kind: 'API key', name: 'OPENAI_API_KEY', use: ['{{secret:OPENAI_API_KEY}}'] },
-      { kind: 'website login', title: 'GitHub', url: 'https://github.com/login', use: ['{{secret:GITHUB_USERNAME}}', '{{secret:GITHUB_PASSWORD}}', '{{secret:GITHUB_TOTP}}'] },
+      { kind: 'website login', title: 'GitHub', hostname: 'github.com', use: ['{{secret:GITHUB_USERNAME}}', '{{secret:GITHUB_PASSWORD}}', '{{secret:GITHUB_TOTP}}'] },
       { kind: 'contact', fullName: 'Ana Example', email: 'ana@example.com', phone: '+1 555 0100', shipping: ADDRESS, billing: null },
       { kind: 'payment card', title: 'Visa ending in 4242', cardholder: 'Ana Example', use: ['{{secret:CARD_4242_NUMBER}}', '{{secret:CARD_4242_EXPIRY}}', '{{secret:CARD_4242_ZIP}}'] },
     ]);

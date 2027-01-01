@@ -99,6 +99,7 @@ export function fieldNames({ handle, fields }: Entry): string[] {
     case 'api_key':
       return [handle];
     case 'login':
+      if (!publicLoginHandle(handle, fields)) return [];
       return [...(fields.username ? [`${handle}_USERNAME`] : []), `${handle}_PASSWORD`, ...(fields.totp ? [`${handle}_TOTP`] : [])];
     case 'card':
       return [`${handle}_NUMBER`, `${handle}_EXPIRY`, ...(fields.billingZip ? [`${handle}_ZIP`] : [])];
@@ -121,6 +122,16 @@ const slug = (text: string) =>
     .replace(/[^A-Z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .slice(0, 40);
+
+// Imports may use the username or a full URL as the title. Old handles can still contain an earlier title.
+export function publicLoginTitle({ title, username }: { title: string; username: string }): string | undefined {
+  return /^[\p{L}\p{N} ._()-]+$/u.test(title) && title.toLowerCase() !== username.toLowerCase() ? title : undefined;
+}
+
+function publicLoginHandle(handle: string, fields: FieldsOf<'login'>): boolean {
+  const label = slug(publicLoginTitle(fields) ?? '');
+  return label !== '' && (handle === label || (handle.startsWith(label + '_') && /^\d+$/.test(handle.slice(label.length + 1))));
+}
 
 export const hostOf = (url: string) => {
   const text = /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`;
@@ -181,8 +192,10 @@ function secretsIn({ handle, fields }: Entry): Hidden[] {
       return [...fields.fields, ...(fields.replaced?.fields ?? [])].filter((field) => field.secret).map(({ name, value }) => [name, value]);
     case 'api_key':
       return [[handle, fields.value]];
-    case 'login':
-      return [[`${handle}_PASSWORD`, fields.password], ...(fields.totp ? [[`${handle}_TOTP_KEY`, fields.totp.secret] satisfies Hidden] : [])];
+    case 'login': {
+      const label = publicLoginHandle(handle, fields) ? handle : 'LOGIN';
+      return [[`${label}_PASSWORD`, fields.password], ...(fields.totp ? [[`${label}_TOTP_KEY`, fields.totp.secret] satisfies Hidden] : [])];
+    }
     case 'card':
       return ['', ' ', '-'].map((gap): Hidden => [`${handle}_NUMBER`, fields.number.replace(/(\d{4})(?=\d)/g, `$1${gap}`)]);
     case 'contact':
