@@ -25,6 +25,7 @@
     "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile artifacts/typecheck.tsbuildinfo",
     "test": "vitest run",
     "lint": "eslint . --cache --cache-strategy content --cache-location artifacts/eslint.cache --max-warnings 0 --suppressions-location scripts/lint/suppressions.json && knip --treat-config-hints-as-errors",
+    "lint:name": "node scripts/old-name.mjs",
     "lint:rules": "node --test scripts/lint/*.test.mjs",
     "verify:live": "node scripts/verify-live.mjs",
     "verify:browser": "npm run build && node scripts/verify/managed-browser.mjs",
