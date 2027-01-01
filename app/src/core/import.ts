@@ -102,7 +102,7 @@ const fingerprints = new WeakMap<Item, string>();
 function fingerprint(entry: Item): string {
   const known = fingerprints.get(entry);
   if (known !== undefined) return known;
-  const made = JSON.stringify(comparable(entry), (key, value: unknown) => {
+  const made = JSON.stringify(comparable(item(entry)), (key, value: unknown) => {
     if (VIEW_ONLY.has(key)) return undefined;
     if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
     return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)));

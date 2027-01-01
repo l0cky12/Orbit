@@ -35,6 +35,10 @@ async function run<T>(action: string, fields: object = {}): Promise<T> {
 
 export const homeVault: VaultClient = {
   overview: () => run<VaultOverview>("list"),
+  setLocked: async (locked) => {
+    if (!locked) throw new Error("Enter your passphrase to unlock Home Vault.");
+    await lock();
+  },
   add: async (category, fields) => void await run("add", { entry: { category, ...fields } }),
   update: (id, change) => run<void>("update", { id, change }),
   remove: (id) => run<void>("remove", { id }),

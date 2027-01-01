@@ -4,6 +4,7 @@ import type { Box, BoxHost } from "../../core/boxes/types";
 export const hasFailed = ({ state, detail }: Box) => state === "unhealthy" && detail !== undefined;
 
 export function badgeOf(box: Box): string {
+  if (box.conflict) return "Assignment conflict";
   if (hasFailed(box)) return "Setup failed";
   return { starting: "Starting", running: "Running", unhealthy: "Not answering", stopped: "Stopped" }[box.state];
 }

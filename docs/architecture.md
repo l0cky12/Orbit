@@ -275,13 +275,15 @@ The Quick Chat window can send a message and answer an approval, but it cannot c
 
 ### Connection to agentd
 
-At startup the shell reads its private `home.json` selection. In [Skydocked Home](skydocked-home.md) it checks the account with Skydocked Cloud and uses the account's remote daemon. The local daemon stays off. Switching modes restarts the shell so all windows use the same account.
+[Local-first ownership and recovery](local-first.md) describes the default desktop. Ordinary sync uses a separate private `home-sync.json`. The local daemon, sessions, settings directory, credentials and execution targets stay in place. The main window exchanges five appearance and editor options in the background. A separate user action transfers an encrypted read-only chat copy.
+
+At startup the shell reads its private `home.json` selection for the legacy workspace. In a [remote workspace](skydocked-home.md) it checks the account with Skydocked Cloud and uses the account's remote daemon. The local daemon stays off. Switching modes restarts the shell so all windows use the same account.
 
 In local mode, the shell reads `endpoint.json` and `token` from the home of `agentd` and asks for `/v1/health`.
 If an `agentd` already answers, the shell uses it and leaves it running when Skydocked quits.
 If none answers, the shell starts one, and stops it when Skydocked quits.
 Linux also stops that daemon if Skydocked crashes or is killed, because the shell asks for a parent-death signal.
-The daemon and the desktop app write a log to the `logs` folder in the home of `agentd`. In Skydocked Home, the app uses `logs` in its data folder.
+The daemon and the desktop app write a log to the `logs` folder in the home of `agentd`. In a remote workspace, the app uses `logs` in its data folder.
 `agentd.log` in the data folder of the app has only the standard error of the daemon, up to about 1 MB of log lines. Each start empties it, and the shell reads its last line to say why a daemon ended.
 A daemon that ends too early is started again after a delay that grows with each failure.
 
@@ -302,7 +304,7 @@ A debug build with neither starts `dist/main.js` from the repository.
 
 ### Saved data in the desktop app
 
-This table describes a local installation. With Skydocked Home the daemon also owns the Bot list, Bot preferences, tasks and chat IDs. The main window keeps the last known revision, its draft changes and the device's settings in an account-specific directory. See [what moves](skydocked-home.md#what-moves).
+This table describes a local installation including settings sync. In a remote workspace the daemon also owns the Bot list, Bot preferences, tasks and chat IDs. The main window keeps the last known revision, its draft changes and the device's settings in an account-specific directory. See [what moves](skydocked-home.md#what-moves).
 
 | Data | Owner | Place |
 | --- | --- | --- |
@@ -336,7 +338,7 @@ Closing the main window keeps Skydocked in the tray, and quits when no bar shows
 Either way, Skydocked opens again on the default Bot, without the Page, file preview, room, Settings or other dialog that was open. Drafts stay.
 The hidden window resets as it hides. A notification or a link that opens it can then choose another Bot.
 The setup wizard and a move to Skydocked Home stay open.
-The default Bot is the one with `primary`. Without one, it is the Chief of Staff, then the first Bot. **Settings > Bot** changes it, and Skydocked Home shares it between devices.
+The default Bot is the one with `primary`. Without one, it is the Chief of Staff, then the first Bot. **Settings > Bot** changes it, and a remote workspace shares it between devices.
 Notifications use the Freedesktop interface, with one notification for each Bot.
 
 ### Point & Chat
@@ -548,7 +550,7 @@ A model is used only after it has called a tool correctly, writes at least 8 tok
 | `src-tauri/src/multi_agent.rs` | One command, `multi_agent`, with one fixed route for each action |
 | `app/src/native/roster.ts` | Sends the Bots to `agentd`, with the instructions and the model that a message from the composer would carry |
 | `app/src/components/multi-agent/` | The room pane, the cards of the rooms, and the worker pills |
-| `app/src/core/arrangement.ts` | The sections of the sidebar and the order of its cards. The place of a Bot is in the list of Bots, which Skydocked Home shares. Rooms, empty sections and folded sections are kept on the device |
+| `app/src/core/arrangement.ts` | The sections of the sidebar and the order of its cards. The place of a Bot is in the list of Bots, which the remote workspace shares. Rooms, empty sections and folded sections are kept on the device |
 | `app/src/components/sidebar/drag.ts` | Dragging a card on another one, between two, or on a section |
 | `apps/mobile/src/rooms/` | The same for the iPhone |
 
@@ -716,7 +718,7 @@ The conversation, the model, the rules and the approvals stay in the `agentd` of
 3. `BotComputers` sends the call through the loopback port or the `ssh` tunnel, with the token of the box. If the box does not answer, the call fails. It never runs on the computer of the user instead.
 4. The `agentd` in the box checks the input of the tool again, and runs it in its own sandbox and workspace.
 
-A box has no vault. The value of a secret or a saved login travels only with the call that needs it.
+A Box has no copy of the local Vault. Only an approved browser sign-in sends its separate Website Login to the selected Box. Tool arguments never expand Vault values. See [Vault storage and access](vault-parity.md).
 In a box, `screens.mjs` starts one X server for each Bot, and Chromium runs there with a profile of its own. The commands of a Bot cannot reach these screens. The ticket for the screen of a Bot opens only that screen.
 
 A VM gets a new SSH key pair and its host key from Skydocked through cloud-init, so the first connection is checked too. It then builds the image from `boxSource` with `scripts/proxmox-box-host.sh`, which also sets the firewall.

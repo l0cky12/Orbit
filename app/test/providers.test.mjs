@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { load } from "./vite.mjs";
 
 const { brandsIn, choose, currentOf, nameOf, enabledOf, listedKeyOf, modelsOf, selectionOf, shortNameOf, whyEmpty, brandOf } = await load("/src/core/providers/catalog.ts");
@@ -327,6 +329,25 @@ test("a CLI that Skydocked cannot use after the install gets no sign-in", async 
   assert.equal(providers.get().trouble, null);
 });
 
+test("a failed model list still lets a user pin the configured model to the sole account before changing defaults", async () => {
+  const { configured } = sampleOverview;
+  const api = sampleOverview.api.find(({ provider }) => provider === configured.provider);
+  const sample = createSampleProviders({ configured, cli: [], api: [{ ...api, models: [], modelsProblem: "Server offline" }] });
+  const providers = createProviders(sample, troubleOf);
+  await providers.load();
+  const overview = providers.get().overview;
+  assert.deepEqual(overview.accounts.map(({ id }) => id), ["primary"]);
+  const [model] = modelsOf(overview);
+  assert.equal(choose(model, null), null);
+  const pinned = choose(model, null, "primary");
+  assert.deepEqual(pinned, { ...configured, name: configured.model, account: "primary" });
+  const id = await providers.account(configured.provider, { action: "add", label: "Work", value: "sample-only" });
+  await providers.account(configured.provider, { action: "default", id });
+  assert.equal(providers.get().overview.accounts.find((account) => account.isDefault).id, id);
+  const saved = parseView(JSON.parse(JSON.stringify({ ...firstView, prefs: { ...firstView.prefs, model: pinned } })));
+  assert.deepEqual(selectionOf(saved.prefs.model), { ...configured, account: "primary" });
+});
+
 test("named accounts preserve the configured model and pin across a default change and reload", async () => {
   const sample = createSampleProviders();
   const providers = createProviders(sample, troubleOf);
@@ -435,4 +456,46 @@ test("an agent is listed with the other programs, and signs in to an account onc
   await settled();
   assert.deepEqual(actions, [["acp-kiro", { action: "add", method: "device" }]]);
   assert.equal(providers.get().overview.accounts[0].login.state, "pending");
+});
+
+test("the offline sample exposes every hosted integration with the daemon key name and brand", async () => {
+  const { HOSTED, labelOf } = await load("/@fs/" + new URL("../../src/hosted-providers.ts", import.meta.url).pathname);
+  for (const [id, entry] of Object.entries(HOSTED)) {
+    const api = sampleOverview.api.find(({ provider }) => provider === id);
+    assert.equal(api?.key?.name, entry.keyName, id);
+    assert.equal(brandOf(id, sampleOverview).id, labelOf(id).brand, id);
+  }
+});
+
+test("discovering a named API account only queries that account and leaves the default list intact", async () => {
+  const calls = [];
+  const models = [{ id: "server-model", name: "Server model", efforts: [] }];
+  const providers = createProviders({
+    providerOverview: async () => sampleOverview,
+    providerAccount: async (provider, action) => {
+      calls.push({ provider, action });
+      return { id: action.id, login: null, ...(action.id === "work" && { models }) };
+    },
+  }, troubleOf);
+  await providers.load();
+  const before = providers.get().overview;
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await providers.accountModels("openai-compatible", "work"), models);
+  assert.deepEqual(calls, [{ provider: "openai-compatible", action: { action: "check", id: "work" } }]);
+  await assert.rejects(providers.accountModels("openai-compatible", "other"), /model list/i);
+  assert.equal(providers.get().overview, before);
+});
+
+test("a configured compatible server still accepts API keys locally and in an authorized remote workspace", async () => {
+  const { AccountDirectory } = await load("/src/components/dialogs/provider-accounts.tsx");
+  const first = "openai-compatible";
+  const api = sampleOverview.api.find(({ provider }) => provider === first);
+  const key = { name: "CUSTOM_KEY", configured: false, source: null, shadowedBy: null };
+  const overview = { ...sampleOverview, accounts: [], api: [{ ...api, key }] };
+  for (const home of [false, true]) {
+    const html = renderToStaticMarkup(createElement(AccountDirectory, { first, overview, home, checking: false }));
+    assert.ok(html.includes("Add API key"), home ? "remote workspace" : "local");
+    assert.equal(html.includes("Add named account"), !home);
+    assert.ok(!html.includes("Server address"));
+  }
 });

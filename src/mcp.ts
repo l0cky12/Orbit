@@ -247,7 +247,7 @@ export class McpServers {
         const { home, workspace } = this.#config;
         const cwd = mcpFolder(home);
         mkdirSync(cwd, { recursive: true, mode: 0o700 });
-        const env = { ...serverEnv(workspace), ...this.#secrets.inject(server.env), ...ownerEnv(home, `mcp:${name}`) };
+        const env = { ...serverEnv(workspace), ...this.#secrets.mcpEnvironment(server.env), ...ownerEnv(home, `mcp:${name}`) };
         return openStdio(server.command, server.args, cwd, env);
       },
     };

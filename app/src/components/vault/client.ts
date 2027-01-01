@@ -5,6 +5,7 @@ import { sampleVault } from "./sample";
 
 const desktopVault: VaultClient = {
   overview: shell.vaultOverview,
+  setLocked: shell.setVaultLock,
   add: (category, fields) => shell.addVaultEntry({ category, ...fields }),
   update: shell.updateVaultEntry,
   remove: shell.deleteVaultEntry,
@@ -21,6 +22,7 @@ export function agentdVault(send?: typeof fetch): VaultClient {
   const at = (id: string) => `/entries/${encodeURIComponent(id)}`;
   return {
     overview: () => call<VaultOverview>("GET", ""),
+    setLocked: async (locked) => void (await call("PUT", "/lock", { locked })),
     add: async (category, fields) => void (await call("POST", "/entries", { category, ...fields })),
     update: async (id, change) => void (await call("PATCH", at(id), change)),
     remove: async (id) => void (await call("DELETE", at(id))),

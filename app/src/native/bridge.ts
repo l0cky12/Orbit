@@ -1,8 +1,9 @@
+import type { HistorySlot } from "./home-history";
 import type { LocalSpeech, VoicePack } from "../core/voice/local-speech";
 import { Channel, invoke as send, isTauri, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { BoxConnection, BoxHost, Detection, NewHost, Placement, Target } from "../core/boxes/types";
+import type { BoxConnection, BoxHost, Detection, NewHost, Placement, ReviewedTarget } from "../core/boxes/types";
 import type { BrowserRequest, BrowserSetup, BrowserView, SiteLogin, SiteLogins } from "../core/browser/types";
 import type { BugReport, IssueState, Submission } from "../core/bug-report";
 import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
@@ -37,6 +38,7 @@ import type { Listed } from "../core/voice/voices";
 import { params } from "../ui/params";
 import { forAccount, logged } from "./log";
 import type { AgentEvent } from "./events";
+import type { Enrollment, Snapshot } from "./preference-sync";
 import type { HomeStatus, LoginDetails, Profile, ProfileBot } from "./home";
 import type { TeamAction } from "./roster";
 import type { OfferRef, RoutineReadAccess, Suggested, SuggestionDraft, SuggestionSettings, SuggestionTurn } from "./routine-offer";
@@ -361,6 +363,11 @@ export function listenForFiles(isTarget: (at: Point) => boolean, mark: (over: bo
 }
 
 export const shell = {
+  history: (session: string, change?: HistorySlot) => invoke<HistorySlot>("home_history", { session, change }),
+  syncStatus: () => invoke<Enrollment | null>("home_sync_status", {}),
+  sync: (session: string, snapshot?: Snapshot) => invoke<unknown>("home_sync", { session, snapshot }),
+  repairSync: () => invoke<void>("home_repair_sync", {}),
+  disconnectSync: (session: string) => invoke<void>("home_disconnect", { session }),
   homeStatus: () => invoke<HomeStatus>("home_status", {}),
   homeMoveFollowUps: () => invoke<{ messages: MoveFollowUp[] }>("home_move_follow_ups", {}),
   cancelMoveFollowUp: ({ position, revision }: Pick<MoveFollowUp, "position" | "revision">) =>
@@ -447,6 +454,8 @@ export const shell = {
   installStatus: (provider: Cli) => invoke<Install | null>("install_status", { provider }),
   cancelInstall: (provider: Cli) => invoke<Install | null>("cancel_install", { provider }),
   addAgent: (agent: NewAgent) => invoke<{ provider: string }>("add_agent", { agent }),
+  manageAgent: (provider: string, action: import("../core/providers/types").AgentAction) =>
+    invoke<import("../core/providers/types").AgentResult>("manage_agent", { provider, action }),
   removeAgent: (provider: string) => invoke<void>("remove_agent", { provider }),
   saveProviderKey: (provider: string, value: string) => invoke<ApiProvider>("save_provider_key", { provider, value }),
   deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),
@@ -600,6 +609,7 @@ export const shell = {
   homeCapabilities: () => invoke<{ deployment: "private" | "managed"; boxes: boolean; byoBoxes: boolean; vault: boolean; editPermissions: boolean }>("home_capabilities"),
   homeVault: <T>(input: unknown) => invoke<T>("home_vault", { input }),
   vaultOverview: () => invoke<VaultOverview>("vault_overview"),
+  setVaultLock: (locked: boolean) => invoke<void>("set_vault_lock", { locked }),
   addVaultEntry: (entry: VaultFields & { readonly category: VaultCategory }) => invoke<void>("add_vault_entry", { entry }),
   updateVaultEntry: (id: string, change: VaultFields) => invoke<void>("update_vault_entry", { id, change }),
   deleteVaultEntry: (id: string) => invoke<void>("delete_vault_entry", { id }),
@@ -616,13 +626,13 @@ export const shell = {
   discoverBoxHosts: () => invoke<readonly Detection[]>("discover_box_hosts"),
   checkBoxHost: (host: NewHost) => invoke<string | null>("check_box_host", { host }),
   boxPlacement: () => invoke<Placement>("box_placement"),
-  setDefaultBox: (target: Target | null) => invoke<void>("set_default_box", { target }),
-  assignBox: (bot: string, target: Target | null) => invoke<void>("assign_box", { bot, target }),
+  setDefaultBox: (target: ReviewedTarget | null) => invoke<void>("set_default_box", { target }),
+  assignBox: (bot: string, target: ReviewedTarget | null) => invoke<void>("assign_box", { bot, target }),
   connectBotScreen: (bot: string) => invoke<BoxConnection>("connect_bot_screen", { bot }),
   provisionBox: (host: string, name: string, bot: string | null, isPrivate: boolean) => invoke<void>("provision_box", { host, name, bot, isPrivate }),
   startBox: (host: string, name: string) => invoke<void>("start_box", { host, name }),
   stopBox: (host: string, name: string) => invoke<void>("stop_box", { host, name }),
-  destroyBox: (host: string, name: string) => invoke<void>("destroy_box", { host, name }),
+  destroyBox: (host: string, name: string, instanceId: string) => invoke<void>("destroy_box", { host, name, instanceId }),
   connectBox: (host: string, name: string) => invoke<BoxConnection>("connect_box", { host, name }),
 
   detectHardware: () => invoke<Hardware>("detect_hardware"),

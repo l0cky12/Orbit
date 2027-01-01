@@ -99,12 +99,18 @@ async fn the_overview_keeps_what_is_unknown() {
 async fn the_overview_keeps_agents_and_the_names_of_new_providers() {
     let mut agent = claude(&Value::Null, &Value::Null);
     for (field, value) in [
-        ("provider", json!("acp-kiro")), ("name", json!("Kiro")), ("brand", json!("kiro")), ("description", json!("The Kiro coding agent")),
-        ("website", json!("https://kiro.dev")), ("isCustom", json!(false)), ("keyName", json!("Kiro API key")),
+        ("provider", json!("acp-kiro")),
+        ("name", json!("Kiro")),
+        ("brand", json!("kiro")),
+        ("description", json!("The Kiro coding agent")),
+        ("website", json!("https://kiro.dev")),
+        ("isCustom", json!(false)),
+        ("keyName", json!("Kiro API key")),
     ] {
         agent[field] = value;
     }
-    let api = json!([{ "provider": "groq", "name": "Groq", "brand": "groq", "key": null, "problem": null, "models": [], "modelsProblem": null }]);
+    let api =
+        json!([{ "provider": "groq", "name": "Groq", "brand": "groq", "key": null, "problem": null, "models": [], "modelsProblem": null }]);
     let shown = json!({ "configured": { "provider": "fake", "model": null, "effort": null, "isStock": true }, "api": api, "cli": [], "agents": [agent], "setAside": [] });
     let mut sent = shown.clone();
     sent["agents"][0]["secret"] = json!("not for the page");
@@ -114,7 +120,10 @@ async fn the_overview_keeps_agents_and_the_names_of_new_providers() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_of_the_user_can_be_added_and_removed() {
-    let daemon = Daemon::answering(|line| if line.starts_with("POST") { (201, json!({ "provider": "acp-my-agent" })) } else { (200, json!({ "removed": true })) }).await;
+    let daemon = Daemon::answering(|line| {
+        if line.starts_with("POST") { (201, json!({ "provider": "acp-my-agent" })) } else { (200, json!({ "removed": true })) }
+    })
+    .await;
     let agent = json!({ "name": "My agent", "command": "my-agent@1.2.3", "args": [] });
     assert_eq!(serde_json::to_value(daemon.client.add_agent(agent.clone()).await.unwrap()).unwrap(), json!({ "provider": "acp-my-agent" }));
     daemon.client.remove_agent("acp-my-agent").await.unwrap();
@@ -394,4 +403,23 @@ async fn named_accounts_only_return_public_fields_and_carry_through_selection() 
     assert!(!overview.to_string().contains(TOKEN));
     let selection = json!({ "provider": "openai", "model": "model", "account": id });
     assert_eq!(json!(serde_json::from_value::<Selection>(selection.clone()).unwrap()), selection);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_named_server_check_returns_its_own_public_model_list() {
+    let daemon = Daemon::answering(|_| {
+        (
+            200,
+            json!({
+                "id": "work", "login": null,
+                "models": [{ "id": "local", "name": "Local", "efforts": [], "value": TOKEN }]
+            }),
+        )
+    })
+    .await;
+    let action = json!({ "action": "check", "id": "work" });
+    let answer = json!(daemon.client.provider_account("openai-compatible", action.clone()).await.unwrap());
+    assert_eq!(daemon.asked(), [("POST /v1/providers/openai-compatible/accounts".to_owned(), action)]);
+    assert_eq!(answer["models"][0]["id"], "local");
+    assert!(!answer.to_string().contains(TOKEN));
 }

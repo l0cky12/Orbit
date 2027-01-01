@@ -7,6 +7,7 @@ import { writePrivateJson } from '../config.js';
 import { errorMessage } from '../logger.js';
 import type { DockerHost } from './docker-host.js';
 import { DockerHostProvider } from './docker-provider.js';
+import { withMissingBoxes, type Reservations } from './placement.js';
 import type { BoxProvider } from './provider.js';
 import { BotKey, BoxError, BoxName, type Box, type BoxConnection, type BoxRuntime, type BoxSpec, type HostHealth, type Platform } from './types.js';
 import { dockerIn, FAILED_MARK, forgetKeys, makeKeys, userData, type Guest } from './vm-guest.js';
@@ -77,6 +78,7 @@ type Options = {
   home: string;
   driver: () => Promise<VmDriver>;
   machines: MachineFile;
+  placements?: () => Reservations;
   repository: string;
   dockerAt?: (home: string, id: string, guest: Guest) => DockerHost;
   pollMs?: number;
@@ -104,20 +106,29 @@ export class VmHostProvider implements BoxProvider {
 
   async listBoxes(): Promise<Box[]> {
     const boxes = await Promise.all(this.#all.map((machine) => this.#view(machine)));
-    return boxes.sort((a, b) => a.name.localeCompare(b.name));
+    return withMissingBoxes(boxes, this.#options.placements?.() ?? new Map(),
+      'Skydocked has no VM record for this computer. Check the host, then choose Delete to clear its assignments before creating it again.');
   }
 
   createBox({ name }: BoxSpec, privateBot?: string): Promise<Box> {
     return this.provision(name, privateBot);
   }
 
-  async provision(name: string, privateBot?: string): Promise<Box> {
+  async provision(name: string, privateBot?: string, commitPlacement?: (instanceId: string) => void): Promise<Box> {
     this.#refuseTaken(name);
     await (await this.#options.driver()).check();
+    if (this.#closed.signal.aborted) throw new BoxError('missing', 'this host is not attached any more');
     this.#refuseTaken(name);
     const { home, host, platform, repository } = this.#options;
     const machine: Machine = { host, name, id: `orbit-${randomBytes(8).toString('hex')}`, step: 'creating', ...(privateBot !== undefined && { privateBot }) };
     this.#options.machines.put(machine);
+    // No keys or VM exist yet. A failed placement must leave the old assignment intact.
+    try {
+      commitPlacement?.(machine.id);
+    } catch (error) {
+      this.#options.machines.remove(machine.id);
+      throw error;
+    }
     this.#follow(machine, async () => {
       const keys = await makeKeys(home, machine.id);
       const driver = await this.#options.driver();
@@ -142,8 +153,9 @@ export class VmHostProvider implements BoxProvider {
     return this.#view(machine);
   }
 
-  async destroyBox(name: string): Promise<void> {
+  async destroyBox(name: string, check?: (box: Box | undefined) => void): Promise<void> {
     const machine = this.#all.find((each) => each.name === name);
+    if (check) check(machine && await this.#view(machine));
     if (!machine) return;
     /* The setup stops at its next step, because its machine is not the current one any more. */
     this.#options.machines.put({ ...machine, step: 'failed', detail: 'This computer is being deleted.' });
@@ -182,7 +194,7 @@ export class VmHostProvider implements BoxProvider {
   }
 
   #refuseTaken(name: string): void {
-    if (this.#all.some((machine) => machine.name === name)) throw new BoxError('exists', `there is already a computer named ${name}`);
+    if (this.#options.placements?.().has(name) || this.#all.some((machine) => machine.name === name)) throw new BoxError('exists', `there is already a computer named ${name}`);
   }
 
   #named(name: string): Machine {
@@ -279,7 +291,7 @@ export class VmHostProvider implements BoxProvider {
 
   async #view(machine: Machine): Promise<Box> {
     const { name, privateBot, step, detail } = machine;
-    const box = { name, ...(privateBot !== undefined && { privateBot }) };
+    const box = { name, instanceId: machine.id, ...(privateBot !== undefined && { privateBot }) };
     if (step === 'failed') return { ...box, state: 'unhealthy', lost: true, detail: detail ?? 'Setup failed.' };
     if (step !== 'ready') return { ...box, state: 'starting', detail: detail ?? 'Creating the VM' };
     const state = await (await this.#options.driver()).status(machine.id);

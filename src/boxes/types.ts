@@ -9,6 +9,8 @@ export type BoxSpec = z.infer<typeof BoxSpec>;
 export const BotKey = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/, 'must be a Bot id');
 export const Target = z.strictObject({ host: BoxName, box: BoxName });
 export type Target = z.infer<typeof Target>;
+export const ReviewedTarget = Target.extend({ instanceId: z.string().min(1) });
+export type ReviewedTarget = z.infer<typeof ReviewedTarget>;
 export const Assignment = z.strictObject({ bot: BotKey, target: Target });
 export const Placement = z.strictObject({
   defaultBox: Target.nullable(),
@@ -45,7 +47,7 @@ export type Provision = z.infer<typeof Provision>;
 
 export type BoxState = 'starting' | 'running' | 'unhealthy' | 'stopped';
 /** `detail` tells what a computer that is being set up is doing, or why its setup failed. A `lost` one holds no work, because its setup failed or its VM is gone. */
-export type Box = { name: string; state: BoxState; privateBot?: string; detail?: string; lost?: true };
+export type Box = { name: string; instanceId: string; state: BoxState; privateBot?: string; detail?: string; lost?: true; conflict?: true };
 
 /** How agentd reaches the agentd of a box. The token stays inside agentd. `port` is the one the box proves. */
 export type BoxRuntime = { url: string; token: string; port: number };

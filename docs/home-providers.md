@@ -1,4 +1,6 @@
-# Providers on Skydocked Home
+# Providers in a remote workspace
+
+Connecting **Home sync** keeps provider execution, accounts and credentials on this computer. See [local provider setup](provider-parity.md) to configure a provider, including a custom compatible endpoint, with or without sync. The server restrictions below apply when working directly in a remote workspace.
 
 In **Settings → Providers**, choose **Add provider** to expand the catalog and focus search. Try `Codex`, `Google`, `Open Router`, `GLM`, `Kimi` or `ACP`. Open a provider and give the new account a name such as Work. Choose the sign-in method the runtime offers or choose **Add API key**, enter a name and key, and save. Leaving a name blank keeps automatic naming. Names can contain up to 60 characters.
 
@@ -9,8 +11,8 @@ In **Settings → Providers**, choose **Add provider** to expand the catalog and
 - Local Skydocked uses the computer running agentd. A custom ACP program can be added only there.
 - A private Home starts with read-only provider settings. Its directory now remains searchable. To enable account management, follow the [operator instructions](skydocked-home.md#providers-on-a-private-home). Only devices and servers you trust should share an account.
 - A managed Home supports API keys. An operator can enable CLI sign-ins in the Home image. Device authentication or a browser code returned to the app must work across computers. Installing or changing custom programs is unavailable.
-- Moving to Home leaves local keys and CLI profiles on the original computer. No account schema changes are required. A daemon without the account API retains single-account controls and search. Upgrade the daemon to add named accounts.
-- An OpenAI-compatible service such as LM Studio requires operator configuration. On the machine running agentd, add an entry such as `{"kind":"openai-compatible","baseURL":"http://127.0.0.1:1234/v1","model":"your-loaded-model"}` to `providers` in `config.json`, then restart agentd. Use the model ID advertised by the server. For a keyed endpoint set `apiKeyName` to a dedicated variable name and add the key in Providers. Never put credentials in the URL. Loopback points to the machine running agentd. Remote addresses require HTTPS.
+- Local keys and CLI profiles stay on the original computer. No account schema changes are required. A daemon without the account API retains single-account controls and search. Upgrade the daemon to add named accounts.
+- A remote workspace requires operator configuration for an OpenAI-compatible service such as LM Studio. On the machine running agentd, add an entry such as `{"kind":"openai-compatible","baseURL":"http://127.0.0.1:1234/v1","model":"your-loaded-model"}` to `providers` in `config.json`, then restart agentd. Use the model ID advertised by the server. For a keyed endpoint set `apiKeyName` to a dedicated variable name and add the key in Providers. Never put credentials in the URL. Loopback points to the machine running agentd. Remote addresses require HTTPS.
 
 ## Adapter and price matrix
 

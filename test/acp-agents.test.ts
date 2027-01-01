@@ -56,11 +56,27 @@ it('pins every offered agent to one version, and offers a way in for each', ({ e
 });
 
 describe.runIf(process.platform === 'linux').concurrent('an agent of the user', () => {
+  it('retains the folder, preferences and disabled state of an existing custom command', ({ expect }) => {
+    const home = makeHome();
+    const command = program({});
+    writeFileSync(join(home.path, 'acp-agents.json'), JSON.stringify([{
+      id: 'my-old', name: 'Old', brand: 'acp-my-old', description: 'My old program', version: null, isCustom: true,
+      program: { path: command, args: ['one two'] }, env: { NO_COLOR: '1' }, folder: 'Daily research', disabled: true,
+    }]));
+    const catalog = new AgentCatalog(home.path, []);
+    const saved = catalog.find('acp-my-old')!;
+    expect(saved).toMatchObject({ directory: 'Daily research', disabled: true, env: { NO_COLOR: '1' } });
+    catalog.disable(saved, false);
+    expect(new AgentCatalog(home.path, []).find('acp-my-old')).toMatchObject({
+      directory: 'Daily research', disabled: false, env: { NO_COLOR: '1' }, program: { path: command, args: ['one two'] },
+    });
+  });
+
   it('refuses a transitive package with a different version after an edit', ({ expect }) => {
     const home = makeHome();
     const catalog = new AgentCatalog(home.path, []);
-    const agent = catalog.save({ name: 'Test', command: 'second@1.0.0', npm: 'second@1.0.0', args: [] });
-    const folder = join(home.path, 'agents', agent.id, '1.0.0', 'node_modules', 'second');
+    const agent = catalog.add({ name: 'Test', command: 'second@1.0.0', npm: 'second@1.0.0', args: [], environment: {} });
+    const folder = join(home.path, 'agents', agent.id, agent.installId!, 'node_modules', 'second');
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, 'agent.mjs'), '');
     const manifest = join(folder, 'package.json');
@@ -212,6 +228,49 @@ describe.runIf(process.platform === 'linux').concurrent('an agent of the user', 
     expect((await other.agent()).problem).toContain('version 7');
   });
 
+  it('edits a local agent in place, tests it, and blocks disabled execution across restarts', async ({ expect }) => {
+    const { api, provider, agent, home, kill } = await start({});
+    const control = (body: object) => api.call('POST', `/v1/providers/agents/${provider}`, body);
+    const config = {
+      name: 'Personal ACP', command: program({ tells: [] }),
+      args: ['one two', '', '$(echo ignored)'], accent: '#246aff', directory: 'sample', environment: { ACP_REGION: 'uk' },
+    };
+    await control({ action: 'edit', config });
+    expect(await agent()).toMatchObject({ provider, configuration: { ...config, disabled: false } });
+    expect(await control({ action: 'test' })).toMatchObject({ models: 2, images: false });
+    const reply = await turn(api, provider);
+    expect(reply.end).toMatchObject({ status: 'completed' });
+    expect(reply.all).toContain('one two');
+    expect(reply.all).toContain('$(echo ignored)');
+    expect(reply.all).toContain('ACP_REGION');
+    await control({ action: 'disable' });
+    expect(await agent()).toMatchObject({ configuration: { disabled: true }, models: [], path: null });
+    await expect(control({ action: 'test' })).rejects.toThrow(/disabled/);
+    expect((await turn(api, provider)).end).toMatchObject({ status: 'failed' });
+    await kill();
+    const resumed = await spawnDaemon(home);
+    await expect(resumed.api.call('POST', `/v1/providers/agents/${provider}`, { action: 'test' })).rejects.toThrow(/disabled/);
+    await resumed.api.call('POST', `/v1/providers/agents/${provider}`, { action: 'enable' });
+    expect((await turn(resumed.api, provider)).end).toMatchObject({ status: 'completed' });
+  });
+
+  it('does not transfer a saved account to a changed executable or argument list', async ({ expect }) => {
+    const { api, provider, change, agent } = await start({ needs: 'key' }, { keyVariable: 'STUB_KEY' });
+    await change({ action: 'add', value: KEY });
+    const config = { name: 'Changed', command: program({}), keyVariable: 'STUB_KEY' };
+    await expect(api.call('POST', `/v1/providers/agents/${provider}`, { action: 'edit', config })).rejects.toThrow(/account/i);
+    expect(await agent()).toMatchObject({ name: 'My Agent', usesApiKey: true });
+  });
+
+  it('does not launch a leftover dependency when switching packages at the same version', async ({ expect }) => {
+    const { home, api, provider, agent } = await start({});
+    const folder = join(home.path, 'agents', provider.slice('acp-'.length), '1.0.0', 'node_modules', 'other');
+    program({}, folder);
+    writeFileSync(join(folder, 'package.json'), JSON.stringify({ bin: 'agent.mjs' }));
+    await api.call('POST', `/v1/providers/agents/${provider}`, { action: 'edit', config: { name: 'Other', command: 'other@1.0.0' } });
+    expect(await agent()).toMatchObject({ path: null, install: { command: 'npm install other@1.0.0' } });
+  });
+
   it('can be removed, and must be a program or a package with a version', async ({ expect }) => {
     const { api, provider, overview } = await start({});
     await api.call('DELETE', `/v1/providers/agents/${provider}`);
@@ -328,6 +387,15 @@ describe.runIf(process.platform === 'linux').concurrent('an agent of the user', 
     await running;
     expect(existsSync(join(home.path, 'agents', provider.slice('acp-'.length)))).toBe(false);
   });
+});
+
+it('keeps work inside the sandbox and accepts only non-loader preferences', ({ expect }) => {
+  const base = { name: 'Demo', command: 'pkg@1.0.0' };
+  for (const directory of ['..', '/tmp', 'folder/child', '.']) expect(NewAgent.safeParse({ ...base, directory }).success).toBe(false);
+  for (const environment of [{ NODE_OPTIONS: 'x' }, { ACP_REGION: 'a\nb' }, { LD_PRELOAD: 'x' }, { PATH: '/tmp' }]) {
+    expect(NewAgent.safeParse({ ...base, environment }).success).toBe(false);
+  }
+  expect(NewAgent.safeParse({ ...base, keyVariable: 'ACP_REGION', environment: { ACP_REGION: 'uk' } }).success).toBe(false);
 });
 
 it('takes only an exact version, and no file', ({ expect }) => {

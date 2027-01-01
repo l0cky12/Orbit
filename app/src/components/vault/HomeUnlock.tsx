@@ -33,7 +33,8 @@ export function HomeUnlock() {
       });
     }}>
       <h3>{exists === undefined ? "Home Vault" : exists ? "Unlock Home Vault" : "Create a Home Vault"}</h3>
-      <p>Home keeps these items on your server, separate from your computer’s Vault. Bots cannot read or use them. Unlocking here locks other devices.</p>
+      <p>Home keeps these items separate from your computer’s Vault. Bots cannot read or use them. Unlocking here locks other devices.</p>
+      <p>Only continue if you trust this server. It receives your passphrase and can read these items while unlocked.</p>
       {exists === false && <p>Choose at least 8 characters. There’s no way to recover a lost passphrase.</p>}
       {exists !== undefined && <>
         <SecretField label="Vault passphrase" name="passphrase" autoComplete={exists ? "current-password" : "new-password"} minLength={8} maxLength={1000} required />

@@ -1,0 +1,7 @@
+ts	phase	decision	why	evidence	result
+2027-01-01T06:21:18Z	investigation	Keep device management on the local daemon	The gateway rejects Vault, Boxes and BYO. Switching the whole client loses access to all three.	67fcd7c0,4ce182f3,test/home-sync.test.ts	reproduced
+2027-01-01T06:21:18Z	sync	Compare revisions before writes and keep deletions versioned	A stale device must not overwrite newer changes after an outage	test/home-sync.test.ts	one integration test passed after a 404 baseline
+2027-01-01T07:30:32Z	recovery	Persist local settings and the attempted revision before applying changes	An interrupted request can succeed remotely even when the client sees no response	app/test/preference-sync.test.mjs	Verified retries, undo, changed owners and concurrent edits
+2027-01-01T07:30:32Z	ownership	Require confirmation before publishing to a new account	Missing or damaged checkpoints cannot prove ownership	app/test/sync-persistence.test.mjs	Confirmed with two separate profiles and a disposable Home
+2027-01-01T07:30:32Z	authorization	Persist account-specific sync grants separately	A workspace version without scoped device support must ignore them	test/home-sync.test.ts	Verified with private server and legacy grant store
+2027-01-01T07:30:33Z	infrastructure	Bind Docker removal to observed identity	Names can change ownership during a request	test/bot-computers.test.ts	Three replacement races reproduced and fixed against a simulated engine

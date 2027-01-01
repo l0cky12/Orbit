@@ -88,6 +88,7 @@ async function drive(browser, url, session) {
         await page.getByLabel(/^npm package/).fill(command);
         await page.getByRole('button', { name: 'Add argument' }).click();
         await page.getByLabel('Argument 1', { exact: true }).fill('Daily research');
+        await page.getByRole('checkbox', { name: /^I trust/ }).check();
         await shot('command');
         await page.getByRole('button', { name: 'Add agent', exact: true }).click();
       } else await page.locator('.provider[data-provider="acp-my-pi-local"] button').click();
