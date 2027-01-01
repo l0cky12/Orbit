@@ -11,7 +11,7 @@ export type BrandId = "openai" | "anthropic" | "gemini" | "xai" | "openrouter" |
 
 /** The brands that come first, in this order. agentd names all others. */
 export const brands: readonly (Brand & { readonly id: BrandId; readonly aliases: string })[] = [
-  { id: "openai", name: "OpenAI", cli: "codex-cli", aliases: "chatgpt gpt" },
+  { id: "openai", name: "OpenAI", cli: "codex-cli", aliases: "chatgpt gpt codex" },
   { id: "anthropic", name: "Anthropic", cli: "claude-cli", aliases: "claude" },
   { id: "gemini", name: "Gemini", aliases: "google" },
   { id: "xai", name: "xAI", cli: "grok-cli", aliases: "grok" },
@@ -21,6 +21,14 @@ export const brands: readonly (Brand & { readonly id: BrandId; readonly aliases:
   { id: "pi", name: "Pi", aliases: "" },
   { id: "ollama", name: "Ollama", aliases: "local" },
 ];
+
+const searchable = (value: string) => value.toLowerCase().replace(/[\s._-]+/g, "");
+
+export function matchesProvider(brand: Brand, names: readonly string[], query: string) {
+  const aliases = brands.find(({ id }) => id === brand.id)?.aliases ?? "";
+  const wanted = searchable(query);
+  return [brand.name, brand.id, aliases, ...names].some((name) => searchable(name).includes(wanted));
+}
 
 type Way = CliStatus | ApiProvider;
 export const waysOf = ({ cli, api = [] }: Overview): readonly Way[] => [...cli, ...api];

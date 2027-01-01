@@ -1,14 +1,15 @@
-import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { brandOf, brands, brandsIn, EFFORT_NAMES, isConnected, isUsable, modelsOf, type Brand } from "../../core/providers/catalog";
+import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { brandOf, brands, brandsIn, EFFORT_NAMES, isConnected, isUsable, matchesProvider, modelsOf, type Brand } from "../../core/providers/catalog";
 import type { AccountAction, ApiProvider, CliStatus, Overview, ProviderAccount } from "../../core/providers/types";
 import { troubleOf } from "../../native/bridge";
 import { aimAt, opensSignIn, providers } from "../../ui/models";
 import { Icon } from "../Icon";
 import { BrandLogo } from "../models/BrandLogo";
-import { textIn } from "./form";
-import { AgentForm } from "./provider-agent";
+import { Field, textIn } from "./form";
+import { AgentControls, AgentForm } from "./provider-agent";
 import { chipOf, CliAction, CliNote, cliNoteOf, InstallState, LoginState, OtherMethod, otherMethodText } from "./provider-cli";
 import { KeyForm, sourceOf } from "./provider-keys";
+import { ApiPricing } from "./provider-pricing";
 import { Chip, ProviderModels, type Tone } from "./provider-row";
 import "./provider-accounts.css";
 
@@ -16,6 +17,7 @@ type Entry = {
   provider: string;
   name: string;
   accounts: readonly ProviderAccount[];
+  requiresLocalSignIn?: boolean;
   cli?: CliStatus;
   api?: ApiProvider;
 };
@@ -23,7 +25,8 @@ type Entry = {
 /** The sign-in or key that the computer has itself. */
 const PRIMARY = "primary";
 
-function statusOf({ cli, api, accounts }: Entry): [Tone, string] {
+function statusOf({ cli, api, accounts, requiresLocalSignIn }: Entry): [Tone, string] {
+  if (requiresLocalSignIn) return ["quiet", "Unavailable in Home"];
   if (accounts.some(({ login }) => login?.state === "pending")) return ["wait", "Signing in"];
   if (cli) return chipOf(cli);
   if (api?.key && !api.key.configured) return ["quiet", "No key"];
@@ -67,6 +70,7 @@ function waysIn(entries: readonly Entry[]) {
 
 function summaryOf({ entries }: Row): string {
   const count = entries.reduce((sum, entry) => sum + countOf(entry), 0);
+  if (entries.length && entries.every((entry) => entry.requiresLocalSignIn)) return "Unavailable in Home";
   const statuses = entries.map((entry) => [entry, statusOf(entry)] as const);
   const urgent = statuses.find(([entry, [tone]]) => tone === "wait" || (tone === "bad" && countOf(entry)));
   if (urgent) return urgent[1][1];
@@ -80,7 +84,7 @@ function Summary({ row, open }: { row: Row; open: () => void }) {
     <li className="provider" data-provider={brand.id}>
       <button className="account-summary" onClick={open}>
         <BrandLogo provider={brand.id} />
-        <b>{brand.name}</b>
+        <b title={brand.name}>{brand.name}</b>
         <small>{summaryOf(row)}</small>
         <Icon name="chevronRight" size={14} />
       </button>
@@ -95,7 +99,6 @@ function keptOf({ cli, name }: Entry, { id, key }: ProviderAccount) {
   return key?.source === "environment" ? ` ${key.name} stays in the environment of agentd.` : null;
 }
 
-/** Only a key is typed in. A sign-in needs one click. */
 type Edit = "add" | "rename" | "replace" | "remove";
 
 function AccountForm({ entry, account, edit, busy, onSubmit, cancel }: {
@@ -117,7 +120,7 @@ function AccountForm({ entry, account, edit, busy, onSubmit, cancel }: {
     if ((name && !label) || (key && !value)) return;
     const password = event.currentTarget.querySelector<HTMLInputElement>('[name="key"]');
     if (password) password.value = "";
-    if (edit === "add") onSubmit({ action: "add", value });
+    if (edit === "add") onSubmit({ action: "add", value, ...(label && { label }) });
     else if (account) {
       const { id } = account;
       if (edit === "rename") onSubmit({ action: edit, id, label });
@@ -129,8 +132,9 @@ function AccountForm({ entry, account, edit, busy, onSubmit, cancel }: {
   return (
     <form className="account-form" onSubmit={submit}>
       {edit === "remove" && <p>Remove <strong>{account?.label}</strong>? Bots using this account will need another one.{account && keptOf(entry, account)}</p>}
+      {edit === "add" && <Field label="Account name (optional)" name="label" placeholder="Work or Personal" maxLength={60} autoFocus />}
       {name && <input name="label" aria-label="Account name" placeholder="Account name" defaultValue={account?.label} maxLength={60} autoComplete="off" autoFocus required pattern=".*\S.*" />}
-      {key && <input type="password" name="key" aria-label={keyName} placeholder={`Paste your ${keyName}`} autoComplete="off" spellCheck={false} required autoFocus={!name} />}
+      {key && <input type="password" name="key" aria-label={keyName} placeholder={`Paste your ${keyName}`} autoComplete="off" spellCheck={false} required autoFocus={edit === "replace"} />}
       <div className="account-actions">
         <button type="button" className="pill is-quiet" onClick={cancel} disabled={busy}>Cancel</button>
         <button type="submit" className="pill is-solid" disabled={busy}>{busy ? "Saving…" : confirm}</button>
@@ -144,7 +148,7 @@ const KEYLESS = {
   server: "This server uses the connection in config.json.",
 };
 
-function AccountDetail({ entry, siblings, overview }: { entry: Entry; siblings: readonly Entry[]; overview: Overview }) {
+function AccountDetail({ entry, siblings, overview, home }: { home: boolean; entry: Entry; siblings: readonly Entry[]; overview: Overview }) {
   const { provider, name, cli, api, accounts } = entry;
   const models = modelsOf(overview).filter((model) => model.provider === provider);
   const [tone, status] = statusOf(entry);
@@ -159,6 +163,7 @@ function AccountDetail({ entry, siblings, overview }: { entry: Entry; siblings: 
   const [error, setError] = useState("");
   const active = accounts.find((each) => each.isDefault);
   const chosen = accounts.find(({ id }) => id === selected);
+  const signInName = useRef<HTMLInputElement>(null);
   const expanded = useRef<HTMLLIElement>(null);
   const newDefault = useRef<HTMLButtonElement>(null);
   const focusDefault = useRef(false);
@@ -186,12 +191,15 @@ function AccountDetail({ entry, siblings, overview }: { entry: Entry; siblings: 
     setError("");
     setBusy(true);
     if (action.action === "add") {
-      if (!overview.takesAgents) action = { ...action, label: `Account ${accounts.length + 1}` };
+      const label = action.label ?? (action.method && signInName.current?.value.trim());
+      if (label) action = { ...action, label };
+      else if (!overview.takesAgents) action = { ...action, label: `Account ${accounts.length + 1}` };
       aimAt(provider);
       if (cli && action.method === cli.methods[0]) opensSignIn(cli.provider);
     }
     try {
       const id = await providers.account(provider, action);
+      if (action.action === "add" && signInName.current) signInName.current.value = "";
       focusDefault.current = action.action === "default";
       setQuery("");
       show(action.action === "remove" || action.action === "default" || action.action === "restore" ? null : id);
@@ -220,6 +228,12 @@ function AccountDetail({ entry, siblings, overview }: { entry: Entry; siblings: 
             <small>{note}</small>
             {!count && canAdd && tone === "quiet" ? null : (tone !== "good" || chosen?.isDefault) && <Chip tone={tone}>{showDefault ? `Default · ${status}` : status}</Chip>}
           </div>
+          {hasSignIn && !waiting && edit === null && (
+            <label className="account-sign-in">
+              Account name (optional)
+              <input ref={signInName} name="signInName" placeholder="Work or Personal" maxLength={60} autoComplete="off" disabled={busy} />
+            </label>
+          )}
           {hasKey && edit !== "add" && (
             <button className={hasSignIn ? "pill is-quiet" : "pill is-solid"} disabled={busy} onClick={() => show(null, "add")}>{count > 0 && <Icon name="plus" size={14} />}Add API key</button>
           )}
@@ -228,8 +242,11 @@ function AccountDetail({ entry, siblings, overview }: { entry: Entry; siblings: 
           )}
           {cli && !isInstalled && <CliAction cli={cli} install={signsIn(entry) ? "Install and sign in" : "Install"} />}
         </div>
+        {api?.key && <ApiPricing provider={provider} />}
+        {cli?.plan && <p className="account-help">Reported plan · {cli.plan}</p>}
         {issue && <p className="provider-problem">{issue}</p>}
-        {cli && overview.privateHomeCli && (
+        {entry.requiresLocalSignIn && <p className="account-help">This agent requires sign-in on the server. Use local Skydocked or choose an agent with device sign-in or an API key.</p>}
+        {cli && !entry.requiresLocalSignIn && overview.privateHomeCli && (
           <p>Remove an added account to delete its sign-in from the server. Removing the server’s own account only disconnects it from Skydocked.</p>
         )}
         {cli && <InstallState cli={cli} />}
@@ -254,7 +271,7 @@ function AccountDetail({ entry, siblings, overview }: { entry: Entry; siblings: 
               <li key={id} data-account={id} ref={open ? expanded : undefined}>
                 <div className="account-line">
                   <button className="account-name" ref={isDefault ? newDefault : undefined} aria-description={state} aria-expanded={open} disabled={busy} onClick={() => show(open ? null : id)}>
-                    <i className="account-dot" title={state} data-tone={accountTone} />
+                    <i aria-hidden="true" className="account-dot" title={state} data-tone={accountTone} />
                     <span title={label}>{label}</span>
                     <Icon name={open ? "chevronDown" : "chevronRight"} size={13} />
                   </button>
@@ -307,8 +324,8 @@ function AccountDetail({ entry, siblings, overview }: { entry: Entry; siblings: 
       )}
       {configured && <p className="account-help">Configured model · {configured.name}{overview.configured.effort && ` · ${EFFORT_NAMES[overview.configured.effort]}`}</p>}
       <ProviderModels provider={provider} name={name} models={models} />
-      {cli && <details className="account-info" open={!isUsable(cli)}><summary>Program details</summary><CliNote cli={cli} /></details>}
-      {cli?.agent?.isCustom && <RemoveAgent cli={cli} />}
+      {cli && !entry.requiresLocalSignIn && <details className="account-info" open={!isUsable(cli)}><summary>Program details</summary><CliNote cli={cli} /></details>}
+      {!home && cli?.agent?.isCustom && <><AgentControls cli={cli} /><RemoveAgent cli={cli} /></>}
     </div>
   );
 }
@@ -333,6 +350,25 @@ function RemoveAgent({ cli: { provider, name } }: { cli: CliStatus }) {
   );
 }
 
+function directoryOf(overview: Overview, home: boolean) {
+  const profiles = (provider: string) => overview.accounts?.filter((each) => each.provider === provider) ?? [];
+  const clis = home && overview.privateHomeCli === undefined ? [] : overview.cli.map((cli): Entry => {
+    const accounts = profiles(cli.provider);
+    const requiresLocalSignIn = home && !!cli.agent && !cli.agent.keyName && !cli.methods.includes("device")
+      && !cli.worksSignedOut && !cli.signedIn && !accounts.some((account) => !account.isNew && cli.signedIn !== false);
+    // Leave pending installations cancellable even when the server no longer offers a sign-in.
+    const unavailable = requiresLocalSignIn && cli.install?.run?.state !== "pending";
+    return { name: cli.name, provider: cli.provider, accounts, requiresLocalSignIn: unavailable, cli: unavailable ? { ...cli, install: null, methods: [] } : cli };
+  });
+  const apis = (overview.api ?? []).filter(({ provider }) => !(home && provider === "ollama")).map((api): Entry => ({
+    name: api.name ?? brandOf(api.provider)?.name ?? "OpenAI-compatible server", provider: api.provider, api, accounts: profiles(api.provider),
+  }));
+  const entries = [...clis, ...apis];
+  const grouped = Map.groupBy(entries, ({ provider }) => brandOf(provider, overview)?.id);
+  const rows = brandsIn(overview, entries.map(({ provider }) => provider)).map((brand): Row => ({ brand, entries: grouped.get(brand.id) ?? [] }));
+  return { rows, entries };
+}
+
 const OWN_AGENT = "own-agent";
 
 /** `first` is the provider whose page opens at once. */
@@ -340,28 +376,22 @@ export function AccountDirectory({ first, overview, home, checking }: { first?: 
   const [opened, setOpened] = useState(first ?? null);
   const [query, setQuery] = useState("");
   const [showsAll, setShowsAll] = useState(false);
+  const search = useRef<HTMLInputElement>(null);
+  const readOnly = home && overview.privateHomeCli === false;
   const root = useRef<HTMLDivElement>(null);
   const previous = useRef<{ id: string; scrollTop: number } | null>(null);
   const open = (id: string) => {
     previous.current = { id, scrollTop: root.current?.closest(".settings-page")?.scrollTop ?? 0 };
     setOpened(id);
   };
-  const profiles = (provider: string) => overview.accounts?.filter((each) => each.provider === provider) ?? [];
-  const clis = home && !overview.privateHomeCli ? [] : overview.cli.map((cli): Entry => ({ name: cli.name, provider: cli.provider, cli, accounts: profiles(cli.provider) }));
-  const apis = (overview.api ?? []).filter(({ provider, key, problem }) => !(home && provider === "ollama") && (brands.some(({ id }) => id === provider) || profiles(provider).length || key || !problem)).map((api): Entry => ({
-    name: api.name ?? brandOf(api.provider)?.name ?? "OpenAI-compatible server", provider: api.provider, api, accounts: profiles(api.provider),
-  }));
-  const entries = [...clis, ...apis];
-  const rows = brandsIn(overview, entries.map(({ provider }) => provider)).map((brand): Row => ({ brand, entries: entries.filter(({ provider }) => brandOf(provider, overview)?.id === brand.id) }));
+  const { rows, entries } = useMemo(() => directoryOf(overview, home), [overview, home]);
   const row = rows.find(({ brand }) => brand.id === (opened && brandOf(opened, overview)?.id));
   const wanted = query.trim().toLowerCase();
-  const matches = ({ brand, entries }: Row) => {
-    const aliases = brands.find(({ id }) => id === brand.id)?.aliases ?? "";
-    return [brand.name, aliases, ...entries.map(({ name }) => name)].join(" ").toLowerCase().includes(wanted);
-  };
+  const matches = ({ brand, entries }: Row) => matchesProvider(brand, entries.flatMap(({ provider, name, cli }) =>
+    [provider, name, ...(cli?.agent ? ["ACP agent"] : []), ...(provider === "openai-compatible" ? ["LM Studio", "custom endpoint"] : [])]), wanted);
   const isMajor = ({ brand, entries }: Row) => brands.some(({ id }) => id === brand.id) || entries.some((entry) => countOf(entry) || statusOf(entry)[0] === "wait" || entry.cli?.agent?.isCustom);
   const listed = rows.filter(wanted ? matches : showsAll ? () => true : isMajor);
-  const page = row ? "row" : opened === OWN_AGENT ? OWN_AGENT : null;
+  const page = row ? "row" : opened === OWN_AGENT && !home && overview.takesAgents ? OWN_AGENT : null;
   useLayoutEffect(() => {
     const settings = root.current?.closest(".settings-page");
     if (page) {
@@ -380,19 +410,35 @@ export function AccountDirectory({ first, overview, home, checking }: { first?: 
         <h2>{row ? row.brand.name : page ? "Add your own agent" : "Providers"}</h2>
         {page ? (
           <button className="pill is-quiet account-back" onClick={() => setOpened(null)}><Icon name="chevronRight" size={14} />All providers</button>
-        ) : <span>{accountCount(entries.reduce((sum, item) => sum + countOf(item), 0))}</span>}
+        ) : <>
+          <span>{accountCount(entries.reduce((sum, item) => sum + countOf(item), 0))}</span>
+          {!readOnly && <button className="pill is-quiet" onClick={() => { setQuery(""); setShowsAll(true); search.current?.focus(); }}>
+            <Icon name="plus" size={14} />Add provider
+          </button>}
+        </>}
       </div>
-      {row && row.entries.map((entry) => <AccountDetail entry={entry} siblings={row.entries} overview={overview} key={entry.provider} />)}
+      {readOnly && <p className="providers-home" role="note">
+        Provider settings are read-only. The server owner can allow all signed-in devices to manage accounts by restarting agentd with <code>SKYDOCKED_PRIVATE_HOME_CLI=1</code>. Then check again.
+      </p>}
+      {row && home && row.brand.cli && !row.entries.some(({ cli }) => cli) && (
+        <p className="providers-home">Subscription sign-in is unavailable here. Ask the Home owner to enable sign-in and install the provider’s CLI on the server.</p>
+      )}
+      {row && row.entries.map((entry) => readOnly ? (
+        <div className="account-detail" key={entry.provider}>
+          <p className="account-help">{entry.name} · {statusOf(entry)[1]}</p>
+          <ProviderModels provider={entry.provider} name={entry.name} models={modelsOf(overview).filter((model) => model.provider === entry.provider)} />
+        </div>
+      ) : <AccountDetail entry={entry} siblings={row.entries} overview={overview} home={home} key={entry.provider} />)}
       {page === OWN_AGENT && <AgentForm onAdded={setOpened} />}
       {!page && (
         <>
           <label className="library-search">
             <Icon name="search" size={14} />
-            <input type="search" aria-label="Search providers" placeholder={`Search ${rows.length} providers`} autoComplete="off" spellCheck={false} value={query} onChange={({ target }) => setQuery(target.value)} />
+            <input ref={search} type="search" aria-label="Search providers" placeholder={`Search ${rows.length} providers`} autoComplete="off" spellCheck={false} value={query} onChange={({ target }) => setQuery(target.value)} />
           </label>
           <ul className="setting-card" aria-label="Providers">
             {listed.map((item) => <Summary key={item.brand.id} row={item} open={() => open(item.brand.id)} />)}
-            {!listed.length && <li className="account-empty">No matching providers</li>}
+            {!listed.length && <li className="account-empty" role="status">{rows.length ? "No matching providers" : "No providers reported. Check the connection and try again."}</li>}
             {!wanted && !showsAll && listed.length < rows.length && (
               <li><button className="account-summary" data-action="all-providers" onClick={() => setShowsAll(true)}><b>Show all {rows.length} providers</b><Icon name="chevronDown" size={14} /></button></li>
             )}
