@@ -17,7 +17,7 @@ const WORKSPACE = new Set([
   'library', 'attachments', 'pages', 'draft-cards', 'notifications', 'dictionary', 'transcriptions', 'voice',
 ]);
 const SYNC = new Set(['GET /v1/home/sync', 'PUT /v1/home/sync', 'GET /v1/home/sync/history', 'PUT /v1/home/sync/history']);
-const HOME = new Set([...SYNC, 'POST /v1/home/avatar', 'GET /v1/home/revision', 'GET /v1/home/profile', 'PUT /v1/home/profile', 'GET /v1/home/import-capabilities', 'POST /v1/home/import', 'POST /v1/home/cancel']);
+const HOME = new Set(['POST /v1/home/avatar', 'GET /v1/home/revision', 'GET /v1/home/profile', 'PUT /v1/home/profile', 'GET /v1/home/import-capabilities', 'POST /v1/home/import', 'POST /v1/home/cancel']);
 
 const BOXES = [
   'GET boxes', 'GET boxes/discovery', 'GET boxes/placement', 'PUT boxes/placement/default', 'PUT boxes/placement/bots/:',
@@ -95,7 +95,10 @@ function allowed(method: string, target: string, access: ReturnType<typeof capab
     return (method === 'GET' && (action === 'stream' || action === 'report'))
       || (method === 'POST' && (action === 'turns' || action === 'end'));
   }
-  if (group === 'home') return HOME.has(`${method} ${target}`);
+  if (group === 'home') {
+    const operation = `${method} ${target}`;
+    return HOME.has(operation) || (access.deployment === 'private' && SYNC.has(operation));
+  }
   if (group === 'point-and-chat') return method === 'POST' && parts.length === 1;
   if (group === 'triggers') return method === 'POST' && path === '/v1/triggers/test';
   if (path === target && matches(APPS, method, parts)) return true;

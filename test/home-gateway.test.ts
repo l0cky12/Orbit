@@ -44,6 +44,11 @@ it.for(process.platform === 'linux' ? ['local', 'managed'] : ['local'])('allows 
     method: 'POST', body: JSON.stringify({ action: 'add', label: 'Work', value: 'sample-work-api-key' }),
   });
   expect(await (await fetch(url + '/v1/providers')).json()).not.toHaveProperty('privateHomeCli');
+  // A managed workspace grant cannot stand in for sync enrollment.
+  for (const path of ['/v1/home/sync', '/v1/home/sync/history']) {
+    expect((await fetch(url + path)).status).toBe(404);
+    expect((await fetch(url + path, { method: 'PUT', body: '{}' })).status).toBe(404);
+  }
   expect((await add('codex-cli')).status).toBe(404);
   expect((await add('ollama')).status).toBe(404);
   const response = await add('openai');
