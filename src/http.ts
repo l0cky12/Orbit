@@ -317,6 +317,7 @@ const LOCAL_AI_REFUSALS: Record<LocalAiRefusal, [number, string]> = {
 const INSTALL_REFUSALS: Record<AgentInstallRefusal, [number, string]> = {
   running: [409, 'an installation of this provider is already running'],
   in_use: [409, 'This agent is running. Try again when it is done.'],
+  disabled: [409, 'Enable the agent before installing it.'],
   removing: [409, 'This agent is being removed.'],
   stopping: [503, 'agentd is stopping'],
 };
@@ -596,10 +597,11 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
       },
     ],
     ['DELETE', '/v1/tools/:name/rule', (request) => ok({ removed: policy.set(ToolName.parse(param(request, 'name')), null) })],
-    ['GET', '/v1/providers', async ({ url }) => {
+    ['GET', '/v1/providers', async ({ url, viaHome }) => {
       const found = await providers.overview({ configuredOnly: url.searchParams.get('configured') === '1' });
       // An agent writes a part of its own entry.
-      const overview = { ...found, agents: secrets.redactDeep(found.agents) };
+      const visible = viaHome ? found.agents.map(({ configuration: _, ...agent }) => agent) : found.agents;
+      const overview = { ...found, agents: secrets.redactDeep(visible) };
       if (!privateHomeCli) return ok(isPrivateHome ? { ...overview, privateHomeCli } : overview);
       const cli = overview.cli.flatMap((item) => {
         const method = remoteMethod(item.provider);
@@ -630,6 +632,7 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
     [
       'POST', '/v1/providers/agents',
       async (request) => {
+        if (request.viaHome) throw new HttpError(403, 'Custom agent configuration is local only.');
         const input = await request.body(NewAgent);
         return ok({ provider: await orRefuse(Promise.resolve().then(() => providers.agents.add(input))) }, 201);
       },

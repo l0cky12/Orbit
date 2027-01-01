@@ -21,7 +21,7 @@ export type Program = { folder: string; file: string; isScript: boolean; args: s
  * An agent sees the system, its own program, an empty work folder and the profile of its account. It does not see the home folder,
  * the workspace or agentd. It has the network, because its models are there. A key goes into the environment of the process, because other users can read arguments.
  */
-export function sandboxed({ folder, file, isScript, args, env }: Program, call: string, profile: string | undefined): string[] {
+export function sandboxed({ folder, file, isScript, args, env }: Program, call: string, profile: string | undefined, work = WORK): string[] {
   mkdirSync(join(call, 'bin'), { recursive: true });
   // Agents open the sign-in page with this program. Here it only writes the link down.
   const opener = join(call, 'bin', 'xdg-open');
@@ -36,17 +36,17 @@ export function sandboxed({ folder, file, isScript, args, env }: Program, call: 
     ...['--unshare-user', '--unshare-pid', '--unshare-ipc', '--die-with-parent', '--new-session', '--cap-drop', 'ALL'],
     ...['--ro-bind', '/usr', '/usr', ...topLevelFolders()],
     ...SYSTEM_SETTINGS.flatMap((path) => ['--ro-bind-try', path, path]),
-    ...['--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', '--dir', WORK],
+    ...['--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', '--dir', work],
     ...(profile === undefined ? ['--tmpfs', HOME] : ['--bind', profile, HOME]),
     // The agent can write into the one file, and cannot put a link or a pipe in its place.
     ...['--ro-bind', call, CALL, '--bind', join(call, LINKS), `${CALL}/${LINKS}`, '--ro-bind', folder, shown, '--ro-bind', process.execPath, NODE],
     ...DROPPED.flatMap((name) => ['--unsetenv', name]),
     ...Object.entries(variables).flatMap(([name, value]) => ['--setenv', name, value]),
-    ...['--chdir', WORK, '--', ...(isScript ? [NODE] : []), inside, ...args],
+    ...['--chdir', work, '--', ...(isScript ? [NODE] : []), inside, ...args],
   ];
 }
 
-export const WORK_FOLDER = WORK;
+export const workFolder = (folder?: string) => folder ? join(WORK, folder) : WORK;
 
 /** The links that the agent tried to open. */
 export function openedLinks(call: string): string {

@@ -6,7 +6,13 @@ import { isInside, realPath, writePrivateJson } from '../config.js';
 import known from './agents.json' with { type: 'json' };
 
 const FILE = 'acp-agents.json';
-const Args = z.array(z.string().max(1_000)).max(50);
+const Args = z.array(z.string().max(1_000).refine((value) => !value.includes('\0'), 'An argument cannot contain a null byte.')).max(50);
+const Folder = z.string().regex(/^[a-zA-Z0-9_-][a-zA-Z0-9_ .-]{0,79}$/, 'Choose a single folder name inside the sandbox.');
+const Accent = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+const Preferences = z.strictObject({
+  LANG: z.string().regex(/^[a-zA-Z0-9_.-]{1,48}$/).optional(),
+  NO_COLOR: z.literal('1').optional(),
+});
 const Env = z.record(z.string(), z.string());
 /** A version is required, so that the program does not change without the user. npm takes anything that is not quite a version for a tag, which can move, or for a file. */
 const NpmPackage = z.string().regex(/^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*@(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/, 'must be an npm package with its version, such as my-agent@1.2.3')
@@ -25,6 +31,9 @@ const Agent = z.object({
   /** A program that is already on this computer. */
   program: z.object({ path: z.string().refine(isAbsolute, 'must be an absolute path'), args: Args }).optional(),
   env: Env.default({}),
+  folder: Folder.optional(),
+  accent: Accent.optional(),
+  disabled: z.boolean().default(false),
   key: z.object({ variable: z.string().regex(/^[A-Z][A-Z0-9_]*$/), name: z.string() }).optional(),
   signIn: z.object({
     method: z.string().optional(),
@@ -42,10 +51,15 @@ export type Agent = z.infer<typeof Agent>;
 /** These would change what runs in the sandbox before the agent does. */
 const LOADER_VARIABLE = /^(?:PATH|HOME|BROWSER|LD_.*|DYLD_.*|NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONSTARTUP|BASH_ENV|ENV|AGENTD_.*)$/;
 
-export const NewAgent = z.strictObject({
+const CustomId = z.string().regex(/^acp-my-[a-z0-9-]{1,48}$/);
+const Settings = z.strictObject({
+  provider: CustomId.optional(),
+  folder: Folder.optional(),
+  accent: Accent.optional(),
+  env: Preferences.optional(),
   name: Agent.shape.name,
   /** An npm package with its version, or the absolute path of a program. */
-  command: z.string().trim().min(1).max(500),
+  command: z.string().trim().min(1).max(500).refine((value) => !value.includes('\0'), 'Enter a valid path.'),
   args: Args.default([]),
   keyVariable: z.string().regex(/^[A-Z][A-Z0-9_]*$/, 'must be the name of an environment variable in capitals').refine((name) => !LOADER_VARIABLE.test(name), 'is not a name for an API key').optional(),
 }).transform((input, context) => {
@@ -55,7 +69,25 @@ export const NewAgent = z.strictObject({
   context.addIssue('Enter an npm package with its version, such as my-agent@1.2.3, or the full path of a program.');
   return z.NEVER;
 });
+const Action = z.strictObject({ provider: CustomId, action: z.enum(['disable', 'enable', 'test']) });
+export const NewAgent = z.unknown().transform((input, context) => {
+  const schema = input && typeof input === 'object' && 'action' in input ? Action : Settings;
+  const parsed = schema.safeParse(input);
+  if (parsed.success) return parsed.data;
+  context.addIssue(z.prettifyError(parsed.error));
+  return z.NEVER;
+});
 export type NewAgent = z.infer<typeof NewAgent>;
+
+export function configurationOf(agent: Agent): z.input<typeof Settings> | undefined {
+  if (!agent.isCustom) return undefined;
+  const command = agent.program?.path ?? agent.npm?.packages[0];
+  if (!command) return undefined;
+  return {
+    command, name: agent.name, provider: kindOf(agent), args: agent.program?.args ?? agent.npm?.args ?? [],
+    keyVariable: agent.key?.variable, folder: agent.folder, accent: agent.accent, env: Preferences.parse(agent.env),
+  };
+}
 
 const KIND = 'acp-';
 export const kindOf = ({ id }: Agent) => `${KIND}${id}`;
@@ -97,20 +129,25 @@ export class AgentCatalog {
     return this.list().find((agent) => kindOf(agent) === kind);
   }
 
-  add({ name, args, keyVariable, ...from }: NewAgent): Agent {
+  save({ name, args, keyVariable, env, folder, accent, ...from }: z.infer<typeof Settings>, previous?: Agent): Agent {
     if (process.platform !== 'linux') throw new Error('Agents of your own need Skydocked on Linux.');
     const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'agent';
     const taken = (id: string) => this.list().some((agent) => agent.id === id);
     let id = `my-${base}`;
     for (let i = 2; taken(id); i++) id = `my-${base}-${i}`;
     if ('program' in from) folderOf(from.program, this.#own);
+    if (previous) id = previous.id;
     const agent = Agent.parse({
-      id, name, version: null, description: 'You added this agent', brand: `${KIND}${id}`, isCustom: true,
+      id, env, folder, accent, disabled: previous?.disabled, name, version: null, description: 'You added this agent', brand: `${KIND}${id}`, isCustom: true,
       ...('npm' in from ? { npm: { packages: [from.npm], args, env: {} } } : { program: { path: from.program, args } }),
       ...(keyVariable && { key: { variable: keyVariable, name: `${name} API key` } }),
     });
-    this.#save([...this.#added, agent]);
+    this.#save(previous ? this.#added.map((each) => each.id === id ? agent : each) : [...this.#added, agent]);
     return agent;
+  }
+
+  setDisabled(agent: Agent, disabled: boolean): void {
+    this.#save(this.#added.map((each) => each === agent ? { ...each, disabled } : each));
   }
 
   /** What the agent said about itself when it first ran. */
