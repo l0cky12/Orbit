@@ -222,6 +222,8 @@ const COMMANDS: &[&str] = &[
     "update_slack_trigger",
     "update_vault_entry",
     "vault_code",
+    "home_capabilities",
+    "home_vault",
     "vault_overview",
     "voice_preflight",
     "stream_speech",

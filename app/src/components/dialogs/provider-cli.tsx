@@ -16,7 +16,8 @@ const NOTES: Readonly<Record<string, string>> = {
 };
 export const cliNoteOf = ({ provider, agent }: CliStatus) => agent?.description ?? NOTES[provider];
 
-export function chipOf({ path, problem, signedIn, login, install, agent, methods, usesApiKey }: CliStatus): [Tone, string] {
+export function chipOf({ disabled, path, problem, signedIn, login, install, agent, methods, usesApiKey }: CliStatus): [Tone, string] {
+  if (disabled) return ["quiet", "Disabled"];
   if (install?.run?.state === "pending") return ["wait", "Installing"];
   if (login?.state === "pending") return ["wait", "Signing in"];
   if (!path || problem) {

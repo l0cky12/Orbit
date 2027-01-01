@@ -33,7 +33,13 @@ const ProbeDetails = z.object({ HostConfig: z.object({ MaskedPaths: z.array(z.st
 const Volumes = z.object({ Volumes: z.array(z.object({ Name: z.string() })).nullish() });
 const Network = z.object({ Driver: z.string(), Options: z.record(z.string(), z.string()).nullish() });
 
-const engineFailed = (answer: EngineAnswer) => new BoxError('engine_failed', `Docker refused: ${messageOf(answer)}`);
+function engineFailed(answer: EngineAnswer) {
+  const message = messageOf(answer);
+  if (message.includes('bridge-nf-call-iptables') || message.includes('DOCKER_IGNORE_BR_NETFILTER_ERROR')) {
+    return new BoxError('engine_failed', 'Docker cannot isolate computers on this host. Ask the Docker host administrator to enable bridge filtering (br_netfilter), then try again.');
+  }
+  return new BoxError('engine_failed', `Docker refused: ${message}`);
+}
 function parsed<T>(schema: z.ZodType<T>, { body }: EngineAnswer): T {
   const answer = schema.safeParse(body);
   if (!answer.success) throw new BoxError('engine_failed', `Docker gave an answer that Skydocked cannot read: ${z.prettifyError(answer.error)}`);

@@ -545,6 +545,7 @@ pub enum FollowUpAction {
 }
 
 pub struct Client {
+    pub(crate) vault_client: uuid::Uuid,
     http: reqwest::Client,
     link: watch::Receiver<Link>,
     pub sessions: Sessions,
@@ -557,6 +558,7 @@ pub struct Client {
 impl Client {
     pub fn new(link: watch::Receiver<Link>, sessions: Sessions) -> Self {
         Self {
+            vault_client: uuid::Uuid::new_v4(),
             http: http_client(),
             link,
             sessions,

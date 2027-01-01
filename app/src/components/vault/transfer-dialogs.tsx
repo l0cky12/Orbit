@@ -2,8 +2,7 @@ import { useRef, useState } from "react";
 import { importReader, savedText, type ImportPreview, type ImportRow, type VaultImport } from "../../core/vault";
 import { saveFile } from "../../ui/actions";
 import { closeDialog, openDialog, toast } from "../../ui/overlay-state";
-import { vault } from "./client";
-import { change, readable } from "./state";
+import { change, readable, vault } from "./state";
 import { SecretField, VaultForm } from "./vault-form";
 
 const SOURCES: Readonly<Record<ImportPreview["source"], string>> = { env: ".env file", "1password": "1Password export", bitwarden: "Bitwarden export", chrome: "Chrome export" };

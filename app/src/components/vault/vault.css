@@ -134,3 +134,8 @@
   .vault-editor .vault-address, .vault-details dl > div { grid-template-columns: 1fr; }
   .vault-details .vault-code { flex-wrap: wrap; }
 }
+
+.home-unlock { max-width: 420px; margin-inline: auto; }
+.home-unlock > p { padding: 0; }
+.home-unlock input { width: 100%; min-width: 0; }
+.vault-tabs { flex-wrap: wrap; }

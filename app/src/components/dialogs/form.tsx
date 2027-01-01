@@ -82,6 +82,7 @@ export const textIn = (form: FormData, name: string) => {
 };
 
 interface Question {
+  className?: string;
   title: string;
   text?: string;
   fields?: ReactNode;
@@ -106,5 +107,5 @@ function QuestionForm({ text, fields, confirm, danger, onSubmit }: Omit<Question
   );
 }
 
-export const ask = ({ title, onClose, ...question }: Question) =>
-  openDialog({ className: "dialog-small", title, body: <QuestionForm {...question} />, ...(onClose && { onClose }) });
+export const ask = ({ title, onClose, className = "dialog-small", ...question }: Question) =>
+  openDialog({ className, title, body: <QuestionForm {...question} />, ...(onClose && { onClose }) });

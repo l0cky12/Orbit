@@ -48,7 +48,7 @@ const settingsOf = (platform: Platform) => {
 const https = (placeholder: string) => ({ label: "Server address", placeholder, pattern: "https://[^/@\\s?#]+/?" });
 const desktopHost = (placeholder: string, product: string) => ({
   label: "SSH address", placeholder, pattern: "local|ssh://[^/\\s?#]+/?",
-  help: `Skydocked connects with your SSH key. Enter local to use ${product} on this PC.`,
+  help: `Enter local to use ${product} where Skydocked runs, or use SSH with a trusted key.`,
 });
 
 const OWN_IMAGE = "Leave this empty and Skydocked downloads Debian 13.";
@@ -70,7 +70,7 @@ const forms: Readonly<Record<Platform, HostForm>> = {
     token: { label: "API key" },
     fields: [
       { name: "storage", label: "Parent dataset", placeholder: "tank/boxes", help: "Skydocked creates the disks inside this dataset." },
-      { name: "image", label: "Image", placeholder: "/mnt/tank/images/debian.qcow2", help: "The full path on the TrueNAS system, not on this PC." },
+      { name: "image", label: "Image", placeholder: "/mnt/tank/images/debian.qcow2", help: "The full path on the TrueNAS system." },
     ],
     advanced: [],
   },
@@ -103,7 +103,7 @@ const forms: Readonly<Record<Platform, HostForm>> = {
   docker: {
     address: {
       label: "Docker address", placeholder: "ssh://user@debian.home.arpa", pattern: "(ssh|unix|npipe)://\\S+",
-      help: "Skydocked connects with your SSH key. For Docker on this PC, enter its socket, such as unix:///var/run/docker.sock.",
+      help: "Use SSH with a trusted key or enter the Docker socket where Skydocked runs, such as unix:///var/run/docker.sock.",
     },
     fields: [],
     advanced: [],
@@ -138,8 +138,9 @@ function readHost(form: FormData, platform: Platform): NewHost {
 
 export type Done = (name: string, platform: Platform) => void;
 
-export function attachDetected({ platform, address }: Detection, taken: readonly string[], done: Done): Promise<void> {
-  const name = freeName(platform === "docker" ? "this-pc" : `this-pc-${platform}`, taken);
+export function attachDetected({ platform, address }: Detection, taken: readonly string[], done: Done, inHome: boolean): Promise<void> {
+  const base = inHome ? "home-server" : "this-pc";
+  const name = freeName(platform === "docker" ? base : `${base}-${platform}`, taken);
   return change((boxes) => boxes.attach({ name, address, platform })).then(() => done(name, platform));
 }
 
@@ -177,11 +178,11 @@ function HostReady({ flow, host, back }: { flow: Flow; host: NewHost; back: () =
   const { required, advanced } = settingsOf(platform);
   const save = async () => {
     await change((boxes) => boxes.attach(host));
-    flow.home(`${host.name} added. You can now create a computer.`, host.name);
+    flow.home(`${host.name} saved. Check its status before creating a computer.`, host.name);
   };
   return (
     <Step flow={{ ...flow, back }} backLabel="Back" confirm="Save host" busyLabel="Saving the host" submit={save}>
-      <Heading title="Host connected" note="The connection works. Save the host to create computers on it." />
+      <Heading title="Host connected" note="The connection works. Save the host to see its status and available computers." />
       <div className="box-panel">
         <div className="box-line box-machine"><Machine local={isLocal(host)} /><div><h3>{host.name}</h3><small>{platforms[platform]}</small></div></div>
         <Fact label="Address">{host.address}</Fact>
@@ -209,7 +210,9 @@ export function AddHost({ flow }: { flow: Flow }) {
     <>
       <div hidden={!!checked || !!unknown}>
         <Step flow={flow} submit={check} confirm="Check connection" busyLabel="Checking the connection">
-          <Heading title="Add host" note="Connect to a computer on your network or a remote server." />
+          <Heading title="Add host" note={flow.data.inHome
+            ? "The Home server connects to this host and keeps its credentials. Local addresses and sockets refer to the Home server. To use your PC, enter an SSH address reachable from Home."
+            : "Connect to a computer on your network or a remote server."} />
           <div className="box-panel">
             <label className="field"><span>Platform</span>
               <select name="platform" value={platform} onChange={(event) => setPlatform(event.target.value as Platform)}>
@@ -218,9 +221,9 @@ export function AddHost({ flow }: { flow: Flow }) {
             </label>
             <NameField label="Host name" placeholder="homelab" />
             <div key={platform} className="box-fields">
-              <BoxField name="address" title={`Enter an address such as ${address.placeholder}`} required {...address} />
+              <BoxField name="address" maxLength={500} title={`Enter an address such as ${address.placeholder}`} required {...address} />
               {login && <BoxField required {...login} />}
-              {token && <BoxField type="password" name="token" required {...token} />}
+              {token && <BoxField type="password" name="token" maxLength={8000} required {...token} />}
               <SettingFields platform={platform} />
             </div>
           </div>

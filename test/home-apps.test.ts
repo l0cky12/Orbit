@@ -48,7 +48,7 @@ function sender(url: string, token: string): Send {
 async function startHome(mode: Mode, override: Override = {}, home: Home = makeHome()) {
   if (mode === 'managed') {
     const { daemon, api } = await startInProcess(home, undefined, { ...override, managedAccountId: randomUUID() });
-    const gateway = createServer((incoming, outgoing) => void forwardHome(api, incoming, outgoing, true).catch(() => outgoing.destroy()));
+    const gateway = createServer((incoming, outgoing) => void forwardHome(api, incoming, outgoing, { managed: true, cli: false }).catch(() => outgoing.destroy()));
     const url = await listen(gateway, 0);
     onFileFinished(async () => { gateway.closeAllConnections(); gateway.close(); });
     return { home, daemon, api, device: sender(url, 'checked-by-the-bridge') };

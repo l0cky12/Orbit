@@ -34,7 +34,7 @@ export class VaultStore implements LiveSecrets {
   readonly #legacyMarker: string;
   readonly #unfinished: Unfinished;
   #retired = new Map<string, string>();
-  readonly #openKeychain: () => Promise<Keychain>;
+  readonly #source: { openKeychain: () => Promise<Keychain> } | { sessionKey: Buffer };
   readonly #secrets: Secrets;
   readonly #logger: Logger;
   readonly #fetch: typeof fetch;
@@ -43,12 +43,12 @@ export class VaultStore implements LiveSecrets {
   #values: ReadonlyMap<string, { entry: Entry; value: NamedValue }> = new Map();
   #lastChange: Promise<unknown> = Promise.resolve();
 
-  constructor(deps: { home: string; openKeychain: () => Promise<Keychain>; secrets: Secrets; logger: Logger; isUnfinished: Unfinished; fetch?: typeof fetch | undefined }) {
+  constructor(deps: ({ openKeychain: () => Promise<Keychain> } | { sessionKey: Buffer }) & { home: string; secrets: Secrets; logger: Logger; isUnfinished: Unfinished; fetch?: typeof fetch | undefined }) {
     this.#home = deps.home;
     this.#path = join(deps.home, 'vault.enc');
     this.#legacyMarker = join(deps.home, 'vault-in-use');
     this.#unfinished = deps.isUnfinished;
-    this.#openKeychain = deps.openKeychain;
+    this.#source = deps;
     this.#secrets = deps.secrets;
     this.#logger = deps.logger;
     this.#fetch = deps.fetch ?? fetch;
@@ -258,7 +258,14 @@ export class VaultStore implements LiveSecrets {
   }
 
   async #load(): Promise<Buffer> {
-    const keychain = await this.#openKeychain();
+    if ('sessionKey' in this.#source) {
+      const key = this.#source.sessionKey;
+      const { entries, retired } = this.#readFile(key);
+      this.#retired = retired;
+      this.#show(entries);
+      return key;
+    }
+    const keychain = await this.#source.openKeychain();
     const saved = await keychain.get(KEY_NAME);
     if (saved === null && existsSync(this.#path)) {
       throw new VaultProblem('locked', `The keychain of this computer no longer has the key of the Vault. To start with an empty Vault, move ${this.#path} away. Then restore your backup.`);

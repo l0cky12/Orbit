@@ -36,7 +36,7 @@ it.for(process.platform === 'linux' ? ['local', 'managed'] : ['local'])('allows 
   if (mode === 'local') vi.stubEnv('SKYDOCKED_PRIVATE_HOME_CLI', '1');
   const { api } = await startInProcess(makeHome(), undefined, mode === 'managed' ? { managedAccountId: randomUUID() } : {}).finally(() => vi.unstubAllEnvs());
   const server = createServer((incoming, outgoing) => {
-    void forwardHome(api, incoming, outgoing, true).catch(() => outgoing.destroy());
+    void forwardHome(api, incoming, outgoing, { managed: true, cli: false }).catch(() => outgoing.destroy());
   });
   const url = await listen(server, 0);
   onFileFinished(async () => { server.closeAllConnections(); server.close(); });
@@ -58,7 +58,7 @@ it.runIf(process.platform === 'linux')('offers CLI accounts on a managed Home on
   const { api } = await startInProcess(home, undefined, { managedAccountId: randomUUID(), cliFolders: [stubs.directory] }).finally(() => vi.unstubAllEnvs());
   const serve = async (privateHomeCli: boolean) => {
     const server = createServer((incoming, outgoing) => {
-      void forwardHome(api, incoming, outgoing, true, privateHomeCli).catch(() => outgoing.destroy());
+      void forwardHome(api, incoming, outgoing, { managed: true, cli: privateHomeCli }).catch(() => outgoing.destroy());
     });
     onFileFinished(async () => { server.closeAllConnections(); server.close(); });
     return listen(server, 0);
@@ -411,4 +411,86 @@ it('offers isolated CLI accounts only on an opted-in private Home', async ({ exp
   for (const path of ['codex-cli/install', 'codex-cli/login', 'ollama/accounts', 'agents', 'codex-cli/accounts?x=1']) {
     expect((await call(url, token, root + '/' + path, 'POST')).status).toBe(404);
   }
+});
+
+it.for([false, true])('private Home advertises only authorized infrastructure and settings (opt-in %s)', async (enabled, { expect }) => {
+  const home = makeHome();
+  await initHome(home.path, email, password, 0);
+  vi.stubEnv('SKYDOCKED_PRIVATE_HOME_CLI', enabled ? '1' : '0');
+  vi.stubEnv('SKYDOCKED_PRIVATE_HOME_BOXES', enabled ? '1' : '0');
+  vi.stubEnv('SKYDOCKED_PRIVATE_HOME_PERMISSIONS', enabled ? '1' : '0');
+  const { daemon } = await startInProcess(home).finally(() => vi.unstubAllEnvs());
+  const url = daemon.homeUrl!;
+  const { token } = await signIn(url);
+  const get = (path: string) => call(url, token, '/v1/' + path);
+  expect(await (await get('home/capabilities')).json()).toMatchObject({ deployment: 'private', boxes: enabled, byoBoxes: enabled, vault: true, editPermissions: enabled });
+  for (const route of ['usage-limits', 'permissions']) expect((await get(route)).status, route).toBe(200);
+  const putLimit = (input: object) => fetch(url + '/v1/usage-limits', { headers: auth(token), method: 'PUT', body: JSON.stringify(input) });
+  expect((await putLimit({ model: null })).status).toBe(403);
+  expect((await putLimit({ kind: 'bot', id: 'pip', tokens: 1000 })).status).toBe(200);
+  expect(await (await get('usage-limits')).json()).toMatchObject({ models: [], limits: [{ kind: 'bot', id: 'pip', tokens: 1000 }] });
+  for (const path of ['/v1/providers/openai/key', '/v1/speech-providers/openai/key']) {
+    expect((await call(url, token, path, 'PUT')).status, path).toBe(enabled ? 400 : 404);
+    expect((await call(url, token, path + '?override=1', 'PUT')).status).toBe(404);
+  }
+  for (const route of ['boxes', 'boxes/placement', 'byo-boxes']) expect((await get(route)).status, route).toBe(enabled ? 200 : 404);
+  for (const route of ['boxes/hosts/my/boxes/foo/connect', 'boxes/placement/bots/pip/screen', 'boxes/hosts/check?override=1', 'vault/backup', 'home/vault/other']) {
+    expect((await call(url, token, '/v1/' + route, 'POST')).status, route).toBe(404);
+  }
+  expect((await call(url, token, '/v1/permissions', 'PUT')).status).toBe(enabled ? 400 : 403);
+});
+
+it('keeps Home Vault separate from Bot tools and rejects stale sessions', async ({ expect }) => {
+  const home = makeHome();
+  await initHome(home.path, email, password, 0);
+  const value = 'test-only-vault-synthetic-value';
+  const received: string[] = [];
+  let release!: () => void;
+  const pendingProbe = new Promise<void>((resolve) => { release = resolve; });
+  const { daemon, api } = await startInProcess(home, undefined, { vaultFetch: async (_url, init) => {
+    received.push(new Headers(init?.headers).get('authorization') ?? '');
+    await pendingProbe;
+    return new Response(value);
+  } });
+  const url = daemon.homeUrl!;
+  const { token } = await signIn(url);
+  const client = randomUUID();
+  const act = (body: unknown) => fetch(url + '/v1/home/vault', { method: 'POST', headers: auth(token), body: JSON.stringify({ client, input: body }) });
+  const unlock = { action: 'unlock', passphrase: 'a disposable passphrase' };
+  const opened = await act(unlock);
+  expect(opened.status).toBe(200);
+  const { session } = await opened.json() as { session: string };
+  const other = await signIn(url);
+  const crossDevice = await fetch(url + '/v1/home/vault', { method: 'POST', headers: auth(other.token), body: JSON.stringify({ client, input: { session, action: 'list' } }) });
+  expect(crossDevice.status).toBe(403);
+  const added = await act({ session, action: 'add', entry: { category: 'api_key', name: 'WORK_KEY', value, provider: 'github' } });
+  const { id } = await added.json() as { id: string };
+  expect(id).toBeTruthy();
+  expect(await api.call('GET', '/v1/vault')).toMatchObject({ entries: [] });
+  const bot = await Session.create(api);
+  await bot.send(toolCall('vault_list', {}));
+  const results = await bot.results();
+  expect(results[0]?.output).toContain('nothing in the Vault matches');
+  expect(JSON.stringify(results)).not.toContain(value);
+  expect(await (await act({ session, action: 'list' })).text()).not.toContain(value);
+  const pending = act({ session, action: 'test', id });
+  await until('a pending key check', async () => received.length === 1);
+  expect((await act({ session, action: 'list' })).status).toBe(200);
+  release();
+  expect(await (await pending).json()).toEqual({ result: 'works', message: 'GitHub accepted this key.' });
+  expect(received).toEqual(['Bearer ' + value]);
+  expect((await act({ session, action: 'lock' })).status).toBe(200);
+  expect((await act({ session, action: 'test', id })).status).toBe(403);
+  expect((await act({ ...unlock, passphrase: 'incorrect passphrase' })).status).toBe(403);
+  const next = await (await act(unlock)).json() as { session: string };
+  expect(await (await act({ ...next, action: 'list' })).json()).toMatchObject({ entries: [{ id, title: 'WORK_KEY' }] });
+  expect((await act({ ...next, action: 'remove', id })).status).toBe(200);
+  expect((await act({ ...next, action: 'test', id })).status).toBe(404);
+  expect(received).toHaveLength(1);
+  expect((await call(url, token, '/v1/home/session', 'DELETE')).status).toBe(200);
+  const again = await signIn(url);
+  const retry = (body: object) => fetch(url + '/v1/home/vault', { method: 'POST', headers: auth(again.token), body: JSON.stringify({ client, input: body }) });
+  expect((await retry({ ...next, action: 'list' })).status).toBe(403);
+  for (let n = 0; n < 6; n++) expect((await retry({ ...unlock, passphrase: 'incorrect passphrase' })).status).toBe(403);
+  expect((await retry(unlock)).status).toBe(429);
 });

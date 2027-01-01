@@ -1,0 +1,14 @@
+.agent-form form, .agent-form { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.agent-form form { display: grid; gap: 12px; }
+.agent-form form > button { justify-self: start; }
+.agent-form details > :not(summary), .agent-controls .account-actions { margin-top: 10px; }
+.agent-form summary { cursor: pointer; padding-block: 5px; }
+.agent-form .field, .agent-form input { min-width: 0; max-width: 100%; }
+.agent-form p { font-size: var(--label-size); color: var(--text-soft); }
+.agent-argument { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.agent-controls .account-dot { display: inline-block; margin-right: 8px; }
+.agent-registry ul { max-height: 200px; overflow-y: auto; overscroll-behavior: contain; }
+.agent-registry button { width: 100%; padding: 8px; text-align: start; overflow-wrap: anywhere; border-radius: 8px; }
+.agent-registry button:hover { background: var(--row-hover); }
+.agent-registry button:focus-visible { outline-offset: -2px; }
+.agent-registry small { display: block; color: var(--text-soft); }

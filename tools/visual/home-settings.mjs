@@ -19,6 +19,17 @@ function desktop(options) {
     ...Object.fromEntries(Object.keys(sessionStorage).filter((key) => key.startsWith("doc:")).map((key) => [key.slice(4), sessionStorage.getItem(key)])),
   });
   const answers = {
+    home_vault: ({ input }) => {
+      if (input.action === "status") return { initialized: true };
+      if (input.action === "unlock") return { session: "test-grant" };
+      if (failure()) throw failure();
+      return { entries: [], presets: [] };
+    },
+    home_capabilities: () => options.capabilities,
+    box_overview: () => options.hosts ?? [],
+    discover_box_hosts: () => [],
+    box_placement: () => ({ defaultBox: null, assignments: [], privateBoxes: [] }),
+    byo_clouds: () => [],
     chat_reminders: () => ({ items: [] }),
     claim_reminders: () => ({ bots: [] }),
     home_status: () => options.connected
@@ -105,6 +116,33 @@ check("opening an empty account leaves the move available until the first explic
 
 const openSettings = (t, page) => t.key(",", { ctrl: true }).then(() => t.click(`[data-page="${page}"]`));
 const openHomeSignIn = (t) => openSettings(t, "account").then(() => t.click('[data-action="open-home"]'));
+
+check("Home Vault keeps a draft on transient failure and dismisses it on revocation", async (t) => {
+  await launch(t, true, { capabilities: { deployment: "private", vault: true } });
+  await t.evaluate(`{
+    const schedule = window.setInterval;
+    window.setInterval = (fn, ms, ...args) => {
+      if (ms === 15000) window.refreshVault = fn;
+      return schedule(fn, ms, ...args);
+    };
+  }`);
+  await openSettings(t, "vault");
+  await t.see(".home-unlock", "Unlock Home Vault");
+  await t.click(".home-unlock [name=passphrase]");
+  await t.type("disposable only");
+  await t.click(".home-unlock [type=submit]");
+  await t.until('document.querySelector("[data-action=add-entry]:enabled")');
+  await t.click("[data-action=add-entry]:enabled");
+  await t.click(".vault-menu [role=menuitem]");
+  await t.click(".vault-form [name=password]");
+  await t.type("synthetic");
+  await t.evaluate('sessionStorage.setItem("fail", "Temporary outage"); refreshVault()');
+  await t.until('document.querySelector(".vault-trouble")');
+  assert.equal(await t.evaluate('document.querySelector(".vault-form [name=password]").value'), "synthetic");
+  await t.evaluate('sessionStorage.setItem("fail", "Home Vault is locked."); refreshVault()');
+  await t.see(".home-unlock", "Unlock Home Vault");
+  await t.until('!document.querySelector(".vault-form")');
+}, { query: "theme=dark" });
 
 check("a local schedule warns about sleep and offers a paused test before creation", async (t) => {
   await launch(t, false);
@@ -334,6 +372,29 @@ check("a managed Skydocked Cloud asks for the email and password only", async (t
   assert.equal(await t.evaluate("calls.some((c) => c.command === 'home_switch')"), false);
 }, { query: "theme=dark", width: 420, height: 820 });
 
+check("Home Boxes identifies the server and keeps loopback desktop links on it", async (t) => {
+  const hosts = [{ name: "lab", address: "local", platform: "vb", status: { state: "ready", engine: "VirtualBox", hasImage: true }, boxes: [{ name: "research", state: "running" }] }];
+  await launch(t, true, { capabilities: { deployment: "private", boxes: true, byoBoxes: true }, hosts });
+  await openSettings(t, "boxes");
+  await t.see(".box-platforms", "Detected on the Home server");
+  await t.see(".box-details", "Home cannot forward those links");
+  assert.equal(await t.evaluate("document.querySelector('[data-connect=research]').disabled"), true);
+  await t.act("add-host");
+  await t.see(".box-form", "enter an SSH address reachable from Home");
+}, { query: "theme=dark" });
+
+for (const deployment of ["managed", "private"]) {
+  check(`Home Boxes skips unavailable operations on ${deployment} Home`, async (t) => {
+    const managed = deployment === "managed";
+    await launch(t, true, { capabilities: { deployment, boxes: false, byoBoxes: managed } });
+    await openSettings(t, "boxes");
+    await t.see(".boxes-page", managed ? "Managed Home cannot manage" : "Host management is off");
+    if (managed) await t.until("calls.some(c => c.command === 'byo_clouds')");
+    assert.equal(await t.evaluate("calls.some(c => ['box_overview', 'box_placement', 'discover_box_hosts'].includes(c.command))"), false);
+    assert.equal(await t.evaluate("calls.some(c => c.command === 'byo_clouds')"), managed);
+  }, { query: "theme=dark" });
+}
+
 check("while agentd does not answer, Boxes still shows BYO Cloud and Account still leads to the sign-in", async (t) => {
   await launch(t, false, { down: "agentd does not answer." });
   await openSettings(t, "boxes");
@@ -411,7 +472,7 @@ for (const connected of [false, true]) {
   check(connected ? "providers in Skydocked Home explain where keys live and offer no CLI" : "providers on a local Skydocked offer the CLI and no Home note", async (t) => {
     await launch(t, connected, { overview: { configured: { provider: "fake" }, api: [], cli: [cli] } });
     await openSettings(t, "providers");
-    await t.see(".providers", "API key providers");
+    await t.see(".providers", "Update agentd to manage multiple accounts");
     const text = await t.evaluate("document.querySelector('.providers').innerText");
     if (connected) {
       assert.match(text, /API keys you enter here are stored on your Skydocked Cloud box\. Keys on a local Skydocked stay on that computer and never transfer when you move\./);
@@ -420,6 +481,30 @@ for (const connected of [false, true]) {
     } else {
       assert.match(text, /Skydocked Test CLI/);
       assert.doesNotMatch(text, /Skydocked Cloud box|never transfer/);
+    }
+  }, { query: "theme=dark" });
+}
+
+for (const privateHomeCli of [false, true, undefined]) {
+  check(`Home provider search and account access with privateHomeCli=${privateHomeCli}`, async (t) => {
+    const api = ["openai", "gemini", "openrouter"].map((provider) => ({
+      provider, key: { name: "API_KEY", configured: false, source: null, shadowedBy: null },
+      models: [], problem: null, modelsProblem: null,
+    }));
+    await launch(t, true, { overview: { configured: { provider: "fake" }, api, cli: [], accounts: [], privateHomeCli } });
+    await openSettings(t, "providers");
+    await t.see(".providers", "Gemini");
+    await t.see(".providers", "OpenRouter");
+    await t.click('[aria-label="Search providers"]');
+    await t.type("codex");
+    await t.see(".providers", "OpenAI");
+    await t.click('.provider[data-provider="openai"] button');
+    await t.see(".providers", "Subscription sign-in is unavailable");
+    if (privateHomeCli === false) {
+      await t.see(".providers", "read-only");
+      assert.doesNotMatch(await t.evaluate("document.querySelector('.providers').innerText"), /Add API key/);
+    } else {
+      await t.see(".providers", "Add API key");
     }
   }, { query: "theme=dark" });
 }

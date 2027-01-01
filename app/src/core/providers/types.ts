@@ -52,6 +52,8 @@ export interface CliStatus {
   /** Null when an older agentd answers, which cannot install. */
   readonly install: { readonly command: string; readonly run: Install | null } | null;
   /** What agentd says about a program that speaks the Agent Client Protocol. */
+  readonly disabled?: boolean;
+  readonly configuration?: AgentSettings;
   readonly agent?: {
     readonly brand: string;
     readonly description: string;
@@ -62,7 +64,13 @@ export interface CliStatus {
   };
 }
 
-export interface NewAgent {
+export type NewAgent = AgentSettings | { readonly provider: string; readonly action: "test" | "enable" | "disable" };
+
+export interface AgentSettings {
+  readonly provider?: string;
+  readonly folder?: string;
+  readonly accent?: string;
+  readonly env?: { readonly LANG?: string; readonly NO_COLOR?: "1" };
   readonly name: string;
   readonly command: string;
   readonly args: readonly string[];

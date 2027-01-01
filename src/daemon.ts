@@ -45,6 +45,7 @@ import { addSlackRoutes } from './connectors/slack/routes.js';
 import { bindAccount } from './home/account.js';
 import { hostedOf, OWNS_FILE_KEY } from './hosted-providers.js';
 import { startHomeGateway } from './home/gateway.js';
+import { addHomeVault } from './home/vault.js';
 import { Moves } from './home/move.js';
 import { addImportRoutes } from './home/snapshot.js';
 import { addProfileRoutes, HomeProfile } from './home/profile.js';
@@ -419,6 +420,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   // The app asks this before it restarts for an update.
   addRoutes(server, [['GET', '/v1/working', () => ok({ working: engine.isWorking || voiceCalls.hasLiveCall || meetings?.isInCall === true })]]);
   addVaultRoutes(server, vaultStore);
+  if (accountId) addHomeVault(server, { home: config.home, accountId, logger, fetch: override.vaultFetch });
   addPageRoutes(server, pages);
   const calls = new Calls(loopback);
   addCallRoutes(server, { calls, log, token, logger });

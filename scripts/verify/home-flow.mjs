@@ -229,6 +229,25 @@ async function roundTrip(context, cloud) {
     assert.deepEqual(await first.call('GET', '/v1/home/revision'), { revision: 0 });
     assert.deepEqual((await first.call('GET', profile)).bots, []);
   });
+  const vaultPath = '/v1/home/vault';
+  const clientId = crypto.randomUUID();
+  const vault = (api, input, client = clientId) => api.call('POST', vaultPath, { client, input });
+  const unlock = { action: 'unlock', passphrase: 'synthetic vault passphrase' };
+  let grant;
+  await step('managed Home identifies its placement and keeps the encrypted Vault separate from Bots', async () => {
+    const access = await first.call('GET', '/v1/home/capabilities');
+    assert.equal(access.deployment, 'managed');
+    assert.equal(access.boxes, false);
+    assert.equal(access.byoBoxes, true);
+    assert.equal(access.vault, true);
+    assert.ok(Array.isArray((await first.call('GET', '/v1/byo-boxes')).clouds));
+    grant = await vault(first, unlock);
+    await vault(first, { ...grant, action: 'add', entry: { category: 'login', title: 'Travel', password: 'synthetic-login-only' } });
+    await assert.rejects(vault(first, { ...grant, action: 'list' }, crypto.randomUUID()), /403/);
+    const overview = await vault(first, { ...grant, action: 'list' });
+    assert.equal(overview.entries[0].title, 'Travel');
+    assert.ok(!JSON.stringify(overview).includes('synthetic-login-only'));
+  });
   const realSlot = process.env.SKYDOCKED_HOME_TEST_REAL_SLOT === '1';
   const marker = 'overnight-' + crypto.randomUUID();
   let chat, plan, event, previous;
@@ -336,6 +355,9 @@ async function roundTrip(context, cloud) {
       await delay(500);
       return false;
     }));
+    await assert.rejects(vault(back, { ...grant, action: 'list' }), /403/);
+    grant = await vault(back, unlock);
+    assert.equal((await vault(back, { ...grant, action: 'list' })).entries[0].title, 'Travel');
     assert.equal(current.bots[0].name, 'Pip on the laptop');
     assert.deepEqual(current.bots[0].profile.tasks, [{ ...task, step: 'Send invitations', progress: 0.75 }]);
     assert.deepEqual((await back.call('GET', '/v1/routines/' + event.id)).schedule, plan.schedule);
@@ -372,6 +394,8 @@ async function roundTrip(context, cloud) {
   });
   await step('another account sees no chat, bots, memory or routines', async () => {
     const { api } = await device(new Agent(context), other);
+    await assert.rejects(vault(api, { ...grant, action: 'list' }), /403/);
+    assert.deepEqual(await vault(api, { action: 'status' }), { initialized: false });
     assert.equal(await configured(api), false);
     assert.deepEqual((await api.call('GET', profile)).bots, []);
     assert.deepEqual((await api.call('GET', '/v1/memories')).memories, []);

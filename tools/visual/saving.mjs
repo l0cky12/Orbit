@@ -4370,7 +4370,7 @@ check("the notice in Quick Chat leads to the Provider settings of the main windo
   await t.until("globalThis.openProviderSettings");
   for (let times = 0; times < 2; times++) {
     await t.evaluate("openProviderSettings()");
-    await t.see(`${OPEN_DIALOG} h2, ${OPEN_DIALOG} h3`, "API key providers");
+    await t.see(`${OPEN_DIALOG} h2`, "Providers");
   }
   equal(await t.evaluate(`document.querySelectorAll("dialog[open]").length`), 1, "open dialogs");
 });

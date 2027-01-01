@@ -9,11 +9,11 @@ import { errorMessage } from '../logger.js';
 import { PRIMARY, type AccountAction, type ProviderAccounts } from '../provider-accounts.js';
 import { AccessRefused, type Provider } from '../provider.js';
 import { ModelName, type ListedModel } from '../selection.js';
-import { AgentCatalog, isAgentKind, kindOf, type Agent, type NewAgent } from './catalog.js';
+import { AgentCatalog, configurationOf, isAgentKind, kindOf, type Agent, type NewAgent } from './catalog.js';
 import { Connection } from './connection.js';
 import { installAgent, programOf, removeAgent } from './install.js';
 import { AcpProvider, explain, initialize, openSession, type Access } from './provider.js';
-import { openedLinks, sandboxed, type Program } from './sandbox.js';
+import { openedLinks, sandboxed, workFolder, type Program } from './sandbox.js';
 
 const TURN_MS = 30 * 60_000;
 const LOOK_MS = 45_000;
@@ -31,13 +31,15 @@ const NOT_LOOKED: Look = { signedIn: null, models: [], problem: null };
 const SLOW: Look = { ...NOT_LOOKED, problem: 'It has not answered yet. Look again in a minute.' };
 type Kept = { until: number; known: Look | undefined; shown: Promise<Look> };
 type Run = { kind: string; id: string; controller: AbortController; done: Promise<unknown> };
-export type AgentInstallRefusal = InstallRefusal | 'in_use' | 'removing';
+export type AgentInstallRefusal = InstallRefusal | 'in_use' | 'removing' | 'disabled';
 type Login = { view: LoginView; controller: AbortController; done: Promise<void> };
 type Install = { view: InstallView; controller: AbortController; done: Promise<void> };
 
 type Sandbox = { args: (command?: string[]) => string[]; env: Record<string, string>; key: string | undefined; call: string; signal: AbortSignal };
 
 export type AgentView = Look & {
+  disabled: boolean;
+  configuration?: ReturnType<typeof configurationOf>;
   provider: string; name: string; brand: string; description: string; website: string | null; isCustom: boolean;
   path: string | null; version: string | null; worksSignedOut: boolean; plan: null; usesApiKey: boolean;
   methods: LoginMethod[]; keyName: string | null; login: null; install: { command: string; run: InstallView | null } | null;
@@ -57,6 +59,8 @@ export class AcpAgents {
   readonly #runs = new Set<Run>();
   /** The agents and accounts that are being removed. Nothing may start with them. */
   readonly #leaving = new Set<string>();
+  /** A key is written asynchronously, before its account appears in the list. Keep its recipient fixed. */
+  readonly #adding = new Set<string>();
   readonly #own: string[];
   #closed = false;
 
@@ -87,18 +91,23 @@ export class AcpAgents {
     let problem: string | null = null;
     let program: Program | null = null;
     try {
-      program = programOf(this.#home, this.#own, listed);
+      if (listed.disabled) problem = 'This agent is disabled. Enable it to reconnect.';
+      else {
+        program = programOf(this.#home, this.#own, listed);
+        if (!program && listed.program) problem = 'Cannot find this program. Edit the agent and check its path.';
+      }
     } catch (error) {
       problem = errorMessage(error);
     }
     const look = program && !this.#isInstalling(provider) && (hasAccount || listed.worksSignedOut || listed.isCustom) ? await this.#look(listed) : NOT_LOOKED;
     const agent = this.#catalog.find(provider) ?? listed;
     return {
+      disabled: agent.disabled, configuration: configurationOf(agent),
       ...look, problem: problem ?? look.problem, provider, name: agent.name, brand: agent.brand, description: agent.description, website: agent.website, isCustom: agent.isCustom,
       path: program?.file ?? null, version: program && agent.version, worksSignedOut: agent.worksSignedOut, plan: null,
       usesApiKey: hasAccount && this.#accounts.savedKey(provider) !== undefined,
       methods: methodsOf(agent), keyName: agent.key?.name ?? null, login: null,
-      install: agent.program ? null : { command: agent.npm ? `npm install ${agent.npm.packages.join(' ')}` : (agent.builds?.[process.arch as 'x64']?.url ?? ''), run: this.#installs.get(provider)?.view ?? null },
+      install: agent.program || agent.disabled ? null : { command: agent.npm ? `npm install ${agent.npm.packages.join(' ')}` : (agent.builds?.[process.arch as 'x64']?.url ?? ''), run: this.#installs.get(provider)?.view ?? null },
     };
   }
 
@@ -126,7 +135,7 @@ export class AcpAgents {
       const { models, method } = await this.#with(agent, account, LOOK_MS, new AbortController().signal, async (connection) => {
         const about = await initialize(connection);
         const method = about.authMethods?.find(({ type }) => type === 'agent')?.id;
-        const models = await openSession(connection, about).then((session) => session.models, (error: unknown) => {
+        const models = await openSession(connection, about, agent.folder).then((session) => session.models, (error: unknown) => {
           if (agent.isCustom && method) this.#catalog.learn(agent, { signIn: { method, isRemote: false }, worksSignedOut: false });
           throw error;
         });
@@ -161,12 +170,15 @@ export class AcpAgents {
 
   #with<T>(agent: Agent, account: string | undefined, timeoutMs: number, signal: AbortSignal, use: (connection: Connection) => Promise<T>): Promise<T> {
     return this.#inSandbox(agent, account, signal, ({ args, env, key, signal: either }) =>
-      Connection.with((options) => this.#runner.run('bwrap', args(), { env, timeoutMs, ...options }), either, use, key));
+      Connection.with((options) => this.#runner.run('bwrap', args(), { cleanEnv: true, env, timeoutMs, ...options }), either, use, key));
   }
 
   async #inSandbox<T>(agent: Agent, account: string | undefined, signal: AbortSignal, use: (sandbox: Sandbox) => Promise<T>): Promise<T> {
     const kind = kindOf(agent);
     const id = account ?? this.#accounts.defaultOf(kind) ?? PRIMARY;
+    const current = this.#find(kind);
+    if (current.disabled) throw new Error('Enable this agent in Settings, Providers.');
+    if (current.program !== agent.program || current.npm !== agent.npm) throw new Error('The agent changed. Choose it again.');
     if (this.#leaving.has(kind) || this.#leaving.has(id)) throw new Error('it is being removed');
     if (this.#isInstalling(kind)) throw new Error('it is being installed');
     const program = programOf(this.#home, this.#own, agent);
@@ -176,7 +188,7 @@ export class AcpAgents {
     const env: Record<string, string> = agent.key && key ? { [agent.key.variable]: key } : {};
     const controller = new AbortController();
     const done = this.#runner.withFolder((call) => use({
-      args: (command) => sandboxed(command ? { ...program, args: command } : program, call, profile), env, key, call, signal: AbortSignal.any([signal, controller.signal]),
+      args: (command) => sandboxed(command ? { ...program, args: command } : program, call, profile, workFolder(agent.folder)), env, key, call, signal: AbortSignal.any([signal, controller.signal]),
     }));
     const run: Run = { kind, id, controller, done };
     this.#runs.add(run);
@@ -211,16 +223,38 @@ export class AcpAgents {
   }
 
   add(input: NewAgent): string {
-    return kindOf(this.#catalog.add(input));
+    if (!('action' in input) && input.provider === undefined) return kindOf(this.#catalog.save(input));
+    const kind = input.provider;
+    if (!kind) throw new Error('Choose an agent.');
+    const agent = this.#find(kind);
+    if (!agent.isCustom) throw new Error('Only an agent that you added can be changed.');
+    if (this.#leaving.has(kind) || this.#adding.has(kind) || this.#isInstalling(kind) || [...this.#runs].some((run) => run.kind === kind)) {
+      throw new Error('Wait for this agent to finish before changing it.');
+    }
+    if ('action' in input) {
+      if (input.action === 'test') {
+        if (agent.disabled) throw new Error('Enable this agent before testing it.');
+      } else this.#catalog.setDisabled(agent, input.action === 'disable');
+    } else {
+      if (this.#accounts.list(kind, null).length) throw new Error('Remove the accounts before changing which program receives their credentials.');
+      if (agent.npm && (!('npm' in input) || input.npm !== agent.npm.packages[0])) removeAgent(this.#home, agent);
+      this.#catalog.save(input, agent);
+      this.#installs.delete(kind);
+    }
+    this.forget(kind);
+    return kind;
   }
 
   async removeCustom(kind: string): Promise<void> {
     const agent = this.#find(kind);
     if (!agent.isCustom) throw new Error('Only an agent that you added can be removed.');
+    if (this.#adding.has(kind)) throw new Error('Wait for the new account to finish saving.');
     await this.#takeAway(kind, async () => {
       await this.cancelInstall(kind);
       for (const { id } of this.#accounts.list(kind, null)) await this.change(kind, { action: 'remove', id });
       this.#catalog.remove(agent);
+      this.forget(kind);
+      this.#installs.delete(kind);
       removeAgent(this.#home, agent);
     });
   }
@@ -231,6 +265,7 @@ export class AcpAgents {
 
   async change(kind: string, input: AccountAction): Promise<{ id: string; login: LoginView | null }> {
     const agent = this.#find(kind);
+    if (agent.disabled && (input.action === 'add' || input.action === 'login')) throw new Error('Enable the agent first.');
     if (input.action === 'restore') throw new Error('This agent has no sign-in outside Skydocked.');
     if (input.action === 'add' || input.action === 'rename' || input.action === 'replace' || input.action === 'default') {
       if ('value' in input && input.value && !agent.key) throw new Error(`${agent.name} takes no API key. Sign in instead.`);
@@ -239,7 +274,16 @@ export class AcpAgents {
         if (!input.value && (!input.method || !methodsOf(agent).includes(input.method))) throw new Error('Choose a supported sign-in method or enter an API key.');
         if (input.value && input.method) throw new Error('Choose either a sign-in or an API key.');
       }
-      const id = await this.#accounts.change(kind, input, null);
+      if (input.action === 'add') {
+        if (this.#leaving.has(kind) || this.#adding.has(kind)) throw new Error('Wait for this agent to finish changing.');
+        this.#adding.add(kind);
+      }
+      let id: string;
+      try {
+        id = await this.#accounts.change(kind, input, null);
+      } finally {
+        if (input.action === 'add') this.#adding.delete(kind);
+      }
       this.forget(kind);
       if (input.action !== 'add' || input.value) {
         this.#accounts.settle(kind, false);
@@ -331,12 +375,12 @@ export class AcpAgents {
     const { method, command } = agent.signIn ?? {};
     if (command) {
       // Its input stays open, because an agent can take the end of it for a cancel.
-      const { outcome } = await this.#runner.run('bwrap', args(command), { env, feed: () => {}, onOutput, timeoutMs: LOGIN_MS, signal });
+      const { outcome } = await this.#runner.run('bwrap', args(command), { cleanEnv: true, env, feed: () => {}, onOutput, timeoutMs: LOGIN_MS, signal });
       signal.throwIfAborted();
       if (outcome.kind !== 'exited' || outcome.code !== 0) throw new Error('the sign-in stopped before it was done');
       return;
     }
-    await Connection.with((options) => this.#runner.run('bwrap', args(), { env, timeoutMs: LOGIN_MS, ...options, onOutput: (chunk, from) => {
+    await Connection.with((options) => this.#runner.run('bwrap', args(), { cleanEnv: true, env, timeoutMs: LOGIN_MS, ...options, onOutput: (chunk, from) => {
       if (from === 'stderr') onOutput(chunk);
       options.onOutput(chunk, from);
     } }), signal, async (connection) => {
@@ -349,6 +393,7 @@ export class AcpAgents {
 
   install(kind: string): InstallView | AgentInstallRefusal {
     const agent = this.#find(kind);
+    if (agent.disabled) return 'disabled';
     if (this.#closed) return 'stopping';
     if (this.#leaving.has(kind)) return 'removing';
     if (this.#isInstalling(kind)) return 'running';

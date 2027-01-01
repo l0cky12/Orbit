@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, closeSync, realpathSync, rmSync, chmodSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, closeSync, realpathSync, rmSync, chmodSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import type { CliRunner } from '../cli-runner.js';
@@ -10,13 +10,14 @@ import type { Program } from './sandbox.js';
 
 const INSTALL_MS = 10 * 60_000;
 const UNPACK_MS = 5 * 60_000;
-const Package = z.object({ bin: z.union([z.string(), z.record(z.string(), z.string())]) });
+const Package = z.object({ name: z.string(), version: z.string(), bin: z.union([z.string(), z.record(z.string(), z.string())]) });
 
 const packageName = (spec: string) => spec.slice(0, spec.lastIndexOf('@'));
 const versionOf = ({ version, npm }: Agent) => version ?? npm?.packages[0]?.split('@').at(-1) ?? 'program';
 const folderFor = (home: string, agent: Agent) => join(home, 'agents', agent.id, versionOf(agent));
 
 function isScript(file: string): boolean {
+  if (!statSync(file).isFile()) throw new Error('Select a program file, not a directory or device.');
   if (/\.[cm]?js$/.test(file)) return true;
   const start = Buffer.alloc(64);
   const open = openSync(file, 'r');
@@ -41,7 +42,8 @@ export function programOf(home: string, own: string[], agent: Agent): Program | 
     const folder = join(root, 'node_modules');
     const about = join(folder, packageName(npm.packages[0]!), 'package.json');
     if (!existsSync(about)) return null;
-    const { bin } = Package.parse(JSON.parse(readFileSync(about, 'utf8')));
+    const { name, version, bin } = Package.parse(JSON.parse(readFileSync(about, 'utf8')));
+    if (name + '@' + version !== npm.packages[0]) return null;
     const entry = typeof bin === 'string' ? bin : Object.values(bin)[0];
     const file = entry && join(dirname(about), entry);
     if (!file || !isInside(folder, file) || !existsSync(file)) return null;
