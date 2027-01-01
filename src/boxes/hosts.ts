@@ -10,6 +10,7 @@ import { desktopVm } from './desktop-vm.js';
 import { DockerHost } from './docker-host.js';
 import { DockerHostProvider, type ImageSource } from './docker-provider.js';
 import { isSameTarget, PlacementFile } from './placement.js';
+import type { PrivateNetwork } from './private-network.js';
 import type { BoxProvider } from './provider.js';
 import { serverVm } from './server-vm.js';
 import { unknownCertificate } from './server-vm-tls.js';
@@ -34,22 +35,32 @@ type Options = {
   openKeychain: () => Promise<Keychain>;
   /** A Bot that was deleted does not hold on to its computer. */
   hasBot: (bot: string) => boolean;
-  driverOf?: (host: BoxHost, token: ReadToken, home: string) => Promise<VmDriver>;
+  driverOf?: (host: BoxHost, token: ReadToken, home: string, network?: PrivateNetwork) => Promise<VmDriver>;
+  /** Set when this daemon runs in the cloud, where every host is in the network of its owner. */
+  network?: PrivateNetwork | undefined;
 };
 
 const needsToken = ({ platform }: BoxHost) => platform === 'pve' || platform === 'nas' || platform === 'vs';
+const serverAt = (address: string) => {
+  const { hostname, port } = new URL(address);
+  return { host: hostname.replace(/^\[|\]$/g, ''), port: Number(port || 443) };
+};
+/** A managed Home uses nothing of the computer that it runs on, also for a host that was saved before. */
+const notHere = new Proxy({} as BoxProvider, {
+  get: (_, name) => (name === 'close' ? () => {} : () => Promise.reject(new BoxError('host_denied', 'Home runs in the cloud. Enter the SSH address of a computer on your network, such as ssh://user@192.168.1.5.'))),
+});
 /* The colon keeps this name out of {{secret:NAME}}, so no tool call of a Bot can ask for one. */
 const tokenEntry = (host: string) => `box-host:${host}`;
 
-async function realDriver({ platform, address, settings = {} }: BoxHost, token: ReadToken, home: string): Promise<VmDriver> {
+async function realDriver({ platform, address, settings = {} }: BoxHost, token: ReadToken, home: string, network?: PrivateNetwork): Promise<VmDriver> {
   switch (platform) {
     case 'hv':
     case 'vb':
-      return desktopVm({ platform, address, settings }, home);
+      return desktopVm({ platform, address, settings }, home, network?.sshConfig);
     case 'pve':
     case 'nas':
     case 'vs':
-      return serverVm({ platform, address, settings }, await token());
+      return serverVm({ platform, address, settings }, await token(), network?.dial);
     default:
       throw new Error(`${address} is a Docker host, which makes no virtual machine`);
   }
@@ -76,6 +87,10 @@ export class BoxHosts {
     return this.#options.home;
   }
 
+  get network(): PrivateNetwork | undefined {
+    return this.#options.network;
+  }
+
   overview(): Promise<HostView[]> {
     return Promise.all(this.#attached.map(viewOf));
   }
@@ -83,8 +98,14 @@ export class BoxHosts {
   /** Tries the connection and saves nothing. Returns the fingerprint of a certificate that the user has to trust first, and then the token was not sent. */
   async check({ token, ...host }: NewHost): Promise<string | null> {
     this.#refuseTaken(host);
+    const { network } = this.#options;
+    if (network && !needsToken(host)) {
+      const address = parseHostAddress(host.address);
+      const fingerprint = address?.kind === 'ssh' ? await network.trust(address, host.settings?.certificate) : null;
+      if (fingerprint !== null) return fingerprint;
+    }
     if (needsToken(host) && host.settings?.certificate === undefined) {
-      const certificate = await unknownCertificate(host.address);
+      const certificate = await unknownCertificate(host.address, network?.dial);
       if (certificate !== null) return certificate;
       this.#refuseTaken(host);
     }
@@ -298,23 +319,24 @@ export class BoxHosts {
   }
 
   #connect(host: BoxHost, token = this.#saved(host)): BoxProvider {
-    const { home, source, driverOf = realDriver } = this.#options;
+    const { home, source, driverOf = realDriver, network } = this.#options;
     const { name, address, platform = 'docker' } = host;
+    if (network && !needsToken(host) && parseHostAddress(address)?.kind !== 'ssh') return notHere;
     const placements = () => this.#placement.on(name);
     if (platform !== 'docker') {
       let made: Promise<VmDriver> | undefined;
       const driver = () => {
-        made ??= driverOf(host, token, home).catch((error: unknown) => {
+        made ??= driverOf(host, token, home, network).catch((error: unknown) => {
           made = undefined;
           throw error;
         });
         return made;
       };
-      return new VmHostProvider({ host: name, platform, home, machines: this.#machines, placements, repository: source.repository, driver });
+      return new VmHostProvider({ host: name, platform, home, machines: this.#machines, placements, repository: source.repository, driver, ...(network && { network: { network, of: needsToken(host) ? serverAt(address) : undefined } }) });
     }
     const parsed = parseHostAddress(address);
     if (!parsed) throw new Error(`${address} is not the address of a Docker host`);
-    return new DockerHostProvider(new DockerHost(parsed, home), source, placements);
+    return new DockerHostProvider(new DockerHost(parsed, home, network ? ['ssh', '-F', network.sshConfig] : ['ssh']), source, placements);
   }
 
   get #path(): string {

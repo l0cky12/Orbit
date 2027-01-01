@@ -239,6 +239,7 @@ const COMMANDS: &[&str] = &[
     "cancel_local_ai",
     "check_box_host",
     "connect_bot_screen",
+    "box_network",
     "discover_box_hosts",
     "end_voice_call",
     "local_ai",

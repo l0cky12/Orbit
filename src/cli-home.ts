@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { nextAfter, type CronPattern } from './cron.js';
 import { lockHome, openDatabase } from './db.js';
 import { Account, createPrivate, DeviceToken, homeOrigin, initHome, loadAccount, readSession, sessionPath } from './home/account.js';
+import { allowedHosts, allowHost, forgetHost, runConnector } from './home/network.js';
 
 async function password(): Promise<string> {
   const terminal = Boolean(process.stdin.isTTY);
@@ -81,6 +82,33 @@ function restoreLocal(home: string) {
   return 'Restored the local copy as it was at the move. Routines are paused. Cron jobs start at their next future occurrence.';
 }
 
+const NETWORK_USAGE = 'Usage: agentctl home network <allow <host:port>|forget <host:port>|list|run>';
+
+async function networkCommand(home: string, [action, place, ...more]: string[]): Promise<string> {
+  const isAlone = place === undefined;
+  if (more.length > 0 || (action === 'allow' || action === 'forget' ? isAlone : !isAlone)) throw new Error(NETWORK_USAGE);
+  switch (action) {
+    case 'allow': {
+      const { host, port, address } = await allowHost(home, place!);
+      return `Skydocked Home may now reach ${host}:${port}${address === host ? '' : ` at ${address}`}, and the VMs that Skydocked makes there.`;
+    }
+    case 'forget':
+      if (!forgetHost(home, place!)) throw new Error(`${place} is not in the list.`);
+      return `Skydocked Home can no longer reach ${place}.`;
+    case 'list':
+      return allowedHosts(home).map(({ host, port, address }) => `${host}:${port}${address === host ? '' : ` (${address})`}`).join('\n') || 'Skydocked Home may reach nothing on this network.';
+    case 'run': {
+      const session = readSession(home);
+      if (!session) throw new Error('Run agentctl home login first.');
+      const stop = new AbortController();
+      for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => stop.abort());
+      await runConnector({ folder: home, ...session, signal: stop.signal, log: (line) => void process.stdout.write(`${line}\n`) });
+      return 'Disconnected.';
+    }
+    default: throw new Error(NETWORK_USAGE);
+  }
+}
+
 export async function homeCommand(home: string, args: string[], serverRetired = false): Promise<string> {
   const [command, first, second] = args;
   if (command === 'restore') {
@@ -114,6 +142,7 @@ export async function homeCommand(home: string, args: string[], serverRetired = 
       lock.close();
     }
   }
+  if (command === 'network') return networkCommand(home, args.slice(1));
   const session = readSession(home);
   if (command === 'login') {
     if (!first || !second || args.length !== 3) throw new Error('Usage: agentctl home login <server> <email>');
@@ -129,7 +158,7 @@ export async function homeCommand(home: string, args: string[], serverRetired = 
     createPrivate(home, sessionPath(home), { server, token: login.data.token });
     return `Signed in to ${server} as ${login.data.account.email}.`;
   }
-  if ((command !== 'status' && command !== 'logout') || args.length !== 1) throw new Error('Usage: agentctl home <init|login|status|logout|restore|sync-devices|revoke-sync>');
+  if ((command !== 'status' && command !== 'logout') || args.length !== 1) throw new Error('Usage: agentctl home <init|login|status|logout|restore|sync-devices|revoke-sync|network>');
   if (!session) return 'Not signed in to Skydocked Home.';
   const headers = { authorization: `Bearer ${session.token}` };
   if (command === 'status') {

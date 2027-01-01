@@ -10,6 +10,7 @@ import { DockerHostProvider } from './docker-provider.js';
 import { withMissingBoxes, type Reservations } from './placement.js';
 import type { BoxProvider } from './provider.js';
 import { BotKey, BoxError, BoxName, type Box, type BoxConnection, type BoxRuntime, type BoxSpec, type HostHealth, type Platform } from './types.js';
+import type { PrivateNetwork } from './private-network.js';
 import { dockerIn, FAILED_MARK, forgetKeys, makeKeys, userData, type Guest } from './vm-guest.js';
 
 type VmState = 'missing' | 'starting' | 'running' | 'stopped' | 'unhealthy';
@@ -80,6 +81,8 @@ type Options = {
   machines: MachineFile;
   placements?: () => Reservations;
   repository: string;
+  /** The way to the VMs when this host is in another network, and the server that a connector there allows. */
+  network?: { network: PrivateNetwork; of: { host: string; port: number } | undefined };
   dockerAt?: (home: string, id: string, guest: Guest) => DockerHost;
   pollMs?: number;
 };
@@ -130,7 +133,7 @@ export class VmHostProvider implements BoxProvider {
       throw error;
     }
     this.#follow(machine, async () => {
-      const keys = await makeKeys(home, machine.id);
+      const keys = await makeKeys(home, machine.id, this.#options.network?.of);
       const driver = await this.#options.driver();
       await driver.create(machine.id, userData(keys, platform, repository));
       /* A delete that ran meanwhile did not find the VM yet. */
@@ -228,7 +231,10 @@ export class VmHostProvider implements BoxProvider {
   }
 
   async #resume(machine: Machine): Promise<void> {
-    const state = await (await this.#options.driver()).status(machine.id);
+    /* After a restart of Home, its connector needs a moment to come back. */
+    const ask = async () => (await this.#options.driver()).status(machine.id);
+    await this.#until(machine, ADDRESS_WITHIN_MS, 'the VM server did not answer', () => ask().then(() => true, notYet));
+    const state = await ask();
     if (machine.step === 'creating' && state !== 'running') throw new BoxError('engine_failed', 'Skydocked stopped while it made the VM. Delete this computer and create it again.');
     await this.#install(machine);
   }
@@ -244,10 +250,12 @@ export class VmHostProvider implements BoxProvider {
       return (await docker.health()).hasImage;
     }).catch(notInstalledYet));
     this.#tell(machine, { step: 'installing', detail: 'Starting the desktop' });
-    await this.#reach(machine, async (docker) => {
-      const isThere = (await docker.listBoxes()).some(({ name }) => name === machine.name);
-      if (!isThere) await docker.createBox({ name: machine.name }, machine.privateBot);
-    });
+    await this.#until(machine, ADDRESS_WITHIN_MS, 'the desktop could not be made', () => this.#reach(machine, async (docker) => {
+      const made = (await docker.listBoxes()).find(({ name }) => name === machine.name);
+      if (!made) await docker.createBox({ name: machine.name }, machine.privateBot);
+      else if (made.state === 'stopped') await docker.startBox(machine.name);
+      return true;
+    }).catch(notYet));
     await this.#until(machine, ADDRESS_WITHIN_MS, 'the desktop did not start', () => this.#reach(machine, async (docker) => (await docker.status(machine.name)).state === 'running').catch(notYet));
     this.#tell(machine, { step: 'ready' });
   }
@@ -277,7 +285,7 @@ export class VmHostProvider implements BoxProvider {
     if (inside?.at !== at) {
       this.#leave(id);
       if (this.#closed.signal.aborted) throw new BoxError('missing', 'this host is not attached any more');
-      const host = (this.#options.dockerAt ?? dockerIn)(this.#options.home, id, guest);
+      const host = (this.#options.dockerAt ?? ((home, vm, at) => dockerIn(home, vm, at, this.#options.network?.network)))(this.#options.home, id, guest);
       inside = { at, host, docker: new DockerHostProvider(host) };
       this.#inside.set(id, inside);
     }

@@ -82,6 +82,7 @@
         "entry": [
           "src/{main,cli}.ts",
           "src/pages/diagram-worker.ts",
+          "src/boxes/private-dial.ts",
           "docker/orbit-box-debian13/*.mjs",
           "prototypes/*.ts",
           "test/*.mjs",

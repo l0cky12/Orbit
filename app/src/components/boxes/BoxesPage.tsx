@@ -15,6 +15,7 @@ import { NewComputer } from "./Computer";
 import { openConnect, openScreen } from "./ConnectDialog";
 import { AddHost, attachDetected, type Done } from "./HostForms";
 import { BoxIcon, Machine, PlatformIcon } from "./Machine";
+import { NetworkSetup } from "./NetworkSetup";
 import { directory, isLocal, listOf, platformOf, platforms, runsAs, type Directory, type SelectedTarget } from "./placement";
 import { changeOrTell, useOverview, usePolling, useTrouble } from "./state";
 import { Heading, Tip, type Flow } from "./Steps";
@@ -254,7 +255,7 @@ function HostDetail({ data, open, host, children }: Shown & { host: BoxHost | un
             <h3>{host?.name ?? data.machine}</h3>
             {hosts.length > 0 && <span className="box-badge" data-state={ready ? "running" : "unhealthy"}>{creator && platformOf(creator) !== "docker" ? "Ready to provision" : ready ? "Connected" : "Unavailable"}</span>}
           </div>
-          <small>{host?.address ?? `Bots can use its computers while ${data.here} is online.`}</small>
+          <small>{host?.address ?? (data.network ? "Bots can use computers here while it is connected, also when this PC is off." : `Bots can use its computers while ${data.here} is online.`)}</small>
         </div>
       </div>
       {children}
@@ -267,7 +268,7 @@ function HostDetail({ data, open, host, children }: Shown & { host: BoxHost | un
       {data.inHome && computers.length > 0 && <Tip>Connect and Screen need a desktop link on the computer running Skydocked. Home cannot forward those links to this device.</Tip>}
       {computers.map(({ host: each, box }) => <Computer key={`${each.name} ${box.name}`} data={data} open={open} host={each} box={box} />)}
       {computers.length === 0 && (
-        <p className="box-empty">{creator ? "No computers here yet. Create the first one and Skydocked sets it up for you." : hosts.length ? "This host cannot create a computer now." : `Attach a platform above to create computers on ${data.here}.`}</p>
+        <p className="box-empty">{creator ? "No computers here yet. Create the first one and Skydocked sets it up for you." : hosts.length ? "This host cannot create a computer now." : data.network ? "Choose a host to see its computers." : `Attach a platform above to create computers on ${data.here}.`}</p>
       )}
       {computers.length > 0 && (
         <Tip>{anyShared
@@ -296,12 +297,12 @@ function Hosts({ data, open, discovery, selected, select, message, done }: Shown
         <button className="box-text" data-action="roster" onClick={() => open({ kind: "roster" })}><Icon name="people" size={15} />Bot assignments</button>
       </div>
       {message && <p className="box-success" role="status"><Icon name="check" size={16} />{message}</p>}
-      <Heading title="Your hosts" {...(isSimulated && { note: "Simulated. Nothing runs here." })} {...(data.inHome && { note: "The Home server checks hosts and stores their credentials. To use your computer, add its SSH address." })}>
+      <Heading title="Your hosts" {...(isSimulated && { note: "Simulated. Nothing runs here." })} {...(data.inHome && { note: data.network ? "Home checks these hosts and keeps their credentials." : "The Home server checks hosts and stores their credentials. To use your computer, add its SSH address." })}>
         <button className="pill" data-action="add-host" onClick={() => open({ kind: "add" })}><Icon name="plus" size={14} />Add host</button>
       </Heading>
       <div className="box-master">
         <nav className="box-rail" aria-label="Hosts">
-          {tab("", data.machine, data.local.map((each) => platforms[platformOf(each)]).join(", ") || "Nothing attached", <BoxIcon name="monitor" />)}
+          {tab("", data.machine, data.network ? (data.network.connected ? "Connected" : "Not connected") : data.local.map((each) => platforms[platformOf(each)]).join(", ") || "Nothing attached", <BoxIcon name="monitor" />)}
           {remote.map((each) => (
             <div key={each.name}>{tab(each.name, each.name, each.status.state === "error" ? "Not available" : platforms[platformOf(each)], <BoxIcon name={platformOf(each) === "docker" ? "disk" : "server"} />)}</div>
           ))}
@@ -313,7 +314,7 @@ function Hosts({ data, open, discovery, selected, select, message, done }: Shown
         {inCloud ? <section className="box-details" aria-label={BYO_CLOUD}><ByoCloudPage /></section> : <HostDetail key={host?.name ?? ""} data={data} open={open} host={host}>
           {host ? (
             <section className="box-platforms"><span>Platform</span><ul><Attached data={data} open={open} host={host} /></ul></section>
-          ) : <LocalPlatforms data={data} open={open} discovery={discovery} done={done} />}
+          ) : data.network ? <NetworkSetup network={data.network} hasHosts={data.hosts.length > 0} /> : <LocalPlatforms data={data} open={open} discovery={discovery} done={done} />}
         </HostDetail>}
       </div>
     </>
@@ -356,7 +357,7 @@ function HostManagement({ find, location }: { find?: string | undefined; locatio
   return (
     <div className="boxes-page">
       {trouble && <p className="boxes-trouble" role="alert">{trouble}</p>}
-      {overview ? <Content data={directory(overview.hosts, overview.placement, bots, location)} first={find === BYO_CLOUD ? find : ""} />
+      {overview ? <Content data={directory(overview.hosts, overview.placement, bots, location, overview.network)} first={find === BYO_CLOUD ? find : ""} />
         : <><Heading title="Your hosts" />{trouble ? <section aria-label={BYO_CLOUD}><h3>{BYO_CLOUD}</h3><ByoCloudPage /></section> : <p role="status">Looking at your hosts</p>}</>}
     </div>
   );
@@ -375,7 +376,7 @@ export function BoxesPage({ find }: { find?: string | undefined }) {
       {access.kind === "home" && (
         <>
           <Tip callout>{access.deployment === "managed"
-            ? "Managed Home cannot manage Docker or virtual machines on your network. Use BYO Cloud below, or switch to local mode to add a host."
+            ? "Your Skydocked Home needs an update before it can use hosts on your network. Until then, use BYO Cloud below."
             : <>Host management is off. On a dedicated private Home server, the owner can set <code>SKYDOCKED_PRIVATE_HOME_BOXES=1</code> and restart Skydocked. This lets signed-in devices control hosts and their computers.</>}</Tip>
           {access.byoBoxes && <section aria-label={BYO_CLOUD}><h3>{BYO_CLOUD}</h3><ByoCloudPage /></section>}
         </>

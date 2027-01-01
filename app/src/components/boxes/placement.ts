@@ -1,4 +1,4 @@
-import type { BoxHost, Placement, Platform, ReviewedTarget, Target } from "../../core/boxes/types";
+import type { BoxHost, BoxNetwork, Placement, Platform, ReviewedTarget, Target } from "../../core/boxes/types";
 import type { Bot } from "../../core/types";
 import { canCreate, hasFailed } from "./words";
 
@@ -32,9 +32,9 @@ export interface ComputerRequest {
   readonly isPrivate: boolean;
 }
 
-export function directory(hosts: readonly BoxHost[], placement: Placement, roster: readonly Bot[], location: "local" | "home" = "local") {
+export function directory(hosts: readonly BoxHost[], placement: Placement, roster: readonly Bot[], location: "local" | "home" = "local", network: BoxNetwork | null = null) {
   const inHome = location === "home";
-  const machine = inHome ? "Home server" : "This PC";
+  const machine = network ? "Your network" : inHome ? "Home server" : "This PC";
   const here = inHome ? "the Home server" : "this PC";
   const { defaultBox, assignments, privateBoxes } = placement;
   const bots = roster.filter((bot) => !bot.hidden && !bot.shared);
@@ -69,7 +69,7 @@ export function directory(hosts: readonly BoxHost[], placement: Placement, roste
   /** The computers that agentd refuses to delete, because Bots depend on them. */
   const inUse = (target: Target) => same(target, defaultBox) || bots.some(({ id }) => same(assigned(id), target));
 
-  return { inHome, machine, here, hosts, bots, local, defaultBox, placeOf, labelOf, assigned, current, owner, reserved, members, shared, inUse, select, review, canProvision };
+  return { inHome, network, machine, here, hosts, bots, local, defaultBox, placeOf, labelOf, assigned, current, owner, reserved, members, shared, inUse, select, review, canProvision };
 }
 
 export type Directory = ReturnType<typeof directory>;

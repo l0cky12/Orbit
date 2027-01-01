@@ -48,7 +48,7 @@ const settingsOf = (platform: Platform) => {
 const https = (placeholder: string) => ({ label: "Server address", placeholder, pattern: "https://[^/@\\s?#]+/?" });
 const desktopHost = (placeholder: string, product: string) => ({
   label: "SSH address", placeholder, pattern: "local|ssh://[^/\\s?#]+/?",
-  help: `Enter local to use ${product} where Skydocked runs, or use SSH with a trusted key.`,
+  help: `Enter local to use ${product} where Skydocked runs, or use SSH with a trusted key. A Home in the cloud needs SSH.`,
 });
 
 const OWN_IMAGE = "Leave this empty and Skydocked downloads Debian 13.";
@@ -163,12 +163,16 @@ function TrustServer({ flow, unknown: { host, certificate }, back, trusted }: { 
   };
   return (
     <Step flow={{ ...flow, back }} backLabel="Back" confirm="Trust this server" busyLabel="Checking the connection" submit={trust}>
-      <Heading title="Is this your server?" note="It uses a certificate that it made itself. That is normal at home, but Skydocked cannot tell whose server it is." />
+      <Heading title="Is this your server?" note={host.address.startsWith("ssh:")
+        ? "Home has not connected to this server before. Compare its key before you trust it."
+        : "It uses a certificate that it made itself. That is normal at home, but Skydocked cannot tell whose server it is."} />
       <div className="box-panel">
         <Fact label="Address">{host.address}</Fact>
         <div className="box-fingerprint"><span>SHA-256 fingerprint</span><code>{certificate}</code></div>
       </div>
-      <Tip callout>{host.platform && WHERE[host.platform]} Skydocked has not sent your {host.platform === "vs" ? "password" : "token"} yet.</Tip>
+      <Tip callout>{host.address.startsWith("ssh:")
+        ? <>On that server, run <code>ssh-keygen -lf</code> with its host key file, such as <code>/etc/ssh/ssh_host_ed25519_key.pub</code>, and compare the result.</>
+        : <>{host.platform && WHERE[host.platform]} Skydocked has not sent your {host.platform === "vs" ? "password" : "token"} yet.</>}</Tip>
     </Step>
   );
 }
@@ -210,7 +214,8 @@ export function AddHost({ flow }: { flow: Flow }) {
     <>
       <div hidden={!!checked || !!unknown}>
         <Step flow={flow} submit={check} confirm="Check connection" busyLabel="Checking the connection">
-          <Heading title="Add host" note={flow.data.inHome
+          <Heading title="Add host" note={flow.data.network ? "Use an address on your own network. Allow it in the connector there first."
+            : flow.data.inHome
             ? "The Home server connects to this host and keeps its credentials. Local addresses and sockets refer to the Home server. To use your PC, enter an SSH address reachable from Home."
             : "Connect to a computer on your network or a remote server."} />
           <div className="box-panel">

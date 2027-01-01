@@ -700,6 +700,8 @@ To publish the image of another branch under its commit tag only, start the work
 | `src/boxes/vm-guest.ts` | The keys of a VM, and what the VM does at its first start |
 | `src/boxes/desktop-vm*.ts`, `src/boxes/server-vm*.ts` | One `VmDriver` for each hypervisor |
 | `src/boxes/server-vm-tls.ts` | Trusts one certificate that the user confirmed, and no other |
+| `src/boxes/private-network.ts` | The way from a managed Home to the network of its owner, for TLS and for ssh |
+| `src/home/network.ts` | The connector on that network, and everything that it refuses |
 | `src/boxes/hosts.ts` | The attached hosts, in `box-hosts.json`, and who may use which box |
 | `src/boxes/placement.ts` | Which Bot uses which box, in `box-placement.json` |
 | `src/boxes/bot-computers.ts` | Sends the calls of a Bot to its box |

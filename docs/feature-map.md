@@ -225,6 +225,7 @@ See [local-first desktop parity](local-first.md), [remote deployment parity](hom
 | Stop and start a box | `POST /v1/boxes/hosts/:host/boxes/:box/stop`, `POST /v1/boxes/hosts/:host/boxes/:box/start` | `npm run verify:live -- boxes` |
 | Open the desktop of a box, through `ssh` when the host is remote | `POST /v1/boxes/hosts/:host/boxes/:box/connect` | `npm run verify:live -- boxes`, `npx vitest run test/boxes.test.ts -t "leads the desktop address through ssh to the port of the box"` |
 | Give a phone the address of a box | `POST /v1/boxes/hosts/:host/boxes/:box/connect` | `npx vitest run test/boxes.test.ts -t "publishes a box to the host alone unless the host names its Tailscale address"` |
+| Use hosts on your network from a managed Home | `GET /v1/boxes/network`, `agentctl home network` | `npx vitest run test/home-network.test.ts` |
 | Find Docker, VirtualBox and Hyper-V on this computer | `GET /v1/boxes/discovery` | `npm run verify:live -- boxes` |
 | Try a host before it is saved | `POST /v1/boxes/hosts/check` | `npm run verify:live -- boxes` |
 | Trust the certificate of a home server | `POST /v1/boxes/hosts/check` | `npx vitest run test/server-vm.test.ts -t "sends no secret to a server with an unknown certificate, and accepts exactly the one that the user trusted"` |

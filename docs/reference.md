@@ -235,6 +235,7 @@ There is no `tcp://` address, because an open Docker port gives control of the h
 | Route | Effect |
 |---|---|
 | `GET /v1/boxes` | Lists each host with its status and its boxes |
+| `GET /v1/boxes/network` | Says whether a connector links a managed Home to the network of its owner, and gives the SSH key of Home. `null` elsewhere |
 | `GET /v1/boxes/discovery` | Lists Docker, VirtualBox and Hyper-V on this computer |
 | `POST /v1/boxes/hosts/check` | Tries a host, saves nothing, and returns `{certificate}`: the SHA-256 fingerprint of a certificate that no authority signed, or `null`. With a fingerprint, the token was not sent yet. |
 | `POST /v1/boxes/hosts` | Attaches a host from `{name, address, platform?, settings?, token?}`, after it has answered. `settings.certificate` is the fingerprint to trust. The same name, platform and address again replaces the token, the settings and the certificate. |

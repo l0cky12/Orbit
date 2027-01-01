@@ -21,7 +21,7 @@ The local implementation still ships. Home added individual operations over time
 | Bot and chat | Integration | Integration | Integration | Account profile and revision | Preserve conflict detection | Home flow and profile tests | Continued chat and stale edit refusal |
 | Memory | Integration | Integration | Integration | Workspace ownership | Preserve scoped reads and writes | Home flow | Moved memory |
 | Skills | Simulated | Partial | Unverified | Server catalog and installed files | Keep existing workspace routes | Skills tests and Settings | List response, external installs unverified |
-| Boxes | Blocked for live creation | Simulated, opt-in | Restricted | Host routes absent and loopback links unusable remotely | Allow specific operations, label server, reserve host and Bot | Bot computers test | Synthetic Docker state across restart |
+| Boxes | Blocked for live creation | Simulated, opt-in | Through a connector on the owner's network | Host routes absent and loopback links unusable remotely | Allow specific operations, label server, reserve host and Bot | Bot computers test | Synthetic Docker state across restart |
 | BYO Cloud | Simulated | Simulated, opt-in | Partial | Separate cloud credentials and endpoints | Separate capability | BYO flow and Home flow | Managed list and simulated lifecycle |
 | Permissions | Integration | Integration, writes opt-in | Unverified | Private reads denied | Separate read and write policies | Gateway tests | Read, refusal and validation |
 | Vault | Integration, legacy trust | Integration | Integration | Local store participates in Bot tools | Separate encrypted store and client grant | Home flow and gateway tests | Denial, revocation, restart, simulated key consumer |

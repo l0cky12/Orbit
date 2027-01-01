@@ -1,4 +1,4 @@
-import type { BoxConnection, BoxHost, Detection, NewHost, Placement, ReviewedTarget } from "../../core/boxes/types";
+import type { BoxConnection, BoxHost, BoxNetwork, Detection, NewHost, Placement, ReviewedTarget } from "../../core/boxes/types";
 import { selectClient, shell } from "../../native/bridge";
 import { agentdClient } from "./agentd";
 import { sampleClient } from "./sample";
@@ -6,6 +6,8 @@ import { sampleClient } from "./sample";
 export interface BoxesClient {
   overview(): Promise<readonly BoxHost[]>;
   discovery(): Promise<readonly Detection[]>;
+  /** Null unless Home runs in the cloud. */
+  network(): Promise<BoxNetwork | null>;
   placement(): Promise<Placement>;
   /** Without a target, Bots that follow the default work directly on this PC. */
   setDefault(target: ReviewedTarget | null): Promise<void>;
@@ -27,6 +29,7 @@ export interface BoxesClient {
 const desktopClient: BoxesClient = {
   overview: shell.boxOverview,
   discovery: shell.discoverBoxHosts,
+  network: shell.boxNetwork,
   placement: shell.boxPlacement,
   setDefault: shell.setDefaultBox,
   assign: shell.assignBox,

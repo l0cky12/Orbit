@@ -32,7 +32,7 @@ FROM node:24.24.0-trixie-slim
 RUN apt-get update \
   && apt-get install --yes --no-install-recommends \
     adwaita-icon-theme bubblewrap ca-certificates chromium curl fonts-noto-color-emoji fonts-noto-core git \
-    libnss3-tools lxterminal openbox pcmanfm procps tini tint2 x11vnc xauth xdg-utils xvfb \
+    libnss3-tools lxterminal openbox openssh-client pcmanfm procps tini tint2 x11vnc xauth xdg-utils xvfb \
   && rm -rf /var/lib/apt/lists/* \
   && userdel --remove node \
   && useradd --create-home --uid 1000 --shell /bin/bash orbit \

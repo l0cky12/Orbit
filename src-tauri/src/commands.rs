@@ -14,7 +14,7 @@ use crate::{
     Shell,
     accounts::{Accounts, Current, Opened},
     agentd::{self, ApiError, Decision, Link, Message},
-    boxes::{BoxConnection, BoxHost, Detection, Placement, ReviewedTarget},
+    boxes::{BoxConnection, BoxHost, BoxNetwork, Detection, Placement, ReviewedTarget},
     browser::{BrowserAction, BrowserView, SiteLogins},
     byo_boxes::{Cloud, CloudBoxConnection},
     cloud::CloudView,
@@ -305,6 +305,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         cancel_local_ai,
         check_box_host,
         connect_bot_screen,
+        box_network,
         discover_box_hosts,
         follow_voice_call,
         local_ai,
@@ -726,6 +727,7 @@ client_commands! {
     attach_box_host(host: Value) -> Answer => attach_box_host(host);
     detach_box_host(name: String) -> Answer => detach_box_host(&name);
     check_box_host(host: Value) -> Answer<Option<String>> => check_box_host(host);
+    box_network() -> Answer<Option<BoxNetwork>> => box_network();
     discover_box_hosts() -> Answer<Vec<Detection>> => discover_box_hosts();
     box_placement() -> Answer<Placement> => box_placement();
     set_default_box(target: Option<ReviewedTarget>) -> Answer => set_default_box(target);

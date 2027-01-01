@@ -12,14 +12,14 @@ import { debianImage, DOWNLOAD_WITHIN_MS, inTurn } from './vm-image.js';
 type Host = { platform: 'hv' | 'vb'; address: string; settings: Record<string, string> };
 type Operation = 'check' | 'image' | 'create' | 'status' | 'start' | 'stop' | 'destroy' | 'guest';
 
-function ssh(address: string) {
+function ssh(address: string, config?: string) {
   if (address === 'local') return [];
   const parsed = parseHostAddress(address);
   if (parsed?.kind !== 'ssh' || !parsed.target.includes('@') || (parsed.port && (+parsed.port < 1 || +parsed.port > 65535))) {
     throw new BoxError('host_denied', 'Use local or ssh://user@host for the hypervisor.');
   }
   return [
-    'ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ForwardAgent=no',
+    'ssh', ...(config === undefined ? [] : ['-F', config]), '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ForwardAgent=no',
     '-o', 'ClearAllForwardings=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15',
     ...(parsed.port ? ['-p', parsed.port] : []), '--', parsed.target,
   ];
@@ -69,7 +69,8 @@ const psLoader = Buffer.from('& ([scriptblock]::Create([Console]::In.ReadToEnd()
 
 const isWindowsPath = (path: string) => /^[a-z]:[\\/]/i.test(path);
 
-export function desktopVm(host: Host, home: string) {
+/** `sshConfig` replaces the ssh settings of the user. */
+export function desktopVm(host: Host, home: string, sshConfig?: string) {
   const { image = '', storage = '', network = '' } = host.settings;
   const hv = host.platform === 'hv';
   const engine = hv ? 'Hyper-V PowerShell' : 'VirtualBox with Python 3';
@@ -101,7 +102,7 @@ export function desktopVm(host: Host, home: string) {
     if (operation !== 'check' && !/^orbit-[a-f0-9]{1,57}$/.test(id)) {
       throw new BoxError('host_denied', 'Invalid virtual machine identifier.');
     }
-    const prefix = ssh(host.address);
+    const prefix = ssh(host.address, sshConfig);
     if (!isPath(image) || /[\x00-\x1f]/.test(image + network + storage)) {
       throw new BoxError('image_missing', 'Use an absolute cloud image path on the hypervisor.');
     }

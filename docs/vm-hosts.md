@@ -4,6 +4,8 @@ Skydocked can make a virtual machine for each computer on Hyper-V, VirtualBox, P
 
 Each new VM has 2 processors, 4 GB of memory and a 32 GB disk. Skydocked marks each VM that it makes, and it refuses to change or delete a VM without that mark. The VMs need internet access.
 
+A managed Skydocked Home reaches these platforms [through a connector on your network](home-boxes.md#managed-home-and-your-network).
+
 ## The image
 
 On Hyper-V, VirtualBox and Proxmox VE there is nothing to prepare. The first VM on a host downloads Debian 13 from `cloud.debian.org`, checks it, and keeps it for the next ones. This takes a few minutes on a fast line and longer on a slow one. Hyper-V downloads 3 GB, VirtualBox and Proxmox VE less than 0.5 GB.

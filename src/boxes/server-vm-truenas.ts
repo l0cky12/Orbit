@@ -7,7 +7,8 @@ import { BoxError, type BoxState } from './types.js';
 import { seedIso } from './vm-seed.js';
 
 /* The versioned path keeps the shapes of 25.10 on later releases. */
-const API = '/api/v25.10.0';
+/* TrueNAS 25.10.3 loses the values that a request leaves out when it translates from an older version of its API, and then refuses the request. */
+const API = '/api/current';
 const DATASET = /^[A-Za-z0-9][A-Za-z0-9_.:-]*(?:\/[A-Za-z0-9][A-Za-z0-9_.:-]*)*$/;
 const IMAGE = /^\/mnt\/[^\x00-\x1f{}]+\.(?:qcow2|qed|raw|vdi|vhdx|vmdk)$/;
 const FORWARD = /hostfwd=tcp:([0-9.]+):(\d+)-:22(?=,|\s|$)/;
@@ -20,11 +21,14 @@ const Reply = z.object({
   result: z.unknown().optional(),
   error: z.object({ code: z.number(), data: z.object({ error: z.number().nullish() }).nullish() }).optional(),
 });
+const Comment = z.object({ value: z.string().nullish() }).nullish();
 const Datasets = z.array(z.object({
   id: z.string(),
   type: z.string(),
   mountpoint: z.string().nullish(),
-  comments: z.object({ value: z.string().nullish() }).nullish(),
+  comments: Comment,
+  /* TrueNAS 25.10.3 returns the comment here, and leaves the other one empty. */
+  user_properties: z.object({ comments: Comment }).nullish(),
 }));
 const Vm = z.object({
   id: z.number().int(),
@@ -82,6 +86,7 @@ async function connect({ origin, dispatcher }: Server) {
       return answer.finally(() => clearTimeout(timer));
     },
     async close() { socket.close(); },
+    isLost: () => socket.readyState !== WebSocket.OPEN,
   };
 }
 
@@ -89,7 +94,7 @@ async function connect({ origin, dispatcher }: Server) {
 export async function truenas(server: Server, settings: Record<string, string>, token: string): Promise<Management> {
   const parent = setting(settings, 'storage', DATASET, 'It is a dataset such as tank/boxes.');
   const image = setting(settings, 'image', IMAGE, 'It is the path of a qcow2, raw, vdi, vhdx or vmdk file below /mnt on the NAS.');
-  const { call, close } = await connect(server);
+  const { call, close, isLost } = await connect(server);
 
   async function finish(job: unknown): Promise<void> {
     const id = z.number().int().parse(job);
@@ -137,6 +142,7 @@ export async function truenas(server: Server, settings: Record<string, string>, 
 
   return {
     close,
+    isLost,
 
     async check() {
       const { supported } = z.object({ supported: z.boolean() }).parse(await call('vm.virtualization_details'));
@@ -164,8 +170,9 @@ export async function truenas(server: Server, settings: Record<string, string>, 
       const upload = await request(server, '/_upload/', 'POST', { authorization: `Bearer ${token}` }, form);
       await finish(z.object({ job_id: z.number() }).parse(upload).job_id);
 
-      /* TrueNAS reports no guest address. The network of QEMU itself gives the VM internet, and SSH a fixed port on the NAS. */
-      const forward = `-netdev user,id=skydocked,hostfwd=tcp:${address}:${await freePort()}-:22 -device virtio-net-pci,netdev=skydocked`;
+      /* TrueNAS reports no guest address. The network of QEMU itself gives the VM internet, and SSH a fixed port on the NAS.
+       * Without an address of its own, this card takes the slot of the display, and the VM does not start. */
+      const forward = `-netdev user,id=skydocked,hostfwd=tcp:${address}:${await freePort()}-:22 -device virtio-net-pci,netdev=skydocked,addr=0x1d`;
       const vm = Vm.parse(await call('vm.create', {
         name: nameOf(id),
         description: markerOf(id),
@@ -191,7 +198,7 @@ export async function truenas(server: Server, settings: Record<string, string>, 
       const [dataset] = await datasets([['id', '=', datasetOf(id)]]);
       const [vm] = vms;
       if (vm && vm.description !== markerOf(id)) conflict();
-      if (dataset && dataset.comments?.value !== markerOf(id)) conflict();
+      if (dataset && (dataset.comments?.value ?? dataset.user_properties?.comments?.value) !== markerOf(id)) conflict();
       if (!vm) return dataset && { ...unfinished, remove: () => removeDataset(id) };
       return {
         state: STATES[vm.status.state] ?? 'unhealthy',

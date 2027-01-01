@@ -53,6 +53,19 @@ async fn a_hypervisor_keeps_its_settings_and_loses_every_secret() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_network_of_a_managed_home_arrives_and_another_daemon_has_none() {
+    for network in [json!({ "connected": true, "sshKey": "ssh-ed25519 AAAA skydocked-home" }), json!(null)] {
+        let sent = network.clone();
+        let daemon = Daemon::answering(move |line| match line {
+            "GET /v1/boxes/network" => (200, json!({ "network": sent })),
+            _ => (404, json!({ "error": "not found" })),
+        })
+        .await;
+        assert_eq!(serde_json::to_value(daemon.client.box_network().await.unwrap()).unwrap(), network);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn discovery_and_placement_arrive_as_agentd_sent_them() {
     let detected = json!([{ "platform": "hv", "address": "local", "available": false, "detail": "Check administrator access." }]);
     let research = json!({ "host": "homelab", "box": "research" });

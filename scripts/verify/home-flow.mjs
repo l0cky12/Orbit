@@ -230,6 +230,27 @@ async function roundTrip(context, cloud) {
     assert.deepEqual(await first.call('GET', '/v1/home/revision'), { revision: 0 });
     assert.deepEqual((await first.call('GET', profile)).bots, []);
   });
+  await step('managed Home reaches private hosts only through a connector that signs in through Cloud', async () => {
+    const check = (host) => first.call('POST', '/v1/boxes/hosts/check', { name: 'lab', ...host });
+    const network = async () => (await first.call('GET', '/v1/boxes/network')).network;
+    const unlisted = { platform: 'pve', address: 'https://192.0.2.1:8006' };
+    assert.deepEqual(await first.call('GET', '/v1/boxes'), { hosts: [] });
+    await assert.rejects(check({ address: 'unix:///var/run/docker.sock' }), /Home runs in the cloud/);
+    assert.equal((await network()).connected, false);
+    await assert.rejects(check(unlisted), /Start the connector/);
+    const { runConnector } = await import('../../dist/home/network.js');
+    const lines = [];
+    const stop = new AbortController();
+    const running = runConnector({ folder: desktop.home, server: cloud.server, token, signal: stop.signal, log: (line) => lines.push(line) });
+    try {
+      await until('the connector', async () => (await network()).connected);
+      await assert.rejects(check(unlisted));
+      assert.ok(lines.includes('Refused: 192.0.2.1:8006 is not allowed on this computer.'), lines.join(' '));
+    } finally {
+      stop.abort();
+      await running;
+    }
+  });
   const vaultPath = '/v1/home/vault';
   const clientId = crypto.randomUUID();
   const vault = (api, input, client = clientId) => api.call('POST', vaultPath, { client, input });
@@ -238,7 +259,7 @@ async function roundTrip(context, cloud) {
   await step('managed Home identifies its placement and keeps the encrypted Vault separate from Bots', async () => {
     const access = await first.call('GET', '/v1/home/capabilities');
     assert.equal(access.deployment, 'managed');
-    assert.equal(access.boxes, false);
+    assert.equal(access.boxes, true);
     assert.equal(access.byoBoxes, true);
     assert.equal(access.vault, true);
     assert.ok(Array.isArray((await first.call('GET', '/v1/byo-boxes')).clouds));

@@ -58,6 +58,12 @@ export interface Placement {
   readonly privateBoxes: readonly Assignment[];
 }
 
+/** How a Home in the cloud reaches the network of its owner. */
+export interface BoxNetwork {
+  readonly connected: boolean;
+  readonly sshKey: string;
+}
+
 export interface Detection {
   readonly platform: Platform;
   readonly address: string;
