@@ -3,12 +3,13 @@ import { isSimulated, troubleOf } from "../../native/bridge";
 import { openDialog, toast, topDialog } from "../../ui/overlay-state";
 import { ask, Field, textIn } from "../dialogs/form";
 import { Row, Section } from "../dialogs/setting-rows";
+import { AppPermissions } from "./AppPermissions";
 import { EnableSwitch } from "./EnableSwitch";
 import { HealthSection, reconnect } from "./Health";
 import { Secret } from "./Secret";
 import { change, changeOrTell, titleFor, useConnector, useOverview, useTrouble } from "./state";
 import { TailnetAccounts } from "./TailnetAccounts";
-import { oauthOf, statusOf, TAILNET, usesToken } from "./words";
+import { noteOf, oauthOf, statusOf, TAILNET, usesToken } from "./words";
 
 type AddressedServer = Exclude<ServerView, { type: "tailnet" }>;
 
@@ -30,8 +31,8 @@ function keysOf(server: AddressedServer): string {
   }
 }
 
-function confirmDisconnect(name: string) {
-  const dialog = topDialog();
+function confirmDisconnect(name: string, inline: boolean) {
+  const dialog = !inline && topDialog();
   const title = titleFor(name);
   ask({
     title: `Disconnect ${title}?`,
@@ -147,23 +148,11 @@ const ReplaceToken = ({ name }: { name: string }) => (
   </div>
 );
 
-function Tools({ connector: { tools } }: { connector: Connector }) {
-  return (
-    <Section title="Tools">
-      {tools.map((tool) => (
-        <Row key={tool.name} label={tool.name} note={tool.description}>
-          <span className="fact">{tool.readOnly ? "Read only" : "Can make changes"}</span>
-        </Row>
-      ))}
-    </Section>
-  );
-}
-
-function ConnectorPage({ name }: { name: string }) {
+export function ConnectorPage({ name, inline = false, removable = true }: { name: string; inline?: boolean; removable?: boolean }) {
   const connector = useConnector(name);
   const trouble = useTrouble();
-  const disconnect = (
-    <button className="pill is-danger connector-remove" data-action="disconnect" onClick={() => confirmDisconnect(name)}>
+  const disconnect = removable && (
+    <button className="pill is-danger connector-remove" data-action="disconnect" onClick={() => confirmDisconnect(name, inline)}>
       Disconnect
     </button>
   );
@@ -179,8 +168,10 @@ function ConnectorPage({ name }: { name: string }) {
   return (
     <div className="connector-page scrolls">
       {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
-      <Section>
-        <Row label={statusOf(connector)} note={error ?? undefined}>
+      {server.type === "tailnet" && <TailnetAccounts connector={connector} />}
+      <Section title={server.type === "tailnet" ? "Connection" : "Account"}>
+        <Row label={inline && status === "connected" ? "Connected" : statusOf(connector)}
+          note={inline && status === "connected" ? noteOf(connector) : error ?? undefined}>
           {enabled && (
             <button className="pill is-quiet" data-action="reconnect" disabled={status === "connecting"} onClick={() => reconnect(name)}>
               Reconnect
@@ -199,15 +190,17 @@ function ConnectorPage({ name }: { name: string }) {
           </Row>
         )}
       </Section>
-      {server.type === "tailnet" && <TailnetAccounts connector={connector} />}
       {enabled && oauthOf(server) && <SignIn connector={connector} />}
       {usesToken(server) && <ReplaceToken name={name} />}
+      {enabled && status === "connected" && <AppPermissions server={name} sample={tools}
+        note={connector.preset === "cloudflare"
+          ? "Cloudflare’s Execute action can read and change resources within the scope of your Cloudflare sign-in."
+          : "Access is limited to the resources this connection can reach."} />}
       {enabled && <HealthSection connector={connector} />}
-      {tools.length > 0 && <Tools connector={connector} />}
       {disconnect}
     </div>
   );
 }
 
 export const openConnector = (name: string, title = titleFor(name)) =>
-  openDialog({ className: "dialog-connector", title, ...(name === TAILNET && { icon: "tailscale" }), body: <ConnectorPage name={name} /> });
+  openDialog({ className: "dialog-wide dialog-connector", title, ...(name === TAILNET && { icon: "tailscale" }), body: <ConnectorPage name={name} /> });

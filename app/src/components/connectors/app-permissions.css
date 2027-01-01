@@ -1,0 +1,66 @@
+.app-permissions {
+  --allowed: #72ecaa;
+  --blocked: #ff9292;
+  container-type: inline-size;
+  margin-block: 22px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  color: var(--text);
+}
+[data-theme="light"] .app-permissions { --allowed: #096339; --blocked: #a01723; }
+.app-permissions > summary, .permission-heading, .permission-heading button, .permission-action, .permission-choices {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.app-permissions summary { cursor: pointer; }
+.app-permissions > summary { padding: 15px 17px; font-weight: 500; }
+.app-permissions > summary::-webkit-details-marker { display: none; }
+.app-permissions > summary span { flex: 1; }
+.app-permissions small, .permission-body p {
+  display: block;
+  color: var(--text-soft);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.app-permissions small { margin-top: 3px; }
+.app-permissions[open] > summary > svg:last-child, .permission-heading button[aria-expanded=true] svg { transform: rotate(90deg); }
+.permission-body { padding: 0 17px 4px; }
+.permission-body p { margin: 0 0 14px; }
+.permission-body [role=alert] { color: var(--danger); }
+.permission-group { border-top: 1px solid var(--hairline); padding: 6px 0 12px; }
+.permission-heading, .permission-action { justify-content: space-between; min-height: 50px; }
+.permission-heading button { font-weight: 550; gap: 8px; padding: 8px 0; }
+.permission-heading span { font-size: 12px; padding: 1px 7px; border-radius: 12px; background: var(--menu-hover); }
+.permission-heading select {
+  width: 94px;
+  padding: 6px 8px;
+  font-size: 13px;
+  border: 1px solid var(--field-border);
+  background: var(--menu);
+  color: var(--text);
+  border-radius: 10px;
+}
+.permission-action { padding: 5px 0 5px 23px; }
+.permission-action details { min-width: 0; }
+.permission-action summary { list-style: none; padding-block: 5px; }
+.permission-action summary:hover { text-decoration: underline; }
+.permission-choices { flex: none; gap: 2px; background: var(--menu); padding: 3px; border: 1px solid var(--hairline); border-radius: 11px; }
+.permission-choices label { position: relative; flex: auto; text-align: center; }
+.permission-choices input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0; }
+.permission-choices span { display: block; color: var(--text-soft); font-size: 13px; padding: 7px 11px; border-radius: 8px; white-space: nowrap; }
+.permission-choices input:hover + span, .permission-choices input:checked + span { background: var(--menu-hover); color: var(--text); }
+.permission-choices [value=allow]:checked + span { color: var(--allowed); background: color-mix(in srgb, currentColor 14%, transparent); }
+.permission-choices [value=deny]:checked + span { color: var(--blocked); background: color-mix(in srgb, currentColor 14%, transparent); }
+.permission-choices input:focus-visible + span { outline: 2px solid var(--accent); }
+.permission-choices input:disabled { cursor: default; }
+.permission-confirm { padding-left: 20px; max-height: 36dvh; overflow: auto; overflow-wrap: anywhere; }
+.permission-confirm code { font-size: 12px; color: var(--text-soft); }
+@container (max-width: 570px) {
+  .permission-body { padding-inline: 12px; }
+  .permission-action { flex-direction: column; align-items: stretch; gap: 2px; padding: 5px 0; }
+  .permission-choices span { font-size: clamp(11px, 4cqi, 13px); padding: 8px 2px; }
+  .permission-heading, .permission-heading button { gap: 4px; }
+  .permission-heading select { width: 82px; }
+}

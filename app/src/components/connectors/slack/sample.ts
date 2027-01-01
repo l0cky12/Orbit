@@ -1,3 +1,4 @@
+import { sharedSampleRules } from "../../dialogs/tool-rules";
 import type { SlackOverview, SlackTrigger, SlackWorkspace } from "../../../core/slack/types";
 import type { SlackClient } from "./client";
 
@@ -29,6 +30,7 @@ export function sampleSlack(): SlackClient {
     },
     async remove(workspace) {
       setWorkspaces(state.workspaces.filter(({ id }) => id !== workspace));
+      if (!state.workspaces.length) sharedSampleRules().clearGrants("orbit-slack");
       setTriggers(state.triggers.filter((trigger) => trigger.workspace !== workspace));
     },
     async setDelivery(workspace, channels) {

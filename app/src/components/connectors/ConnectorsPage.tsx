@@ -20,7 +20,6 @@ import slackLogo from "../../assets/slack/slack.svg?raw";
 import type { Preset } from "../../core/connectors/types";
 import { Icon } from "../Icon";
 import { Row } from "../dialogs/setting-rows";
-import { openConnector } from "./ConnectorDialog";
 import { openPreset } from "./ConnectorForm";
 import { AI_ACCESS, GoogleAvailability, GoogleServiceRow, GoogleTile, GoogleTrouble, openGoogleDetail } from "./google/GoogleSection";
 import { useGoogle } from "./google/state";
@@ -141,7 +140,7 @@ export function ConnectorsPage({ initial, skill }: { initial: "All" | "Skills"; 
       matches: value => appMatches(value, name, label, definition?.label ?? "", description),
       row: (
         <AppRow open={open} label={label} note={description} lead={icon}>
-          <button className="pill is-quiet" data-connector={name} aria-label={`Manage ${label}`} onClick={() => openConnector(name)}>
+          <button className="pill is-quiet" data-connector={name} aria-label={`Manage ${label}`} onClick={open}>
             Manage
           </button>
         </AppRow>

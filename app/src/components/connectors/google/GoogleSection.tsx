@@ -1,3 +1,4 @@
+import { AppPermissions } from "../AppPermissions";
 import calendar from "../../../assets/google/calendar.svg?raw";
 import contacts from "../../../assets/google/contacts.svg?raw";
 import docs from "../../../assets/google/docs.svg?raw";
@@ -221,10 +222,6 @@ function ServiceCard({ service, login, configured, detail = false, trouble, open
   if (detail) return (
     <AppDetail appId={`google:${id}`} label={label} note={description} lead={lead} action={accounts.length ? <GoogleUninstall service={service} /> : connect}>
       {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
-      <Section title="Permissions">
-        <Row label="Google account access" note={permissions[id]}>{null}</Row>
-        <Row label="AI access" note={AI_ACCESS}>{null}</Row>
-      </Section>
       {!configured && <p className="connector-note">{NOT_INCLUDED}</p>}
       {(accounts.length > 0 || current) && (
         <section className="google-service">
@@ -242,6 +239,11 @@ function ServiceCard({ service, login, configured, detail = false, trouble, open
           </div>
         </section>
       )}
+      {accounts.length > 0 && <AppPermissions key={id} label={label} server={`orbit-${id}`} />}
+      <Section title="Google access">
+        <Row label="Google account access" note={permissions[id]}>{null}</Row>
+        <Row label="AI access" note={AI_ACCESS}>{null}</Row>
+      </Section>
     </AppDetail>
   );
   return (

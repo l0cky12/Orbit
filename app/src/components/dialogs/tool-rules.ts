@@ -1,9 +1,9 @@
-import type { HistoryFormat, PermissionSettings, ToolRule, ToolRuleChoice } from "../../native/bridge";
+import type { AppToolChange, HistoryFormat, PermissionSettings, ToolRule, ToolRuleChoice } from "../../native/bridge";
 
 export interface RulesClient {
   getPermissions(): Promise<PermissionSettings>;
-  setPermissions(permissions: PermissionSettings): Promise<PermissionSettings>;
-  list(): Promise<readonly ToolRule[]>;
+  setPermissions(permissions: PermissionSettings | AppToolChange): Promise<PermissionSettings>;
+  list(sample?: { server: string; tools?: readonly Pick<ToolRule, "name" | "description" | "readOnly">[] | undefined }): Promise<readonly ToolRule[]>;
   set(name: string, rule: ToolRuleChoice | null): Promise<void>;
   exportHistory(format: HistoryFormat): Promise<string>;
 }
@@ -37,7 +37,13 @@ const SAMPLE_HISTORY = [
   { at: "2026-12-01T09:14:00.000Z", sessionId: "sample-1", callId: "call-2", tool: "run_command", decision: "deny", decidedBy: "rule", reason: "", note: "Not run: the user set a rule that never runs run_command." },
 ];
 
-export function sampleRules(): RulesClient {
+type DemoRules = RulesClient & { clearGrants(server: string): void };
+let demo: DemoRules | undefined;
+export function sharedSampleRules() {
+  return demo ??= sampleRules();
+}
+
+export function sampleRules(): DemoRules {
   const defaults: PermissionSettings = {
     mode: "auto", askFirst: [], neverAsk: [], neverAllow: [], computer: "auto", groups: {},
     routeThroughComputer: false, certs: [], routeActive: false, cloud: true,
@@ -64,13 +70,37 @@ export function sampleRules(): RulesClient {
     tool("mcp__calendar__create_event", "ask", "calls create_event on the MCP server calendar"),
   ].map((entry) => ({ ...entry, rule: overrides[entry.name] ?? null }));
   return {
+    clearGrants(server) {
+      const prefix = `mcp__${server}__`;
+      for (const name of Object.keys(overrides)) {
+        if (name.startsWith(prefix) && overrides[name] === "allow") delete overrides[name];
+      }
+      demoStorage?.setItem(rulesKey, JSON.stringify(overrides));
+      tools = tools.filter(entry => !entry.name.startsWith(prefix));
+    },
     getPermissions: async () => permissions,
     setPermissions: async (next) => {
+      if ("actions" in next) {
+        for (const { name } of next.actions) overrides[name] = next.rule;
+        demoStorage?.setItem(rulesKey, JSON.stringify(overrides));
+        tools = tools.map(entry => ({ ...entry, rule: overrides[entry.name] ?? null }));
+        return permissions;
+      }
       permissions = { ...next, routeActive: next.routeThroughComputer };
       demoStorage?.setItem(settingsKey, JSON.stringify(permissions));
       return permissions;
     },
-    list: async () => tools,
+    list: async (sample) => {
+      if (!sample) return tools;
+      const prefix = `mcp__${sample.server}__`;
+      const entries = sample.tools ?? sampleActions(sample.server);
+      const app = entries.map(entry => {
+        const name = prefix + entry.name;
+        return { ...tool(name, "ask"), ...entry, name, rule: overrides[name] ?? null };
+      });
+      tools = [...tools.filter(entry => !entry.name.startsWith(prefix)), ...app];
+      return app;
+    },
     set: async (name, rule) => {
       const found = tools.find((each) => each.name === name);
       if (!found) throw new Error(`there is no tool named ${name}`);
@@ -85,4 +115,21 @@ export function sampleRules(): RulesClient {
       return [columns.join(","), ...SAMPLE_HISTORY.map((entry) => Object.values(entry).join(","))].map((line) => `${line}\r\n`).join("");
     },
   };
+}
+
+function sampleActions(server: string) {
+  const examples: Record<string, [string[], string[]]> = {
+    gmail: [["search_messages", "read_message"], ["create_draft", "send_message"]],
+    calendar: [["list_calendars", "list_events"], ["create_event", "update_event", "delete_event"]],
+    sheets: [["find_spreadsheets", "get_spreadsheet", "read_range"], ["write_range", "append_rows", "create_spreadsheet"]],
+    docs: [["find_documents", "read_document"], ["append_text", "create_document"]],
+    sites: [["list_sites", "get_site"], []],
+    drive: [["find_files", "get_file_metadata"], []],
+    tasks: [["list_task_lists", "list_tasks"], ["create_task", "complete_task"]],
+    slides: [["find_presentations", "read_presentation"], ["create_presentation", "add_text_slide"]],
+    contacts: [["list_contacts", "search_contacts"], []],
+    slack: [["list_channels", "read_messages", "search_messages"], ["post_message"]],
+  };
+  return examples[server.split("-").at(-1) ?? ""]?.flatMap((names, i) =>
+    names.map(name => ({ name, description: "", readOnly: i === 0 }))) ?? [];
 }
