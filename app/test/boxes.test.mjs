@@ -198,3 +198,25 @@ test("VM notes explain the host independently of its engine version", () => {
     }
   }
 });
+
+test("Home labels local sockets, direct execution and remote hosts from the daemon's perspective", () => {
+  const docker = { ...host(ready), name: "local-docker", address: "unix:///var/run/docker.sock" };
+  const data = directory([docker, lab], { defaultBox: null, assignments: [], privateBoxes: [] }, [], "home");
+  assert.equal(data.labelOf(null), "Directly on the Home server");
+  assert.equal(data.labelOf({ host: docker.name, box: "work" }), "work · Home server");
+  assert.equal(data.labelOf(research), "research · homelab");
+});
+
+test("a private computer review never substitutes another bot after a roster or reservation change", () => {
+  const ada = bot("ada");
+  const grace = bot("grace");
+  const request = { host: lab, name: "workspace", bot: ada, isPrivate: true };
+  const latest = (bots, privateBoxes = [], hosts = [lab]) =>
+    directory(hosts, { defaultBox: null, assignments: [], privateBoxes }, bots, "home");
+  assert.equal(latest([grace, ada]).canProvision(request), true);
+  assert.equal(latest([grace]).canProvision(request), false);
+  assert.equal(latest([ada, grace], [{ bot: "ada", target: ledger }]).canProvision(request), false);
+  assert.equal(latest([ada, grace], [{ bot: "ada", target: { ...ledger, host: "offline" } }]).canProvision(request), false);
+  assert.equal(latest([ada, grace], [], [{ ...lab, address: "ssh://other" }]).canProvision(request), false);
+  assert.equal(latest([grace]).canProvision({ ...request, isPrivate: false, bot: undefined }), true);
+});
