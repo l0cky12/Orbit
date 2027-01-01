@@ -147,9 +147,12 @@ interface OutOfSight {
 
 /** Less of a row than this in view does not count as seen. */
 const IN_VIEW = 48;
+/** What the button covers of a collapsed list: `--away-above` and `--away-below` in the styles. */
+const COVERED = 56;
 
 /** Fades the ends of the list that hide more rows, and offers the way to a row that asks for the user out of sight. */
 function Away({ scroller }: { scroller: RefObject<HTMLDivElement | null> }) {
+  const { compact } = useLayout();
   const [away, setAway] = useState<OutOfSight | null>(null);
   const row = useRef<HTMLElement | null>(null);
   const room = useTeam((value) => value.rooms.find(({ id }) => id === away?.id));
@@ -162,11 +165,11 @@ function Away({ scroller }: { scroller: RefObject<HTMLDivElement | null> }) {
       list.toggleAttribute("data-above", list.scrollTop > 2);
       list.toggleAttribute("data-below", list.scrollTop + list.clientHeight < list.scrollHeight - 2);
       const { top, bottom } = list.getBoundingClientRect();
-      const hidden = [...list.querySelectorAll<HTMLElement>(".row[data-asks]")].filter((el) => {
-        const box = el.getBoundingClientRect();
-        return box.top > bottom - IN_VIEW || box.bottom < top + IN_VIEW;
-      });
-      const first = row.current = hidden[0] ?? null;
+      const asking = [...list.querySelectorAll<HTMLElement>(".row[data-asks]")].map((el) => ({ el, box: el.getBoundingClientRect() }));
+      const outside = (from: number, to: number) => asking.filter(({ box }) => box.top > to - IN_VIEW || box.bottom < from + IN_VIEW);
+      let hidden = outside(top, bottom);
+      if (compact && hidden[0]) hidden = hidden[0].box.top < top ? outside(top + COVERED, bottom) : outside(top, bottom - COVERED);
+      const first = row.current = hidden[0]?.el ?? null;
       const next = first && { id: first.dataset.bot ?? first.dataset.room ?? "", name: first.querySelector(".row-name")?.textContent ?? "", count: hidden.length, above: first.getBoundingClientRect().top < top };
       setAway((last) => (last?.id === next?.id && last?.name === next?.name && last?.count === next?.count && last?.above === next?.above ? last : next));
     };
@@ -182,7 +185,7 @@ function Away({ scroller }: { scroller: RefObject<HTMLDivElement | null> }) {
       marks.disconnect();
       list.removeEventListener("scroll", check);
     };
-  }, [scroller]);
+  }, [scroller, compact]);
   if (!away) return null;
   const label = away.count === 1 ? "1 needs you" : `${away.count} need you`;
   return (

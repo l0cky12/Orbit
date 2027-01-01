@@ -79,6 +79,20 @@ const notchGap = (page: Page) => page.evaluate(() => {
   return notches.length === 1 ? Math.abs(middle(notches[0]!) - middle(document.querySelector("#sidebar [aria-current]")!)) : NaN;
 });
 
+test("the button in the collapsed sidebar counts the row that it covers", async ({ page }) => {
+  await openApp(page);
+  await page.locator("#sidebar-toggle").click();
+  await expect(page.locator("#sidebar")).toHaveCSS("width", "68px");
+  const asking = page.locator("#sidebar .row[data-asks]");
+  await expect(asking).toHaveCount(2);
+  await expect(asking.first()).toHaveCSS("height", "48px");
+  await expect(page.locator(".sidebar-top")).toHaveCSS("height", "90px");
+  // Ends the window so that the first of the two is in view and the second is not.
+  const [list, first] = [await page.locator(".sidebar-scroll").boundingBox(), await asking.first().boundingBox()];
+  await page.setViewportSize({ width: 1280, height: Math.ceil(page.viewportSize()!.height - (list!.y + list!.height) + first!.y + first!.height + 4) });
+  await expect(page.getByRole("button", { name: /^2 need you/ })).toBeVisible();
+});
+
 test("the notch stays on the row of the open chat", async ({ page }) => {
   await openApp(page);
   for (const id of ["juno", "pip", "quill"]) await row(page, id).click();
@@ -97,6 +111,13 @@ test("the strip beside the sidebar belongs to the chat", async ({ page }) => {
   const hit = (x: number, y: number) => page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x!, y!)?.closest("#chat")), [x, y]);
   expect(await hit(width + 12, height / 2)).toBe(true);
   expect(await hit(width - 12, height / 2)).toBe(false);
+
+  // The face of a Bot that asks reaches over the edge of the collapsed sidebar.
+  await page.locator("#sidebar-toggle").click();
+  await expect(page.locator("#sidebar")).toHaveCSS("width", "68px");
+  const face = (await row(page, "tally").locator(".row-place").boundingBox())!;
+  expect(face.x + face.width).toBeGreaterThan(70);
+  expect(await hit(70, face.y + face.height / 2)).toBe(true);
 });
 
 test("a width that the user saved before the new sidebar stays", async ({ page }) => {
@@ -125,7 +146,7 @@ for (const [width, least] of [[1101, 520], [1099, 800], [901, 610], [899, 830], 
     await page.setViewportSize({ width, height: 800 });
     const toggle = page.locator(width < 620 ? "#menu-button" : "#sidebar-toggle");
     if (width < 900) await toggle.click();
-    await expect(page.locator("#sidebar")).toHaveCSS("width", width >= 900 && width < 1100 ? /\d/ : "228px");
+    await expect(page.locator("#sidebar")).toHaveCSS("width", "228px");
     await expect.poll(async () => (await page.locator("#chat").boundingBox())!.width).toBeGreaterThanOrEqual(least);
   });
 }
