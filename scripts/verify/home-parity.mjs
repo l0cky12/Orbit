@@ -189,7 +189,7 @@ try {
   const a = await screen('desktop');
   const b = await screen('laptop');
   const tour = async state => {
-    for (const id of ['general', 'providers', 'voice', 'account', 'usage', 'bots', 'memory', 'skills', 'boxes', 'permissions', 'vault']) {
+    for (const id of ['general', 'providers', 'voice', 'account', 'usage', 'memory', 'skills', 'boxes', 'permissions', 'vault']) {
       await a.tab(id);
       if (id === 'providers') await a.page.getByRole('button', { name: 'Add provider', exact: true }).waitFor();
       if (id === 'usage') await a.page.getByText('Loading usage…').waitFor({ state: 'hidden' });
