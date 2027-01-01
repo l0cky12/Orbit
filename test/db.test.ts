@@ -171,7 +171,7 @@ describe('an upgrade', () => {
     old.exec(`
       DROP TABLE routine_alerts; ALTER TABLE routine_runs DROP COLUMN alert_generation;
       DROP TABLE trigger_events; DROP TABLE trigger_seen; DROP TABLE trigger_polls;
-      INSERT INTO dictionary_words VALUES ('orbit', 'Orbit');
+      INSERT INTO dictionary_words VALUES ('skydocked', 'Skydocked');
       DROP TRIGGER call_created; ALTER TABLE chat_tasks DROP COLUMN call;
       ${BEFORE_MEMORY_SOURCES}
       PRAGMA user_version = 5;
@@ -180,7 +180,7 @@ describe('an upgrade', () => {
 
     const db = closeLater(openDatabase(path));
     expect(versionOf(db)).toBe(CURRENT);
-    expect(db.prepare('SELECT word FROM dictionary_words').pluck().get()).toBe('Orbit');
+    expect(db.prepare('SELECT word FROM dictionary_words').pluck().get()).toBe('Skydocked');
     for (const table of ['trigger_events', 'trigger_seen', 'trigger_polls']) expect(db.prepare(`SELECT * FROM ${table}`).all()).toEqual([]);
   });
 

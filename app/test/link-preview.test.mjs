@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { load } from "./vite.mjs";
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 
 const { mayContainUrl, citedUrls, domainOf, previewable, vouchedUrls } = await load("/src/core/links.ts");
 const { markdown } = await load("/src/components/markdown.ts");

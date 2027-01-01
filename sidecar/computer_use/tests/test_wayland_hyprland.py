@@ -314,7 +314,7 @@ class CursorVerificationTests(SwayCase):
         self.assertTrue(self.clicks(self.own(), dict(app, workspace=special)))
         self.assertFalse(self.clicks(self.own(workspace=special), app), "A scratchpad is above every other window")
 
-    def test_orbit_windows_are_protected(self):
+    def test_skydocked_windows_are_protected(self):
         w = self.make()
         self.hypr.active = self.own()
         self.hypr.clients = [self.hypr.active]

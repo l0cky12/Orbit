@@ -159,8 +159,8 @@ describe('collectDiagnostics', () => {
     const home = makeHome({ workspace: 'projects/../files' });
     mkdirSync(join(home.path, 'files'));
     expect((await collectDiagnostics({ home: home.path, userHome: home.path })).daemon.workspace).toBe(join('~', 'files'));
-    writeFileSync(join(home.path, 'config.json'), JSON.stringify({ workspace: '/srv/orbit' }));
-    expect((await collectDiagnostics({ home: home.path, userHome: home.path })).daemon.workspace).toBe(resolve(home.path, '/srv/orbit'));
+    writeFileSync(join(home.path, 'config.json'), JSON.stringify({ workspace: '/srv/skydocked' }));
+    expect((await collectDiagnostics({ home: home.path, userHome: home.path })).daemon.workspace).toBe(resolve(home.path, '/srv/skydocked'));
   });
 
   it('tells a running daemon from a stopped one', async ({ expect }) => {

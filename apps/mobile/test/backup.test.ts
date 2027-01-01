@@ -223,7 +223,7 @@ describe('import', () => {
 
   const damaged = (item: object) => backup({ conversations: [{ bot: { id: 'a', name: 'Plan' }, items: [text('t1'), item] }] });
   test.each([
-    ['a cut off file', '{"format":"orbit-work', 'This file is not complete JSON. It may be damaged or cut off.'],
+    ['a cut off file', '{"format":"skydocked-work', 'This file is not complete JSON. It may be damaged or cut off.'],
     ['another format', { format: 'chatgpt', version: 1 }, 'This file is not a Skydocked conversation or backup. Choose a JSON file that Skydocked exported.'],
     ['a list', [], 'This file is not a Skydocked conversation or backup. Choose a JSON file that Skydocked exported.'],
     ['null', 'null', 'This file is not a Skydocked conversation or backup. Choose a JSON file that Skydocked exported.'],

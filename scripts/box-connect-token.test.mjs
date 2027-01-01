@@ -4,7 +4,7 @@ import test from 'node:test';
 import { createLocalJWKSet, exportJWK, SignJWT } from 'jose';
 import { connectVerifier } from '../docker/orbit-box-debian13/connect-token.mjs';
 
-const issuer = 'https://cloud.orbit.test';
+const issuer = 'https://cloud.skydocked.test';
 const route = 'GET /v1/sessions';
 const home = (path) => `orbit-home:mine:${hash('sha256', path)}`;
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');

@@ -21,7 +21,7 @@ it.runIf(process.platform === 'win32')('stops a Windows child when its deadline 
 });
 
 async function checkCancelledLauncher(file: string, args: string[]) {
-  const cwd = mkdtempSync(join(tmpdir(), 'Orbit CLI '));
+  const cwd = mkdtempSync(join(tmpdir(), 'Skydocked CLI '));
   const script = join(cwd, 'worker.cjs');
   const controller = new AbortController();
   try {

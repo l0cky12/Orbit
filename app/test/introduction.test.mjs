@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
-globalThis.location = new URL("http://orbit.test/");
+globalThis.location = new URL("http://skydocked.test/");
 
 const { createIntroduction } = await load("/src/core/introduction.ts");
 const { startersFor, TOPICS } = await load("/src/components/onboarding/topics.ts");

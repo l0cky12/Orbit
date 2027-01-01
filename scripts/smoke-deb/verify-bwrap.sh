@@ -84,17 +84,17 @@ home=$(mktemp -d)
 trap 'rm -rf -- "$home"' EXIT
 mkdir "$home/workspace"
 # Keep this in step with src/sandbox.ts, because its extra namespaces and mounts can fail where the first probe passes.
-orbit=(--unshare-user --unshare-pid --unshare-ipc --die-with-parent --cap-drop ALL --ro-bind /usr /usr)
+skydocked=(--unshare-user --unshare-pid --unshare-ipc --die-with-parent --cap-drop ALL --ro-bind /usr /usr)
 for folder in /bin /sbin /lib /lib32 /lib64 /libx32; do
   if [[ -L $folder ]]; then
-    orbit+=(--symlink "$(readlink "$folder")" "$folder")
+    skydocked+=(--symlink "$(readlink "$folder")" "$folder")
   elif [[ -d $folder ]]; then
-    orbit+=(--ro-bind "$folder" "$folder")
+    skydocked+=(--ro-bind "$folder" "$folder")
   fi
 done
-orbit+=(--proc /proc --dev /dev --tmpfs /tmp --tmpfs "$home" --bind "$home/workspace" "$home/workspace")
-orbit+=(--remount-ro "$home" --remount-ro / --chdir "$home/workspace" --clearenv --setenv PATH /usr/bin:/bin)
-probe 'bwrap starts the sandbox that agentd uses for run_command' "${orbit[@]}" -- true
+skydocked+=(--proc /proc --dev /dev --tmpfs /tmp --tmpfs "$home" --bind "$home/workspace" "$home/workspace")
+skydocked+=(--remount-ro "$home" --remount-ro / --chdir "$home/workspace" --clearenv --setenv PATH /usr/bin:/bin)
+probe 'bwrap starts the sandbox that agentd uses for run_command' "${skydocked[@]}" -- true
 
 if [[ $apparmor == 1 && $EUID -ne 0 ]] && ((failures == 0)); then
   note 'AppArmor restricts user namespaces here, but it allows bwrap'

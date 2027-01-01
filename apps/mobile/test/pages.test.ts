@@ -38,7 +38,7 @@ test('a backup keeps the Page card in the format of the desktop app', () => {
 });
 
 test('a link in a Page opens in the browser, and nothing else leaves the viewer', () => {
-  expect(['about:blank', 'https://orbit.test/', 'mailto:fern@orbit.test'].map(routeOf)).toEqual(['show', 'browser', 'browser']);
+  expect(['about:blank', 'https://skydocked.test/', 'mailto:fern@skydocked.test'].map(routeOf)).toEqual(['show', 'browser', 'browser']);
   for (const url of ['javascript:alert(1)', 'file:///etc/passwd', 'data:text/html,x', 'orbit://chat', 'tel:1', 'about:config']) expect(routeOf(url), url).toBe('nowhere');
 });
 

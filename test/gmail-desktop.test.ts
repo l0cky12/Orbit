@@ -89,7 +89,7 @@ it('connects each service with the packaged client, refreshes after restart, and
     'POST /gmail/users/me/drafts': { id: 'draft1' },
     'POST /gmail/users/me/messages/send': { id: 'sent1', threadId: 't1' },
   };
-  const mail = { to: [ANA.email], subject: 'Orbit test', body: 'Test mail' };
+  const mail = { to: [ANA.email], subject: 'Skydocked test', body: 'Test mail' };
   const session = await Session.create(again.api);
   for (const [tool, input, expected] of [
     ['calendar__list_calendars', {}, 'Meetings'],
@@ -100,7 +100,7 @@ it('connects each service with the packaged client, refreshes after restart, and
     ['tasks__list_task_lists', {}, 'Errands'],
     ['slides__read_presentation', { id: 'p1' }, 'Pitch'],
     ['contacts__list_contacts', {}, 'Taylor'],
-    ['gmail__search_messages', { query: 'Orbit' }, 'm1'],
+    ['gmail__search_messages', { query: 'Skydocked' }, 'm1'],
     ['gmail__read_message', { id: 'm1' }, 'Test mail'],
     ['gmail__create_draft', mail, 'draft1'],
     ['gmail__send_message', mail, 'sent1'],

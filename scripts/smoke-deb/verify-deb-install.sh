@@ -108,7 +108,7 @@ installed_packages() {
 exists() { [[ -e $1 || -L $1 ]]; }
 
 # Finds what maintainer scripts and systemd create, which the package does not list.
-orbit_paths() {
+skydocked_paths() {
   find /etc /usr /opt /var -xdev \( -name "*$package*" -o -name '*agentd*' -o -name '*agentctl*' -o -name '*l0cky12.Orbit*' \) 2>/dev/null | sort || true
 }
 
@@ -138,7 +138,7 @@ check_install() {
     [[ $path == */ ]] || skip "$path already exists, and this test would replace and delete it; nothing was changed"
     existed[$path]=1
   done <<<"$paths"
-  named_before=$(orbit_paths)
+  named_before=$(skydocked_paths)
   packages_before=$(installed_packages)
 
   export DEBIAN_FRONTEND=noninteractive
@@ -169,7 +169,7 @@ check_install() {
     while IFS= read -r path; do
       if exists "$path" && [[ -z ${existed[$path]-} ]] && ! dpkg-query --search "${path%/}" >/dev/null 2>&1; then echo "$path"; fi
     done <<<"$paths"
-    comm -13 <(echo "$named_before") <(orbit_paths)
+    comm -13 <(echo "$named_before") <(skydocked_paths)
   )
   if [[ -z $leftovers ]]; then
     pass 'the purge left no files'

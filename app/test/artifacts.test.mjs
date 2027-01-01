@@ -77,14 +77,14 @@ async function serveChecks() {
   };
   const server = await createServer({
     root: fileURLToPath(new URL("..", import.meta.url)),
-    cacheDir: mkdtempSync(join(tmpdir(), "orbit-artifact-vite-")),
+    cacheDir: mkdtempSync(join(tmpdir(), "skydocked-artifact-vite-")),
     appType: "custom",
     logLevel: "error",
     server: { host: "127.0.0.1", port: 0, hmr: false, ws: false },
     plugins: [{
       name: "artifact-checks",
       configureServer: ({ middlewares }) => void middlewares.use((request, response, next) => {
-        const route = routes[new URL(request.url, "http://orbit.test").pathname];
+        const route = routes[new URL(request.url, "http://skydocked.test").pathname];
         if (route) route(request, response);
         else next();
       }),
@@ -96,7 +96,7 @@ async function serveChecks() {
 }
 
 async function dumpReport(url) {
-  const profile = mkdtempSync(join(tmpdir(), "orbit-artifact-"));
+  const profile = mkdtempSync(join(tmpdir(), "skydocked-artifact-"));
   const { stdout } = await promisify(execFile)(chromium(), ["--headless", "--no-sandbox", "--disable-gpu", `--user-data-dir=${profile}`, "--dump-dom", url], { timeout: 60_000 });
   const report = /<pre id="report">([^<]*)<\/pre>/.exec(stdout)?.[1];
   assert.ok(report, `the page did not report:\n${stdout.slice(0, 2000)}`);

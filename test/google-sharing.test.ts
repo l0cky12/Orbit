@@ -13,7 +13,7 @@ import { MockHttpMcp } from './mock-http-mcp.js';
 import { callPart, delta, sse, startServer, type Responder } from './model-server.js';
 import { installStubs } from './stubs.js';
 
-const CANARY = 'ORBIT-MAIL-81043';
+const CANARY = 'SKYDOCKED-MAIL-81043';
 const RECORDER = { provider: 'openai-compatible', model: 'recorder' };
 const SEARCH = 'mcp__orbit-gmail__search_messages';
 const said = (text: string) => sse(delta({ content: text }, 'stop'), '[DONE]');

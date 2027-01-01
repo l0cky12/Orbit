@@ -13,7 +13,7 @@ fn routed(request: Request, address: &str) -> Route {
 }
 
 #[test]
-fn the_pages_of_orbit_stay_in_the_window() {
+fn the_pages_of_skydocked_stay_in_the_window() {
     for address in ["tauri://localhost/index.html?quick=center", "blob:tauri://localhost/0b1f7c1e"] {
         assert_eq!(routed(Request::Navigation, address), Route::Page, "{address}");
     }

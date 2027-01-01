@@ -16,14 +16,14 @@ const profile = (revision, bots) => ({
 });
 
 test("a managed address shows its domain, and anything else asks for an address", () => {
-  assert.deepEqual(managedCloud({ kind: "local", cloudUrl: "https://cloud.orbit.test/" }), { address: "https://cloud.orbit.test", domain: "cloud.orbit.test" });
-  assert.deepEqual(managedCloud({ kind: "local", cloudUrl: " https://cloud.orbit.test:8443 " }), { address: "https://cloud.orbit.test:8443", domain: "cloud.orbit.test:8443" });
+  assert.deepEqual(managedCloud({ kind: "local", cloudUrl: "https://cloud.skydocked.test/" }), { address: "https://cloud.skydocked.test", domain: "cloud.skydocked.test" });
+  assert.deepEqual(managedCloud({ kind: "local", cloudUrl: " https://cloud.skydocked.test:8443 " }), { address: "https://cloud.skydocked.test:8443", domain: "cloud.skydocked.test:8443" });
   for (const status of [
-    { kind: "local" }, { kind: "local", cloudUrl: "" }, { kind: "local", cloudUrl: "not a url" }, { kind: "local", cloudUrl: "ftp://cloud.orbit.test" },
-    { kind: "local", cloudUrl: 7 }, { kind: "error", message: "x", cloudUrl: "https://cloud.orbit.test" },
-    { kind: "home", server: "https://cloud.orbit.test", account: { id: "a", email: "a@b.c" }, cloudUrl: "https://cloud.orbit.test" },
+    { kind: "local" }, { kind: "local", cloudUrl: "" }, { kind: "local", cloudUrl: "not a url" }, { kind: "local", cloudUrl: "ftp://cloud.skydocked.test" },
+    { kind: "local", cloudUrl: 7 }, { kind: "error", message: "x", cloudUrl: "https://cloud.skydocked.test" },
+    { kind: "home", server: "https://cloud.skydocked.test", account: { id: "a", email: "a@b.c" }, cloudUrl: "https://cloud.skydocked.test" },
   ]) assert.equal(managedCloud(status), undefined, JSON.stringify(status));
-  assert.equal(domainOf("https://cloud.orbit.test"), "cloud.orbit.test");
+  assert.equal(domainOf("https://cloud.skydocked.test"), "cloud.skydocked.test");
   assert.equal(domainOf("nonsense"), "nonsense");
 });
 

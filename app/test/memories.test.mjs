@@ -187,7 +187,7 @@ test("a file that is not a memory export is refused as a whole", () => {
   const refusals = [
     ["{", /not complete JSON/],
     [JSON.stringify([]), /not a memory export/],
-    [JSON.stringify({ format: "orbit-backup", version: 1, memories: [] }), /not a memory export/],
+    [JSON.stringify({ format: "skydocked-backup", version: 1, memories: [] }), /not a memory export/],
     [JSON.stringify({ format: "orbit-memories", version: 2, memories: [] }), /has version 2. This Skydocked reads only version 1/],
     [JSON.stringify({ format: "orbit-memories", memories: [] }), /an unknown version/],
     [JSON.stringify({ format: "orbit-memories", version: 1, memories: {} }), /no list of facts/],
