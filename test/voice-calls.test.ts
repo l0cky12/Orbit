@@ -591,26 +591,30 @@ describe('voice calls', () => {
     await until('the end of the call', async () => (await Ember!.events()).some(({ kind }) => kind === 'call_ended'));
   });
 
-  it('streams offline sentences before the reply ends and keeps the call and report local without tools', async () => {
+  it.each(['local only', 'cloud default'])('streams an offline call and writes its report without Skydocked Home or tools (%s)', async (setup) => {
     const answer = (text: string) => sse(delta({ content: text }, 'stop'), '[DONE]');
     const info = failing(200, { capabilities: ['completion'] });
     const held = gate();
-    const local = await startServer(info, (response) => {
+    const local = await startServer(info, answer('Ready.'), info, (response) => {
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       response.write(`data: ${JSON.stringify(delta({ content: 'Bring a towel. It' }))}\n\n`);
       void held.opened.then(() => response.end(`data: ${JSON.stringify(delta({ content: ' might rain.' }, 'stop'))}\n\ndata: [DONE]\n\n`));
     }, info, answer('Facts\n- Bring a towel.'));
-    const cloud = await startServer(answer('no'));
-    const home = makeHome(
-      { provider: { kind: 'openai', model: 'default', baseURL: cloud.url }, providers: [{ kind: 'ollama', baseURL: local.url.replace('127.0.0.1', 'localhost'), model: 'local-model' }] },
+    const ollama = { kind: 'ollama', baseURL: local.url.replace('127.0.0.1', 'localhost'), model: 'local-model' };
+    const cloud = setup === 'cloud default' ? await startServer(answer('no')) : null;
+    const home = cloud ? makeHome(
+      { provider: { kind: 'openai', model: 'default', baseURL: cloud.url }, providers: [ollama] },
       { OPENAI_API_KEY: 'test-default-key' },
-    );
-    // Without a provider of its own, the test uses the real adapters.
+    ) : makeHome({ provider: ollama });
+    // Without a provider override, the test uses the real adapters.
     const daemon = await startDaemon(home.path, { openVault: () => Promise.reject(new Error('closed')) });
     onTestFinished(() => daemon.stop());
+    expect(daemon.homeUrl).toBeNull();
     const api = new ApiClient(daemon.url, daemon.token);
+    const route = { voiceCall: 'offline', selection: { provider: 'ollama', model: 'chosen:8b' } };
+    expect(await api.call('POST', '/v1/voice/preflight', route)).toEqual({ ok: true });
     const chat = await Session.create(api);
-    const call = await begin(api, chat, { voiceCall: 'offline', selection: { provider: 'ollama', model: 'chosen:8b' } });
+    const call = await begin(api, chat, route);
     const ear = listen(daemon, call.callId);
     await call.say('What should I pack?');
     try {
@@ -624,12 +628,12 @@ describe('voice calls', () => {
     await call.end();
     await call.written();
     const asked = local.received.filter(({ url }) => url === '/v1/chat/completions');
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(3);
     for (const { body } of asked) {
       expect(body.model).toBe('chosen:8b:local');
       expect(body).not.toHaveProperty('tools');
     }
-    expect(cloud.received).toEqual([]);
+    if (cloud) expect(cloud.received).toEqual([]);
   });
 
   it('leaves no line for a call in which nobody spoke', async () => {
