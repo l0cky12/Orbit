@@ -31,7 +31,7 @@ Write these in any Bot’s chat:
 | Message | What happens |
 |---|---|
 | `what did I miss?` | The Bot tells you the latest decisions, tasks and numbers. |
-| `mute` or `unmute` | Skydocked stops or starts listening to your microphone. This does not mute you in the call. |
+| `mute` or `unmute` | Skydocked stops or starts listening to your microphone. This does not mute you in the call. A sentence that you are still saying when you mute is left out whole. |
 | `keep it on this computer` | From now on, no words of the call go to a model. See [Calls that stay on this computer](#calls-that-stay-on-this-computer). |
 | `stop recording` | The recording ends, and the report follows. |
 

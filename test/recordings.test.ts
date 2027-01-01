@@ -13,7 +13,7 @@ import { makeHome, startInProcess, until, type Home, type Session } from './help
 const LINK = 'https://meet.google.com/abc-defg-hij';
 type Overview = ReturnType<Recordings['overview']>;
 type Opened = ReturnType<Recordings['open']>;
-type Words = { speaker?: 'You' | 'Others'; text: string; start?: number };
+type Words = { speaker?: 'You' | 'Others'; text: string; start?: number; end?: number };
 
 /** What the three questions about a call have in common: no tools, and an object with a "lines" or "notes" input. */
 const input = ({ heard }: Scene) => JSON.parse(heard.split('\n')[0]!) as { lines?: [number, string, string, string][]; notes: { id: string; kind: string; text: string; who: string | null }[]; topics: { id: string }[] };
@@ -76,9 +76,10 @@ class Desktop {
   }
 
   hears(words: Words[], more: Record<string, unknown> = {}) {
-    const captions = words.map(({ speaker = 'Others', text, start }) => {
+    const captions = words.map(({ speaker = 'Others', text, ...times }) => {
       const id = ++this.#line;
-      return { id, speaker, text, start: start ?? id * 1000, end: (start ?? id * 1000) + 900 };
+      const { start = id * 1000, end = start + 900 } = times;
+      return { id, speaker, text, start, end };
     });
     return this.api.call<{ muted: boolean; stopping: boolean }>('POST', `/v1/meetings/${this.id}/captions`, { captions, hearsMeeting: true, hearsYou: true, gap: false, ended: false, ...more });
   }
@@ -240,7 +241,7 @@ describe.skipIf(process.platform === 'win32')('recording a call by asking', () =
     await desktop.begin();
     await desktop.hears([{ text: 'We agreed on Friday.', start: 0 }]);
     await lee.post('mute');
-    const asMuteWasPressed = { speaker: 'You', text: 'Said while the microphone closed.', start: 0 } as const;
+    const asMuteWasPressed = { speaker: 'You', text: 'Said while the microphone closed.', start: 0, end: 30_000 } as const;
     expect(await desktop.hears([asMuteWasPressed, { speaker: 'You', text: 'Private aside.', start: 60_000 }, { text: 'Others go on.', start: 61_000 }])).toMatchObject({ muted: true });
     expect((await desktop.open()).lines.map(({ text }) => text)).toEqual(['We agreed on Friday.', 'Others go on.']);
     await lee.post('unmute');

@@ -3,7 +3,7 @@ import { nameOf, stageOf, type Stage } from "../../core/meeting-report";
 import type { OpenMeeting } from "../../core/recordings";
 import { shell } from "../../native/bridge";
 import { params } from "../../ui/params";
-import { scroller } from "../chat/scrolling";
+import { SCROLLER_ID } from "../chat/scrolling";
 import { Icon } from "../Icon";
 import { openMeeting } from "../pages/state";
 import { ReportView } from "./ReportView";
@@ -22,7 +22,7 @@ function useNear() {
       if (!entry?.isIntersecting) return;
       setNear(true);
       observer.disconnect();
-    }, { root: scroller(), rootMargin: "400px" });
+    }, { root: card.current?.closest(`#${SCROLLER_ID}`) ?? null, rootMargin: "400px" });
     if (card.current) observer.observe(card.current);
     return () => observer.disconnect();
   }, []);
