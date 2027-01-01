@@ -37,10 +37,21 @@ fn loudness(sound: &[u8]) -> u64 {
     sound.as_chunks().0.iter().map(|sample| u64::from(i16::from_le_bytes(*sample).unsigned_abs())).sum()
 }
 
+/// A file in memory, because the sound of a call must never reach the disk.
+#[cfg(target_os = "linux")]
+fn unnamed_file() -> io::Result<File> {
+    Ok(rustix::fs::memfd_create("sound", rustix::fs::MemfdFlags::CLOEXEC)?.into())
+}
+
 /// A file without a name, so nothing stays on the disk after a crash.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn unnamed_file() -> io::Result<File> {
+    tempfile::tempfile()
+}
+
 #[cfg(unix)]
 pub fn wav_file(sound: &[u8]) -> io::Result<File> {
-    let mut file = tempfile::tempfile()?;
+    let mut file = unnamed_file()?;
     file.write_all(&wav_header(sound.len()))?;
     file.write_all(sound)?;
     file.rewind()?;
@@ -72,6 +83,15 @@ pub fn wav_header(sound_bytes: usize) -> [u8; 44] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_sound_for_a_speech_program_is_in_memory_and_on_no_disk() {
+        use std::os::fd::AsRawFd;
+        let file = wav_file(&loud(1)).unwrap();
+        let place = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).unwrap();
+        assert!(place.to_string_lossy().starts_with("/memfd:sound"), "{place:?}");
+    }
 
     fn loud(seconds: usize) -> Vec<u8> {
         1000_i16.to_le_bytes().repeat(seconds * SECOND / 2)

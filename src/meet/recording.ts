@@ -95,7 +95,8 @@ export class Recording {
     this.hasGap ||= gap;
     const { transcript, save } = this.#options;
     for (const caption of captions) {
-      const isMuted = caption.speaker === 'You' && this.#mutes.some(([from, to]) => caption.start >= from && caption.start < to);
+      // A sentence that was still spoken when the user muted holds words from after it.
+      const isMuted = caption.speaker === 'You' && this.#mutes.some(([from, to]) => caption.end > from && caption.start < to);
       if (!isMuted) transcript.add(caption, !this.isLocal && caption.start >= this.#sharedFrom);
     }
     const now = Date.now();

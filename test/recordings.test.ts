@@ -240,7 +240,8 @@ describe.skipIf(process.platform === 'win32')('recording a call by asking', () =
     await desktop.begin();
     await desktop.hears([{ text: 'We agreed on Friday.', start: 0 }]);
     await lee.post('mute');
-    expect(await desktop.hears([{ speaker: 'You', text: 'Private aside.', start: 60_000 }, { text: 'Others go on.', start: 61_000 }])).toMatchObject({ muted: true });
+    const asMuteWasPressed = { speaker: 'You', text: 'Said while the microphone closed.', start: 0 } as const;
+    expect(await desktop.hears([asMuteWasPressed, { speaker: 'You', text: 'Private aside.', start: 60_000 }, { text: 'Others go on.', start: 61_000 }])).toMatchObject({ muted: true });
     expect((await desktop.open()).lines.map(({ text }) => text)).toEqual(['We agreed on Friday.', 'Others go on.']);
     await lee.post('unmute');
     expect(await desktop.hears([])).toMatchObject({ muted: false });
