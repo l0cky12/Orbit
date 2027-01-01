@@ -137,3 +137,44 @@ test("a failed local preimage save cannot turn an old disk value into an edit af
   assert.equal(server.appearance.theme, "system");
   assert.equal(reopened.preferences.status.get().phase, "conflict");
 });
+
+for (const upload of [false, true]) {
+  test("a saved undo survives a failed final checkpoint after " + (upload ? "a mixed merge" : "a download"), async () => {
+    const disk = {};
+    let failFinal = false;
+    let server = { revision: 0, appearance: null };
+    answers.load_documents = () => ({ ...disk });
+    answers.save_document = ({ key, text }) => {
+      if (failFinal && key === "home-preferences" && !JSON.parse(text).attempt) throw Error("Disk full");
+      disk[key] = text;
+    };
+    answers.home_sync_status = () => ({ session: "one", key: "owner" });
+    answers.home_sync = ({ snapshot }) => {
+      if (snapshot) server = { ...snapshot, revision: server.revision + 1 };
+      return structuredClone(server);
+    };
+    const { preferences, view, saveNow } = await load("/src/ui/session.ts?final=" + upload);
+    view.set({ theme: "light" });
+    await preferences.connect();
+    await preferences.resolve("local");
+    if (upload) view.set({ prefs: { ...view.get().prefs, accent: "Pink" } });
+    server = { revision: 2, appearance: { ...server.appearance, theme: "dark" } };
+    failFinal = true;
+    await preferences.refresh();
+    assert.equal(preferences.status.get().phase, "storage");
+    assert.equal(JSON.parse(disk.skydocked).value.view.theme, "dark");
+    if (upload) assert.equal(server.appearance.accent, "Pink");
+    view.set({ theme: "light" });
+    await saveNow();
+    assert.equal(JSON.parse(disk.skydocked).value.view.theme, "light");
+    failFinal = false;
+    const reopened = await load("/src/ui/session.ts?final-restart=" + upload);
+    await reopened.preferences.connect();
+    assert.equal(reopened.view.get().theme, "light");
+    assert.equal(reopened.preferences.status.get().phase, "conflict");
+    assert.equal(server.appearance.theme, "dark");
+    await reopened.preferences.resolve("local");
+    assert.equal(server.appearance.theme, "light");
+    assert.equal(reopened.preferences.status.get().phase, "current");
+  });
+}

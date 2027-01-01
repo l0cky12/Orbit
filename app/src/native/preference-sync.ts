@@ -11,12 +11,12 @@ const parseAppearance = object<Appearance>({
   theme: oneOf(THEMES), density: oneOf(DENSITIES), accent: oneOf(ACCENTS), spelling: flag, wordWrap: flag,
 }, {});
 const parseSnapshot = object<Snapshot>({ revision: number, appearance: (input) => input === null ? null : parseAppearance(input) }, {});
-interface Attempt { revision: number; local: Appearance; merged: Appearance }
+interface Attempt { revision: number; local: Appearance; merged: Appearance; awaitingUpload?: boolean }
 interface Checkpoint { owner: string; snapshot: Snapshot | null; attempt?: Attempt }
 const parseCheckpoint = object<Checkpoint>({
   owner: text, snapshot: (value) => value === null ? null : parseSnapshot(value),
 }, {
-  attempt: object<Attempt>({ revision: number, local: parseAppearance, merged: parseAppearance }, {}),
+  attempt: object<Attempt>({ revision: number, local: parseAppearance, merged: parseAppearance }, { awaitingUpload: flag }),
 });
 const same = (a: Appearance | null, b: Appearance | null) => fields.every((key) => a?.[key] === b?.[key]);
 
@@ -33,11 +33,15 @@ interface Status { account: Enrollment | null; phase: Phase; comparison: Compari
 function reconcile(base: Appearance | null, local: Appearance, remote: Appearance, revision: number, choice?: Choice, attempt?: Attempt) {
   const conflicts: string[] = [];
   function field<K extends keyof Appearance>(key: K): Appearance[K] {
-    // Until the local document was saved, unchanged fields we intended to
-    // adopt still contain stale data. Follow the peer for these fields.
-    if (attempt && local[key] === attempt.local[key] && attempt.merged[key] !== local[key]
-        && attempt.merged[key] === base?.[key]) return remote[key];
     if (local[key] === remote[key]) return local[key];
+    if (attempt && local[key] === attempt.local[key] && attempt.merged[key] !== local[key]
+        && attempt.merged[key] === base?.[key]) {
+      // Before a PUT acknowledgement the download cannot have run. Once
+      // application starts, the old value could also be a saved local undo.
+      if (attempt.awaitingUpload) return remote[key];
+      conflicts.push(key);
+      return choice === "remote" ? remote[key] : local[key];
+    }
     // A newer edit can equal the old base (e.g. undo during a PUT). If Home
     // reflects our attempted write, compare that edit with the sent value.
     if (attempt && local[key] !== attempt.local[key]) {
@@ -163,7 +167,7 @@ export function preferenceSync(device: Device) {
         if (!same(local, device.read())) return status.set({ phase: "pending" });
         // Bind the device to this owner before publishing or adopting any
         // changed settings. A crash or a lost response leaves a replay point.
-        await record({ owner: account.key, snapshot: remote, attempt: { revision: remote.revision, local, merged } });
+        await record({ owner: account.key, snapshot: remote, attempt: { revision: remote.revision, local, merged, awaitingUpload: upload } });
         if (generation !== epoch) return;
         if (!same(local, device.read())) return status.set({ phase: "pending" });
         if (upload) {
@@ -172,7 +176,14 @@ export function preferenceSync(device: Device) {
           if (generation !== epoch) return;
           if (!same(local, device.read())) return status.set({ phase: "pending" });
         }
-        if (!same(merged, local)) device.apply(merged);
+        if (!same(merged, local)) {
+          if (upload) {
+            await record({ owner: account.key, snapshot: agreed, attempt: { revision: agreed.revision, local, merged } });
+            if (generation !== epoch) return;
+            if (!same(local, device.read())) return status.set({ phase: "pending" });
+          }
+          device.apply(merged);
+        }
       }
       const next = { owner: account.key, snapshot: agreed };
       if (JSON.stringify(next) !== durable) {
