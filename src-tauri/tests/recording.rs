@@ -469,7 +469,7 @@ async fn a_refused_report_loses_only_its_own_lines() {
 
 /// Uses the sound system and a downloaded speech model of this computer. The speech comes from espeak-ng, and the
 /// speakers and the microphone are virtual, so it plays nothing aloud and never opens a real microphone.
-/// Set SKYDOCKED_VOICE_MODELS to the voice-models folder and SKYDOCKED_VOICE_MODEL to the id of a model in it.
+/// Set SKYDOCKED_VOICE_MODELS to the voice-models folder and SKYDOCKED_VOICE_MODEL to an id from downloads.json, such as parakeet-v3.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a Linux desktop with PipeWire or PulseAudio and a speech model"]
 async fn a_recording_on_this_desktop() {
