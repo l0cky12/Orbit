@@ -220,7 +220,11 @@ async function fakeTrueNas(): Promise<Fake & { vms: Map<number, NasVm>; datasets
         if (first.attributes.create_zvol) datasets.set(first.attributes.zvol_name, { type: 'VOLUME', comments: '' });
         return first.attributes.dtype === 'CDROM' && !files.has(first.attributes.path) ? undefined : { id: 1 };
       case 'vm.import_disk_image': return datasets.get(first.zvol)?.type === 'VOLUME' ? 7 : undefined;
-      case 'vm.start': return (vms.get(first)!.status.state = 'RUNNING', null);
+      case 'vm.start': {
+        const vm = vms.get(first)!;
+        /* Like the real one, which gives the first free slot to its display. */
+        return vm.command_line_args.includes(',addr=') ? ((vm.status.state = 'RUNNING'), null) : undefined;
+      }
       case 'vm.stop': return second.force_after_timeout ? (vms.get(first)!.status.state = 'STOPPED', 8) : undefined;
       case 'vm.poweroff': return (vms.get(first)!.status.state = 'STOPPED', null);
       case 'vm.delete': return second.zvols ? undefined : vms.delete(first);
@@ -236,7 +240,7 @@ async function fakeTrueNas(): Promise<Fake & { vms: Map<number, NasVm>; datasets
     files.set(params[0], (body.file as { text: string }).text);
     return { body: { job_id: 6 } };
   });
-  new WebSocketServer({ server, path: '/api/v25.10.0' }).on('connection', (socket) => {
+  new WebSocketServer({ server, path: '/api/current' }).on('connection', (socket) => {
     let isSignedIn = false;
     socket.on('message', (data) => {
       const { id, method, params } = JSON.parse(String(data));

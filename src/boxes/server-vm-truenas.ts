@@ -7,7 +7,8 @@ import { BoxError, type BoxState } from './types.js';
 import { seedIso } from './vm-seed.js';
 
 /* The versioned path keeps the shapes of 25.10 on later releases. */
-const API = '/api/v25.10.0';
+/* TrueNAS 25.10.3 loses the values that a request leaves out when it translates from an older version of its API, and then refuses the request. */
+const API = '/api/current';
 const DATASET = /^[A-Za-z0-9][A-Za-z0-9_.:-]*(?:\/[A-Za-z0-9][A-Za-z0-9_.:-]*)*$/;
 const IMAGE = /^\/mnt\/[^\x00-\x1f{}]+\.(?:qcow2|qed|raw|vdi|vhdx|vmdk)$/;
 const FORWARD = /hostfwd=tcp:([0-9.]+):(\d+)-:22(?=,|\s|$)/;
@@ -164,8 +165,9 @@ export async function truenas(server: Server, settings: Record<string, string>, 
       const upload = await request(server, '/_upload/', 'POST', { authorization: `Bearer ${token}` }, form);
       await finish(z.object({ job_id: z.number() }).parse(upload).job_id);
 
-      /* TrueNAS reports no guest address. The network of QEMU itself gives the VM internet, and SSH a fixed port on the NAS. */
-      const forward = `-netdev user,id=skydocked,hostfwd=tcp:${address}:${await freePort()}-:22 -device virtio-net-pci,netdev=skydocked`;
+      /* TrueNAS reports no guest address. The network of QEMU itself gives the VM internet, and SSH a fixed port on the NAS.
+       * Without an address of its own, this card takes the slot of the display, and the VM does not start. */
+      const forward = `-netdev user,id=skydocked,hostfwd=tcp:${address}:${await freePort()}-:22 -device virtio-net-pci,netdev=skydocked,addr=0x1d`;
       const vm = Vm.parse(await call('vm.create', {
         name: nameOf(id),
         description: markerOf(id),
