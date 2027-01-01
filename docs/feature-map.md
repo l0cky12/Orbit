@@ -16,16 +16,19 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 ### Skydocked Home
 
-See [deployment parity](home-parity.md), [provider accounts](home-providers.md), [custom agents](home-acp.md) and [host requirements](home-boxes.md).
+See [local-first desktop parity](local-first.md), [remote deployment parity](home-parity.md), [provider accounts](home-providers.md), [custom agents](home-acp.md) and [host requirements](home-boxes.md).
 
 | Feature | Reached through | Check |
 |---|---|---|
+| Sync appearance while keeping the local daemon and device settings | Settings, Account, `POST /v1/home/sync/login`, `GET /v1/home/sync`, `PUT /v1/home/sync` | `npx vitest run test/home-sync.test.ts`, `npm run verify:home-parity` |
+| List or revoke private sync enrollments with the server stopped | `agentctl home sync-devices`, `agentctl home revoke-sync` | `npx vitest run test/home-sync.test.ts`, `npx vitest run test/cli-completions.test.ts`, `npm run verify:home-parity` |
+| Transfer one encrypted read-only chat copy | Settings, Account, `GET /v1/home/sync/history`, `PUT /v1/home/sync/history` | `node --test app/test/home-history.test.mjs`, `npm run verify:home-parity` |
+| Continue work in a remote workspace with the first installation off | Settings, Account, `POST /v1/home/login`, `GET /v1/home/account`, `DELETE /v1/home/session` | `npm run verify:live -- home` |
 | Check Home capabilities, permission edits and weekly limits | `GET /v1/home/capabilities`, Settings | `npx vitest run test/home-gateway.test.ts` |
 | Manage isolated Home Vault items and lock a session | `POST /v1/home/vault` | `npm run verify:live -- home`, `node tools/visual/home-settings.mjs "Home Vault"` |
 | Check a host and manage a private computer on Home | Settings, Boxes | `npx vitest run test/bot-computers.test.ts`, `node tools/visual/home-settings.mjs "Home Boxes"` |
 | Search providers and name accounts | Settings, Providers | `npm --prefix e2e test -- provider-directory.spec.ts`, `npm run verify:live -- provider-accounts` |
 | Review a registry entry or test a custom ACP command | Settings, Providers, Add your own agent | `npm --prefix e2e test -- acp-agent.spec.ts`, `npx vitest run test/acp-agents.test.ts` |
-| Continue work on a second installation with the first one off | Settings, Account, `POST /v1/home/login`, `GET /v1/home/account`, `DELETE /v1/home/session` | `npm run verify:live -- home` |
 | Sign in or out on a headless computer, or initialize a private test host | `agentctl home login`, `agentctl home status`, `agentctl home logout`, `agentctl home init` | `npx vitest run test/cli-home.test.ts` |
 | Load bots and tasks, check for changes and protect newer edits | `GET /v1/home/revision`, `GET /v1/home/profile`, `PUT /v1/home/profile` | `npx vitest run test/home-profile.test.ts` |
 | Generate a bot profile picture from a description with OpenAI | `POST /v1/home/avatar` | `npx vitest run test/home-profile.test.ts` |
@@ -231,7 +234,7 @@ See [deployment parity](home-parity.md), [provider accounts](home-providers.md),
 | Choose the default computer, and the computer of a Bot | `GET /v1/boxes/placement`, `PUT /v1/boxes/placement/default`, `PUT /v1/boxes/placement/bots/:bot` | `npm run verify:live -- boxes`, `npx vitest run test/bot-computers.test.ts -t "who may use a computer"` |
 | Open the screen of one Bot | `POST /v1/boxes/placement/bots/:bot/screen` | `npm run verify:live -- boxes` |
 | A Bot reads, writes, runs commands and browses in its box only | `POST /v1/box/calls`, `POST /v1/box/file-version`, `PUT /v1/box/files` | `npx vitest run test/bot-computers.test.ts -t "the computer of a Bot"`, `npx vitest run test/bot-computers-live.test.ts` |
-| Delete a box and its files | `DELETE /v1/boxes/hosts/:host/boxes/:box` | `npm run verify:live -- boxes` |
+| Delete the selected box and its files, refusing stale or name-only requests | `DELETE /v1/boxes/hosts/:host/boxes/:box/instances/:instance`, `DELETE /v1/boxes/hosts/:host/boxes/:box` | `npm run verify:live -- boxes`, `npx vitest run test/boxes.test.ts -t "refuses a stale confirmation even when the replacement predates the first delete lookup"` |
 | Detach a host | `DELETE /v1/boxes/hosts/:host` | `npm run verify:live -- boxes` |
 
 ### Skydocked Cloud
@@ -245,13 +248,14 @@ See [deployment parity](home-parity.md), [provider accounts](home-providers.md),
 | Feature | Reached through | Check |
 |---|---|---|
 | Save, edit and delete API keys, logins, contacts and cards | `GET /v1/vault`, `POST /v1/vault/entries`, `PATCH /v1/vault/entries/:id`, `DELETE /v1/vault/entries/:id`, Settings, Vault | `npx vitest run test/vault.test.ts -t "adds, lists, edits and deletes an entry of every category"` |
-| Bots use an entry with no approval, and it shows who used it | `{{secret:NAME}}` | `npm run verify:live -- vault`, `npx vitest run test/vault.test.ts -t "uses an entry that was saved during the chat with no approval"` |
-| Bots see what is saved, without the secrets | `vault_list` | `npx vitest run test/vault.test.ts -t "lists entries for a Bot with names to use and no secret"` |
+| Lock Vault and Website Logins across restarts | `PUT /v1/vault/lock` | `npm run verify:live -- vault`, `npx vitest run test/vault.test.ts -t "keeps the lock after restart"` |
+| Block secret references in tool arguments | `agentd` | `npx vitest run test/vault.test.ts -t "never sends a Vault value to a file"` |
+| Bots see what is saved, without the secrets | `vault_list` | `npx vitest run test/vault.test.ts -t "lists entries for a Bot with field names and no secret"` |
 | The current 2FA code of a login | `GET /v1/vault/entries/:id/code` | `npm run verify:live -- vault`, `npx vitest run test/vault-parsing.test.ts -t "match RFC 6238"` |
 | Test a key with its provider | `POST /v1/vault/entries/:id/test` | `npx vitest run test/vault.test.ts -t "once, with the key only in a header"` |
 | Import a `.env` file, or an export of 1Password, Bitwarden or Chrome | `POST /v1/vault/import/preview`, `POST /v1/vault/import` | `npm run verify:live -- vault`, `npx vitest run test/vault-parsing.test.ts` |
 | Encrypted backup, and restore on another computer | `POST /v1/vault/backup`, `POST /v1/vault/restore` | `npm run verify:live -- vault`, `npx vitest run test/vault.test.ts -t "refuses a wrong passphrase"` |
-| Secrets in `secrets.json` move to the Vault | `agentd` | `npx vitest run test/vault.test.ts -t "moves them to API keys without changing how Bots use them"` |
+| Secrets in `secrets.json` move to the Vault | `agentd` | `npx vitest run test/vault.test.ts -t "preserves moved API keys across restarts and keeps provider credentials separate"` |
 | Secrets of the Vault stay out of the model, storage, API and logs | `agentd` | `npx vitest run test/vault.test.ts -t "keeps every secret out of the model"` |
 
 ### Workspace files
@@ -427,10 +431,10 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 
 | Feature | Reached through | Check |
 |---|---|---|
-| Claude | `provider.kind`: `anthropic` | `npx vitest run test/secret-redaction.test.ts -t "keeps secrets out of the database, the wire, the API and the logs while tools receive them"` |
+| Claude | `provider.kind`: `anthropic` | `npx vitest run test/secret-redaction.test.ts -t "keeps secrets out of the database, the wire, the API and the logs when tools encounter them in workspace files"` |
 | Hosted OpenAI-style providers | `provider.kind`: `openai`, `xai`, `openrouter`, `opencode`, `groq`, `mistral`, `deepseek`, `moonshot`, `zai`, `minimax`, `qwen`, `meta`, `cohere`, `perplexity`, `together`, `fireworks`, `cerebras`, `huggingface`, `nvidia`, `vercel`, `deepinfra`, `sambanova`, `nebius`, `novita`, `siliconflow`, `chutes`, `requesty`, `venice`, `poe`, `upstage`, `stepfun`, `ollama-cloud` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"`, `npx vitest run test/api-models.test.ts -t "runs a chat on every hosted provider with its own key"`, `node scripts/hosted-providers/check.mjs` |
 | Coding agents that speak ACP | Settings → Providers, `POST /v1/providers/:provider/install` | `npx vitest run test/acp-agents.test.ts`, `node scripts/acp-agents/check.mjs` |
-| Add or remove an agent of your own | **Add your own agent** in Settings → Providers, `POST /v1/providers/agents`, `DELETE /v1/providers/agents/:provider` | `npx vitest run test/acp-agents.test.ts` |
+| Add, test, edit, disable or remove an agent of your own | **Add your own agent** in Settings → Providers, `POST /v1/providers/agents`, `POST /v1/providers/agents/:provider`, `DELETE /v1/providers/agents/:provider` | `npx vitest run test/acp-agents.test.ts` |
 | Find a provider, and sign in or save a key without a name | Settings → Providers | `npm --prefix e2e test -- smoke.spec.ts` |
 | Local or custom servers | `provider.kind`: `ollama`, `openai-compatible` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"`, `npx vitest run test/providers.test.ts -t "needs no key for a local server, and says what to set when the server wants one"` |
 | Gemini | `provider.kind`: `gemini` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"` |

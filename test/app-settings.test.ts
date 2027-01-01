@@ -165,11 +165,11 @@ it('has no way to loosen permissions, change the reviewer or read a secret', asy
   expect((await pip.results()).map(({ status }) => status)).toEqual(['error', 'error', 'error', 'error', 'error']);
   await api.call('POST', '/v1/vault/entries', { category: 'api_key', name: 'SOME_KEY', value: 'canary-key-88213-PLMK' });
   await pip.send(call('request_setting_change', { change: { setting: 'bot_name', value: '{{secret:SOME_KEY}}' } }));
-  expect((await pip.results()).at(-1)).toMatchObject({ status: 'error', output: expect.stringContaining('cannot hold a secret') });
+  expect((await pip.results()).at(-1)).toMatchObject({ status: 'denied', output: expect.stringContaining('Vault') });
   expect(await api.call('GET', '/v1/permissions')).toEqual(before);
 });
 
-it('asks before every command that uses a Vault key, and never shows a Bot a user name', async ({ expect }) => {
+it('denies commands and file writes that request a Vault key, and never shows a Bot a user name', async ({ expect }) => {
   const USER = 'canary-user-7f3a91@example.test';
   for (const mode of ['auto', 'run'] as const) {
     const { api, pip, provider } = await open(mode);
@@ -177,11 +177,11 @@ it('asks before every command that uses a Vault key, and never shows a Bot a use
     await api.call('POST', '/v1/vault/entries', { category: 'api_key', name: 'CLOUD_KEY', value: 'canary-key-88213-PLMK' });
     await pip.send(call('vault_list', {}));
     const { approvals } = await pip.send(shell({ sh: 'printf %s "$K" | rev', js: '' }, { env: { K: '{{secret:CLOUD_KEY}}' } }));
-    expect(approvals).toHaveLength(1);
-    await pip.decideNext('deny');
-    expect((await pip.send(call('write_file', { path: 'key.txt', content: '{{secret:CLOUD_KEY}}' }))).approvals).toHaveLength(1);
-    await pip.decideNext('deny');
-    expect(JSON.stringify(provider.requests)).toContain('CLOUD_PASSWORD');
+    expect(approvals).toHaveLength(0);
+    expect((await pip.send(call('write_file', { path: 'key.txt', content: '{{secret:CLOUD_KEY}}' }))).approvals).toHaveLength(0);
+    expect((await pip.results()).slice(-2)).toMatchObject([{ status: 'denied' }, { status: 'denied' }]);
+    expect(JSON.stringify(provider.requests)).toContain('cloud.example');
+    expect(JSON.stringify(provider.requests)).not.toContain('CLOUD_PASSWORD');
     for (const value of [USER, 'canary-pass-5521', 'canary-key-88213-PLMK', 'KMLP-31288-yek-yranac']) expect(JSON.stringify(provider.requests)).not.toContain(value);
   }
 });

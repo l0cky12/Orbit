@@ -4,6 +4,7 @@ A box is a small Debian 13 desktop that Skydocked makes for your Bots. It has it
 Bots can share one box, or a Bot can have a private one. Without a box, a Bot works on this PC.
 
 You manage boxes in **Settings > Boxes**, in the desktop app. [Reference](reference.md#boxes) lists the routes, and [Architecture](architecture.md#boxes) explains how a box is isolated.
+See [Host compatibility and recovery](boxes-parity.md) for prerequisites and what stays on each device when you use Home.
 
 ## Add a host
 
@@ -30,7 +31,13 @@ A host is the software that runs the boxes. Skydocked looks for Docker, VirtualB
 
 Skydocked creates everything and shows what it is doing. Only TrueNAS and vCenter first need [something from you](vm-hosts.md#the-image). The first box on a Docker host takes several minutes, because the host builds the image when it cannot download it. The next ones take seconds. A new VM takes about ten minutes or more, and it needs the internet.
 
-**Stop** keeps the files of a box. **Delete** removes its files and sign-ins. Move the Bots that use a box to another one before you delete it.
+**Stop** keeps the files of a box. **Delete** removes its files and sign-ins. Move the Bots that use a box to another one before you delete it. If the computer changed while you were confirming deletion, refresh the list and check the new computer before trying again.
+
+When you assign a Bot or set a default, Skydocked saves the Docker container ID on this device. For a new computer still in setup, it saves an identifier that Docker keeps on the container. A replacement with the same name cannot take over that assignment. Move the Bots and clear the default before assigning a shared replacement. For a private computer, ask the host administrator to restore the original or back up and remove the replacement before clearing the reservation.
+
+The app checks the computer you reviewed again before saving the assignment. If it changed, go back and select it again. Update the app and server together before changing assignments or releasing a missing computer.
+
+Older assignments without an identifier still use their existing name and owner checks. Verify the computer on its host, then select it again to save the identifier. Back up your local profile before upgrading. Earlier versions cannot read the additional identifiers in `box-placement.json`.
 
 ## Choose where a Bot works
 
@@ -44,7 +51,7 @@ Bots in one box share its files and programs. Each has its own screen and its ow
 
 These things do not move with a Bot:
 
-- Its conversations, memory, approvals and secrets stay on this PC, so this PC must be awake. When a Bot signs in with a saved login, or a call that you approved uses a secret, only that value goes to the box.
+- This PC runs the Bot and manages its approvals, so it must be awake. If you approve a **Website Login**, the selected box receives that login for the browser. Only use a box and administrator you trust. See [Vault access](vault-parity.md).
 - Its files stay where they are. In a new box it starts without the files it had. Files that you send in the chat are copied to the box, and files that a Bot makes in a box do not appear in the Library.
 
 An approval names the box where the action runs. If you move the Bot before you answer, Skydocked does not run the action. When a box is off, its Bots get an error. Their work never moves to this PC by itself.

@@ -36,7 +36,7 @@ const openai = async (...answers: Responder[]) => {
 const overview = (api: ApiClient) => api.call<Overview>('GET', '/v1/providers');
 const accountsOf = async (api: ApiClient, provider: string) =>
   (await overview(api)).accounts.filter((each) => each.provider === provider).map(({ label, isDefault, isNew }) => `${label}${isDefault ? '*' : ''}${isNew ? '?' : ''}`);
-const change = (api: ApiClient, provider: string, action: object) => api.call<{ id: string; login: LoginView | null }>('POST', `/v1/providers/${provider}/accounts`, action);
+const change = (api: ApiClient, provider: string, action: object) => api.call<{ id: string; login: LoginView | null; models?: { id: string }[] }>('POST', `/v1/providers/${provider}/accounts`, action);
 
 async function endOf(api: ApiClient, selection?: Selection) {
   const session = await Session.create(api);
@@ -117,6 +117,89 @@ describe.concurrent('an account exists only with a sign-in or a key', () => {
 });
 
 describe.concurrent('adding and removing accounts', () => {
+  it('tests the proposed key without a cached result before saving an account', async ({ expect }) => {
+    const { server, ...config } = await openai();
+    const home = makeHome(config);
+    const { api } = await start(home);
+    server.served.models = failing(200, { data: [{ id: 'model-one' }] });
+    await change(api, 'openai', { action: 'add', label: 'Work', value: KEY, verify: true });
+    expect(await accountsOf(api, 'openai')).toEqual(['Work*']);
+    server.served.models = failing(401, { error: { message: OTHER } });
+    await expect(change(api, 'openai', { action: 'add', label: 'Personal', value: OTHER, verify: true })).rejects.toThrow(/check the key/i);
+    expect(server.lists.at(-1)?.headers.authorization).toBe(`Bearer ${OTHER}`);
+    expect(await accountsOf(api, 'openai')).toEqual(['Work*']);
+    expect(readFileSync(join(home.path, 'secrets.json'), 'utf8')).not.toContain(OTHER);
+  });
+
+  it('pins custom endpoints and credentials to separate accounts across a restart, including keyless LM Studio', async ({ expect }) => {
+    const remote = await startServer(says('paid'));
+    const local = await startServer(says('local'));
+    remote.served.models = failing(200, { data: [{ id: 'paid' }] });
+    local.served.models = failing(200, { data: [{ id: 'local' }] });
+    const home = makeHome({ providers: [NO_OLLAMA] });
+    const first = await start(home);
+    const provider = 'openai-compatible';
+    const paid = await change(first.api, provider, { action: 'add', label: 'Work', value: KEY, endpoint: remote.url });
+    const free = await change(first.api, provider, { action: 'add', label: 'LM Studio', endpoint: local.url });
+    expect(await accountsOf(first.api, provider)).toEqual(['Work*', 'LM Studio']);
+    await change(first.api, provider, { action: 'default', id: free.id });
+    await first.kill('SIGTERM');
+    const { api } = await start(home);
+    expect(await accountsOf(api, provider)).toEqual(['Work', 'LM Studio*']);
+    expect((await overview(api)).api.find((entry) => entry.provider === provider)?.models).toMatchObject([{ id: 'local' }]);
+    expect((await endOf(api, { provider, account: paid.id, model: 'paid' })).status).toBe('completed');
+    expect((await endOf(api, { provider, model: 'local' })).status).toBe('completed');
+    expect(keyOf(remote)).toBe(KEY);
+    const localRequests = local.lists.length;
+    expect((await change(api, provider, { action: 'check', id: paid.id })).models).toMatchObject([{ id: 'paid' }]);
+    expect(local.lists).toHaveLength(localRequests);
+    expect((await overview(api)).api.find((entry) => entry.provider === provider)?.models).toMatchObject([{ id: 'local' }]);
+    expect(remote.lists.at(-1)?.headers.authorization).toBe(`Bearer ${KEY}`);
+    remote.served.models = failing(401, { error: { message: 'rejected' } });
+    await expect(change(api, provider, { action: 'check', id: paid.id })).rejects.toThrow(/check the key/i);
+    expect(await accountsOf(api, provider)).toEqual(['Work', 'LM Studio*']);
+    remote.served.models = failing(200, { data: [{ id: 'paid' }] });
+    expect(keyOf(local)).toBeUndefined();
+    expect(local.lists.every(({ headers }) => !headers.authorization)).toBe(true);
+    await change(api, provider, { action: 'remove', id: free.id });
+    expect((await overview(api)).api.find((entry) => entry.provider === provider)?.models).toMatchObject([{ id: 'paid' }]);
+    expect((await endOf(api, { provider, account: free.id, model: 'local' })).status).toBe('failed');
+    expect(remote.received.length).toBe(1);
+  });
+
+  it('never forwards a configured compatible server key to a new keyless endpoint', async ({ expect }) => {
+    const original = await startServer(says('configured'));
+    const local = await startServer(says('offline'));
+    original.served.models = local.served.models = failing(200, { data: [{ id: 'shared-model' }] });
+    const provider = 'openai-compatible';
+    const home = makeHome({
+      provider: { kind: provider, baseURL: original.url, model: 'shared-model', apiKeyName: 'CUSTOM_KEY' }, providers: [NO_OLLAMA],
+    }, { CUSTOM_KEY: KEY });
+    const { api } = await start(home);
+    const { id } = await change(api, provider, { action: 'add', label: 'Local', endpoint: local.url });
+    await change(api, provider, { action: 'default', id });
+    await change(api, provider, { action: 'check', id });
+    expect((await endOf(api)).status).toBe('completed');
+    expect(local.lists.length).toBeGreaterThan(1);
+    expect(local.lists.every(({ headers }) => !headers.authorization)).toBe(true);
+    expect(local.received).toHaveLength(1);
+    expect(keyOf(local)).toBeUndefined();
+    await change(api, provider, { action: 'remove', id });
+    expect((await endOf(api)).status).toBe('completed');
+    expect(keyOf(original)).toBe(KEY);
+  });
+
+  it('rejects non-local HTTP, URL secrets and endpoint overrides on hosted providers', async ({ expect }) => {
+    const { api } = await start(makeHome({ providers: [NO_OLLAMA] }));
+    for (const endpoint of ['http://test.example/v1', 'https://test.example/v1?key=abc', 'https://username:secret@test.example/v1']) {
+      await expect(change(api, 'openai-compatible', { action: 'add', value: KEY, endpoint })).rejects.toThrow();
+    }
+    const server = await startServer();
+    await expect(change(api, 'openai', { action: 'add', value: KEY, endpoint: server.url })).rejects.toThrow();
+    expect(server.lists).toEqual([]);
+    expect((await overview(api)).accounts).toEqual([]);
+  });
+
   it('uses the first key at once, moves the default when it goes, and ends with none', async ({ expect }) => {
     const { server, ...config } = await openai(says('one'), says('two'));
     const home = makeHome(config);

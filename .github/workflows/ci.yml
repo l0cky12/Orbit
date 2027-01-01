@@ -83,7 +83,7 @@ jobs:
       - name: Check shortcuts, pane layout, accounts and Google Meet
         if: ${{ !cancelled() && matrix.suite == 'specs' }}
         working-directory: e2e
-        run: npm test -- account-name.spec.ts github.spec.ts gmail.spec.ts google.spec.ts google-sharing.spec.ts meetings.spec.ts desktop-shortcuts.spec.ts chat-layout.spec.ts
+        run: npm test -- acp.spec.ts acp-agent.spec.ts providers.spec.ts provider-directory.spec.ts vault.spec.ts account-name.spec.ts github.spec.ts gmail.spec.ts google.spec.ts google-sharing.spec.ts meetings.spec.ts desktop-shortcuts.spec.ts chat-layout.spec.ts
       - if: matrix.suite == 'pages'
         run: npm run test:interact
         env:

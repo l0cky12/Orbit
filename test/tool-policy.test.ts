@@ -180,12 +180,16 @@ describe.concurrent('tool rules', () => {
     const { api } = await startInProcess(home);
     await runEverything(api);
     const session = await Session.create(api);
-    expect((await session.send(call('write_file', { path: 'b.txt', content: '{{secret:DEMO}}' }))).approvals).toHaveLength(1);
+    expect((await session.send(call('write_file', { path: 'b.txt', content: '{{secret:DEMO}}' }))).approvals).toHaveLength(0);
     await session.approveAll();
-    expect(home.read('b.txt')).toBe('demo-secret-value');
+    expect(home.read('b.txt')).toBeNull();
+    expect(await session.results()).toMatchObject([{ status: 'denied' }]);
     await expect(setRule(api, 'run_command_with_network', 'allow')).rejects.toThrow(/run_command_with_network cannot be set to allow\. .*saved secret/);
     expect((await listTools(api)).find(({ name }) => name === 'run_command_with_network')).toMatchObject({ rule: null, default: 'ask', allowRefused: expect.stringContaining('saved secret') });
     expect((await setRule(api, 'run_command_with_network', 'deny')).tool).toMatchObject({ rule: 'deny' });
+    const signIn = await session.send(call('browser_sign_in', { site: 'shop.example.com', password: { element: 1, label: 'Password' } }));
+    expect(signIn.approvals).toMatchObject([{ tool: 'browser_sign_in' }]);
+    await session.decideNext('deny');
     await expect(setRule(api, 'browser_sign_in', 'allow')).rejects.toThrow(/browser_sign_in cannot be set to allow\. Asks by default/);
   });
 

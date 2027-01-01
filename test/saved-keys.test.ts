@@ -1,10 +1,11 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import { FakeProvider } from '../src/fake.js';
 import { EncryptedFileKeychain } from '../src/keychain.js';
 import { expectPrivateFile, makeHome, Session, startInProcess, type Home } from './helpers.js';
+import { delta, sse, startServer } from './model-server.js';
 
 const FIRST = 'dummy-first-key-0123456789';
 const SECOND = 'dummy-second-key-9876543210';
@@ -74,6 +75,48 @@ describe('API keys that an older version saved as text', () => {
     await save(api, SECOND);
     expect(text(home)).not.toMatch(/dummy-/);
     expect(await keyOf(api, 'openai')).toMatchObject({ configured: true, source: 'provider-keys.enc' });
+  });
+});
+
+describe('adding a key to an anonymous compatible server', () => {
+  it.each(['missing key file', 'interrupted save'])('refuses anonymous requests and supports retry (%s)', async (failure) => {
+    const server = await startServer(sse(delta({ content: 'ok' }, 'stop')));
+    const home = makeHome({ provider: { kind: 'openai-compatible', model: 'sample', baseURL: server.url } });
+    const first = await startInProcess(home, null);
+    const path = '/v1/providers/openai-compatible/accounts';
+    const { id } = await first.api.call<{ id: string }>('POST', path, { action: 'add', label: 'Local', endpoint: server.url });
+    await first.api.call('POST', path, { action: 'default', id });
+    const send = async (api: ApiClient) => (await (await Session.create(api)).send('hello')).lastTurn;
+    const replace = (api: ApiClient, value: string) => api.call('POST', path, { action: 'replace', id, value });
+    expect(await send(first.api)).toMatchObject({ status: 'completed' });
+    const before = server.received.length;
+    expect(before).toBeGreaterThan(0);
+    for (const request of server.received) expect(request.headers.authorization).toBeUndefined();
+    if (failure === 'interrupted save') {
+      const locked = noKeychain();
+      await expect(replace(first.api, FIRST)).rejects.toThrow(/locked/);
+      locked.mockRestore();
+      expect(await send(first.api)).toMatchObject({ status: 'failed' });
+      expect(server.received).toHaveLength(before);
+    } else {
+      await replace(first.api, FIRST);
+      expect(await send(first.api)).toMatchObject({ status: 'completed' });
+      expect(server.received.length).toBeGreaterThan(before);
+      for (const request of server.received.slice(before)) expect(request.headers.authorization).toBe(`Bearer ${FIRST}`);
+    }
+    await first.daemon.stop();
+    if (failure === 'missing key file') renameSync(file(home), file(home) + '.backup');
+    const { api } = await startInProcess(home, null);
+    const lists = server.lists.length;
+    const turns = server.received.length;
+    await expect(api.call('POST', path, { action: 'check', id })).rejects.toThrow(/needs an API key/);
+    expect(await send(api)).toMatchObject({ status: 'failed' });
+    expect(server.lists).toHaveLength(lists);
+    expect(server.received).toHaveLength(turns);
+    await replace(api, SECOND);
+    expect(await send(api)).toMatchObject({ status: 'completed' });
+    expect(server.received.length).toBeGreaterThan(turns);
+    for (const request of server.received.slice(turns)) expect(request.headers.authorization).toBe(`Bearer ${SECOND}`);
   });
 });
 

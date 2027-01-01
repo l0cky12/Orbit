@@ -11,7 +11,7 @@ export const nativeEffort = (effort: Effort): NativeEffort => (effort === 'extra
 export const publicEffort = (native: string | null | undefined): Effort | undefined => EFFORTS.find((effort) => nativeEffort(effort) === native);
 export const publicEfforts = (natives: string[]): Effort[] => EFFORTS.filter((effort) => natives.includes(nativeEffort(effort)));
 
-export type ListedModel = { id: string; name: string; efforts: Effort[]; defaultEffort: Effort | null };
+export type ListedModel = { rates?: { input: number; output: number }; id: string; name: string; efforts: Effort[]; defaultEffort: Effort | null };
 export const ModelName = z
   .string()
   .max(200)

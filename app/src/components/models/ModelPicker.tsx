@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { openInApp, quickLayout } from "../../native/quick-chat";
-import { accountsOf, brandOf, brandsIn, currentOf, EFFORT_NAMES, enabledOf, isConnected, listedKeyOf, modelsOf, needsSignIn, waysOf, whyEmpty, type Brand, type Model } from "../../core/providers/catalog";
+import { accountsOf, brandOf, brandsIn, currentOf, EFFORT_NAMES, enabledOf, isConnected, listedKeyOf, needsSignIn, waysOf, whyEmpty, type Brand, type Model } from "../../core/providers/catalog";
 import type { Effort, ModelChoice, Overview } from "../../core/providers/types";
 import { chooseModel, clearModel, providers, toggleFavorite, useChoice, useDisabledModels, useFavorites, useProviders } from "../../ui/models";
 import { useView } from "../../ui/session";
@@ -9,6 +9,7 @@ import { Icon } from "../Icon";
 import { keepTabInside } from "../overlays/keep-tab-inside";
 import { AccountSelect } from "./AccountSelect";
 import { BrandLogo } from "./BrandLogo";
+import { useAccountModels } from "./useAccountModels";
 
 const SHORTCUTS = 4;
 
@@ -102,11 +103,12 @@ interface ReasoningProps {
   readonly model: Model | undefined;
   readonly effort: Effort | null;
   readonly account: string | undefined;
+  readonly selectAccount: boolean;
 }
 
-const Reasoning = ({ name, model, effort, account }: ReasoningProps) => (
+const Reasoning = ({ name, model, effort, account, selectAccount }: ReasoningProps) => (
   <section className="picker-reasoning" aria-label="Reasoning" data-pane="reasoning">
-    {model?.selection && <AccountSelect provider={model.provider} account={account} onChange={(id) => chooseModel(model, effort, id)} />}
+    {selectAccount && model?.selection && <AccountSelect provider={model.provider} account={account} onChange={(id) => chooseModel(model, effort, id)} />}
     <header>
       <span>Reasoning</span>
       <span title={name}>{name}</span>
@@ -174,10 +176,11 @@ export function ModelPicker({ cleanup }: { cleanup?: CleanupPicker }) {
   const [search, setSearch] = useState("");
   useEffect(() => void providers.load(), []);
 
-  const models = overview ? modelsOf(overview).filter((model) => !cleanup || model.selection) : [];
-  const favorites = saved.map((key) => listedKeyOf(key, models));
   const chat = useChoice();
   const choice = cleanup ? cleanup.choice : chat;
+  const catalog = useAccountModels(overview, choice, !cleanup);
+  const models = catalog.models.filter((model) => !cleanup || model.selection);
+  const favorites = saved.map((key) => listedKeyOf(key, models));
   const current = cleanup && !choice ? null : currentOf(choice, overview);
   const hasOverride = useView(({ prefs }) => !!prefs.model && !prefs.picksModel);
   const effort = current?.effort ?? null;
@@ -198,20 +201,28 @@ export function ModelPicker({ cleanup }: { cleanup?: CleanupPicker }) {
   const shelves: readonly Shelf[] = [...brands.map(({ id }) => id), ...(hasOther ? ["other"] : [])];
   const own = first && shelfOf(first, overview);
   const shelf = picked ?? (own && (!overview || shelves.includes(own)) ? own : shelves[0] ?? "favorites");
+  const api = catalog.apis.find(({ provider }) => shelf === "favorites" ? provider === choice?.provider : shelfOf({ provider }, overview) === shelf);
+  const browsing = api && (catalog.accountFor(api.provider) ?? "") !== (api.provider === choice?.provider ? choice.account ?? "" : "");
   const query = search.trim().toLowerCase();
+  const accountStatus = (api || query) && catalog.status;
   const isOnShelf = (model: Model) => (shelf === "favorites" ? favorites.includes(model.key) : shelfOf(model, overview) === shelf);
   const listed = enabled.filter((model) => (query ? matches(model, query, overview) : isOnShelf(model)));
   const off = models.length && enabled.length === 0 ? "all" : models.some(isOnShelf) ? "shelf" : null;
 
   const pickModel = (model: Model) => {
     if (cleanup) cleanup.onPick(model);
-    else chooseModel(model, model.isConfigured ? null : effort, model.provider === choice?.provider ? choice.account : undefined);
+    else {
+      chooseModel(model, model.isConfigured ? null : effort, catalog.accountFor(model.provider));
+      if (model.provider !== api?.provider) catalog.select();
+    }
   };
   const restoreDefaults = () => {
+    catalog.select();
     clearModel();
     focusIn(root.current, "input");
   };
   const pickShelf = (next: Shelf) => {
+    catalog.select();
     setPicked(next);
     setSearch("");
     focusIn(root.current, "input");
@@ -259,7 +270,10 @@ export function ModelPicker({ cleanup }: { cleanup?: CleanupPicker }) {
             onChange={({ target }) => setSearch(target.value)}
           />
         </label>
+        {api && <AccountSelect label="API account" provider={api.provider} account={catalog.accountFor(api.provider)} onChange={(account) => catalog.select({ provider: api.provider, account })} />}
         <div className="picker-scroll">
+          {accountStatus && <div role="status"><Notice {...(catalog.retry && { action: "Try again", onAction: catalog.retry })}>{accountStatus}</Notice></div>}
+          {browsing && !catalog.status && <p className="picker-notice" role="status">Choose a model to use this account.</p>}
           {cleanup && !query && (
             <button className="picker-model picker-inherit" data-stop aria-pressed={!choice} onClick={() => cleanup.onPick(undefined)}>
               <Icon name="bot" size={16} />
@@ -275,7 +289,7 @@ export function ModelPicker({ cleanup }: { cleanup?: CleanupPicker }) {
               <ModelRow
                 model={model}
                 index={index}
-                chosen={model.key === current?.key}
+                chosen={model.key === current?.key && !(browsing && model.provider === api?.provider)}
                 favorite={favorites.includes(model.key)}
                 onChoose={() => pickModel(model)}
                 onStar={() => star(model)}
@@ -283,11 +297,11 @@ export function ModelPicker({ cleanup }: { cleanup?: CleanupPicker }) {
               />
             ))}
           </ul>
-          {overview && listed.length === 0 && <Empty shelf={shelf} query={query} overview={overview} off={off} />}
+          {overview && !accountStatus && listed.length === 0 && <Empty shelf={shelf} query={query} overview={overview} off={off} />}
         </div>
         {!cleanup && hasOverride && <button className="pill is-quiet" data-stop data-action="use-bot-defaults" onClick={restoreDefaults}>Use Bot defaults</button>}
       </section>
-      {!cleanup && <Reasoning account={choice?.account} name={current?.name ?? ""} model={selected} effort={effort} />}
+      {!cleanup && <Reasoning selectAccount={!catalog.apis.some((api) => api.provider === selected?.provider)} account={choice?.account} name={current?.name ?? ""} model={browsing && selected?.provider === api?.provider ? undefined : selected} effort={effort} />}
     </div>
   );
 }

@@ -7,6 +7,7 @@ const { sampleClient } = await load("/src/components/boxes/sample.ts");
 const { directory, freeName } = await load("/src/components/boxes/placement.ts");
 const { badgeOf, canCreate, noteOf } = await load("/src/components/boxes/words.ts");
 
+const listedId = async (client, name) => (await client.overview())[0].boxes.find((box) => box.name === name).instanceId;
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
 const host = (status) => ({ name: "homelab", address: "ssh://skydocked@homelab", status, boxes: [] });
 const research = { host: "homelab", box: "research" };
@@ -26,15 +27,16 @@ test("each action calls its agentd route and sends no token of its own", async (
   await client.attach({ name: "homelab", address: "ssh://skydocked@homelab" });
   await client.provision("homelab", "research", null, false);
   await client.provision("homelab", "ledger", "ada", true);
-  await client.setDefault(research);
+  const reviewed = { ...research, instanceId: "a19c" };
+  await client.setDefault(reviewed);
   await client.setDefault(null);
-  await client.assign("ada", research);
+  await client.assign("ada", reviewed);
   await client.assign("ada", null);
   await client.screen("ada");
   await client.start("homelab", "research");
   await client.stop("homelab", "research");
   await client.connect("homelab", "research");
-  await client.destroy("homelab", "research");
+  await client.destroy("homelab", "research", "a19c");
   await client.detach("homelab");
   assert.deepEqual(calls, [
     ["GET", "/v1/boxes", undefined],
@@ -44,15 +46,15 @@ test("each action calls its agentd route and sends no token of its own", async (
     ["POST", "/v1/boxes/hosts", { name: "homelab", address: "ssh://skydocked@homelab" }],
     ["POST", "/v1/boxes/hosts/homelab/provision", { name: "research", bot: null, isPrivate: false }],
     ["POST", "/v1/boxes/hosts/homelab/provision", { name: "ledger", bot: "ada", isPrivate: true }],
-    ["PUT", "/v1/boxes/placement/default", { target: research }],
+    ["PUT", "/v1/boxes/placement/default", { target: reviewed }],
     ["PUT", "/v1/boxes/placement/default", { target: null }],
-    ["PUT", "/v1/boxes/placement/bots/ada", { target: research }],
+    ["PUT", "/v1/boxes/placement/bots/ada", { target: reviewed }],
     ["PUT", "/v1/boxes/placement/bots/ada", { target: null }],
     ["POST", "/v1/boxes/placement/bots/ada/screen", {}],
     ["POST", "/v1/boxes/hosts/homelab/boxes/research/start", {}],
     ["POST", "/v1/boxes/hosts/homelab/boxes/research/stop", {}],
     ["POST", "/v1/boxes/hosts/homelab/boxes/research/connect", {}],
-    ["DELETE", "/v1/boxes/hosts/homelab/boxes/research", undefined],
+    ["DELETE", "/v1/boxes/hosts/homelab/boxes/research/instances/a19c", undefined],
     ["DELETE", "/v1/boxes/hosts/homelab", undefined],
   ]);
 });
@@ -86,6 +88,7 @@ test("a hypervisor without its image cannot create computers, because nothing do
 });
 
 test("each state of a computer has its own words, and a failed setup is not a computer that went quiet", () => {
+  assert.equal(badgeOf({ state: "unhealthy", detail: "The machine changed", conflict: true }), "Assignment conflict");
   const boxes = ["starting", "running", "unhealthy", "stopped"].map((state) => ({ name: "research", state }));
   assert.equal(new Set([...boxes, { name: "research", state: "unhealthy", detail: "No image" }].map(badgeOf)).size, 5);
 });
@@ -102,8 +105,39 @@ test("a simulated computer starts, stops and goes away", async () => {
   await client.stop("homelab", "research");
   assert.equal(await state(), "stopped");
   await assert.rejects(client.provision("homelab", "research", null, false), /already a computer/);
-  await client.destroy("homelab", "research");
+  await client.destroy("homelab", "research", await listedId(client, "research"));
   assert.equal(await state(), undefined);
+});
+
+test("reviews keep the selected instance when polling finds a replacement", async () => {
+  const client = sampleClient({ setupMs: 0 });
+  await client.attach({ name: "homelab", address: "ssh://skydocked@homelab" });
+  await client.provision("homelab", "research", null, false);
+  const current = async () => directory(await client.overview(), await client.placement(), []);
+  const selected = (await current()).shared[0];
+  const reviewed = (await current()).review(selected);
+  assert.equal(reviewed.instanceId, await listedId(client, "research"));
+  await client.destroy("homelab", "research", reviewed.instanceId);
+  await client.provision("homelab", "research", null, false);
+  assert.equal((await current()).review(selected), undefined, "polling before Review change must not substitute the replacement");
+  assert.equal((await current()).review(reviewed), undefined);
+  await assert.rejects(client.assign("ada", reviewed), /changed/);
+  await assert.rejects(client.setDefault(reviewed), /changed/);
+  assert.deepEqual(await client.placement(), { defaultBox: null, assignments: [], privateBoxes: [] });
+  const legacy = directory([lab], await client.placement(), []);
+  assert.equal(legacy.review(legacy.select(research)), undefined);
+  assert.equal(legacy.review(null), null);
+});
+
+test("a confirmation stays bound to the displayed computer while the inventory changes", async () => {
+  const client = sampleClient({ setupMs: 0 });
+  await client.attach({ name: "lab", address: "ssh://skydocked@homelab" });
+  await client.provision("lab", "research", null, false);
+  const original = await listedId(client, "research");
+  await client.destroy("lab", "research", original);
+  await client.provision("lab", "research", null, false);
+  await assert.rejects(client.destroy("lab", "research", original), /changed/);
+  assert.notEqual(await listedId(client, "research"), original);
 });
 
 test("the simulation refuses what agentd refuses", async () => {
@@ -114,12 +148,13 @@ test("the simulation refuses what agentd refuses", async () => {
   await client.provision("homelab", "ledger", "ada", true);
   const ledger = { host: "homelab", box: "ledger" };
   assert.deepEqual((await client.placement()).assignments, [{ bot: "ada", target: ledger }]);
-  await assert.rejects(client.assign("grace", ledger), /private/);
-  await assert.rejects(client.setDefault(ledger), /private/);
-  await client.setDefault(research);
-  await assert.rejects(client.destroy("homelab", "research"), /default/);
+  const privateBox = { ...ledger, instanceId: await listedId(client, "ledger") };
+  await assert.rejects(client.assign("grace", privateBox), /private/);
+  await assert.rejects(client.setDefault(privateBox), /private/);
+  await client.setDefault({ ...research, instanceId: await listedId(client, "research") });
+  await assert.rejects(client.destroy("homelab", "research", await listedId(client, "research")), /default/);
   await client.setDefault(null);
-  await client.destroy("homelab", "research");
+  await client.destroy("homelab", "research", await listedId(client, "research"));
   await assert.rejects(client.detach("homelab"), /move its bots/);
   await client.assign("ada", null);
   await client.detach("homelab");
@@ -133,7 +168,7 @@ test("a failed setup says why, and can be deleted while a bot is assigned", asyn
   const [{ boxes: [box] }] = await client.overview();
   assert.equal(box.state, "unhealthy");
   assert.match(box.detail, /image/);
-  await client.destroy("lab", "research");
+  await client.destroy("lab", "research", box.instanceId);
   assert.deepEqual((await client.placement()).assignments, []);
 });
 
@@ -148,7 +183,7 @@ test("the roster has no rooms and no archived bots, and a bot without an assignm
   assert.deepEqual(data.bots.map(({ id }) => id), ["ada", "grace"]);
   assert.deepEqual(data.members(research).map(({ id }) => id), ["grace"]);
   assert.deepEqual(data.members(null), []);
-  assert.deepEqual(data.shared, [research], "a private computer and a failed one cannot be shared");
+  assert.deepEqual(data.shared, [{ ...research, instanceId: undefined }], "a private computer and a failed one cannot be shared");
   assert.deepEqual(data.reserved("ada"), ledger);
   assert.deepEqual([research, ledger, { host: "homelab", box: "broken" }].map(data.inUse), [true, true, false]);
 });
@@ -177,7 +212,7 @@ test("detaching a simulated host hides its boxes until the same address returns"
   await client.provision("old", "live", null, false);
   await client.provision("old", "gone", null, false);
   t.mock.timers.tick(10);
-  await client.destroy("old", "gone");
+  await client.destroy("old", "gone", await listedId(client, "gone"));
   await client.provision("old", "booting", null, false);
   await client.detach("old");
   assert.deepEqual(await client.overview(), []);
@@ -186,7 +221,7 @@ test("detaching a simulated host hides its boxes until the same address returns"
   await client.attach({ name: "new", address });
   const [other, home] = await client.overview();
   assert.deepEqual(other.boxes, []);
-  assert.deepEqual(home.boxes, [{ name: "booting", state: "running" }, { name: "live", state: "running" }]);
+  assert.deepEqual(home.boxes.map(({ name, state }) => ({ name, state })), [{ name: "booting", state: "running" }, { name: "live", state: "running" }]);
 });
 
 test("VM notes explain the host independently of its engine version", () => {

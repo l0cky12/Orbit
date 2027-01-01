@@ -14,10 +14,10 @@ const Package = z.object({ name: z.string(), version: z.string(), bin: z.union([
 
 const packageName = (spec: string) => spec.slice(0, spec.lastIndexOf('@'));
 const versionOf = ({ version, npm }: Agent) => version ?? npm?.packages[0]?.split('@').at(-1) ?? 'program';
-const folderFor = (home: string, agent: Agent) => join(home, 'agents', agent.id, versionOf(agent));
+const folderFor = (home: string, agent: Agent) => join(home, 'agents', agent.id, agent.installId ?? versionOf(agent));
 
 function isScript(file: string): boolean {
-  if (!statSync(file).isFile()) throw new Error('Select a program file, not a directory or device.');
+  if (!statSync(file).isFile()) throw new Error('Choose a regular file for the agent program.');
   if (/\.[cm]?js$/.test(file)) return true;
   const start = Buffer.alloc(64);
   const open = openSync(file, 'r');
@@ -65,7 +65,7 @@ export async function installAgent(home: string, agent: Agent, runner: CliRunner
     if (agent.npm) {
       const script = runner.find('npm') === null ? await ownNpm(home, signal) : undefined;
       const args = ['install', '--prefix', draft, '--ignore-scripts', '--no-audit', '--no-fund', ...agent.npm.packages];
-      const { outcome, stderr } = await runner.run('npm', args, { script, onOutput, timeoutMs: INSTALL_MS, signal });
+      const { outcome, stderr } = await runner.run('npm', args, { cleanEnv: true, script, onOutput, timeoutMs: INSTALL_MS, signal });
       if (outcome.kind !== 'exited' || outcome.code !== 0) throw new Error(`npm could not install it: ${stderr.bytes.toString().trim().slice(-300)}`);
     } else if (build) {
       const archive = join(parent, `${basename(draft)}.download`);

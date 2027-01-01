@@ -62,11 +62,13 @@ function changed(entry: VaultEntry, change: VaultFields): VaultEntry {
 /** Simulated like the rest of the browser build. It keeps no secret, tests no key and encrypts nothing. */
 export function sampleVault(): VaultClient {
   let entries = samples();
+  let locked = false;
   let serial = 0;
   let passphraseLength = 0;
   const put = (entry: VaultEntry) => void (entries = [...entries.filter(({ id }) => id !== entry.id), entry]);
   return {
-    overview: async () => ({ entries: [...entries].sort((a, b) => a.title.localeCompare(b.title)), presets: PRESETS }),
+    setLocked: async (next) => void (locked = next),
+    overview: async () => locked ? { locked, entries: [], presets: [] } : ({ entries: [...entries].sort((a, b) => a.title.localeCompare(b.title)), presets: PRESETS }),
     async add(category, fields) {
       const entry = shownOf(category, `new-${++serial}`, fields);
       if (entries.some((each) => each.category === category && each.title === entry.title)) throw new Error(`${entry.title} is already in the Vault. Edit that entry instead.`);

@@ -37,7 +37,10 @@ function ModelSwitches({ id, name, models }: { id: string; name: string; models:
       <ul className="scrolls" aria-label={`${name} models`}>
         {shown.map((model) => (
           <li key={model.key}>
-            <span title={model.selection?.model}>{model.name}</span>
+            <span title={model.selection?.model}>
+              {model.name}
+              {model.rates && <small className="model-rates">${model.rates.input} input · ${model.rates.output} output per 1M tokens (USD)</small>}
+            </span>
             <Switch on={!disabled.includes(model.key)} label={model.name} data={{ "data-model-switch": model.key }} onToggle={() => toggleModel(model.key)} />
           </li>
         ))}

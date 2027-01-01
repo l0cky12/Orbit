@@ -89,8 +89,8 @@ describe.concurrent('a Vault form', () => {
     const { session, submit } = await ask(first.api, call(VAULT_FORM_TOOL, KEY), echo);
     const answers = [await submit({ api_key: API_KEY }), await submit({ api_key: API_KEY })];
     await session.approveAll();
-    expect(home.read('used.txt')).toBe(API_KEY);
-    expect((await session.results())[1]?.output).toContain('[redacted:EXAMPLE_KEY]');
+    expect(home.read('used.txt')).toBeNull();
+    expect((await session.results())[1]?.status).toBe('denied');
     await session.send(`recall ${API_KEY}`);
 
     const seenBy = async (api: ApiClient) =>
@@ -108,7 +108,7 @@ describe.concurrent('a Vault form', () => {
     const resumed = new Session(api, session.id);
     await resumed.send(shell({ sh: 'printf %s "$KEY"', js: 'process.stdout.write(process.env.KEY);' }, { env: { KEY: '{{secret:EXAMPLE_KEY}}' } }));
     await resumed.approveAll();
-    expect((await resumed.results()).at(-1)).toMatchObject({ status: 'ok', output: expect.stringContaining('[redacted:EXAMPLE_KEY]') });
+    expect((await resumed.results()).at(-1)).toMatchObject({ status: 'denied', output: expect.stringContaining('Vault') });
     expect(provider.requests.length).toBeGreaterThan(0);
     expect(JSON.stringify(provider.requests)).toContain('The user saved EXAMPLE_KEY in the Vault');
 

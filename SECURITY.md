@@ -55,11 +55,12 @@ Settings > Permissions applies to every bot. The daemon checks saved blocks firs
 | A routine creates a Bot | Ask | Ask |
 | Ask first matches or a rule check fails | Ask | Ask |
 | A Bot moves to a cloud computer, connects a cloud account or creates a computer | Ask, with a form for the key | Ask, with a form for the key |
-| A command or a written file gets a Vault value | Ask | Ask |
+| A tool asks to insert a Vault value in its arguments | Block | Block |
+| A Bot uses a saved Website Login | Ask | Ask |
 | A Bot turns notifications on or off, or renames a Bot | Ask | Ask |
 | A Bot changes another app setting after its chat read text from outside | Ask | Ask |
 | An outside event starts the run | Run only designated reads without secrets. Ask for everything else. | Run |
-| Another action uses a saved secret | Review the request and destination | Run |
+| Another action contains text matching a saved secret | Review the request and destination | Run |
 | Never ask matches | Run | Run |
 | Safe built-in tool or simple read command | Run | Run |
 | The name of the tool or the website button says that it deletes, cancels, pays, shares, publishes or restarts | Ask | Run |
@@ -158,9 +159,9 @@ Notes and captions are local text in the daemon database. Anyone who can read th
 The API keys of the **Providers** page and of the speech providers are in `~/.agentd/provider-keys.enc`, encrypted with AES-256-GCM. No Bot can use them by name.
 `agentd` moves the keys that an older version saved in `~/.agentd/secrets.json` when it starts. If the keyring does not open for the move, they stay in that file, and the **Providers** page says so. A backup of the computer from before the move can still hold them as text.
 The tokens of connectors and the Google client are still in `secrets.json`. Only your user can read the file, and it is not encrypted.
-What you save in **Settings > Vault** is in `~/.agentd/vault.enc`, encrypted with AES-256-GCM.
+On this computer, including with Home sync connected, what you save in **Settings > Vault** is in `~/.agentd/vault.enc`, encrypted with AES-256-GCM.
 Each of the two files has its own key in the keyring of your desktop. Without a keyring, the keys are in `~/.agentd/keychain/`, which protects a copy of one file but not a copy of the whole folder.
-The model sees only the name of a secret. `agentd` fills in the value when an approved tool runs, and removes known secrets from tool output, stored conversations, and its log.
+Bots can list metadata. They cannot insert Vault values into tool arguments, even with your approval. The daemon redacts known values in tool output, stored conversations and its log. See [Vault storage and access](docs/vault-parity.md) for the limits of redaction and the local lock.
 Skydocked saves form answers in the same encrypted Vault. Backups include the current fields and omit replaced values.
 
 The separate Website logins section for `browser_sign_in` saves its entries in the desktop keyring. Vault backups omit those entries. If there is no keyring, they are encrypted in `~/.agentd/keychain`, and the key is in the same folder.
@@ -175,11 +176,11 @@ The separate Website logins section for `browser_sign_in` saves its entries in t
 - A notification to an iPhone passes through Apple or the ntfy server that you chose. It carries the text of a chat only if you turn that on, and whoever knows an ntfy topic can read what is sent there.
 - A network command can send workspace data without a prompt. Keep sensitive files outside the workspace.
 - An approved command has a time limit, but no limit on memory or processes. That change is in progress too.
-- MCP servers start in the workspace. A file that an approved command leaves there can change what a server does outside the sandbox.
+- Configured MCP servers start in a separate working directory. Any access that you give them to files in a workspace can expose those files to the server.
 - On a computer that several people use, another user can pretend to be `agentd` while it is not running, and receive the token. This finding is still open.
 - A secret that a command changes, for example by printing half of it, can stay visible in its output.
-- A command or a file that gets a Vault value always shows a card. Read it: a command can print the value in a form that Skydocked does not recognize, and the model then receives it. In Run everything, a connected app or a web page can still get a Vault value without a card.
-- `agentd` cannot look for a secret with fewer than 8 characters, or one that is a common word, in every text. It hides it only in the output of the call that used it. The Vault marks these entries.
+- If you configure an MCP server with a Vault API key, that server can read the key and use it until you stop it. A Box you choose for an approved browser sign-in receives that Website Login. Only use trusted servers and Boxes.
+- `agentd` cannot look for a secret with fewer than 8 characters, or one that is a common word, in every text. The Vault marks these entries. Keep them out of chat and workspace files.
 - Bots can read the contacts in the Vault, and the names and the last four digits of cards. They do not see the user name of a login in the Vault, but a website or a program can show it.
 - The model service that you choose receives your conversations.
 - A cloud speech provider that you choose for voice-to-text receives your recordings.
@@ -187,7 +188,7 @@ The separate Website logins section for `browser_sign_in` saves its entries in t
 - An address or typed text can carry private data to a site. Read it before you allow the call.
 - All Bots share one Chromium process. A flaw in Chromium can let a page reach the sign-ins of another Bot, or your account.
 - A page can show the user name of a login, and the Bot then reads it.
-- A program that runs as your user can read a login, as it can read everything in your account.
+- A program that runs with your full user privileges can read a login. Locking Vault pauses access in Skydocked. It does not protect against those programs or sign out existing sessions.
 - Chromium has no limit on memory.
 - A flaw in the Linux kernel can let a program out of the sandbox.
 
@@ -195,7 +196,7 @@ Read a call before you allow it. [Design](docs/design.md) explains these limits 
 
 ## Home Vault
 
-The local Vault described above supports Bot tools. Home Vault deliberately excludes them. The main desktop window sends human-entered fields through the signed-in connection. Use trusted HTTPS for remote connections, protect the loopback bridge, and disable request body capture in proxies, diagnostic tools and telemetry. Never share private logs or crash dumps. The desktop, operating system, gateway, account daemon and server operator are trusted.
+Home sync leaves the local Vault on this computer. Selecting a remote Home runtime opens a separate Vault on the server. This store excludes Bot tools. The server handles the passphrase and decrypted records during use. The main desktop window sends human-entered fields through the signed-in connection. Use trusted HTTPS for remote connections, protect the loopback bridge, and disable request body capture in proxies, diagnostic tools and telemetry. Never share private logs or crash dumps. The desktop, operating system, gateway, account daemon and server operator are trusted.
 
 Each Home account has a separate directory under `home-vault`. The existing Vault store encrypts the records with AES-256-GCM. The backup library derives its key with scrypt from the user's passphrase and a random salt. The salt can be backed up with the ciphertext. A stolen backup permits offline guessing. There is no recovery key. The alternative local keyring can be unavailable on headless machines and the local file fallback would put the key beside the data.
 

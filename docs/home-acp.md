@@ -4,21 +4,21 @@ In **Settings → Providers**, search for **ACP** to browse the catalog that the
 
 | Where the daemon runs | Catalog | Custom agents |
 |---|---|---|
-| Local Linux with working bubblewrap | Install and sign in on this computer | Add, edit, test, disable and remove on this computer |
-| Private Linux Home with the owner's CLI opt-in | Install pinned agents on the server and use supported remote authentication | Remote devices cannot choose server executables or manage custom commands |
-| Private Home without CLI opt-in | Account and installation changes restricted | Unavailable |
-| Managed Home | The managed box lacks the required sandbox | Unavailable |
+| Local Linux with working bubblewrap, with or without Home sync | Install and sign in on this computer | Add, edit, test, disable and remove on this computer |
+| Legacy private Linux Home workspace with the owner's CLI opt-in | Install pinned agents on the server and use supported remote authentication | Remote devices cannot choose server executables or manage custom commands |
+| Legacy private Home workspace without CLI opt-in | Account and installation changes restricted | Unavailable |
+| Legacy managed Home workspace | The managed box lacks the required sandbox | Unavailable |
 | Other operating systems | No Linux sandbox | Unavailable |
 
-The current connection determines where programs run. Home does not launch agents on the desktop. Never use a server path to refer to a program on the desktop.
+Connecting Home for synchronization keeps commands on this computer. Agent definitions and credentials stay on this device. Only a legacy remote workspace runs its agents on the server. See [ACP parity and verification](acp-parity.md).
 
 ## Add an agent
 
 1. Choose **Add your own agent**. Enter a name and either an absolute program path or a package with an exact version, such as `my-agent@1.2.3`. For an executable, put only the program and its dependencies in a dedicated directory.
-2. Alternatively, open **Browse a custom ACP registry** and select an ACP registry JSON file. Skydocked reads this snapshot on the device. It shows compatible `distribution.npx.package` entries with pinned versions and no preset environment. Search by name or package and select a result to fill the form. The file and the list are not saved. Skydocked does not follow download URLs or install anything when you select a result.
+2. Alternatively, open **Search the ACP registry** and select an ACP registry JSON file. Skydocked reads this snapshot on the device. It shows compatible `distribution.npx.package` entries with pinned versions and no preset environment. Search by name or package and select a result to fill the form. The file and the list are not saved. Skydocked does not follow download URLs or install anything when you select a result.
 3. Review every argument. One field is one argument, including spaces or an empty string. Skydocked passes the array directly to the executable. A program that interprets its own arguments can still execute code.
-4. Under **Advanced settings**, choose a temporary subfolder inside the sandbox, language, color output and optional accent. For a key, enter the expected environment variable **name** and use **Add API key** after installation. Never put credentials in paths or arguments. Configuration is stored as ordinary private JSON and appears in the local interface.
-5. Choose **Add agent** to authorize future starts, including discovery when Providers opens. For a package choose **Install** separately. **Test connection** requests a new handshake and session. An installed program can still need sign-in or return no models. Only a completed chat verifies a model request.
+4. Under **Advanced settings**, choose a temporary subfolder inside the sandbox and non-secret environment preferences. The accent color is optional. For a key, enter the expected environment variable **name** and use **Add API key** after installation. Never put credentials in paths or arguments. Configuration is stored as ordinary private JSON and appears in the local interface.
+5. Confirm that you trust the program and choose **Add agent** to authorize future starts, including discovery when Providers opens. For a package choose **Install** separately. **Test connection** requests a new handshake and session. An installed program can still need sign-in or return no models. Only a completed chat verifies a model request.
 6. Wait for running requests to finish before disabling or editing. Remove saved accounts before changing the program so the new executable cannot inherit the previous program's credentials. A disabled agent stays disabled across edits. Removal deletes its managed installation and accounts but keeps an external executable.
 
 Bundled and custom ACP agents run with a clean environment. They do not inherit the daemon’s proxy or CA certificate variables. On networks that require those variables, connection tests and sign-in may fail.

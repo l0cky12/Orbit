@@ -37,7 +37,7 @@ The review key covers the settings, action, origin flags and tool access. The en
 
 ## Secrets stay out of the log and the model
 
-The daemon puts a secret into the arguments only when the tool runs. The event log keeps the placeholder.
+The engine rejects saved secret references in model-selected tool arguments. A skill can store a reference literally, and any tool call the skill suggests goes through the same check.
 Before the daemon stores or sends text, it replaces each secret with its name. It also looks for the JSON, URL, base64, and hex forms.
 It finds base64 and hex even when a program wraps them over several lines. In a secret with several lines, it looks for each line of 8 or more characters.
 The daemon's own token, `ANTHROPIC_API_KEY`, and `ANTHROPIC_AUTH_TOKEN` are replaced too.
@@ -61,8 +61,8 @@ Four cases get through:
 
 `src/vault/` keeps every entry in one encrypted file, and only its key in the keychain. An import of 1,000 logins is then one write that happens or does not, and the keychain is asked once. Entries in the keychain itself would each need a call to `secret-tool`, which also refuses values over 8,191 bytes.
 
-`Secrets` asks the Vault for a value at the moment a tool runs, so an entry works as soon as it is saved, and a 2FA code is always the current one. A turn first waits until the Vault is open, because the daemon cannot redact what it has not read.
-Redaction replaces a value wherever it appears, also in the names inside saved events. A value such as `completed` would damage them, so the daemon hides common words and short values only in the output of the call that used them.
+A user can request a 2FA code or a fixed provider key test in Settings. An approved browser sign-in uses a separate Website Login. A turn first waits until the daemon can read the Vault for redaction, even with [Vault access paused](vault-parity.md).
+Redaction replaces a value wherever it appears, also in the names inside saved events. A value such as `completed` would damage them, so the daemon excludes common words and short values from global redaction.
 
 Network commands in chat go to the reviewer by default. A scheduled network command asks the user.
 
@@ -401,7 +401,7 @@ Google's address ends in `v1self`. Google offers it for clients that cannot show
 
 ### API keys of providers
 
-`src/saved-keys.ts` keeps the API keys of model and speech providers in `provider-keys.enc`, and only its key in the keychain. They are not in the Vault, because a Bot can use what is there by name.
+`src/saved-keys.ts` keeps the API keys of model and speech providers in `provider-keys.enc`, and only its key in the keychain. Provider credentials have their own store, independent of the Vault lock and backup.
 
 At the start, the daemon moves the keys that it finds in `secrets.json`. It writes the encrypted file, reads it back, and only then removes the text. A key in `secrets.json` replaces the saved one, because it is there only if a move did not finish or a person added it later. If the keychain does not open and there is no encrypted file yet, the keys stay in `secrets.json` and still work.
 

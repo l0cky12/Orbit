@@ -18,7 +18,7 @@ import { LoginSite, SaveLogin, type SiteLogins } from './browser/logins.js';
 import { PersonAction } from './browser/person.js';
 import { discover } from './boxes/discovery.js';
 import type { BoxHosts } from './boxes/hosts.js';
-import { BotKey, BoxError, BoxName, BoxSpec, NewHost, Provision, Target, type BoxProblem } from './boxes/types.js';
+import { BotKey, BoxError, BoxName, BoxSpec, NewHost, Provision, ReviewedTarget, type BoxProblem } from './boxes/types.js';
 import { cardsIn, InvalidAnswer, Settlement } from './cards/question/card.js';
 import { settleCard } from './cards/question/settle.js';
 import type { AgentInstallRefusal } from './acp/agents.js';
@@ -46,7 +46,7 @@ import { Observation, propose } from './computer-use.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
 import { AppChange, Permissions } from './permissions.js';
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
-import { NewAgent } from './acp/catalog.js';
+import { AgentAction, NewAgent } from './acp/catalog.js';
 import { AccountAction } from './provider-accounts.js';
 import { SetUpLocalAi, type LocalAiRefusal } from './local-ai/setup.js';
 import { findCliTool, type Providers } from './providers.js';
@@ -94,7 +94,7 @@ const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).defaul
 const SubmitCode = z.strictObject({ code: z.string().regex(/^[\x21-\x7e]{1,4000}$/, 'must be one line without spaces') });
 const SaveKey = z.strictObject({ value: ApiKeyValue });
 const SaveCloudToken = z.strictObject({ value: CloudToken });
-const ChooseBox = z.strictObject({ target: Target.nullable() });
+const ChooseBox = z.strictObject({ target: ReviewedTarget.nullable() });
 const Attempt = z.strictObject({ attempt: z.string().min(1).max(100).optional() });
 const StartConnectorLogin = Attempt.extend({ callbackPort: CallbackPort.optional() });
 const FinishLogin = z.strictObject({ callbackUrl: z.url({ protocol: /^https?$/ }).max(8_000) });
@@ -625,6 +625,8 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
         const isAgent = providers.agents.has(provider);
         if (home && isAgent && !(isPrivateHome && privateHomeCli)) throw new HttpError(404, 'Coding agents are unavailable in this Home.');
         const action = await request.body(AccountAction);
+        if (home && action.action === 'check') throw new HttpError(403, 'Check this account on the computer running the provider.');
+        if (home && action.action === 'add' && action.endpoint) throw new HttpError(403, 'Add a custom endpoint on this computer.');
         if (home && isAgent && 'method' in action && action.method && action.method !== 'device') throw new HttpError(403, 'This sign-in only works on the computer that runs the agent. Use an API key.');
         if (remote && 'method' in action && action.method !== remoteMethod(provider)) {
           throw new HttpError(403, 'Choose a sign-in method supported by this server.');
@@ -641,10 +643,18 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
       },
     ],
     [
+      'POST', '/v1/providers/agents/:provider',
+      async (request) => {
+        const agent = agentKind(request);
+        if (request.viaHome || !agent) throw new HttpError(404, 'there is no such local agent');
+        return ok(await orRefuse(providers.agents.manage(agent, await request.body(AgentAction))));
+      },
+    ],
+    [
       'DELETE', '/v1/providers/agents/:provider',
       async (request) => {
         const agent = agentKind(request);
-        if (!agent) throw new HttpError(404, 'there is no such agent');
+        if (request.viaHome || !agent) throw new HttpError(404, 'there is no such agent');
         await orRefuse(providers.agents.removeCustom(agent));
         return ok({ removed: true });
       },
@@ -846,7 +856,10 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/start', async (request) => ok({ box: await boxProvider(request).startBox(boxName(request)) })],
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/stop', async (request) => ok({ box: await boxProvider(request).stopBox(boxName(request)) })],
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/connect', async (request) => ok({ connection: await boxProvider(request).connectUrl(boxName(request)) })],
-    ['DELETE', '/v1/boxes/hosts/:host/boxes/:box', (request) => removedAfter(boxHosts.destroy({ host: param(request, 'host'), box: boxName(request) }))],
+    ['DELETE', '/v1/boxes/hosts/:host/boxes/:box', (request) => {
+      throw new HttpError(409, `Update Skydocked and select ${boxName(request)} again before deleting it.`);
+    }],
+    ['DELETE', '/v1/boxes/hosts/:host/boxes/:box/instances/:instance', (request) => removedAfter(boxHosts.destroy({ host: param(request, 'host'), box: boxName(request) }, param(request, 'instance')))],
     ['GET', '/v1/cron', () => ok({ jobs: cron.list() })],
     [
       'POST',

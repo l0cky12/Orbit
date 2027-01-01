@@ -3215,6 +3215,7 @@ check("provider accounts keep the Bot pin through a default change and offer a c
   await press(t, '[data-model="anthropic:claude-opus-5-6"]');
   await press(t, '[data-setting="model"]');
   await selectOption(t, ".account-select select", studio);
+  await press(t, '[data-model="anthropic:claude-opus-5-6"]');
   await t.until(`Skydocked.current().selection?.account === ${js(studio)}`);
   await press(t, '.bot-bar [data-action="close-dialog"]');
   await t.gone(OPEN_DIALOG);
@@ -3230,6 +3231,7 @@ check("provider accounts keep the Bot pin through a default change and offer a c
   await selectOption(t, ".account-select select", "");
   equal(await t.evaluate('document.querySelector(".account-select select").value'), "", "override the pin with the provider default");
   await selectOption(t, ".account-select select", "primary");
+  await press(t, '[data-model="anthropic:claude-opus-5-6"]');
   await press(t, effort("high"));
   await t.key("Escape");
   await reload(t);
@@ -6681,6 +6683,7 @@ function heldBrowser() {
       globalThis.browserActions.push(request);
       if (globalThis.browserTrouble) throw globalThis.browserTrouble;
     },
+    vault_overview: () => ({ locked: false, entries: [], presets: [] }),
     list_site_logins: () => ({ store: "secret-service", logins: [...logins].map(([site, username]) => ({ site, username })) }),
     save_site_login: ({ site, username, password }) => {
       if (!site.includes(".")) throw `${site} is not a website`;
@@ -6787,6 +6790,7 @@ check("the Vault saves and deletes a website login and never shows its password"
   await openUsedDesktop(t, heldBrowser);
   await t.key(",", { ctrl: true });
   await t.click('.settings-nav [data-page="vault"]');
+  await t.until(`document.querySelector(".vault-tools summary") !== null`);
   await t.click('.vault-tools summary');
   await t.see(".site-logins", "No logins saved");
   await fill(t, "site", "example");

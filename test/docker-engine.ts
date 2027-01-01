@@ -121,7 +121,12 @@ export class DockerEngine {
     if (method === 'GET' && path === '/containers/json') {
       const shown = [...this.containers.values()].filter(({ spec }) => isWanted(spec.Labels));
       /* The clock of a host can jump, so every container looks old here, even one in use. */
-      return [200, shown.map(({ id: Id, name, state, health, spec }) => ({ Id, Names: [`/${name}`], Created: 0, State: state, Status: state === 'running' ? `Up 2 seconds (${health})` : 'Exited (0)', Labels: spec.Labels }))];
+      return [200, shown.map(({ id: Id, name, state, health, spec }) => ({
+        Id, Names: [`/${name}`], Created: 0, State: state,
+        Status: state === 'running' ? `Up 2 seconds (${health})` : 'Exited (0)',
+        Labels: spec.Labels,
+        Mounts: spec.HostConfig?.Mounts?.map(({ Source }) => ({ Type: 'volume', Name: Source })),
+      }))];
     }
     if (method === 'POST' && path === '/containers/create') {
       const name = url.searchParams.get('name') ?? '';
