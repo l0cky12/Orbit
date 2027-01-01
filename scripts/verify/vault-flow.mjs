@@ -61,9 +61,13 @@ async function useTab(tab, { agent, step, folder, other }) {
     await click('[data-action="save-import"]');
     await becomes(`!document.querySelector('[data-action="save-import"]')`);
   };
+  // The previous Settings dialog can still be in the DOM during its exit animation.
+  const settings = 'dialog.dialog-settings[open]';
+  const lockButton = `${settings} [data-action="toggle-vault-lock"]`;
   const toggleLock = async () => {
-    await shows('[data-action="toggle-vault-lock"]:enabled[aria-disabled="false"]');
-    await tab.evaluate(`document.querySelector('[data-action="toggle-vault-lock"]').focus()`);
+    await shows(`${lockButton}:enabled[aria-disabled="false"]`);
+    await tab.evaluate(`document.querySelector('${lockButton}').focus()`);
+    assert.ok(await tab.evaluate(`document.activeElement.matches('${lockButton}')`));
     await tab.key('Enter');
   };
   const { client } = agent;
@@ -94,7 +98,6 @@ async function useTab(tab, { agent, step, folder, other }) {
     assert.ok([before, codeAt(Date.now() / 1_000), codeAt(Date.now() / 1_000 - 2)].includes(shown), `${shown} is not ${before}`);
     await shoot('4-code');
     await click('.vault-view .is-solid');
-    await click('.dialog-settings > .dialog-close');
   });
   await step('a Bot cannot copy the key, password or code into a file', async () => {
     const { id } = await client.call('POST', '/v1/sessions', { title: 'Scout' });
@@ -107,14 +110,17 @@ async function useTab(tab, { agent, step, folder, other }) {
     assert.equal(existsSync(join(agent.home, 'workspace/typed.txt')), false);
     await client.call('PUT', '/v1/permissions', permissions);
   });
-  await step('locking hides the entries and unlocking restores them', async () => {
+  await step('locking after reopening Settings hides the entries and unlocking restores them', async () => {
+    await click(`${settings} > .dialog-close`);
+    await becomes(`!document.querySelector('${settings}')`);
     await tab.evaluate('Skydocked.openSettings("vault")');
     await toggleLock();
-    await says('[data-action="toggle-vault-lock"]', 'Unlock Vault');
+    await says(lockButton, 'Unlock Vault');
+    await becomes(`!document.querySelector('${settings} [data-entry]')`);
     assert.deepEqual(await agent.http('GET', '/v1/vault'), { locked: true, entries: [], presets: [] });
     await shoot('5-locked');
     await toggleLock();
-    await shows('[data-entry="STRIPE_SECRET_KEY"]');
+    await shows(`${settings} [data-entry="STRIPE_SECRET_KEY"]`);
     await shoot('5-unlocked');
   });
   await step('the encrypted backup opens on a new Skydocked with its passphrase only', async () => {
