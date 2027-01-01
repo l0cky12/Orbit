@@ -1,7 +1,10 @@
-/* ---------- small helpers ---------- */
+import icons from "./icons.json";
+import shapes from "./shapes.json";
+import { ANSWERS, B, BOTS, DICTATION, EMAIL, EXTRA, FILES, MIN, MODELS, MORE_NAMES, PLAIN, SEED, SKILLS, STARTERS, TONES, now } from "./data.js";
+
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const root = document.documentElement, app = $("#app"), side = $("#side"), list = $("#list"), log = $("#log"), scroller = $("#scroll"), composer = $("#composer"), shelf = $("#shelf"), input = $("#input"), panel = $("#panel"), pop = $("#pop"), suggest = $("#suggest"), dialog = $("#dialog"), tip = $("#tip");
-const PATHS = { ...ICONS, ...EXTRA };
+const PATHS = { ...icons, ...EXTRA };
 const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${PATHS[name] ?? ""}</svg>`;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -12,7 +15,6 @@ const lasted = (s) => (s < 60 ? `${s} seconds` : `${Math.floor(s / 60)} min${s %
 const say = (text) => { $("#sr").textContent = ""; setTimeout(() => ($("#sr").textContent = text), 30); };
 $$("[data-icon]").forEach((el) => (el.outerHTML = icon(el.dataset.icon)));
 
-/* ---------- state ---------- */
 const S = { bots: 7, day: "normal", size: "desktop", offline: false, sel: "marlow", fold: false, find: null, panel: null, search: null };
 let bots = [], chats = new Map();
 const botOf = (id) => bots.find((b) => b.id === id) ?? BOTS.find((b) => b.id === id);
@@ -20,12 +22,11 @@ const botOf = (id) => bots.find((b) => b.id === id) ?? BOTS.find((b) => b.id ===
 const shownBots = () => bots.filter((b) => !b.hidden);
 const chatOf = (id) => chats.get(id);
 const cur = () => chatOf(S.sel);
-const answers = (bot) => bot.group ?? [bot.id];
 const newChat = (bot, msgs = []) => ({ id: bot.id, msgs: msgs.map((m) => ({ id: uid(), ...m })), draft: "", chips: [], skill: null, reply: null, editing: null, queue: [], after: [], ask: null, asks: [], sending: [], run: null, unread: false, model: "opus", level: "Medium", notify: true, careful: true, top: null });
 
 function begin() {
   for (const c of chats.values()) stopTimers(c);
-  const extra = MORE_NAMES.map((name, i) => ({ id: name.toLowerCase(), name, shape: Object.keys(SHAPES)[(i * 5 + 3) % 12], tone: TONES[(i * 4 + 2) % TONES.length], role: "Example bot", about: "Here to show how a long list looks." }));
+  const extra = MORE_NAMES.map((name, i) => ({ id: name.toLowerCase(), name, shape: Object.keys(shapes)[(i * 5 + 3) % 12], tone: TONES[(i * 4 + 2) % TONES.length], role: "Example bot", about: "Here to show how a long list looks." }));
   bots = (S.bots === 1 ? BOTS.slice(0, 1) : S.bots === 30 ? [...BOTS, ...extra] : BOTS).map((b) => ({ ...b }));
   chats = new Map();
   for (const b of bots) seed(b.id);
@@ -47,16 +48,14 @@ function seed(id) {
   if (["pip", "atlas", "echo", "iris", "nix"].includes(id)) c.unread = true;
 }
 
-/* ---------- avatars ---------- */
 function avatar(bot, state, size) {
   if (bot.group) return `<span class="av pair"${size ? ` style="--size:${size}px"` : ""} aria-hidden="true">${bot.group.slice(0, 2).map((id) => avatar(botOf(id), state === "work" || state === "talk" ? state : "idle")).join("")}</span>`;
-  const { d, e } = SHAPES[bot.shape], seed = [...bot.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7) / 997, pip = bot.id === "pip";
+  const { d, e } = shapes[bot.shape], seed = [...bot.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7) / 997, pip = bot.id === "pip";
   const eye = (x) => `<g class="eye"><ellipse cx="${x}" cy="0" rx="6.3" ry="10" fill="${pip ? "#fff" : "#1a1816"}"/><circle cx="${x + 2}" cy="-4.5" r="2.2" fill="${pip ? "#1a1816" : "#ffffffeb"}"/></g>`;
   return `<span class="av" ${pip ? "data-pip" : ""} data-state="${state ?? "idle"}" aria-hidden="true" style="${size ? `--size:${size}px;` : ""}--phase:${-Math.round(seed * 9000)}ms;--pace:${(5.2 + seed * 3.4).toFixed(2)}s"><svg viewBox="0 0 100 100"><g class="body"><g class="shell"><path d="${d}" style="fill:${pip ? "var(--pip)" : bot.tone}"/><path d="${d}" fill="url(#sheen)"/></g><g transform="translate(${e[0]} ${e[1]})"><g class="eyes">${eye(-12)}${eye(12)}</g><path class="lids" d="M-19 -1q7 8 14 0M5 -1q7 8 14 0"/></g></g></svg></span>`;
 }
 const moodOf = (bot, c) => (c.run && !away(c) ? (c.run.text ? "talk" : "work") : bot.resting ? "rest" : "idle");
 
-/* ---------- markdown (safe: everything is escaped first) ---------- */
 function inline(text, m) {
   const keep = [];
   const hold = (html) => `\u0001${keep.push(html) - 1}\u0001`;
@@ -123,7 +122,6 @@ function poster(i, blue) {
   return `<svg viewBox="0 0 150 200" role="img" aria-label="Poster ${i + 1}"><rect width="150" height="200" fill="${inks[0]}"/>${art}<text x="16" y="164" fill="${inks[2]}" font-family="Skydocked Sans,sans-serif" font-weight="800" font-size="15">Come and see</text><text x="16" y="180" fill="${inks[1]}" font-family="Skydocked Sans,sans-serif" font-weight="500" font-size="8">21 January, 6 pm, Harbor Hall</text></svg>`;
 }
 
-/* ---------- sidebar ---------- */
 const statusOf = (bot, c) => (c.ask ? ["ask", "Asks you"] : c.run ? ["", away(c) ? "Waiting" : "Working"] : c.id !== S.sel && (c.draft.trim() || c.chips.length) ? ["", "Draft"] : null);
 function renderList() {
   const q = S.search?.trim().toLowerCase(), plain = (s) => s.replace(/^(#{1,3} |- |\d+\. |> ?|```.*)/, "").replace(/\s?\[\[\d+\]\]|\*\*|`/g, "");
@@ -188,7 +186,6 @@ function select(id, keep) {
   if (!keep) { app.classList.add("in-chat"); if (!narrow()) input.focus({ preventScroll: true }); }
 }
 
-/* ---------- messages ---------- */
 const act = (name, ic, label, extra = "") => `<button class="ib" data-act="${name}" aria-label="${label}" data-tip="${label}" ${extra}>${icon(ic)}</button>`;
 const fileCard = (f, key) => `<button class="file" data-act="file" data-file="${esc(key)}"><span class="ic">${f.img ? `<img src="${f.img}" alt="">` : icon("page")}</span><span><b>${esc(f.name)}</b><small>${esc(f.kind)}, ${esc(f.size)}</small></span><span>Open</span></button>`;
 const fileOf = (key) => FILES[key] ?? uploads.get(key);
@@ -241,7 +238,6 @@ function renderLog(stick = near()) {
 }
 function jump() { $("#jump").hidden = near(); $("#jump span").textContent = cur()?.run ? "See the reply" : "Latest"; }
 
-/* ---------- chat frame ---------- */
 function renderChat() {
   const c = cur(), bot = botOf(c.id);
   $("#identity").innerHTML = `${avatar(bot, moodOf(bot, c) === "rest" ? "rest" : "idle")}<span class="n">${esc(bot.name)}</span>`;
@@ -253,9 +249,8 @@ function renderChat() {
 }
 function redraw(c) { const stick = held(); renderList(); if (c.id === S.sel) { renderLog(stick); renderShelf(); renderBox(); if (S.panel && !S.panel.startsWith("file:") && filesOf(c).join() !== panelFiles) { const inside = panel.contains(document.activeElement); renderPanel(); if (inside) $("#panel-close").focus(); } if (stick) toEnd(); } }
 
-/* ---------- message box ---------- */
 function renderShelf() {
-  const c = cur(), bot = botOf(c.id), parts = [], f = document.activeElement, keep = f?.closest?.("#shelf") && f.name ? [f.name, f.selectionStart] : null, down = $(".mail", shelf)?.scrollTop ?? 0;
+  const c = cur(), parts = [], f = document.activeElement, keep = f?.closest?.("#shelf") && f.name ? [f.name, f.selectionStart] : null, down = $(".mail", shelf)?.scrollTop ?? 0;
   if (away(c)) parts.push(`<div class="sec thin">${icon("globe")}<span class="t" style="white-space:normal">You’re offline. Messages wait here.</span></div>`);
   else if (S.offline && c.ask && c.ask.type !== "question") parts.push(`<div class="sec thin">${icon("globe")}<span class="t" style="white-space:normal">You’re offline. You can send this when you’re back.</span></div>`);
   if (c.ask) parts.push(askHtml(c));
@@ -295,7 +290,6 @@ function edge() {
   $("#edge path").setAttribute("d", `${top}V${B - r}Q${R} ${B} ${W - r} ${B}H${r}Q${o} ${B} ${o} ${B - r}Z`);
 }
 
-/* ---------- a bot at work (a stand-in: it picks a canned answer) ---------- */
 function planFor(c, job) {
   const text = job.text ?? "";
   if (job.plan) return job.plan;
@@ -367,7 +361,7 @@ function start(c, job, cut) {
         if (stick) toEnd(); jump();
       }
     }
-    n < bits.length ? wait(stream, 42) : wait(() => finish(c), 200);
+    if (n < bits.length) wait(stream, 42); else wait(() => finish(c), 200);
   };
   if (cut) wait(stream, 300); else if (steps.length) work(); else wait(stream, 900);
 }
@@ -394,7 +388,7 @@ function next(c) {
   if (!c.ask && c.asks.length) c.ask = c.asks.shift();
   const i = c.ask ? c.queue.findIndex((q) => q.answers) : 0, job = c.queue[i];
   if (!job || stuck(c, job)) return;
-  c.queue.splice(i, 1); c.ask ? answer(c, job) : deliver(c, job);
+  c.queue.splice(i, 1); (c.ask ? answer : deliver)(c, job);
 }
 // What a bot was doing, so Undo can start it again.
 const paused = (c) => c.run && { ...c.run.job, plan: c.run.plan, by: [c.run.by, ...c.run.rest] };
@@ -478,7 +472,6 @@ function refuse(c) {
   later(c, a.type === "question" ? "You skipped the question" : a.type === "email" ? "You chose not to send it" : "You didn’t allow this", { by: a.by, files, text: a.type === "question" ? "No problem. I’ll use my best guess and tell you what I picked." : a.type === "email" ? "Okay, I didn’t send it. Here’s the draft, in case you change your mind." : "Okay, nothing went live." }, a.type === "question" ? "check" : "close");
 }
 
-/* ---------- small layers: menu, tooltip, toast ---------- */
 let popFrom = null;
 function showPop(from, html, where = "up", at) {
   const same = popFrom === from && !pop.hidden; hidePop(); if (same && !at) return;
@@ -489,7 +482,7 @@ function showPop(from, html, where = "up", at) {
   pop.style.left = `${Math.max(8, Math.min(x, innerWidth - w - 8))}px`; pop.style.top = `${y}px`;
   ($("input,[aria-checked=true],.mi:not([disabled]),button", pop))?.focus({ preventScroll: true });
 }
-function hidePop(back) { if (pop.hidden) return; pop.hidden = true; popFrom?.setAttribute?.("aria-expanded", "false"); if (back) popFrom?.isConnected && popFrom.focus?.(); popFrom = null; }
+function hidePop(back) { if (pop.hidden) return; pop.hidden = true; popFrom?.setAttribute?.("aria-expanded", "false"); if (back && popFrom?.isConnected) popFrom.focus?.(); popFrom = null; }
 let popActs = [];
 function menu(from, items, where, at) {
   popActs = items.map((i) => i?.run);
@@ -521,7 +514,6 @@ function toast(text, label, run, stale) {
 }
 async function copy(text, what = "Copied") { try { await navigator.clipboard.writeText(text); toast(what); } catch { const t = document.createElement("textarea"); t.value = text; document.body.append(t); t.select(); const ok = document.execCommand("copy"); t.remove(); toast(ok ? what : "Your browser blocked copying"); } }
 
-/* ---------- what each button in the chat does ---------- */
 const later = (c, text, plan, ic = "check") => { c.msgs.push({ id: uid(), kind: "note", icon: ic, text, t: Date.now(), fresh: true }); start(c, { text: "", plan, by: [plan.by ?? speakers(c, "")[0]] }); redraw(c); };
 function endEdit(c) { if (!c.editing) return; c.editing = null; Object.assign(c, c.stash); c.stash = null; if (c.id === S.sel) input.value = c.draft; }
 const A = {
@@ -552,7 +544,7 @@ const A = {
   always: () => { allow(cur(), true); input.focus(); toEnd(true); },
   refuse: () => { refuse(cur()); input.focus(); toEnd(true); },
   option: (_, el) => { const c = cur(), a = c.ask; c.ask = null; deliver(c, { text: el.textContent, by: [a.by ?? speakers(c, "")[0]], plan: { steps: [["calendar", "Checked the calendar"]], text: a.people ? `Good, **${el.textContent.split(",")[0]} people** it is. Quill and I will finish the invitation.` : `Good. I’ll plan around **${el.textContent.replace(/^./, (x) => x.toLowerCase())}** and move the rest out of the way.` } }); redraw(c); input.focus(); toEnd(true); },
-  sendnow: (_, el) => { const c = cur(); if (stuck(c, c.queue[el.dataset.i])) return; const [job] = c.queue.splice(el.dataset.i, 1); stopRun(c); c.ask ? answer(c, job) : deliver(c, job); redraw(c); toEnd(true); },
+  sendnow: (_, el) => { const c = cur(); if (stuck(c, c.queue[el.dataset.i])) return; const [job] = c.queue.splice(el.dataset.i, 1); stopRun(c); (c.ask ? answer : deliver)(c, job); redraw(c); toEnd(true); },
   editqueue: (_, el) => { const c = cur(); endEdit(c); const [job] = c.queue.splice(el.dataset.i, 1); c.draft = [job.text, c.draft].filter(Boolean).join("\n"); c.chips = [...new Set([...(job.files ?? []), ...c.chips])]; c.skill = job.skill ?? c.skill; c.reply = job.reply ?? c.reply; input.value = c.draft; renderShelf(); renderBox(); input.focus(); },
   dropqueue: (_, el) => { const c = cur(), i = +el.dataset.i, [job] = c.queue.splice(i, 1); renderShelf(); input.focus(); toast("Message removed", "Undo", () => { c.queue.splice(i, 0, job); if (c.id === S.sel) renderShelf(); if (!c.run) { next(c); redraw(c); } }); },
   unchip: (_, el) => { cur().chips.splice(el.dataset.i, 1); renderBox(); input.focus(); },
@@ -583,7 +575,6 @@ function speak(m) {
   speaking = m.id; speechSynthesis.speak(u); toast("Reading aloud", "Stop", () => { speechSynthesis.cancel(); speaking = null; });
 }
 
-/* ---------- typing ---------- */
 input.addEventListener("input", () => { const c = cur(); c.draft = input.value; renderBox(); lookUp(); });
 let options = [], on = 0, token = null;
 function lookUp() {
@@ -619,14 +610,13 @@ composer.addEventListener("submit", (e) => { e.preventDefault(); });
 $("#go").addEventListener("click", () => { const c = cur(); if (c.run && !hasText(c)) { stopRun(c); next(c); redraw(c); input.focus(); } else { send(); input.focus(); } });
 $("#box").addEventListener("pointerdown", (e) => { if (e.target.id === "box" || e.target.id === "tools" || e.target.className === "grow") { e.preventDefault(); input.focus(); } });
 
-/* ---------- files ---------- */
 const sizeOf = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 function addFiles(files) {
   const c = cur();
   for (const f of files) {
     if (f.size > 25 * 1048576) { toast(`${f.name} is larger than 25 MB`); continue; }
     const key = uid(), item = { name: f.name || "Pasted image.png", kind: f.type.startsWith("image/") ? "Image" : /pdf/.test(f.type) ? "PDF" : "File", size: sizeOf(f.size) }; uploads.set(key, item); c.chips.push(key);
-    if (item.kind === "Image" || /^text|json|csv/.test(f.type)) { const r = new FileReader(); r.onload = () => { if (item.kind === "Image") item.img = r.result; else item.raw = r.result.slice(0, 20000); if (c.id === S.sel) renderBox(); }; item.kind === "Image" ? r.readAsDataURL(f) : r.readAsText(f); }
+    if (item.kind === "Image" || /^text|json|csv/.test(f.type)) { const r = new FileReader(); r.onload = () => { if (item.kind === "Image") item.img = r.result; else item.raw = r.result.slice(0, 20000); if (c.id === S.sel) renderBox(); }; if (item.kind === "Image") r.readAsDataURL(f); else r.readAsText(f); }
   }
   renderBox(); input.focus();
 }
@@ -650,7 +640,6 @@ $("#plus").addEventListener("click", (e) => menu(e.currentTarget, [
 ]));
 function type(ch) { const v = input.value; input.value = `${v}${v && !/\s$/.test(v) ? " " : ""}${ch}`; cur().draft = input.value; input.focus(); input.setSelectionRange(input.value.length, input.value.length); renderBox(); lookUp(); }
 
-/* ---------- model ---------- */
 const stars = new Set(["opus"]);
 function modelPop(q = "") {
   const c = cur(), m = MODELS.find((x) => x.id === c.model), hits = MODELS.filter((x) => `${x.name} ${x.by}`.toLowerCase().includes(q.toLowerCase())).sort((a, b) => stars.has(b.id) - stars.has(a.id));
@@ -662,19 +651,17 @@ pop.addEventListener("input", (e) => { if (e.target.id === "model-find") drawMod
 pop.addEventListener("click", (e) => {
   const c = cur(), d = e.target.closest("[data-model],[data-star],[data-level]")?.dataset; if (!d) return;
   if (d.model) { c.model = d.model; renderBox(); hidePop(true); next(c); redraw(c); if (c.run) toast("The new model starts with your next message"); }
-  if (d.star) { stars.has(d.star) ? stars.delete(d.star) : stars.add(d.star); drawModels(`[data-star="${d.star}"]`); }
+  if (d.star) { if (!stars.delete(d.star)) stars.add(d.star); drawModels(`[data-star="${d.star}"]`); }
   if (d.level) { c.level = d.level; drawModels(`[data-level="${d.level}"]`); }
 });
 pop.addEventListener("keydown", (e) => { const l = e.target.dataset.level; if (l && /Arrow(Left|Right)/.test(e.key)) { const all = ["Low", "Medium", "High"], n = (all.indexOf(l) + (e.key === "ArrowRight" ? 1 : 2)) % 3; cur().level = all[n]; drawModels(`[data-level="${all[n]}"]`); } });
 
-/* ---------- dictation (sample text: the mock-up never listens) ---------- */
 let dictation = null;
 $(".wave").innerHTML = Array.from({ length: 70 }, (_, i) => `<i style="--h:${(0.25 + 0.7 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.6))).toFixed(2)};--d:${-((i * 137) % 900)}ms"></i>`).join("");
 function startDictation() { if (dictation) return endDictation(true); const t0 = Date.now(); $("#tools").hidden = input.hidden = true; $("#dictate").hidden = false; $("#dictate-time").textContent = "0:00"; dictation = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); $("#dictate-time").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 250); $("#dictate-yes").focus(); say("Dictating"); edge(); }
 function endDictation(use) { clearInterval(dictation); dictation = null; $("#tools").hidden = input.hidden = false; $("#dictate").hidden = true; if (use) { const c = cur(); c.draft = input.value = `${c.draft}${c.draft && !/\s$/.test(c.draft) ? " " : ""}${DICTATION}`; toast("Sample text. The mock-up doesn’t use your microphone."); } renderBox(); input.focus(); }
 $("#mic").onclick = startDictation; $("#dictate-no").onclick = () => endDictation(false); $("#dictate-yes").onclick = () => endDictation(true);
 
-/* ---------- find in chat ---------- */
 function openFind() { S.find = { q: "", at: 0 }; $("#find").hidden = false; $("#find-input").value = ""; $("#find-count").textContent = ""; $("#find-input").focus(); }
 function closeFind(back) { if (!S.find) return; S.find = null; $("#find").hidden = true; unmark(); if (back) $("#find-open").focus(); }
 function unmark() { $$("mark", log).forEach((m) => { const p = m.parentNode; m.replaceWith(...m.childNodes); p.normalize(); }); }
@@ -705,7 +692,6 @@ $("#find-open").onclick = () => (S.find ? closeFind(true) : openFind()); $("#fin
 $("#find-input").oninput = (e) => { S.find.q = e.target.value; S.find.at = 0; markFound(); };
 $("#find-input").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); } };
 
-/* ---------- side panel: about the bot, files, one file ---------- */
 let panelFrom = null;
 function openPanel(what) { panelFrom = document.activeElement; S.panel = S.panel === what ? null : what; renderPanel(); if (S.panel) $("#panel-close")?.focus({ preventScroll: true }); }
 function closePanel() { S.panel = null; renderPanel(); (panelFrom?.isConnected ? panelFrom : input).focus({ preventScroll: true }); }
@@ -733,7 +719,6 @@ panel.addEventListener("click", (e) => {
 $("#identity").onclick = () => openPanel("about"); $("#files-open").onclick = () => openPanel("files");
 function clearChat(c) { undoSend(c); endEdit(c); const old = { msgs: c.msgs, ask: c.ask, asks: c.asks, queue: c.queue, after: c.after, reply: c.reply }, busy = paused(c); stopReply(c); c.reply = null; c.run = c.ask = null; c.msgs = []; c.queue = []; c.after = []; c.asks = []; S.panel = null; renderPanel(); redraw(c); toast("Chat cleared", "Undo", () => { stopReply(c); c.run = null; Object.assign(c, old); if (busy) start(c, busy); redraw(c); }, true); }
 
-/* ---------- dialogs ---------- */
 function openDialog(html, cls = "") { dialog.className = cls; dialog.innerHTML = html; dialog.showModal(); }
 dialog.addEventListener("click", (e) => { if (e.target === dialog || e.target.closest("[data-x]")) dialog.close(); });
 function viewPoster(n, blue) {
@@ -753,13 +738,12 @@ function newBot() {
 }
 function newGroup() {
   const picked = new Set(); openDialog(`<form method="dialog"><h2>New group</h2><input class="f" id="nm" placeholder="Name" aria-label="Name" maxlength="24" required><div class="pick" role="group" aria-label="Bots" style="max-height:290px;overflow:auto;gap:2px">${shownBots().filter((b) => !b.group).map((b) => `<button type="button" class="mi" data-b="${b.id}" aria-pressed="false">${avatar(b)}<span class="l">${esc(b.name)}<small>${esc(b.role)}</small></span></button>`).join("")}</div><div class="btns"><button type="button" class="pill" data-x>Cancel</button><button class="pill main" id="mk" disabled>Choose two or more</button></div></form>`);
-  dialog.querySelector(".pick").onclick = (e) => { const b = e.target.closest("[data-b]"); if (!b) return; const id = b.dataset.b; picked.has(id) ? picked.delete(id) : picked.add(id); b.setAttribute("aria-pressed", picked.has(id)); $("#mk").disabled = picked.size < 2; $("#mk").textContent = picked.size < 2 ? "Choose two or more" : "Make group"; };
+  dialog.querySelector(".pick").onclick = (e) => { const b = e.target.closest("[data-b]"); if (!b) return; const id = b.dataset.b; if (!picked.delete(id)) picked.add(id); b.setAttribute("aria-pressed", picked.has(id)); $("#mk").disabled = picked.size < 2; $("#mk").textContent = picked.size < 2 ? "Choose two or more" : "Make group"; };
   named((name) => { const bot = { id: uid(), name, group: [...picked], role: "Group chat", about: [...picked].map((id) => botOf(id).name).join(", ") }; bots.push(bot); chats.set(bot.id, newChat(bot)); select(bot.id); });
 }
 const KEYS = [["Send", "Enter"], ["New line", "Shift Enter"], ["Edit your last message", "↑"], ["Stop the bot", "Esc"], ["Search bots and chats", "Ctrl K"], ["Find in this chat", "Ctrl F"], ["Collapse the sidebar", "Ctrl B"], ["Dictate", "Ctrl D"], ["Next or previous chat", "Alt ↓ ↑"]];
 const keysDialog = () => openDialog(`<h2>Keyboard shortcuts</h2><div class="md"><table style="width:100%"><tbody>${KEYS.map(([a, b]) => `<tr><td>${a}</td><td class="r">${b}</td></tr>`).join("")}</tbody></table></div><div class="btns"><button class="pill main" data-x>Close</button></div>`);
 
-/* ---------- sidebar controls ---------- */
 list.addEventListener("click", (e) => { const r = e.target.closest(".row"); if (!r) return; const q = S.search?.trim(); select(r.dataset.id); if (q && $(".hit", r)) { closeSearch(); openFind(); $("#find-input").value = S.find.q = q; markFound(); } else if (S.search != null) closeSearch(); });
 list.addEventListener("keydown", (e) => { if (!/^Arrow(Up|Down)$/.test(e.key) || e.altKey) return; e.preventDefault(); const all = $$(".row", list), i = all.indexOf(document.activeElement); all[(i + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus(); });
 list.addEventListener("scroll", () => { peek(); cut(); });
@@ -778,7 +762,6 @@ $("#back").onclick = () => { app.classList.remove("in-chat"); renderList(); $(".
 $("#new").onclick = (e) => menu(e.currentTarget, [{ icon: "bot", label: "New bot", run: newBot }, { icon: "people", label: "New group", run: newGroup }]);
 $("#account").onclick = (e) => menu(e.currentTarget, [!$("#update-badge") ? { icon: "check", label: "Skydocked is up to date", off: true } : { icon: "update", label: "Update Skydocked", note: "Ready to install", run: () => { $("#update-badge").remove(); toast("Skydocked is up to date"); } }, { icon: root.dataset.theme === "dark" ? "sun" : "moon", label: root.dataset.theme === "dark" ? "Use light colors" : "Use dark colors", run: () => { root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark"; controls(); } }, { icon: "keyboard", label: "Keyboard shortcuts", run: keysDialog }]);
 
-/* ---------- mock-up controls ---------- */
 const SETS = [
   ["bots", "Bots", [[1, "1"], [7, "7"], [30, "30"]]], ["day", "Day", [["quiet", "Quiet"], ["normal", "Normal"], ["busy", "Busy"]]],
   ["size", "Size", [["desktop", "Full"], ["phone", "Phone"]]], ["theme", "", [["light", "Light"], ["dark", "Dark"]]], ["tint", "", [["stone", "Stone"], ["dusk", "Dusk"]]], ["motion", "", [["full", "Motion"], ["reduced", "No motion"]]], ["offline", "", [[false, "Online"], [true, "Offline"]]],
@@ -807,7 +790,6 @@ $("#controls").addEventListener("click", (e) => {
   controls(); $(`[data-set="${k}"][data-i="${d.i}"]`).focus();
 });
 
-/* ---------- keys for the whole page ---------- */
 document.addEventListener("keydown", (e) => {
   const mod = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey, k = e.key.toLowerCase(); if (dialog.open) return;
   const run = mod && { k: openSearch, f: () => (S.find ? $("#find-input").select() : openFind()), b: () => !narrow() && setFold(!S.fold), d: startDictation }[k];

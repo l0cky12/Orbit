@@ -1,5 +1,5 @@
-const EXTRA = { sidebar: '<rect x="3.5" y="4.5" width="17" height="15" rx="3.5"/><path d="M9.5 4.5v15"/>', chevronLeft: '<path d="m15 5-7 7 7 7"/>', arrowDown: '<path d="M12 5v14M6 13l6 6 6-6"/>' };
-const BOTS = [
+export const EXTRA = { sidebar: '<rect x="3.5" y="4.5" width="17" height="15" rx="3.5"/><path d="M9.5 4.5v15"/>', chevronLeft: '<path d="m15 5-7 7 7 7"/>', arrowDown: '<path d="M12 5v14M6 13l6 6 6-6"/>' };
+export const BOTS = [
   { id: "pip", name: "Pip", shape: "tile", tone: "#2b2b2b", role: "Chief of staff", about: "Keeps your day in order and passes work to the other bots.", top: true },
   { id: "marlow", name: "Marlow", shape: "bean", tone: "#14c16f", role: "Research and planning", about: "Finds options, compares them and books things once you agree." },
   { id: "quill", name: "Quill", shape: "petal", tone: "#925cff", role: "Writing", about: "Drafts and edits in your voice." },
@@ -9,16 +9,16 @@ const BOTS = [
   { id: "fern", name: "Fern", shape: "clover", tone: "#12b8a6", role: "Habits and health", about: "Checks in with you. Resting until you write.", resting: true },
   { id: "crew", name: "Launch crew", group: ["marlow", "quill"], role: "Group chat", about: "Marlow and Quill work on the launch together." },
 ];
-const MORE_NAMES = ["Atlas","Bramble","Cleo","Dash","Echo","Figgy","Gus","Hopper","Iris","Jasper","Koda","Lumen","Mabel","Nix","Otto","Poppy","Rune","Sable","Theo","Uma","Vesper","Wren"];
-const TONES = ["#14c16f","#925cff","#1d84ff","#ff6712","#ff3397","#12b8a6","#f9323f","#fa9716","#a36d3a"];
-const MODELS = [
+export const MORE_NAMES = ["Atlas","Bramble","Cleo","Dash","Echo","Figgy","Gus","Hopper","Iris","Jasper","Koda","Lumen","Mabel","Nix","Otto","Poppy","Rune","Sable","Theo","Uma","Vesper","Wren"];
+export const TONES = ["#14c16f","#925cff","#1d84ff","#ff6712","#ff3397","#12b8a6","#f9323f","#fa9716","#a36d3a"];
+export const MODELS = [
   { id: "opus", name: "Opus 5.6", by: "Claude", note: "Hard problems and long work" },
   { id: "sonnet", name: "Sonnet 5.6", by: "Claude", note: "Everyday work" },
   { id: "astra", name: "GPT 6.3 Astra", by: "OpenAI", note: "Careful reasoning" },
   { id: "grok", name: "Grok 4.6", by: "xAI", note: "Fast answers" },
   { id: "local", name: "On this computer", by: "Local", note: "Private, works offline", levels: false },
 ];
-const SKILLS = [
+export const SKILLS = [
   { id: "brief", name: "Write a brief", note: "One page, ready to share" },
   { id: "compare", name: "Compare options", note: "A table with a clear pick" },
   { id: "summary", name: "Summarize", note: "The short version of a file or chat" },
@@ -26,7 +26,7 @@ const SKILLS = [
   { id: "email", name: "Draft an email", note: "You approve it before it goes" },
   { id: "fix", name: "Fix a bug", note: "Finds the cause, then shows the change" },
 ];
-const FILES = {
+export const FILES = {
   brief: { name: "Launch brief.md", kind: "Document", size: "4 KB", md: `# Launch brief\n\n**Date:** Thursday 21 January, 6 pm\n**Place:** Harbor Hall, upstairs room\n\n## What we are launching\nA calmer home for the bots you work with. People see who is working, who needs them, and nothing else.\n\n## Who is coming\n- 40 customers from the early group\n- 12 partners\n- The whole team\n\n## The evening\n1. Doors and drinks at 6 pm\n2. A ten-minute demo at 6:45 pm\n3. Questions, then food\n\n## Still open\n- Who gives the demo\n- Whether we record it` },
   budget: { name: "Launch budget.csv", kind: "Table", size: "1 KB", md: `| Item | Planned | Spent |\n|---|---:|---:|\n| Room | $1,800 | $600 |\n| Food and drinks | $1,450 | $0 |\n| Posters | $220 | $220 |\n| Sound | $300 | $0 |\n| **Total** | **$3,770** | **$820** |` },
 };
@@ -40,12 +40,12 @@ const CATERERS = [
   { site: "harborkitchen.example/visits", short: "Site visits", title: "Harbor Kitchen: see the room first", text: "We visit the room before every event, free of charge." },
   { site: "goodcrumb.example", short: "Good Crumb", title: "Good Crumb: cold plates", text: "Cold plates for 65 people are $980, delivered and set out. No kitchen needed." },
 ];
-const now = Date.now(), MIN = 60000;
+export const now = Date.now(), MIN = 60000;
 const U = (text, ago, x) => ({ kind: "user", text, t: now - ago * MIN, ...x });
-const B = (text, ago, x) => ({ kind: "bot", text, t: now - ago * MIN, ...x });
-const EMAIL = () => ({ type: "email", title: "Send this reminder?", to: "accounts@northwind.example", subject: "Invoice 1042 is two weeks overdue", body: "Hi,\n\nInvoice 1042 for $2,400 was due on 18 December. Could you let me know when we can expect the payment?\n\nThanks,\nSam" });
+export const B = (text, ago, x) => ({ kind: "bot", text, t: now - ago * MIN, ...x });
+export const EMAIL = () => ({ type: "email", title: "Send this reminder?", to: "accounts@northwind.example", subject: "Invoice 1042 is two weeks overdue", body: "Hi,\n\nInvoice 1042 for $2,400 was due on 18 December. Could you let me know when we can expect the payment?\n\nThanks,\nSam" });
 const QUESTION = () => ({ type: "question", title: "What matters most today?", options: ["Finish the launch plan", "Clear my inbox", "Time to think, no meetings"] });
-const SEED = {
+export const SEED = {
   pip: () => [
     U("What did I miss this morning?", 62),
     B(`Three things moved, and one needs you.\n\n| Bot | What happened | You |\n|---|---|---|\n| Marlow | Booked a viewing at Harbor Hall | Nothing to do |\n| Quill | Started the launch brief | Nothing to do |\n| **Tally** | **Wants to send a payment reminder** | **Say yes or no** |\n\nYour first meeting is at 2 pm, so you have a clear stretch until then.`, 61, { secs: 9, steps: [["people", "Checked in with Marlow, Quill and Tally"], ["calendar", "Read today’s calendar"]], next: ["Plan my day", "Pass something to Quill"] }),
@@ -77,9 +77,9 @@ const SEED = {
     B("Thanks, Marlow. Here’s the invitation:\n\n> **Come and see what we’ve been building.**\n> Thursday 21 January, 6 pm, Harbor Hall. Drinks, a ten-minute demo, and good company.\n\nSam, shall I add a plus-one?", 31, { by: "quill", secs: 18, steps: [["edit", "Wrote three versions"]], next: ["Yes, add a plus-one", "No, keep it small"] }),
   ],
 };
-const STARTERS = { fern: ["Help me sleep better", "Remind me to take breaks", "Plan an easy week of walks"], any: ["Compare three options", "Draft an email", "Plan my day"] };
+export const STARTERS = { fern: ["Help me sleep better", "Remind me to take breaks", "Plan an easy week of walks"], any: ["Compare three options", "Draft an email", "Plan my day"] };
 // Each canned answer: a test on the message, then the work it shows and the reply it gives.
-const ANSWERS = [
+export const ANSWERS = [
   { on: /^remind me/i, steps: [["clock", "Set a reminder"]], text: "Done. I’ll remind you here in this chat. Tell me if you want a different time." },
   { on: /^which would you pick/i, text: "**The first one** for the wall, because it reads best from across a room. I’d use the third one online.", next: ["Make the first one blue"] },
   { on: /^help me sleep better/i, text: "Start with two small things this week:\n\n- **Same bedtime.** Pick one you can keep on weekends too.\n- **Phone out of the bedroom.** Charge it in the kitchen.\n\nI can ask you each morning how you slept.", next: ["Remind me to take breaks"] },
@@ -100,5 +100,5 @@ const ANSWERS = [
   { on: /poster|image|picture|blue|draw/i, steps: [["edit", "Sketched 9 ideas"], ["star", "Kept the 3 strongest"]], posters: true, text: "Here’s a new set. Open one to see it larger." },
   { on: /go wrong|risk|long/i, steps: [["search", "Went through the plan"], ["clock", "Checked the dates"]], text: "Three things could hurt the evening. Only the first needs you this week.\n\n### 1. The hold runs out on Friday\nHarbor Hall keeps the room until noon. After that, someone else can take it. **Decide after tomorrow’s viewing.**\n\n### 2. Nobody owns the demo\nTen minutes is short, and it needs two run-throughs. Pick a person by Monday, so there’s time to practice.\n\n### 3. Too many people say yes\nThe room holds 80. With 65 invitations you’re safe, even if everyone comes and a few bring a guest.\n\nThe weather, the sound and the food all have a simple backup, so I wouldn’t spend time on them now.", next: ["Remind me on Friday morning", "Who should give the demo?"] },
 ];
-const PLAIN = ["Got it. I’ll keep that in mind for the launch.\n\nThis is a sample reply, because the mock-up has no real bot behind it. Try asking me to **compare options**, **draft an email**, **fix a bug** or **plan your day** to see the other kinds of answer.", "Sure. That fits with what we have so far, and nothing else needs to change.\n\nThis is a sample reply. Type `/` to pick a skill, or `@` to bring in another bot."];
-const DICTATION = "Could you find a caterer for about fifty people and compare the three best options";
+export const PLAIN = ["Got it. I’ll keep that in mind for the launch.\n\nThis is a sample reply, because the mock-up has no real bot behind it. Try asking me to **compare options**, **draft an email**, **fix a bug** or **plan your day** to see the other kinds of answer.", "Sure. That fits with what we have so far, and nothing else needs to change.\n\nThis is a sample reply. Type `/` to pick a skill, or `@` to bring in another bot."];
+export const DICTATION = "Could you find a caterer for about fifty people and compare the three best options";
