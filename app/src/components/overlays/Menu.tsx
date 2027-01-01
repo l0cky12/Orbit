@@ -14,11 +14,15 @@ const boxOf = (anchor: Anchor) =>
 
 function place(el: HTMLElement, anchor: Anchor, { side = "below", frame, lift, alignEnd = side === "end" }: Pick<MenuOptions, "side" | "frame" | "lift" | "alignEnd">) {
   const box = boxOf(anchor);
+  const frameBox = frame ? frame.getBoundingClientRect() : null;
   const onElement = anchor instanceof Element;
   const picker = el.classList.contains("picker-menu");
-  if (picker) el.style.maxWidth = Math.max(236, innerWidth - box.left - EDGE) + "px";
+  if (picker) {
+    const nextMax = Math.max(236, innerWidth - box.left - EDGE) + "px";
+    if (el.style.maxWidth !== nextMax) el.style.maxWidth = nextMax;
+  }
   const { offsetWidth: width, offsetHeight: height } = el;
-  const span = frame && !picker ? frame.getBoundingClientRect() : box;
+  const span = frameBox && !picker ? frameBox : box;
   let left = alignEnd ? span.right - width : span.left;
   let top = box.bottom + (onElement ? 4 : 0);
   if (side === "right") {
@@ -26,7 +30,7 @@ function place(el: HTMLElement, anchor: Anchor, { side = "below", frame, lift, a
     top = box.top - 6;
     if (left + width > innerWidth - EDGE) left = box.left - width - 2;
   } else if (side === "above") {
-    top = frame && lift !== undefined ? frame.getBoundingClientRect().top - height - lift : box.top - height - 5;
+    top = frameBox && lift !== undefined ? frameBox.top - height - lift : box.top - height - 5;
   } else if (top + height > innerHeight - EDGE) {
     top = box.top - height - (side === "end" || onElement ? 4 : 0);
   }
@@ -35,6 +39,7 @@ function place(el: HTMLElement, anchor: Anchor, { side = "below", frame, lift, a
   el.style.left = `${left}px`;
   el.style.top = `${top}px`;
   el.style.transformOrigin = `${alignEnd ? "right" : "left"} ${top < box.top ? "bottom" : "top"}`;
+  return { width, height, anchorLeft: box.left, anchorTop: box.top };
 }
 
 const buttonsOf = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
@@ -58,13 +63,20 @@ export function Menu({ menu, level }: { menu: OpenMenu; level: number }) {
     if (anchor instanceof Element) {
       for (const animation of anchor.closest(".dialog, .menu")?.getAnimations() ?? []) animation.finish();
     }
-    place(el, anchor, menu);
+    const placed = place(el, anchor, menu);
+    let last = placed;
     if (focus === "first") focusButton(el, 0);
     else if (focus !== "none") (el.querySelector("input") ?? el).focus({ preventScroll: true });
     /* A small dialog can load its content after it opens. */
     if ((className !== "picker-menu" && !dialogLabel) || !(anchor instanceof HTMLElement)) return;
-    const reposition = () => place(el, anchor, menu);
-    const observer = new ResizeObserver(reposition);
+    const reposition = () => {
+      last = place(el, anchor, menu);
+    };
+    const observer = new ResizeObserver(() => {
+      const box = anchor.getBoundingClientRect();
+      if (el.offsetWidth === last.width && el.offsetHeight === last.height && box.left === last.anchorLeft && box.top === last.anchorTop) return;
+      reposition();
+    });
     observer.observe(anchor);
     observer.observe(el);
     if (menu.frame) observer.observe(menu.frame);

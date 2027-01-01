@@ -10,6 +10,7 @@
   background: var(--menu);
   box-shadow: var(--shadow-menu);
   outline: none;
+  contain: layout style;
   animation: menu-in var(--time-menu) var(--ease-out) backwards;
 }
 @keyframes menu-in { from { opacity: 0; transform: scale(0.96); } }
