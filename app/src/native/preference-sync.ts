@@ -33,6 +33,10 @@ interface Status { account: Enrollment | null; phase: Phase; comparison: Compari
 function reconcile(base: Appearance | null, local: Appearance, remote: Appearance, revision: number, choice?: Choice, attempt?: Attempt) {
   const conflicts: string[] = [];
   function field<K extends keyof Appearance>(key: K): Appearance[K] {
+    // Until the local document was saved, unchanged fields we intended to
+    // adopt still contain stale data. Follow the peer for these fields.
+    if (attempt && local[key] === attempt.local[key] && attempt.merged[key] !== local[key]
+        && attempt.merged[key] === base?.[key]) return remote[key];
     if (local[key] === remote[key]) return local[key];
     // A newer edit can equal the old base (e.g. undo during a PUT). If Home
     // reflects our attempted write, compare that edit with the sent value.
@@ -97,17 +101,29 @@ export function preferenceSync(device: Device) {
     let dirty = false;
     try {
       if (durable === undefined) durable = device.checkpoint(PREFERENCE_CHECKPOINT);
-      if (recovery && durable) {
-        // The settings document was lost while its checkpoint survived. Never
-        // infer a deliberate change from the defaults used for recovery.
-        const saved = parseCheckpoint(JSON.parse(durable));
-        await record({ ...saved, owner: "" });
+      let previous: Checkpoint | null = null;
+      if (durable != null) {
+        try {
+          previous = parseCheckpoint(JSON.parse(durable));
+        } catch {
+          const backup = PREFERENCE_CHECKPOINT + ".unreadable";
+          let key = backup;
+          for (let n = 1; device.checkpoint(key) != null; n++) key = backup + "-" + n;
+          if (!await device.persist(key, durable)) throw "storage";
+          if (generation !== epoch) return;
+          previous = { owner: "", snapshot: null };
+          await record(previous);
+          if (generation !== epoch) return;
+        }
+      }
+      if (recovery && previous) {
+        // Missing settings are not a deliberate edit to defaults.
+        previous = { ...previous, owner: "" };
+        await record(previous);
         if (generation !== epoch) return;
       }
       if (recovery) device.recovered?.();
       recovery = false;
-      const raw = durable;
-      const previous = raw ? parseCheckpoint(JSON.parse(raw)) : null;
       const switched = previous !== null && previous.owner !== account.key;
       let base = switched ? null : previous?.snapshot ?? null;
       const attempt = switched ? undefined : previous?.attempt;
@@ -142,7 +158,7 @@ export function preferenceSync(device: Device) {
         }
         // Bind the device to this owner before publishing or adopting any
         // changed settings. A crash or a lost response leaves a replay point.
-        await record({ owner: account.key, snapshot: base, attempt: { revision: remote.revision, local, merged } });
+        await record({ owner: account.key, snapshot: remote, attempt: { revision: remote.revision, local, merged } });
         if (generation !== epoch) return;
         if (!same(local, device.read())) return status.set({ phase: "pending" });
         if (upload) {

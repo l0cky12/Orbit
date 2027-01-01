@@ -27,7 +27,7 @@ function device(server) {
     save: async () => true, checkpoint: (key) => docs.get(key),
     persist: async (key, value) => { docs.set(key, value); return true; },
   });
-  return { state, start, api };
+  return { state, start, api, docs };
 }
 
 test("two devices merge offline edits, recover a lost acknowledgement and respect deletions after restart", async () => {
@@ -170,4 +170,62 @@ test("a lost reply cannot cause a device to overwrite another device's later und
   assert.equal(server.revision, 3);
   assert.equal(server.appearance.theme, "light");
   assert.equal(restart.status.get().phase, "conflict");
+});
+
+test("an undo survives two outages on opposite sides of a PUT", async () => {
+  const server = { revision: 0, appearance: null };
+  const { state, start, api } = device(server);
+  const sync = start();
+  await sync.connect();
+  state.local = { ...initial, theme: "dark" };
+  state.loseReply = true;
+  await sync.refresh();
+  state.loseReply = false;
+  state.local = initial;
+  const send = api.sync;
+  api.sync = (session, write) => write ? Promise.reject("offline") : send(session);
+  await sync.refresh();
+  api.sync = send;
+  await start().connect();
+  assert.equal(state.local.theme, "light");
+  assert.equal(server.appearance.theme, "light");
+});
+
+for (const damaged of ["", "{"]) {
+  test("a damaged checkpoint is backed up before reconnecting to an empty account " + JSON.stringify(damaged), async () => {
+    const server = { revision: 0, appearance: null };
+    const { docs, state, start } = device(server);
+    await start().connect();
+    state.key = "second";
+    docs.set("home-preferences", damaged);
+    server.revision = 0;
+    server.appearance = null;
+    await start().connect();
+    const restarted = start();
+    await restarted.connect();
+    assert.equal(restarted.status.get().phase, "confirm");
+    assert.equal(server.appearance, null);
+    assert.equal(docs.get("home-preferences.unreadable"), damaged);
+    await restarted.resolve("local");
+    assert.deepEqual(server.appearance, initial);
+  });
+}
+
+test("retrying a mixed merge does not send a stale copy of a peer's edit", async () => {
+  const server = { revision: 0, appearance: null };
+  const { state, start, api } = device(server);
+  const sync = start();
+  await sync.connect();
+  state.local = { ...initial, theme: "dark" };
+  server.appearance = { ...initial, accent: "Green" };
+  server.revision++;
+  const send = api.sync;
+  api.sync = (session, write) => write ? Promise.reject("offline") : send(session);
+  await sync.refresh();
+  api.sync = send;
+  server.appearance.accent = "Pink";
+  server.revision++;
+  await start().connect();
+  assert.deepEqual(state.local, { ...initial, theme: "dark", accent: "Pink" });
+  assert.deepEqual(server.appearance, state.local);
 });

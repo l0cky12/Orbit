@@ -1,5 +1,5 @@
 import { armor, Decrypter, Encrypter } from "age-encryption";
-import { exportConversation } from "../core/export";
+import { CONVERSATION_FORMAT, EXPORT_VERSION, exportConversation } from "../core/export";
 import { readImport } from "../core/import";
 import type { World } from "../core/types";
 
@@ -9,9 +9,13 @@ export async function encryptChat(world: World, id: string, owner: string, passp
   if (passphrase.trim().length < 16) throw new Error("Choose at least 16 characters.");
   const file = exportConversation(world, id, "json");
   if (!file || file.warning || file.parts) throw new Error("Open a complete chat under 2 MiB or use file export.");
+  // Validate and project to the read-only import schema before transmission.
+  const parsed = await readImport(new Blob([file.text]), 2);
+  if (!parsed.ok || !parsed.conversations[0]) throw new Error("Invalid copy.");
+  const chat = { format: CONVERSATION_FORMAT, version: EXPORT_VERSION, ...parsed.conversations[0] };
   const encrypt = new Encrypter();
   encrypt.setPassphrase(passphrase);
-  return armor.encode(await encrypt.encrypt(JSON.stringify({ owner, chat: file.text })));
+  return armor.encode(await encrypt.encrypt(JSON.stringify({ owner, chat })));
 }
 
 export async function decryptChat(ciphertext: string, owner: string, passphrase: string) {
@@ -23,8 +27,8 @@ export async function decryptChat(ciphertext: string, owner: string, passphrase:
   const decrypt = new Decrypter();
   decrypt.addPassphrase(passphrase);
   const result = JSON.parse(await decrypt.decrypt(data, "text"));
-  if (result?.owner !== owner || typeof result.chat !== "string") throw new Error("Wrong account.");
-  const parsed = await readImport(new Blob([result.chat]), 2);
+  if (result?.owner !== owner || !result.chat) throw new Error("Wrong account.");
+  const parsed = await readImport(new Blob([typeof result.chat === "string" ? result.chat : JSON.stringify(result.chat)]), 2);
   if (!parsed.ok || parsed.conversations.length !== 1 || !parsed.conversations[0]) throw new Error("Invalid copy.");
   return parsed.conversations[0];
 }
