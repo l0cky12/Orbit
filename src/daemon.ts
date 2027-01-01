@@ -317,7 +317,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   reloadBrowserTrust = () => {
     void browser.reloadTrust().catch((error: unknown) => logger.error('browser trust could not reload', describeError(error)));
   };
-  const siteLogins = new SiteLogins(openVault, secrets);
+  const siteLogins = new SiteLogins(openVault, secrets, vaultStore.requireUnlocked);
   chrome.onInstalled(() => browser.recheck());
   chrome.keepUpdated();
   tools.add(browserTools({ browser: hasTools ? browser : null, logins: siteLogins, attachments, config, secrets }));

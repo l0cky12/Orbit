@@ -91,31 +91,17 @@ export const Entry = z.object({
 });
 export type Entry = z.infer<typeof Entry>;
 
-export type NamedValue = { name: string; value: () => string; isSecret: boolean };
-
-const given = (values: (NamedValue & { has?: boolean })[]): NamedValue[] => values.filter(({ has }) => has !== false);
-
-/** What a Bot can write in `{{secret:NAME}}`. */
-export function valuesOf({ handle, fields }: Entry, codeOf: (totp: Totp) => string): NamedValue[] {
+/** Field identifiers are metadata. Enumerating them never computes a 2FA code or reads a password. */
+export function fieldNames({ handle, fields }: Entry): string[] {
   switch (fields.category) {
     case 'form':
-      return fields.fields.map(({ name, value, secret }) => ({ name, value: () => value, isSecret: secret }));
+      return fields.fields.map(({ name }) => name);
     case 'api_key':
-      return [{ name: handle, value: () => fields.value, isSecret: true }];
-    case 'login': {
-      const { totp } = fields;
-      return given([
-        { name: `${handle}_USERNAME`, value: () => fields.username, isSecret: false, has: fields.username !== '' },
-        { name: `${handle}_PASSWORD`, value: () => fields.password, isSecret: true },
-        { name: `${handle}_TOTP`, value: () => (totp ? codeOf(totp) : ''), isSecret: true, has: totp !== null },
-      ]);
-    }
+      return [handle];
+    case 'login':
+      return [...(fields.username ? [`${handle}_USERNAME`] : []), `${handle}_PASSWORD`, ...(fields.totp ? [`${handle}_TOTP`] : [])];
     case 'card':
-      return given([
-        { name: `${handle}_NUMBER`, value: () => fields.number, isSecret: true },
-        { name: `${handle}_EXPIRY`, value: () => fields.expiry, isSecret: true },
-        { name: `${handle}_ZIP`, value: () => fields.billingZip, isSecret: true, has: fields.billingZip !== '' },
-      ]);
+      return [`${handle}_NUMBER`, `${handle}_EXPIRY`, ...(fields.billingZip ? [`${handle}_ZIP`] : [])];
     case 'contact':
       return [];
   }

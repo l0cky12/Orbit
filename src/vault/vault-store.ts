@@ -8,8 +8,8 @@ import { loadSecrets, saveSecrets } from '../config.js';
 import type { Keychain } from '../keychain.js';
 import type { Logger } from '../logger.js';
 import { describeError } from '../log-fields.js';
-import type { LiveSecret, LiveSecrets, Secrets } from '../secrets.js';
-import { Entry, Fields, hiddenValues, identityOf, reservedNames, valuesOf, viewOf, wantedHandle, withChange, type Draft, type EntryView, type NamedValue } from './entries.js';
+import type { LiveSecrets, Secrets } from '../secrets.js';
+import { Entry, Fields, fieldNames, hiddenValues, identityOf, reservedNames, viewOf, wantedHandle, withChange, type Draft, type EntryView } from './entries.js';
 import { formEntry, formIn, legacyForms, recoverForms, type Unfinished } from './forms.js';
 import { mergedInto, readImport, type ImportRead } from './imports.js';
 import { VaultProblem } from './problem.js';
@@ -32,6 +32,8 @@ export class VaultStore implements LiveSecrets {
   readonly #home: string;
   readonly #path: string;
   readonly #legacyMarker: string;
+  readonly #lockMarker: string;
+  #locked: boolean;
   readonly #unfinished: Unfinished;
   #retired = new Map<string, string>();
   readonly #openKeychain: () => Promise<Keychain>;
@@ -40,12 +42,14 @@ export class VaultStore implements LiveSecrets {
   readonly #fetch: typeof fetch;
   #opening: Promise<Buffer> | null = null;
   #entries: ReadonlyMap<string, Entry> = new Map();
-  #values: ReadonlyMap<string, { entry: Entry; value: NamedValue }> = new Map();
+  #byName: ReadonlyMap<string, Entry> = new Map();
   #lastChange: Promise<unknown> = Promise.resolve();
 
   constructor(deps: { home: string; openKeychain: () => Promise<Keychain>; secrets: Secrets; logger: Logger; isUnfinished: Unfinished; fetch?: typeof fetch | undefined }) {
     this.#home = deps.home;
     this.#path = join(deps.home, 'vault.enc');
+    this.#lockMarker = join(deps.home, 'vault.locked');
+    this.#locked = existsSync(this.#lockMarker);
     this.#legacyMarker = join(deps.home, 'vault-in-use');
     this.#unfinished = deps.isUnfinished;
     this.#openKeychain = deps.openKeychain;
@@ -59,22 +63,49 @@ export class VaultStore implements LiveSecrets {
     if (existsSync(this.#path) || existsSync(this.#legacyMarker)) await this.#open();
   };
 
-  names = (): string[] => [...this.#values.keys()];
+  get locked(): boolean {
+    return this.#locked;
+  }
 
-  read = (name: string): LiveSecret | null => {
-    const found = this.#values.get(name)?.value;
-    return found ? { value: found.value(), isSecret: found.isSecret } : null;
+  requireUnlocked = (): void => {
+    if (this.#locked) throw new VaultProblem('locked', 'The Vault is locked. Unlock it in Settings and try again.');
   };
 
-  used(names: string[], by: string): void {
-    const ids = new Set(names.flatMap((name) => this.#values.get(name)?.entry.id ?? []));
-    if (ids.size === 0) return;
-    const lastUsed = { by: by || 'A Bot', at: new Date().toISOString() };
-    this.#change((entries) => {
-      for (const id of ids) {
-        const entry = entries.get(id);
-        if (entry) entries.set(id, { ...entry, lastUsed });
+  /** Pause access across restarts. Keep redaction active even while the user has locked the Vault. */
+  setLocked(locked: boolean): Promise<void> {
+    const done = this.#lastChange.then(async () => {
+      if (locked === this.#locked) return;
+      if (locked) {
+        writeFileSync(this.#lockMarker, '', { mode: 0o600, flag: 'wx', flush: true });
+      } else {
+        await this.ready();
+        this.#opening = null;
+        await this.#open();
+        rmSync(this.#lockMarker, { force: true });
       }
+      this.#locked = locked;
+      this.#logger.info(locked ? 'Vault locked' : 'Vault unlocked');
+    });
+    this.#lastChange = done.catch(() => {});
+    return done;
+  }
+
+  names = (): string[] => this.#locked ? [] : [...this.#byName.keys()];
+
+  apiKeyForMcp(name: string): string | null {
+    this.requireUnlocked();
+    const entry = this.#byName.get(name);
+    if (!entry) return null;
+    if (entry.fields.category !== 'api_key') throw new VaultProblem('invalid', 'Only API keys can be configured for an MCP server.');
+    this.#recordUse(entry.id, 'Configured MCP server');
+    return entry.fields.value;
+  }
+
+  #recordUse(id: string, by: string): void {
+    const lastUsed = { by, at: new Date().toISOString() };
+    this.#change((entries) => {
+      const entry = entries.get(id);
+      if (entry) entries.set(id, { ...entry, lastUsed });
     }).catch((error: unknown) => this.#logger.error('cannot save when a Vault entry was used', describeError(error)));
   }
 
@@ -83,7 +114,7 @@ export class VaultStore implements LiveSecrets {
    * A name that the Vault already has with another value stays in the file, because agentd cannot know which one is newer.
    */
   async migrate(names: string[]): Promise<void> {
-    if (names.length === 0) return;
+    if (this.#locked || names.length === 0) return;
     const offered = Object.entries(loadSecrets(this.#home)).filter(([name]) => names.includes(name));
     const found = offered.flatMap(([name, value]) => Fields.safeParse({ category: 'api_key', name, value, provider: providerNamed(name) }).data ?? []);
     await this.#change((entries) => {
@@ -98,6 +129,7 @@ export class VaultStore implements LiveSecrets {
   }
 
   formNames(name: string): string[] {
+    this.requireUnlocked();
     const fields = formIn(this.#entries, name)?.fields;
     return fields?.category === 'form' ? fields.fields.map((field) => field.name) : [];
   }
@@ -121,12 +153,14 @@ export class VaultStore implements LiveSecrets {
 
   async list(): Promise<EntryView[]> {
     await this.ready();
+    this.requireUnlocked();
     return [...this.#entries.values()].map(viewOf).sort((a, b) => a.title.localeCompare(b.title));
   }
 
   async listForBots(): Promise<{ view: EntryView; names: string[] }[]> {
     await this.ready();
-    return [...this.#entries.values()].map((entry) => ({ view: viewOf(entry), names: valuesOf(entry, currentCode).map(({ name }) => name) }));
+    this.requireUnlocked();
+    return [...this.#entries.values()].map((entry) => ({ view: viewOf(entry), names: fieldNames(entry) }));
   }
 
   async add(draft: Draft): Promise<EntryView> {
@@ -158,20 +192,25 @@ export class VaultStore implements LiveSecrets {
 
   async code(id: string): Promise<TotpCode> {
     await this.ready();
+    this.requireUnlocked();
     const { fields } = known(this.#entries.get(id));
     if (fields.category !== 'login' || !fields.totp) throw new VaultProblem('invalid', 'This entry has no 2FA key.');
+    this.#logger.info('Vault sign-in code requested');
     return totpCode(fields.totp);
   }
 
   async test(id: string): Promise<KeyTest> {
     await this.ready();
+    this.requireUnlocked();
     const { fields } = known(this.#entries.get(id));
     if (fields.category !== 'api_key' || !fields.provider) throw new VaultProblem('invalid', 'Skydocked has no test for this entry.');
+    this.#recordUse(id, 'Provider key test');
     return testKey(fields.provider, fields.value, this.#fetch);
   }
 
   async previewImport(text: string): Promise<ImportRead> {
     await this.ready();
+    this.requireUnlocked();
     return readImport(text, [...this.#entries.values()].map(({ fields }) => fields));
   }
 
@@ -188,6 +227,7 @@ export class VaultStore implements LiveSecrets {
 
   async entries(): Promise<Entry[]> {
     await this.ready();
+    this.requireUnlocked();
     return [...this.#entries.values()];
   }
 
@@ -220,6 +260,7 @@ export class VaultStore implements LiveSecrets {
   /** Runs one change at a time on a copy, so a change that fails leaves the Vault as it was. */
   #change<T>(change: (entries: Map<string, Entry>) => T, accept?: () => boolean): Promise<T> {
     const done = this.#lastChange.then(async () => {
+      this.requireUnlocked();
       const key = await this.#open();
       const next = new Map(this.#entries);
       const result = change(next);
@@ -310,14 +351,13 @@ export class VaultStore implements LiveSecrets {
   }
 
   #show(entries: ReadonlyMap<string, Entry>): void {
-    const values = [...entries.values()].flatMap((entry) => valuesOf(entry, currentCode).map((value) => [value.name, { entry, value }] as const));
+    const values = [...entries.values()].flatMap((entry) => fieldNames(entry).map((name) => [name, entry] as const));
     this.#secrets.hideAll([...entries.values()].flatMap(hiddenValues));
     this.#entries = entries;
-    this.#values = new Map(values);
+    this.#byName = new Map(values);
   }
 }
 
-const currentCode = (totp: Parameters<typeof totpCode>[0]) => totpCode(totp).code;
 const missing = () => new VaultProblem('missing', 'This entry is no longer in the Vault.');
 
 function known(entry: Entry | undefined): Entry {

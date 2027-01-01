@@ -6,7 +6,7 @@ export const vaultFormTool = (vault: Vault): BuiltInTool =>
   defineTool({
     name: VAULT_FORM_TOOL,
     description:
-      'Show the user a form for an API key, a token, a password or a sign-in. Their answer goes to the Vault on their computer, and you get only the names to use it by. Call this whenever you need a secret. Never ask the user to write one in the chat.',
+      'Show the user a form for an API key, a token, a password or a sign-in. Their answer goes to the Vault on their computer, and you get only the names. Use this only if they want to save a secret. Never ask the user to write one in the chat.',
     schema: VaultForm,
     access: 'needs_approval',
     approvalReason: 'asks you for a secret and saves it in the Vault',
@@ -17,6 +17,6 @@ export const vaultFormTool = (vault: Vault): BuiltInTool =>
     run: async ({ name }) => {
       await vault.ready();
       if (!vault.has(name)) return { status: 'error', output: `The Vault does not have ${name}.` };
-      return { status: 'ok', output: `The user saved ${name} in the Vault. You never see its values. To use them, write ${vault.placeholdersOf(name)} in a tool argument.` };
+      return { status: 'ok', output: `The user saved ${name} in the Vault. You never see its values. Saved references: ${vault.placeholdersOf(name)}. Tools cannot insert these values.` };
     },
   });
