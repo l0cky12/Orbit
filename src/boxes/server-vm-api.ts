@@ -18,6 +18,8 @@ export type Management = {
   create(id: string, userData: string): Promise<void>;
   find(id: string): Promise<Machine | undefined>;
   close?(): Promise<void>;
+  /** The connection of this session is gone, so the next call needs a new one. */
+  isLost?(): boolean;
 };
 
 export const VCPUS = 2;

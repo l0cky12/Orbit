@@ -86,6 +86,7 @@ async function connect({ origin, dispatcher }: Server) {
       return answer.finally(() => clearTimeout(timer));
     },
     async close() { socket.close(); },
+    isLost: () => socket.readyState !== WebSocket.OPEN,
   };
 }
 
@@ -93,7 +94,7 @@ async function connect({ origin, dispatcher }: Server) {
 export async function truenas(server: Server, settings: Record<string, string>, token: string): Promise<Management> {
   const parent = setting(settings, 'storage', DATASET, 'It is a dataset such as tank/boxes.');
   const image = setting(settings, 'image', IMAGE, 'It is the path of a qcow2, raw, vdi, vhdx or vmdk file below /mnt on the NAS.');
-  const { call, close } = await connect(server);
+  const { call, close, isLost } = await connect(server);
 
   async function finish(job: unknown): Promise<void> {
     const id = z.number().int().parse(job);
@@ -141,6 +142,7 @@ export async function truenas(server: Server, settings: Record<string, string>, 
 
   return {
     close,
+    isLost,
 
     async check() {
       const { supported } = z.object({ supported: z.boolean() }).parse(await call('vm.virtualization_details'));

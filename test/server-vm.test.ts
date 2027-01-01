@@ -10,7 +10,7 @@ import { unknownCertificate } from '../src/boxes/server-vm-tls.js';
 import { BoxError } from '../src/boxes/types.js';
 import { DEBIAN } from '../src/boxes/vm-image.js';
 import { setTrustedCAs } from '../src/trusted-ca.js';
-import { makeHome } from './helpers.js';
+import { makeHome, until } from './helpers.js';
 import { trustedCertificate } from './vm-https.js';
 
 const ID = 'orbit-0123abcd';
@@ -185,7 +185,7 @@ async function fakeProxmox(): Promise<Fake & PveServer> {
 
 type NasVm = { id: number; name: string; description: string; command_line_args: string; status: { state: string } };
 
-async function fakeTrueNas(): Promise<Fake & { vms: Map<number, NasVm>; datasets: Map<string, { type: string; comments: string }>; localIp: string }> {
+async function fakeTrueNas(): Promise<Fake & { vms: Map<number, NasVm>; datasets: Map<string, { type: string; comments: string }>; localIp: string; signIns: number; drop(): void }> {
   const token = '1-nas-secret';
   const vms = new Map<number, NasVm>();
   const datasets = new Map([['tank/boxes', { type: 'FILESYSTEM', comments: '' }]]);
@@ -193,7 +193,8 @@ async function fakeTrueNas(): Promise<Fake & { vms: Map<number, NasVm>; datasets
   const changes = new Changes();
   const reads = /^(auth\.|core\.|filesystem\.stat|interface\.|vm\.query|vm\.virtualization|pool\.dataset\.query)/;
   let last = 0;
-  const fake = { localIp: '10.0.0.5' };
+  const sockets = new WebSocketServer({ noServer: true });
+  const fake = { localIp: '10.0.0.5', signIns: 0, drop: () => { for (const socket of sockets.clients) socket.terminate(); } };
   const guest = { hostname: '10.0.0.5', port: 0 };
   const matches = (value: string, [filter]: [[string, string, string]?]) => !filter || (filter[1] === '=' ? value === filter[2] : value.startsWith(filter[2]));
 
@@ -240,13 +241,20 @@ async function fakeTrueNas(): Promise<Fake & { vms: Map<number, NasVm>; datasets
     files.set(params[0], (body.file as { text: string }).text);
     return { body: { job_id: 6 } };
   });
-  new WebSocketServer({ server, path: '/api/current' }).on('connection', (socket) => {
+  server.on('upgrade', (request, socket, head) => {
+    if (request.url !== '/api/current') return void socket.destroy();
+    sockets.handleUpgrade(request, socket, head, (client) => void sockets.emit('connection', client));
+  });
+  sockets.on('connection', (socket) => {
     let isSignedIn = false;
     socket.on('message', (data) => {
       const { id, method, params } = JSON.parse(String(data));
       const reply = (answer: object) => socket.send(JSON.stringify({ jsonrpc: '2.0', id, ...answer }));
       const refuse = (error: number) => reply({ error: { code: -32001, message: 'Method call error', data: { error, reason: RAW_BODY } } });
-      if (method === 'auth.login_with_api_key') return reply({ result: (isSignedIn = params[0] === token) });
+      if (method === 'auth.login_with_api_key') {
+        fake.signIns++;
+        return reply({ result: (isSignedIn = params[0] === token) });
+      }
       if (!isSignedIn) return refuse(207);
       if (!reads.test(method) && changes.isBroken()) return refuse(14);
       const result = run(method, params);
@@ -600,6 +608,16 @@ describe('TrueNAS', () => {
     fake.datasets.set(`tank/boxes/${ID}/photos`, { type: 'FILESYSTEM', comments: '' });
     expect((await refusal(vm.destroy(ID), fake)).kind).toBe('exists');
     expect(fake.datasets.has(`tank/boxes/${ID}/photos`)).toBe(true);
+  });
+
+  it('signs in once for many questions, and again when the connection broke', async () => {
+    const fake = await fakeTrueNas();
+    const vm = connect('nas', fake);
+    for (let asked = 0; asked < 25; asked++) await vm.status(ID);
+    expect(fake.signIns).toBe(1);
+    fake.drop();
+    await until('the broken connection', () => vm.status(ID).then(() => true, () => false));
+    expect(fake.signIns).toBe(2);
   });
 
   it('needs an IPv4 management address for the SSH port', async () => {
