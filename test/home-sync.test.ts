@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { expect, it } from 'vitest';
+import { homeCommand } from '../src/cli-home.js';
+import { lockHome } from '../src/db.js';
 import { initHome, loadAccount } from '../src/home/account.js';
 import { makeHome, startInProcess } from './helpers.js';
 
@@ -77,5 +79,36 @@ it('keeps sync grants outside the device list understood by older workspace serv
   expect(legacy.devices[hash('sha256', workspace.token)]).toBeDefined();
   const reopened = loadAccount(home.path);
   expect(reopened?.authenticate('Bearer ' + sync.token)?.syncOnly).toBe(true);
+  expect(reopened?.authenticate('Bearer ' + workspace.token)?.syncOnly).toBe(false);
+});
+
+it('lets the stopped private server revoke exactly one sync device without exposing its token or affecting workspace grants', async () => {
+  const { path } = makeHome();
+  await initHome(path, email, password, 0);
+  const owner = loadAccount(path);
+  if (!owner) throw new Error('Missing private account');
+  const login = (sync: boolean) => owner.login({ email, password }, new AbortController().signal, sync);
+  const a = await login(true), b = await login(true), workspace = await login(false);
+  if (!a || !b || !workspace) throw new Error('Missing grant');
+  const id = (token: string) => hash('sha256', token).slice(0, 16);
+  const devices = await homeCommand(path, ['sync-devices']);
+  expect(devices).toContain(id(a.token));
+  expect(devices).toContain(id(b.token));
+  expect(devices).not.toContain(id(workspace.token));
+  expect(devices).not.toContain(a.token);
+  const revoke = (value: string) => homeCommand(path, ['revoke-sync', value]);
+  await expect(revoke(id(a.token).slice(0, 8))).rejects.toThrow();
+  await expect(revoke(id(workspace.token))).rejects.toThrow();
+  const lock = lockHome(path);
+  try {
+    await expect(revoke(id(a.token))).rejects.toThrow(/running/);
+  } finally {
+    lock.close();
+  }
+  expect(await revoke(id(a.token))).toContain(id(a.token));
+  expect(await homeCommand(path, ['sync-devices'])).not.toContain(id(a.token));
+  const reopened = loadAccount(path);
+  expect(reopened?.authenticate('Bearer ' + a.token)).toBeNull();
+  expect(reopened?.authenticate('Bearer ' + b.token)?.syncOnly).toBe(true);
   expect(reopened?.authenticate('Bearer ' + workspace.token)?.syncOnly).toBe(false);
 });

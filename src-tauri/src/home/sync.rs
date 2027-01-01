@@ -65,6 +65,10 @@ pub struct History {
     ciphertext: Option<String>,
 }
 
+fn sync_device_id(token: &str) -> String {
+    Sha256::digest(token.as_bytes())[..8].iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 impl Connection {
     pub(super) fn sync_device(&self) -> Result<Option<Enrollment>, String> {
         let enrollment: Option<Enrollment> = read_private(&self.file.with_file_name("home-sync.json")).map_err(|e| e.to_string())?;
@@ -94,7 +98,8 @@ impl Connection {
         let account = &record.device.account;
         let digest = Sha256::digest(format!("{}\0{}", record.server, account.id));
         let key: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-        Ok(json!({"session":record.session, "server":record.server, "email":account.email, "key":key}))
+        let device_id = sync_device_id(&record.device.token);
+        Ok(json!({"deviceId":device_id,"session":record.session, "server":record.server, "email":account.email, "key":key}))
     }
 
     fn enrolled(&self, session: &str) -> Result<Enrollment, String> {

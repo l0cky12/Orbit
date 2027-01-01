@@ -229,6 +229,7 @@ function SyncSettings({ disconnect }: { disconnect: () => void }) {
         </Row>
       </Section>
       <p>Disconnecting stops sync and keeps your settings on this device.</p>
+      {account.deviceId && <p>Sync device ID · <code>{account.deviceId}</code></p>}
       <HistoryTransfer key={account.session} account={account} />
     </>
   );

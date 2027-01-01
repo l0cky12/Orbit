@@ -6,6 +6,12 @@ Use Skydocked without signing in, or open **Settings → Account → Skydocked H
 
 To carry a chat to another device, open it, choose **Check for a copy** and enter a separate strong passphrase twice. On the second computer, check for a copy and import it with the same passphrase. Imported copies are read-only and remain on the computer after disconnect. Remove the encrypted copy from Home after checking the import. Each account holds one copy at a time. Use file export for larger chats. No live conversations, Bots, credentials or scheduled jobs are automatically replicated.
 
+## Remove a private sync device
+
+In **Settings → Account → Manage sync**, check the sync device ID on the computers you still use. Each sign-in has its own ID. To remove an old or lost device, stop the private Home daemon on its server. Run `agentctl home sync-devices` there with the server's original `AGENTD_HOME`. Match the 16-character IDs and expiry dates against the devices you want to keep. Use `agentctl home revoke-sync <device-ID>` for the unwanted enrollment and list devices again before restarting the server.
+
+These commands take the server's exclusive lock. Revocation ends future sync with that sign-in. It preserves local profiles, downloaded copies, settings on Home and separate remote workspace sessions. Someone with the account password can sign in again. If you suspect account compromise, also secure the server and credentials.
+
 ## Existing remote workspaces
 
 The rest of this guide covers the earlier remote workspace. Choose **Open an existing remote workspace instead** to use it. This pauses local services and requires a working connection. Existing remote installations keep this selection on upgrade. Sign out to return to local operation. A prior move keeps its original local copy retired.

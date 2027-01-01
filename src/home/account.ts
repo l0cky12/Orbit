@@ -142,6 +142,9 @@ export function loadAccount(home: string) {
       const expires = (syncOnly ? syncDevices : settings.devices)[id];
       return expires && expires > Date.now() ? { id, expires, syncOnly } : null;
     },
+    syncGrants() {
+      return Object.entries(syncDevices).filter(([, expires]) => expires > Date.now());
+    },
     revoke(id: string, syncOnly = false) {
       const devices = { ...(syncOnly ? syncDevices : settings.devices) };
       delete devices[id];

@@ -4,7 +4,7 @@ import { ACCENTS, DENSITIES, THEMES, type View } from "../ui/state";
 
 export type Appearance = Pick<View, "theme"> & Pick<View["prefs"], "accent" | "density" | "spelling" | "wordWrap">;
 export interface Snapshot { revision: number; appearance: Appearance | null }
-export interface Enrollment { session: string; key: string; email: string; server: string }
+export interface Enrollment { deviceId: string; session: string; key: string; email: string; server: string }
 
 const fields = ["theme", "density", "accent", "spelling", "wordWrap"] as const;
 const parseAppearance = object<Appearance>({
