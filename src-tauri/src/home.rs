@@ -25,7 +25,7 @@ use crate::{
 };
 
 mod sync;
-pub use sync::Snapshot;
+pub use sync::{History, Snapshot};
 
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 const MOVE_WITHIN: Duration = Duration::from_secs(180);

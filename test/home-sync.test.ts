@@ -43,6 +43,18 @@ it('syncs through the authenticated gateway without exposing device services or 
   expect((await put(1, null)).ok).toBe(true);
   expect((await put(1, appearance)).status).toBe(409);
   expect(await (await second()).json()).toEqual({ revision: 2, appearance: null });
+  const path = '/v1/home/sync/history';
+  expect((await legacy(path)).status).toBe(404);
+  const ciphertext = '-----BEGIN AGE ENCRYPTED FILE-----\n' + 'A'.repeat(160) + '\n-----END AGE ENCRYPTED FILE-----\n';
+  expect(await (await first(path)).json()).toEqual({ revision: 0, ciphertext: null });
+  expect((await first(path, 'PUT', { revision: 0, ciphertext: 'plain text' })).status).toBe(400);
+  const publish = { revision: 0, ciphertext };
+  expect((await first(path, 'PUT', publish)).status).toBe(200);
+  expect(await (await second(path)).json()).toEqual({ revision: 1, ciphertext });
+  expect((await second(path, 'PUT', { revision: 1, ciphertext: ciphertext.replace('AAA', 'BBB') })).status).toBe(409);
+  expect((await second(path, 'PUT', { revision: 1, ciphertext: null })).status).toBe(200);
+  expect((await first(path, 'PUT', publish)).status).toBe(409);
+  expect(await (await second(path)).json()).toEqual({ revision: 2, ciphertext: null });
   await first('/v1/home/session', 'DELETE');
   expect((await first()).status).toBe(401);
   expect((await second()).status).toBe(200);

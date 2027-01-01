@@ -1,3 +1,4 @@
+import type { HistorySlot } from "./home-history";
 import type { LocalSpeech, VoicePack } from "../core/voice/local-speech";
 import { Channel, invoke as send, isTauri, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -362,6 +363,7 @@ export function listenForFiles(isTarget: (at: Point) => boolean, mark: (over: bo
 }
 
 export const shell = {
+  history: (session: string, change?: HistorySlot) => invoke<HistorySlot>("home_history", { session, change }),
   syncStatus: () => invoke<Enrollment | null>("home_sync_status", {}),
   sync: (session: string, snapshot?: Snapshot) => invoke<unknown>("home_sync", { session, snapshot }),
   repairSync: () => invoke<void>("home_repair_sync", {}),

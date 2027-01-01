@@ -1,3 +1,4 @@
+import { HistoryTransfer } from "./history-transfer";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useStore } from "../../lib/store";
@@ -121,7 +122,7 @@ const syncLabels = {
   confirm: "Check these settings before syncing to this account.", storage: "Check saved settings on this device and try again.",
 };
 
-const scope = "Sync theme, accent, density, spell check and line wrapping. Chats, providers, credentials and commands stay on this device.";
+const scope = "Sync theme, accent, density, spell check and line wrapping. Chats stay here unless you transfer a copy. Providers, credentials and commands stay here.";
 
 export function SharedWorkspaceLink({ open }: { open: () => void }) {
   const { account, phase } = useStore(preferences.status, (s) => s);
@@ -225,6 +226,7 @@ function SyncSettings({ disconnect }: { disconnect: () => void }) {
         </Row>
       </Section>
       <p>Disconnecting stops sync and keeps your settings on this device.</p>
+      <HistoryTransfer key={account.session} account={account} />
     </>
   );
 }

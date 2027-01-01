@@ -56,7 +56,7 @@ function nativeDevice(home) {
   };
 }
 const nativeCommands = [
-  'home_status', 'home_sync_status', 'home_sync', 'home_login', 'home_disconnect', 'save_document', 'load_documents',
+  'home_status', 'home_sync_status', 'home_sync', 'home_history', 'home_login', 'home_disconnect', 'save_document', 'load_documents',
   'box_placement', 'box_overview', 'byo_clouds', 'vault_overview', 'set_vault_lock', 'add_vault_entry',
   'list_memories', 'list_skills', 'refresh_pulled_skills', 'list_pulled_skills', 'act_on_skill_packs',
   'weekly_usage', 'usage_limits', 'provider_overview', 'get_permissions',
@@ -104,7 +104,13 @@ try {
       return answer;
     });
     const commands = baseline ? ['box_placement', 'box_overview', 'byo_clouds', 'vault_overview'] : nativeCommands;
-    await page.addInitScript({ content: `(${desktop})({ connected: ${!!baseline} });
+    const at = '2026-12-01T09:00:00.000Z';
+    const events = name === 'desktop' ? [
+      { seq: 1, at, kind: 'turn_started', turnId: 'turn-1', text: 'When is the training session?' },
+      { seq: 2, at, kind: 'assistant_message', content: [{ type: 'text', text: 'The training session starts at nine.' }] },
+      { seq: 3, at, kind: 'turn_ended', status: 'completed', reason: '' },
+    ] : [];
+    await page.addInitScript({ content: `(${desktop})({ connected: ${!!baseline}, events: ${JSON.stringify(events)} });
       window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
       const native = window.__TAURI_INTERNALS__;
       const original = native.invoke;
@@ -194,6 +200,26 @@ try {
   await a.page.locator('[data-entry="Training login"]').waitFor();
   await a.enroll();
   await b.enroll();
+  // The history event stream is a fixture. Encryption, IPC, storage and
+  // transfer to the second profile go through the production code.
+  const passphrase = 'disposable training chat fixture';
+  for (const device of [a, b]) {
+    await device.page.getByText('Check for a copy', { exact: true }).click();
+    await device.page.getByLabel('Copy passphrase', { exact: true }).fill(passphrase);
+    if (device === a) {
+      await device.page.getByLabel('Repeat passphrase').fill(passphrase);
+      await device.page.getByText('Encrypt and send', { exact: true }).click();
+      await device.page.getByText('Encrypted copy sent.', { exact: false }).waitFor();
+    } else {
+      await device.page.getByText('Import copy', { exact: true }).click();
+      await device.page.getByText('Saved to Imported copies', { exact: false }).waitFor();
+      const docs = await device.page.evaluate(() => window.bridge('load_documents', {}));
+      assert.equal(JSON.parse(docs['skydocked-imports']).value.length, 1);
+      assert.match(docs['skydocked-imports'], /training session starts at nine/);
+      assert(!JSON.stringify(docs).includes(passphrase));
+    }
+    await device.shoot('transfer');
+  }
   await tour('connected');
   await home.shutDown();
   await a.tab('general');

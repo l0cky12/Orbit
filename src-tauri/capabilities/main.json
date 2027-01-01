@@ -103,6 +103,7 @@
     "allow-home-login",
     "allow-home-sync-status",
     "allow-home-sync",
+    "allow-home-history",
     "allow-home-disconnect",
     "allow-home-repair-sync",
     "allow-home-logout",

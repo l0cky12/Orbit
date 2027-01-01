@@ -57,6 +57,14 @@ pub struct Snapshot {
     appearance: Option<Appearance>,
 }
 
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct History {
+    revision: u64,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    ciphertext: Option<String>,
+}
+
 impl Connection {
     pub(super) fn sync_device(&self) -> Result<Option<Enrollment>, String> {
         let enrollment: Option<Enrollment> = read_private(&self.file.with_file_name("home-sync.json")).map_err(|e| e.to_string())?;
@@ -114,6 +122,19 @@ impl Connection {
     }
 
     pub async fn sync(&self, session: &str, snapshot: Option<Snapshot>) -> Result<Snapshot, String> {
+        self.exchange(session, "/v1/home/sync", snapshot).await
+    }
+
+    pub async fn history(&self, session: &str, change: Option<History>) -> Result<History, String> {
+        self.exchange(session, "/v1/home/sync/history", change).await
+    }
+
+    async fn exchange<T: Serialize + serde::de::DeserializeOwned>(
+        &self,
+        session: &str,
+        path: &str,
+        snapshot: Option<T>,
+    ) -> Result<T, String> {
         let record = self.enrolled(session)?;
         let endpoint = record.device.endpoint(&record.server);
         let http = http_client();
@@ -132,7 +153,6 @@ impl Connection {
             return Err("expired".into());
         }
         self.enrolled(session)?;
-        let path = "/v1/home/sync";
         let request = match snapshot {
             Some(body) => endpoint.request(&http, Method::PUT, path)?.json(&body),
             None => endpoint.request(&http, Method::GET, path)?,

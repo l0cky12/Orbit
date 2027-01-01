@@ -33,7 +33,32 @@ export function addSyncRoutes(server: Server, db: Db, accountId: string) {
     put.run(accountId, JSON.stringify(next));
     return next;
   });
+  // A single encrypted handoff per account, independent of automatic settings.
+  // Never let a second publisher replace an uncollected copy.
+  db.exec('CREATE TABLE IF NOT EXISTS home_history (account TEXT PRIMARY KEY, revision INTEGER NOT NULL, ciphertext TEXT) STRICT');
+  const history = db.prepare<[string], { revision: number; ciphertext: string | null }>('SELECT revision, ciphertext FROM home_history WHERE account = ?');
+  const store = db.prepare('INSERT OR REPLACE INTO home_history (account, revision, ciphertext) VALUES (?, ?, ?)');
+  const readHistory = () => history.get(accountId) ?? { revision: 0, ciphertext: null };
+  const History = z.strictObject({
+    revision: z.int().nonnegative(),
+    ciphertext: z.string().max(5_000_000).regex(/^-----BEGIN AGE ENCRYPTED FILE-----\n[A-Za-z0-9+/=\n]{160,}-----END AGE ENCRYPTED FILE-----\n$/).nullable(),
+  });
+  const transfer = db.transaction(({ revision, ciphertext }: z.infer<typeof History>) => {
+    const current = readHistory();
+    if (current.ciphertext === ciphertext) return current;
+    if (revision !== current.revision || (current.ciphertext !== null && ciphertext !== null)) {
+      throw new HttpError(409, 'Check the current chat copy before continuing.');
+    }
+    store.run(accountId, revision + 1, ciphertext);
+    return { revision: revision + 1, ciphertext };
+  });
   addRoutes(server, [
+    ['GET', '/v1/home/sync/history', () => ok(readHistory())],
+    ['PUT', '/v1/home/sync/history', async request => {
+      const change = await request.body(History, 5_100_000);
+      await request.canStoreText();
+      return ok(transfer.immediate(change));
+    }],
     ['GET', '/v1/home/sync', () => ok(read())],
     ['PUT', '/v1/home/sync', async request => {
       const snapshot = await request.body(Snapshot, 4096);

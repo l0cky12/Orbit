@@ -58,7 +58,11 @@ export function desktop(options) {
     cloud_view: () => options.cloud ?? { state: "signed_out" },
     act_on_cloud: () => options.cloud ?? { state: "signed_out" },
     desktop_status: () => ({ agentd: { state: "connected", url: "https://skydocked.test" }, shortcut: { state: "off" } }),
-    follow: ({ updates }) => callbacks[updates.id]({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
+    follow: ({ updates }) => {
+      const events = options.events ?? [];
+      callbacks[updates.id]({ index: 0, message: { kind: "opening", lastSeq: events.length } });
+      if (events.length) callbacks[updates.id]({ index: 1, message: { kind: "events", events } });
+    },
     follow_routines: ({ updates }) => {
       if (!options.routine) return;
       let index = 0;

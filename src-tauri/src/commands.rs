@@ -155,6 +155,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         home_login,
         home_sync_status,
         home_sync,
+        home_history,
         home_disconnect,
         home_repair_sync,
         home_move_follow_ups,
@@ -345,6 +346,11 @@ fn home_sync_status(current: Current) -> Result<Value, String> {
 #[tauri::command]
 async fn home_sync(current: Current, session: String, snapshot: Option<crate::home::Snapshot>) -> Result<crate::home::Snapshot, String> {
     current.sync(&session, snapshot).await
+}
+
+#[tauri::command]
+async fn home_history(current: Current, session: String, change: Option<crate::home::History>) -> Result<crate::home::History, String> {
+    current.history(&session, change).await
 }
 
 #[tauri::command]
@@ -1385,6 +1391,7 @@ mod home_commands {
                 home_login,
                 home_sync_status,
                 home_sync,
+                home_history,
                 home_disconnect,
                 load_documents,
                 save_document,
