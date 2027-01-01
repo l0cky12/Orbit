@@ -9,6 +9,7 @@ import { useWorld } from "../../ui/session";
 import { Icon } from "../Icon";
 import { AccountSelect } from "../models/AccountSelect";
 import { BrandLogo } from "../models/BrandLogo";
+import { useAccountModels } from "../models/useAccountModels";
 import { MenuBody, MenuSearch, SEARCH_FROM, Setting } from "./Setting";
 
 type Save = (selection: Selection | undefined) => void;
@@ -45,7 +46,9 @@ function ModelMenu({ botId, save }: { botId: string; save: Save }) {
   const selection = useWorld((world) => world.bots.find(({ id }) => id === botId)?.selection);
   const [query, setQuery] = useState("");
   const own = ownModel(selection, overview);
-  const models = overview ? modelsOf(overview).filter((model) => model.selection) : [];
+  const catalog = useAccountModels(overview, selection);
+  const models = catalog.models.filter((model) => model.selection);
+  const chosen = (key: string) => key === own?.key && selection && (catalog.accountFor(selection.provider) ?? "") === (selection.account ?? "");
   const wanted = query.trim().toLowerCase();
   const shown = models.filter(({ name, provider }) => `${name} ${makerOf(provider, overview)}`.toLowerCase().includes(wanted));
   const done = (next: Selection | undefined) => {
@@ -53,11 +56,12 @@ function ModelMenu({ botId, save }: { botId: string; save: Save }) {
     closeMenus({ restoreFocus: true });
   };
   const choose = ({ key, selection: picked, efforts }: Model) => {
-    if (!picked || key === own?.key) return closeMenus({ restoreFocus: true });
+    if (!picked || chosen(key)) return closeMenus({ restoreFocus: true });
     const effort = selection?.effort;
+    const account = catalog.accountFor(picked.provider);
     done({
       provider: picked.provider, model: picked.model,
-      ...(selection?.account && picked.provider === selection.provider && { account: selection.account }),
+      ...(account && { account }),
       ...(effort && efforts.includes(effort) && { effort }),
     });
   };
@@ -66,22 +70,26 @@ function ModelMenu({ botId, save }: { botId: string; save: Save }) {
     const { account: _before, ...rest } = selection;
     save({ ...rest, ...(account && { account }) });
   };
-  const searches = models.length >= SEARCH_FROM;
+  const searches = models.length >= SEARCH_FROM || Boolean(query);
   return (
     <MenuBody>
       {searches && <MenuSearch label="Search models" value={query} onChange={setQuery} />}
       <div className={cx("bot-menu-list", searches && "is-long")}>
+        {catalog.apis.map(({ provider }) => (
+          <AccountSelect key={provider} label={`${makerOf(provider, overview)} API account`} provider={provider} account={catalog.accountFor(provider)} onChange={(account) => catalog.select({ provider, account })} />
+        ))}
+        {catalog.status && <p role="status">{catalog.status} {catalog.retry && <button className="link-button" onClick={catalog.retry}>Try again</button>}</p>}
         {!wanted && <Choice provider={null} name="Default model" note={currentOf(undefined, overview)?.name ?? "Set in agentd"} chosen={!selection} value="" onChoose={() => done(undefined)} />}
-        {!wanted && own && !own.isListed && (
+        {!wanted && own && !own.isListed && !models.some(({ key }) => key === own.key) && (
           <Choice provider={own.provider} name={own.name} note={overview ? "Not available right now" : makerOf(own.provider, overview)} chosen value={own.key} onChoose={() => closeMenus({ restoreFocus: true })} />
         )}
         {shown.map((model) => (
-          <Choice key={model.key} provider={model.provider} name={shortNameOf(model.name)} note={makerOf(model.provider, overview)} chosen={model.key === own?.key} value={model.key} onChoose={() => choose(model)} />
+          <Choice key={model.key} provider={model.provider} name={shortNameOf(model.name)} note={makerOf(model.provider, overview)} chosen={Boolean(chosen(model.key))} value={model.key} onChoose={() => choose(model)} />
         ))}
         {!overview && <p role="status">{trouble ?? "Checking your providers…"}</p>}
         {wanted && !shown.length && <p>No matching models</p>}
       </div>
-      {selection && <AccountSelect provider={selection.provider} account={selection.account} onChange={changeAccount} />}
+      {selection && !catalog.apis.some(({ provider }) => provider === selection.provider) && <AccountSelect provider={selection.provider} account={selection.account} onChange={changeAccount} />}
       <p className="bot-menu-note">A model you pick in the chat comes first.</p>
     </MenuBody>
   );

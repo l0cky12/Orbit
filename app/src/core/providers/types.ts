@@ -120,6 +120,7 @@ export type AccountAction =
   | { action: "replace"; id: string; value: string };
 
 export interface AccountAnswer {
+  readonly models?: readonly ListedModel[];
   readonly id: string;
   readonly login: Login | null;
 }

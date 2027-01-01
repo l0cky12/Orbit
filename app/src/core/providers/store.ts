@@ -194,6 +194,11 @@ export function createProviders(service: ProviderService, troubleOf: (error: unk
     },
     loadConfigured,
     account,
+    async accountModels(provider: string, id: string) {
+      const answer = await service.providerAccount(provider, { action: "check", id });
+      if (answer.id !== id || !answer.models) throw new Error("The provider did not return a model list for this account.");
+      return answer.models;
+    },
     start: async (provider: Cli, method: LoginMethod) => settle(provider, await service.startLogin(provider, method)),
     submit: async (provider: Cli, code: string) => settle(provider, await service.submitLoginCode(provider, code)),
     cancel: async (provider: Cli) => settle(provider, await service.cancelLogin(provider)),

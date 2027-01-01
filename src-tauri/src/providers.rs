@@ -69,6 +69,8 @@ struct Account {
 pub struct AccountAnswer {
     id: String,
     login: Option<Login>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    models: Option<Vec<Model>>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -270,7 +272,8 @@ pub(crate) struct LoginAnswer {
 /// agentd knows which providers exist. The shell only keeps out what cannot be one, and the provider that exists for tests.
 fn provider_id<'de, D: Deserializer<'de>>(source: D) -> Result<String, D::Error> {
     let id = String::deserialize(source)?;
-    let is_valid = (1..=64).contains(&id.len()) && id != "fake" && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    let is_valid =
+        (1..=64).contains(&id.len()) && id != "fake" && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
     if is_valid { Ok(id) } else { Err(serde::de::Error::custom("this is not the ID of a provider")) }
 }
 

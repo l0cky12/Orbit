@@ -2,7 +2,8 @@ import { accountsOf } from "../../core/providers/catalog";
 import { useProviders } from "../../ui/models";
 
 /** An empty value follows the provider default. A specific choice stays pinned across default changes. */
-export function AccountSelect({ provider, account, onChange }: {
+export function AccountSelect({ provider, account, onChange, label = "Account" }: {
+  label?: string;
   provider: string;
   account: string | undefined;
   onChange: (value: string) => void;
@@ -14,8 +15,8 @@ export function AccountSelect({ provider, account, onChange }: {
   const missing = account && !accounts.some((each) => each.id === account);
   return (
     <label className="account-select">
-      <span>Account</span>
-      <select aria-label="Account" value={account ?? ""} onChange={(event) => onChange(event.target.value)}>
+      <span>{label}</span>
+      <select aria-label={label} value={account ?? ""} onChange={(event) => onChange(event.target.value)}>
         <option value="">{active ? `Default · ${active.label}` : "Provider default"}</option>
         {missing && <option value={account} disabled>{overview ? "Account unavailable" : "Checking account…"}</option>}
         {accounts.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}

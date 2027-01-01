@@ -84,7 +84,7 @@ export interface Current {
 
 export const keyOf = (provider: string, model: string) => `${provider}:${model}`;
 
-const listedBy = ({ provider, models }: CliStatus | ApiProvider) =>
+export const listedBy = ({ provider, models }: CliStatus | ApiProvider) =>
   models.map((model): Model => ({
     key: keyOf(provider, model.id),
     provider,

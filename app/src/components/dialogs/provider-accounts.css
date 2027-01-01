@@ -98,3 +98,5 @@
 .provider-pricing a { text-decoration: underline; text-underline-offset: 3px; }
 .add-named-account { margin: 0 4px 12px; }
 .account-toolbar .account-actions > span { color: var(--text-soft); font-size: var(--small-size); }
+.picker-models > .account-select { display: flex; align-items: center; gap: 8px; margin: 4px 10px; font-size: 12px; white-space: nowrap; }
+.picker-models > .account-select select { height: 30px; padding-inline: 6px; }

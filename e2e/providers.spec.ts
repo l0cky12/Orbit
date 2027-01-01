@@ -9,6 +9,8 @@ test("finds Codex, adds named API accounts and switches defaults in the browser 
   for (const account of ["Work", personal]) {
     await settings.getByRole("button", { name: "Add provider" }).click();
     await expect(search).toBeFocused();
+    await expect(search).toBeInViewport({ ratio: 1 });
+    expect(await settings.locator(".settings-page").evaluate((page) => page.scrollTop)).toBe(0);
     await search.fill("Codex");
     await settings.locator('[data-provider="openai"] button').click();
     const form = settings.getByRole("form", { name: "Add account" });
@@ -52,4 +54,45 @@ test("searches all providers and adds a keyless custom endpoint at narrow width 
   await form.getByRole("button", { name: "Verify and save" }).click();
   await settings.getByRole("button", { name: "Local server" }).click();
   await expect(settings.getByText("http://localhost:1234/v1")).toBeVisible();
+});
+
+test("browses a named API account and pins it only after a model is chosen in the browser sample", async ({ page }) => {
+  await openApp(page);
+  const settings = await openSettingsPage(page, "providers");
+  await settings.getByRole("button", { name: "Anthropic 2 accounts" }).click();
+  await settings.getByRole("button", { name: "Add API key" }).click();
+  await settings.getByLabel("Anthropic API key").fill("sample-key-for-preview");
+  await settings.getByRole("button", { name: "Save key" }).click();
+  await expect(settings.getByRole("button", { name: "Set Account 2 as default" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+  const trigger = page.locator('[data-action="model-picker"]');
+  await trigger.click();
+  const picker = page.getByRole("dialog", { name: "Choose a model" });
+  await picker.locator('[data-shelf="anthropic"]').click();
+  const account = picker.getByLabel("API account", { exact: true });
+  await account.selectOption({ label: "Account 2" });
+  await expect(trigger).not.toContainText("Account 2");
+  await expect(picker.locator('[data-model="anthropic:claude-opus-5-6"]')).toBeInViewport({ ratio: 1 });
+  await picker.locator('[data-model="anthropic:claude-opus-5-6"]').click();
+  await expect(trigger).toContainText("Account 2");
+  await page.keyboard.press("Escape");
+  await trigger.click();
+  await expect(account.locator("option:checked")).toHaveText("Account 2");
+  const pinned = picker.locator('[data-model="anthropic:claude-opus-5-6"]');
+  await expect(pinned).toHaveAttribute("aria-pressed", "true");
+  await picker.locator('[data-shelf="openrouter"]').click();
+  await picker.locator('[data-shelf="anthropic"]').click();
+  await expect(pinned).toHaveAttribute("aria-pressed", "true");
+  await expect(account.locator('option[value=""]')).toHaveText("Default · Saved key");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Manage Bot", exact: true }).click();
+  const model = page.locator('[data-setting="model"]');
+  await model.click();
+  const botAccount = page.getByLabel("Anthropic API account", { exact: true });
+  await botAccount.selectOption({ label: "Account 2" });
+  await page.locator('[data-model="anthropic:claude-opus-5-6"]').click();
+  await expect(model).toBeFocused();
+  await model.click();
+  await expect(botAccount.locator("option:checked")).toHaveText("Account 2");
 });

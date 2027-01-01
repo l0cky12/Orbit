@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { brandOf, brands, brandsIn, EFFORT_NAMES, isConnected, isUsable, modelsOf, type Brand } from "../../core/providers/catalog";
 import type { AccountAction, ApiProvider, CliStatus, Overview, ProviderAccount } from "../../core/providers/types";
-import { troubleOf } from "../../native/bridge";
+import { isSimulated, troubleOf } from "../../native/bridge";
 import { aimAt, opensSignIn, providers } from "../../ui/models";
 import { Icon } from "../Icon";
 import { BrandLogo } from "../models/BrandLogo";
@@ -225,7 +225,7 @@ function AccountDetail({ entry, siblings, overview, home }: { home: boolean; ent
   const isInstalled = !cli || isUsable(cli);
   const hasSignIn = isInstalled && signsIn(entry);
   const custom = provider === "openai-compatible";
-  const hasKey = !custom && isInstalled && takesKey(entry, siblings);
+  const hasKey = !active?.endpoint && isInstalled && takesKey(entry, siblings);
   const canAdd = hasSignIn || hasKey;
   const [method, otherMethod] = cli?.methods ?? [];
   const note = cli ? cliNoteOf(cli) : custom && active?.endpoint ? active.endpoint : api?.key ? "Uses an API key, billed per use" : provider === "ollama" ? "Runs on your own computer" : "Set up in config.json";
@@ -300,7 +300,7 @@ function AccountDetail({ entry, siblings, overview, home }: { home: boolean; ent
                         <div className="account-actions">
                           {!isDefault && accountTone === "good" && <span role="status" className="account-connected">{state}</span>}
                           {api && !home && <button className="pill is-quiet" disabled={busy} onClick={() => void change({ action: "check", id })}>Test connection</button>}
-                          {checked === id && <span role="status" className="account-connected">Model list received</span>}
+                          {checked === id && <span role="status" className="account-connected">{isSimulated ? "Sample models only. Test in the desktop app." : "Model list received"}</span>}
                           {target && canAdd && <CliAction cli={target} />}
                           {!isPrimary && (api || (cli?.agent && !signsIn(entry))) && <button className="pill is-quiet" onClick={() => show(id, "replace")}>Replace key</button>}
                           <button className="link-button" onClick={() => show(id, "rename")}>Rename</button>
@@ -327,7 +327,7 @@ function AccountDetail({ entry, siblings, overview, home }: { home: boolean; ent
       {count === 0 && siblings.length === 1 && canAdd && !isConnected(overview, provider) && <p className="account-help">The models of {name} show up in the model picker once you have an account.</p>}
       {count > 1 && (api?.key?.configured === false || (cli?.signedIn === false && !cli.worksSignedOut)) && (
         <p className="account-help">
-          Connect {active?.label} or set a connected account as default to load its models.
+          {api && !home ? "Choose another API account in the model picker to load its models." : <>Connect {active?.label} or set a connected account as default to load its models.</>}
         </p>
       )}
       {configured && <p className="account-help">Configured model · {configured.name}{overview.configured.effort && ` · ${EFFORT_NAMES[overview.configured.effort]}`}</p>}
@@ -371,7 +371,7 @@ export function AccountDirectory({ first, overview, home, checking }: { first?: 
   const previous = useRef<{ id: string; scrollTop: number } | null>(null);
   const open = (id: string) => {
     previous.current = { id, scrollTop: root.current?.closest(".settings-page")?.scrollTop ?? 0 };
-    if (!home && id === "openai-compatible" && !profiles(id).length) setAdding(true);
+    if (!home && id === "openai-compatible" && !profiles(id).length && !overview.api?.find((item) => item.provider === id)?.key) setAdding(true);
     setOpened(id);
   };
   const profiles = (provider: string) => overview.accounts?.filter((each) => each.provider === provider) ?? [];

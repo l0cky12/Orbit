@@ -347,7 +347,7 @@ export class Providers {
       const active = this.#accounts.defaultOf(provider) === input.id;
       const result = await (active ? this.#models.list(target, key, { refresh: true }) : readModels(target, key));
       if (result.modelsProblem !== null) throw new Error(VERIFY_FAILURE);
-      return { id: input.id, login: null };
+      return { id: input.id, login: null, models: result.models };
     }
     if (isAgentKind(provider)) return this.agents.change(provider, input);
     const cli = findCliTool(provider);

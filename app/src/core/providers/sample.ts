@@ -251,7 +251,11 @@ export function createSampleProviders(first = sampleOverview): SampleProviders {
     },
     providerOverview: async () => overview,
     async providerAccount(provider, action) {
-      if (action.action === "check") throw new Error("The browser demo cannot contact providers. Test this account in the desktop app.");
+      if (action.action === "check") {
+        const api = overview.api?.find((each) => each.provider === provider);
+        if (!api || !overview.accounts?.some((each) => each.provider === provider && each.id === action.id)) throw new Error("Account unavailable.");
+        return { id: action.id, login: null, models: api.models };
+      }
       const accounts = overview.accounts ?? [];
       if (action.action === "restore") {
         overview = settled(overview, accounts, overview.setAside?.filter((each) => each !== provider));

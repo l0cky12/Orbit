@@ -3215,6 +3215,7 @@ check("provider accounts keep the Bot pin through a default change and offer a c
   await press(t, '[data-model="anthropic:claude-opus-5-6"]');
   await press(t, '[data-setting="model"]');
   await selectOption(t, ".account-select select", studio);
+  await press(t, '[data-model="anthropic:claude-opus-5-6"]');
   await t.until(`Skydocked.current().selection?.account === ${js(studio)}`);
   await press(t, '.bot-bar [data-action="close-dialog"]');
   await t.gone(OPEN_DIALOG);
@@ -3230,6 +3231,7 @@ check("provider accounts keep the Bot pin through a default change and offer a c
   await selectOption(t, ".account-select select", "");
   equal(await t.evaluate('document.querySelector(".account-select select").value'), "", "override the pin with the provider default");
   await selectOption(t, ".account-select select", "primary");
+  await press(t, '[data-model="anthropic:claude-opus-5-6"]');
   await press(t, effort("high"));
   await t.key("Escape");
   await reload(t);

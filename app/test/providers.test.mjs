@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { load } from "./vite.mjs";
 
 const { brandsIn, choose, currentOf, nameOf, enabledOf, listedKeyOf, modelsOf, selectionOf, shortNameOf, whyEmpty, brandOf } = await load("/src/core/providers/catalog.ts");
@@ -443,5 +445,38 @@ test("the offline sample exposes every hosted integration with the daemon key na
     const api = sampleOverview.api.find(({ provider }) => provider === id);
     assert.equal(api?.key?.name, entry.keyName, id);
     assert.equal(brandOf(id, sampleOverview).id, labelOf(id).brand, id);
+  }
+});
+
+test("discovering a named API account only queries that account and leaves the default list intact", async () => {
+  const calls = [];
+  const models = [{ id: "server-model", name: "Server model", efforts: [] }];
+  const providers = createProviders({
+    providerOverview: async () => sampleOverview,
+    providerAccount: async (provider, action) => {
+      calls.push({ provider, action });
+      return { id: action.id, login: null, ...(action.id === "work" && { models }) };
+    },
+  }, troubleOf);
+  await providers.load();
+  const before = providers.get().overview;
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await providers.accountModels("openai-compatible", "work"), models);
+  assert.deepEqual(calls, [{ provider: "openai-compatible", action: { action: "check", id: "work" } }]);
+  await assert.rejects(providers.accountModels("openai-compatible", "other"), /model list/i);
+  assert.equal(providers.get().overview, before);
+});
+
+test("a configured compatible server still accepts API keys locally and in an authorized remote workspace", async () => {
+  const { AccountDirectory } = await load("/src/components/dialogs/provider-accounts.tsx");
+  const first = "openai-compatible";
+  const api = sampleOverview.api.find(({ provider }) => provider === first);
+  const key = { name: "CUSTOM_KEY", configured: false, source: null, shadowedBy: null };
+  const overview = { ...sampleOverview, accounts: [], api: [{ ...api, key }] };
+  for (const home of [false, true]) {
+    const html = renderToStaticMarkup(createElement(AccountDirectory, { first, overview, home, checking: false }));
+    assert.ok(html.includes("Add API key"), home ? "remote workspace" : "local");
+    assert.equal(html.includes("Add named account"), !home);
+    assert.ok(!html.includes("Server address"));
   }
 });
