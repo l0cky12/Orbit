@@ -49,7 +49,6 @@
       "\\(\\?:\\(\\?:skydocked\\|orbit\\):",
       "\"scheme\": \\[\"skydocked\", \"orbit\"\\]",
       "\\(\\?:skydocked\\|orbit\\)(-bot)?:",
-      "\\borbit://",
       "x-scheme-handler/orbit(-bot)?\\b",
       "\\borbit-bot-links\\b",
       "Classes\\\\+orbit(-bot)?\\b",
@@ -59,11 +58,25 @@
   },
   {
     "group": "kept for compatibility",
+    "why": "Old links in documents and tests, and the links in notifications that older phone apps open.",
+    "files": [
+      "apps/mobile/**",
+      "docs/**",
+      "infra/oauth-broker/**",
+      "src/notifications/alerts.ts",
+      "test/notifications.test.ts",
+      "tools/approval-notification-readiness.mjs"
+    ],
+    "names": [
+      "\\borbit://"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
     "why": "The old command, package and install folder. Shortcuts, services and package managers call them by name.",
     "names": [
       "/usr/(bin|lib|share/doc)/orbit\\b",
       "\\busr/(bin|lib)/orbit\\b",
-      "\\borbit-desktop\\b",
       "\\borbit --(quick-chat|point-and-chat|at-login)\\b",
       "\\bdebug/orbit\\b",
       "`orbit` or `orbit-desktop`",
@@ -76,10 +89,22 @@
   },
   {
     "group": "kept for compatibility",
+    "why": "The old package name, which the new packages replace.",
+    "files": [
+      "docs/install.md",
+      "packaging/arch/PKGBUILD",
+      "scripts/smoke-deb/**"
+    ],
+    "names": [
+      "\\borbit-desktop\\b"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
     "why": "Variables that installed apps, boxes, build secrets and user services already set.",
     "names": [
-      "(?:\\\\n|\\b)(EXPO_PUBLIC_ORBIT_CLOUD_URL|ORBIT_(AGENTD|AGENTD_PARENT|APNS|BOX_ID|BOX_PORT|BOX_TOKEN|CLOUD_ISSUER|CLOUD_TOKEN|DATA_DIR|GITHUB_APP_SLUG|GITHUB_BROKER|GITHUB_CLIENT_ID|GOOGLE_CLIENT_URL|GOOGLE_DESKTOP_CLIENT_ID|GOOGLE_DESKTOP_CLIENT_SECRET|HOME_ACCOUNT_ID|NIGHTLY|PAGE_FILES|PRIVATE_HOME_CLI|REPORT_ORIGIN|REQUIRE_GOOGLE_CLIENT|ROUTED_COMMAND_ENV|RUN|SCREEN_CAPTURE|SIGN_IN_URL|X11_PROTECTED))\\b",
-      "\\bORBIT_GOOGLE_DESKTOP_CLIENT_`"
+      "(?:\\\\n|\\b)(EXPO_PUBLIC_ORBIT_CLOUD_URL|ORBIT_(AGENTD|BOX_ID|BOX_PORT|BOX_TOKEN|CLOUD_ISSUER|CLOUD_TOKEN|DATA_DIR|GITHUB_APP_SLUG|GITHUB_BROKER|GITHUB_CLIENT_ID|GOOGLE_CLIENT_URL|GOOGLE_DESKTOP_CLIENT_ID|GOOGLE_DESKTOP_CLIENT_SECRET|HOME_ACCOUNT_ID|PRIVATE_HOME_CLI|REPORT_ORIGIN|RUN|X11_PROTECTED))\\b",
+      "`ORBIT_(\\$\\{name\\})?`"
     ]
   },
   {
@@ -95,7 +120,6 @@
     "group": "kept for compatibility",
     "why": "Boxes: images, labels, volumes, users and folders on servers that already run.",
     "names": [
-      "\\borbit[-_]box",
       "/(home|opt|run)/orbit\\b",
       "'--user', 'orbit'",
       "\\borbit\\.(box|port|owner|probe|publish|tools)\\b",
@@ -106,7 +130,7 @@
       "\\borbit-\\[a-f0-9\\]",
       "`orbit-\\$\\{randomBytes",
       "\\borbit-[0-9a-f]{8}\\b",
-      "ORBIT_BOX_(TOKEN|PORT|ID)",
+      "ORBIT_BOX_(TOKEN|PORT|ID)\\b",
       "/\\^orbit\\\\\\.publish=",
       "\\bstarts as orbit\\b",
       "`orbit-home:mine:",
@@ -115,13 +139,42 @@
       "volume orbit-workspace\\b",
       "'orbit-(home|workspace):/",
       "'orbit-\\.\\./[x1]'",
-      "'orbit-'",
       "\\borbit-home orbit-workspace$",
       "`orbit-home`",
       "\\badds the user `orbit`",
       "\\(\\?:skydocked\\|orbit\\)-box-",
       "\\bid orbit >/dev/null",
       "\\bBOX_USER=orbit;"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "The box image, its folder and the names of containers that already run.",
+    "files": [
+      ".github/workflows/**",
+      "audit/**",
+      "docker/**",
+      "docs/**",
+      "package.json",
+      "scripts/**",
+      "src/boxes/**",
+      "src/config.ts",
+      "src-tauri/tests/cloud.rs",
+      "test/**"
+    ],
+    "names": [
+      "\\borbit[-_]box(es)?(?![a-z])"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "The start of a virtual machine's name.",
+    "files": [
+      "test/desktop-vm.test.ts",
+      "test/server-vm.test.ts"
+    ],
+    "names": [
+      "'orbit-'"
     ]
   },
   {
@@ -144,6 +197,16 @@
   },
   {
     "group": "kept for compatibility",
+    "why": "The private cloud repository signs its test tokens with this address.",
+    "files": [
+      "scripts/verify/cloud-flow.mjs"
+    ],
+    "names": [
+      "\\bhttps://cloud\\.orbit\\.test\\b"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
     "why": "Keys and formats in saved data, backups and exports. Old files must still open.",
     "names": [
       "\\borbit-(attachments|imports|quick-chat-reads|read-aloud|routine-alert|conversation|backup-v1|memories|vault|vault-v1|vault-backup-v1|inbox)\\b(?!-)",
@@ -156,11 +219,22 @@
       "\\borbit-bots\\b",
       "[\"'`]orbit-workspace[\"'`]",
       "\\(\\?:skydocked\\|orbit\\)-bot",
-      "\\b(that|from|an) [Oo]rbit (made|chat|keeps)\\b",
       "_from_orbit_keeps_",
       "\\bjoin\\(\"orbit\\.json\"\\)",
       "\\bwhen the app was called Orbit\\b",
       "[`']orbit\\.[`']"
+    ]
+  },
+  {
+    "group": "kept for compatibility",
+    "why": "Tests that open what the old app saved.",
+    "files": [
+      "app/test/**",
+      "apps/mobile/test/**",
+      "test/**"
+    ],
+    "names": [
+      "\\b(that|from|an) [Oo]rbit (made|chat|keeps)\\b"
     ]
   },
   {
@@ -325,7 +399,8 @@
     "group": "kept for compatibility",
     "why": "This check and its instructions.",
     "files": [
-      "scripts/old-name*"
+      "scripts/old-name.{json,mjs}",
+      "scripts/old-name.test.mjs"
     ],
     "names": [
       ".*"

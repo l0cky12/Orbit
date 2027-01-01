@@ -51,7 +51,7 @@ The visual checks use a local desktop stand-in and headless Chromium. Set `SKYDO
    ```
 
    The health check verifies the settings format. It cannot confirm GitHub access.
-6. Set the GitHub Actions repository variable `ORBIT_REPORT_ORIGIN` to the Worker's HTTPS origin, for example `https://reports.example.com`. For a local build, export that variable before building the desktop app. Rebuild after changing it. Leave out the path, query string and credentials.
+6. Set the GitHub Actions repository variable `SKYDOCKED_REPORT_ORIGIN` to the Worker's HTTPS origin, for example `https://reports.example.com`. For a local build, export that variable before building the desktop app. Rebuild after changing it. Leave out the path, query string and credentials.
 7. In a test build, open **About Skydocked** and choose **Report a bug**. Review the diagnostics and use synthetic data. Posting creates a real public issue. Verify the issue author, text and link, then close the test issue. In **My reports**, choose **Check status** and confirm it says **Closed**.
 
 The release workflow passes the origin into the Arch, Debian and AppImage builds. Builds without a valid origin offer **Copy report** and **Open GitHub**. That manual route requires a GitHub account. The [user guide](../../docs/troubleshooting.md#report-a-problem) covers both paths.

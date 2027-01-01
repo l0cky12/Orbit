@@ -139,7 +139,7 @@ test('Nightly uses the Cargo version when Actions supplies an empty version and 
     process.stdout.write(JSON.parse(config).version);
   `);
   const build = (version) => execFileSync(process.execPath, ['app/scripts/tauri.mjs', 'build'], {
-    cwd: dir, encoding: 'utf8', env: { ...process.env, SKYDOCKED_VERSION: version, ORBIT_NIGHTLY: '20261229.30' },
+    cwd: dir, encoding: 'utf8', env: { ...process.env, SKYDOCKED_VERSION: version, SKYDOCKED_NIGHTLY: '20261229.30' },
   });
   assert.equal(build(''), '0.2.0-nightly.20261229.30');
   assert.equal(build('0.2.2-nightly.20261229.30'), '0.2.2-nightly.20261229.30');

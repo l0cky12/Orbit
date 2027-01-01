@@ -47,7 +47,7 @@ jobs:
     with:
       nightly: ${{ needs.plan.outputs.version }}
     secrets:
-      ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
+      SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET || secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
 
   # Runs only after every check passed, because the page offers whatever this stores.
   offer:

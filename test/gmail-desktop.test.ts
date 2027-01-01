@@ -157,7 +157,7 @@ describe('package-gmail', () => {
   };
 
   it('gives a build without credentials the client that sign-in needs', async ({ expect }) => {
-    const build = await run({ ORBIT_GOOGLE_CLIENT_URL: await serve(200, served) });
+    const build = await run({ SKYDOCKED_GOOGLE_CLIENT_URL: await serve(200, served) });
     expect(build).toMatchObject({ status: 0, client: served });
     expect(build.output).not.toContain(served.secret);
   });
@@ -166,23 +166,28 @@ describe('package-gmail', () => {
     ['the service is down', 503, { error: 'provider_not_configured' }],
     ['the answer is not a Google client', 200, { id: 'someone-else', secret: 'x' }],
   ] as const)('never omits the client silently when %s', async ([, status, body], { expect }) => {
-    const env = { ORBIT_GOOGLE_CLIENT_URL: await serve(status, body) };
+    const env = { SKYDOCKED_GOOGLE_CLIENT_URL: await serve(status, body) };
     const local = await run(env);
     expect(local).toMatchObject({ status: 0, client: null });
     expect(local.output).toContain('cannot sign in to Google');
-    const release = await run({ ...env, ORBIT_REQUIRE_GOOGLE_CLIENT: '1' });
+    const release = await run({ ...env, SKYDOCKED_REQUIRE_GOOGLE_CLIENT: '1' });
     expect(release.status).not.toBe(0);
-    expect(release.output).toContain('ORBIT_GOOGLE_DESKTOP_CLIENT_ID');
-    expect(release.output).toContain('ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET');
+    expect(release.output).toContain('SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID');
+    expect(release.output).toContain('SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET');
     expect(release.client).toBeNull();
   });
 
+  it('still takes the variables that a builder set before the rename', async ({ expect }) => {
+    const build = await run({ ORBIT_GOOGLE_DESKTOP_CLIENT_ID: desktop.id, ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: desktop.secret, SKYDOCKED_GOOGLE_CLIENT_URL: '' });
+    expect(build).toMatchObject({ status: 0, client: { id: desktop.id, secret: desktop.secret } });
+  });
+
   it('prefers the client of the builder, and never prints it', async ({ expect }) => {
-    const url = { ORBIT_GOOGLE_CLIENT_URL: await serve(200, served), ORBIT_REQUIRE_GOOGLE_CLIENT: '1' };
-    const build = await run({ ...url, ORBIT_GOOGLE_DESKTOP_CLIENT_ID: desktop.id, ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: desktop.secret });
+    const url = { SKYDOCKED_GOOGLE_CLIENT_URL: await serve(200, served), SKYDOCKED_REQUIRE_GOOGLE_CLIENT: '1' };
+    const build = await run({ ...url, SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID: desktop.id, SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET: desktop.secret });
     expect(build).toMatchObject({ status: 0, client: { id: desktop.id, secret: desktop.secret } });
     expect(build.output).not.toContain(desktop.secret);
-    const partial = await run({ ...url, ORBIT_GOOGLE_DESKTOP_CLIENT_ID: desktop.id });
+    const partial = await run({ ...url, SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID: desktop.id });
     expect(partial.status).not.toBe(0);
     expect(partial.client).toBeNull();
     expect(partial.output).not.toContain(desktop.id);

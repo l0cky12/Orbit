@@ -18,7 +18,7 @@ on:
         type: string
         required: true
     secrets:
-      ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET:
+      SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET:
         required: true
 
 permissions:
@@ -91,12 +91,12 @@ jobs:
       - if: matrix.part == 'installer'
         run: npm --prefix app run tauri -- build --no-sign --bundles nsis -- --locked
         env:
-          ORBIT_REQUIRE_GOOGLE_CLIENT: 1
-          ORBIT_REPORT_ORIGIN: ${{ vars.ORBIT_REPORT_ORIGIN }}
-          ORBIT_GITHUB_BROKER: ${{ vars.ORBIT_GITHUB_BROKER }}
-          ORBIT_GITHUB_APP_SLUG: ${{ vars.ORBIT_GITHUB_APP_SLUG }}
-          ORBIT_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.ORBIT_GOOGLE_DESKTOP_CLIENT_ID }}
-          ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
+          SKYDOCKED_REQUIRE_GOOGLE_CLIENT: 1
+          SKYDOCKED_REPORT_ORIGIN: ${{ vars.SKYDOCKED_REPORT_ORIGIN || vars.ORBIT_REPORT_ORIGIN }}
+          SKYDOCKED_GITHUB_BROKER: ${{ vars.SKYDOCKED_GITHUB_BROKER || vars.ORBIT_GITHUB_BROKER }}
+          SKYDOCKED_GITHUB_APP_SLUG: ${{ vars.SKYDOCKED_GITHUB_APP_SLUG || vars.ORBIT_GITHUB_APP_SLUG }}
+          SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID || vars.ORBIT_GOOGLE_DESKTOP_CLIENT_ID }}
+          SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET || secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
       - name: Check that agentd starts from a few compiled files
         if: matrix.part == 'installer'
         run: node --test src-tauri/tests/agentd-bundle.test.mjs
@@ -113,13 +113,13 @@ jobs:
       - if: matrix.part == 'nightly'
         run: npm --prefix app run tauri -- build --no-sign --bundles nsis -- --locked
         env:
-          ORBIT_REQUIRE_GOOGLE_CLIENT: 1
-          ORBIT_REPORT_ORIGIN: ${{ vars.ORBIT_REPORT_ORIGIN }}
-          ORBIT_GITHUB_BROKER: ${{ vars.ORBIT_GITHUB_BROKER }}
-          ORBIT_GITHUB_APP_SLUG: ${{ vars.ORBIT_GITHUB_APP_SLUG }}
-          ORBIT_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.ORBIT_GOOGLE_DESKTOP_CLIENT_ID }}
-          ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
-          ORBIT_NIGHTLY: ${{ inputs.nightly }}
+          SKYDOCKED_REQUIRE_GOOGLE_CLIENT: 1
+          SKYDOCKED_REPORT_ORIGIN: ${{ vars.SKYDOCKED_REPORT_ORIGIN || vars.ORBIT_REPORT_ORIGIN }}
+          SKYDOCKED_GITHUB_BROKER: ${{ vars.SKYDOCKED_GITHUB_BROKER || vars.ORBIT_GITHUB_BROKER }}
+          SKYDOCKED_GITHUB_APP_SLUG: ${{ vars.SKYDOCKED_GITHUB_APP_SLUG || vars.ORBIT_GITHUB_APP_SLUG }}
+          SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.SKYDOCKED_GOOGLE_DESKTOP_CLIENT_ID || vars.ORBIT_GOOGLE_DESKTOP_CLIENT_ID }}
+          SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.SKYDOCKED_GOOGLE_DESKTOP_CLIENT_SECRET || secrets.ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET }}
+          SKYDOCKED_NIGHTLY: ${{ inputs.nightly }}
       - name: Install Skydocked Nightly, check it and agentd, and remove it
         if: matrix.part == 'nightly'
         run: src-tauri/tests/launch.ps1 (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe) nightly.png -Nightly

@@ -14,7 +14,7 @@ const keepLicences: Plugin = {
 };
 
 /** One big file opens from disk. The desktop app has separate ones, because it reads and runs them sooner. */
-const inFiles = process.env.ORBIT_PAGE_FILES === "1";
+const inFiles = process.env.SKYDOCKED_PAGE_FILES === "1";
 
 /** Otherwise the text would first show in another font. */
 const loadFontEarly: Plugin = {

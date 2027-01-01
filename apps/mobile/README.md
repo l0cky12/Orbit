@@ -14,7 +14,7 @@ Skydocked Cloud keeps your chats, Bots, memory and scheduled work running on its
 
 The first sign-in may start a new box, which can take a few minutes. The app then says that your box is starting. Wait a little and tap Sign in again. If your plan is missing or full, the app says where to fix it, and nothing you typed is lost.
 
-**The address of Skydocked Cloud.** A regular build already knows it, so the screen asks for an email and a password only. The build gets the address from the environment variable `EXPO_PUBLIC_ORBIT_CLOUD_URL`, which must be an `https://` address without a path. Set it when you build, for example `EXPO_PUBLIC_ORBIT_CLOUD_URL=https://cloud.example.com eas build`, or in `apps/mobile/.env.local` for a local `expo start`. The address is not part of this repository. When the variable is missing or not usable, the screen shows a Skydocked Cloud address field, which is meant for test and operator builds. It accepts an `https://` address, and `http://127.0.0.1:<port>` for a Home on the same machine.
+**The address of Skydocked Cloud.** A regular build already knows it, so the screen asks for an email and a password only. The build gets the address from the environment variable `EXPO_PUBLIC_SKYDOCKED_CLOUD_URL`, which must be an `https://` address without a path. Set it when you build, for example `EXPO_PUBLIC_SKYDOCKED_CLOUD_URL=https://cloud.example.com eas build`, or in `apps/mobile/.env.local` for a local `expo start`. The address is not part of this repository. When the variable is missing or not usable, the screen shows a Skydocked Cloud address field, which is meant for test and operator builds. It accepts an `https://` address, and `http://127.0.0.1:<port>` for a Home on the same machine.
 
 The app saves the address, account details, and a device token in the iPhone keychain. It never saves your password. The app never shows the text that Skydocked Cloud sends with an error, only its own words for the problem. Each Skydocked Cloud address and account has its own unsent messages, drafts, model choice, and imported copies.
 
@@ -176,7 +176,7 @@ For background refresh, the app keeps a second copy of the address and token in 
 	```
 
 3. Run `chmod 600 ~/.agentd/AuthKey.p8 ~/.agentd/apns.json`, and restart Skydocked.
-4. Build the app with `ORBIT_APNS=1`. The `preview` and `production` profiles in `eas.json` set it. Without it, the build has no push entitlement, because a free Apple Account cannot sign one.
+4. Build the app with `SKYDOCKED_APNS=1`. The `preview` and `production` profiles in `eas.json` set it. Without it, the build has no push entitlement, because a free Apple Account cannot sign one.
 
 Never add these two files to the repository.
 

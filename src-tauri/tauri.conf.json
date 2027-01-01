@@ -5,7 +5,7 @@
   "build": {
     "frontendDist": "../app/dist",
     "beforeBuildCommand": {
-      "script": "ORBIT_PAGE_FILES=1 npm run build",
+      "script": "SKYDOCKED_PAGE_FILES=1 npm run build",
       "cwd": "../app"
     }
   },

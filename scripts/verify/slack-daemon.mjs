@@ -12,4 +12,4 @@ const daemon = await startDaemon(home, {
 });
 const stop = () => void daemon.stop().then(() => process.exit(0));
 process.once('SIGTERM', stop);
-if (process.env.ORBIT_AGENTD_PARENT === '1') process.stdin.once('end', stop).resume();
+if (process.env.SKYDOCKED_AGENTD_PARENT === '1') process.stdin.once('end', stop).resume();

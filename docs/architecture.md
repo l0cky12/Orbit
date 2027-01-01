@@ -67,7 +67,7 @@ The simulation in `scripts/simulate.js` produces the same items that a real agen
 
 The app in `app/` is the approved prototype as React components in TypeScript.
 It keeps the prototype's style sheets, class names, and `data-` attributes, so the same checks run against both.
-Vite builds it into one file, `app/dist/index.html`, which opens from disk like the prototype. The desktop app gets separate files instead (`ORBIT_PAGE_FILES=1`), because its window then shows the page sooner.
+Vite builds it into one file, `app/dist/index.html`, which opens from disk like the prototype. The desktop app gets separate files instead (`SKYDOCKED_PAGE_FILES=1`), because its window then shows the page sooner.
 The startup animation is plain HTML and CSS in `app/index.html` and `app/src/styles/splash.css`, so it shows before any script has run. `app/src/ui/splash.ts` opens it once Skydocked can be used. It must never delay that.
 In a browser the Bots are simulated, and the app makes no network requests unless the address has the `agentd` option.
 
@@ -355,7 +355,7 @@ Skydocked keeps the picture in memory only, and it is gone when the window close
 `gnome-screenshot` and `scrot` can only write a file. They write it to a private folder in the runtime directory, and Skydocked deletes it at once.
 The portal picks a place for its own file, which can be on the disk. Skydocked deletes that file as soon as it has read it.
 The picture does go to the model provider of the user, like an attached image would.
-With `ORBIT_SCREEN_CAPTURE=mock`, the shell uses a fixed picture and leaves the screen alone.
+With `SKYDOCKED_SCREEN_CAPTURE=mock`, the shell uses a fixed picture and leaves the screen alone.
 
 The microphone button uses the speech recognition of the web view. WebKitGTK has none, so the desktop app asks the user to type.
 

@@ -31,14 +31,21 @@ test.each([
   expect(buildCloudAddress(supplied)).toBe(url);
 });
 
-test('the build can supply the Skydocked Cloud address through EXPO_PUBLIC_ORBIT_CLOUD_URL, and without it nothing is invented', async () => {
-  vi.stubEnv('EXPO_PUBLIC_ORBIT_CLOUD_URL', 'https://cloud.example.com');
+test('the build can supply the Skydocked Cloud address through EXPO_PUBLIC_SKYDOCKED_CLOUD_URL, and without it nothing is invented', async () => {
+  vi.stubEnv('EXPO_PUBLIC_SKYDOCKED_CLOUD_URL', 'https://cloud.example.com');
   vi.resetModules();
   expect((await import('../src/api/cloud')).BUILD_CLOUD_URL).toBe('https://cloud.example.com');
-  vi.stubEnv('EXPO_PUBLIC_ORBIT_CLOUD_URL', '');
+  vi.stubEnv('EXPO_PUBLIC_SKYDOCKED_CLOUD_URL', '');
   vi.resetModules();
   const { BUILD_CLOUD_URL } = await import('../src/api/cloud');
   expect(buildCloudAddress(BUILD_CLOUD_URL)).toBeNull();
+});
+
+test('the build still takes the address from the variable it had before the rename', async () => {
+  vi.stubEnv('EXPO_PUBLIC_SKYDOCKED_CLOUD_URL', undefined);
+  vi.stubEnv('EXPO_PUBLIC_ORBIT_CLOUD_URL', 'https://cloud.example.com');
+  vi.resetModules();
+  expect((await import('../src/api/cloud')).BUILD_CLOUD_URL).toBe('https://cloud.example.com');
 });
 
 test.each([

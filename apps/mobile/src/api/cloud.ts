@@ -22,4 +22,4 @@ export function describeCloudFailure(status: number, code: unknown): CloudFailur
 }
 
 /** The build of the app can supply the address of Skydocked Cloud, so that a person who signs in is never asked for a server. */
-export const BUILD_CLOUD_URL: string | undefined = process.env.EXPO_PUBLIC_ORBIT_CLOUD_URL;
+export const BUILD_CLOUD_URL: string | undefined = process.env.EXPO_PUBLIC_SKYDOCKED_CLOUD_URL ?? process.env.EXPO_PUBLIC_ORBIT_CLOUD_URL;
