@@ -21,7 +21,7 @@ See [local-first desktop parity](local-first.md), [remote deployment parity](hom
 | Feature | Reached through | Check |
 |---|---|---|
 | Sync appearance while keeping the local daemon and device settings | Settings, Account, `POST /v1/home/sync/login`, `GET /v1/home/sync`, `PUT /v1/home/sync` | `npx vitest run test/home-sync.test.ts`, `npm run verify:home-parity` |
-| List or revoke private sync enrollments with the server stopped | `agentctl home sync-devices`, `agentctl home revoke-sync <device-ID>` | `npx vitest run test/home-sync.test.ts test/cli-completions.test.ts`, `npm run verify:home-parity` |
+| List or revoke private sync enrollments with the server stopped | `agentctl home sync-devices`, `agentctl home revoke-sync` | `npx vitest run test/home-sync.test.ts`, `npx vitest run test/cli-completions.test.ts`, `npm run verify:home-parity` |
 | Transfer one encrypted read-only chat copy | Settings, Account, `GET /v1/home/sync/history`, `PUT /v1/home/sync/history` | `node --test app/test/home-history.test.mjs`, `npm run verify:home-parity` |
 | Continue work in a remote workspace with the first installation off | Settings, Account, `POST /v1/home/login`, `GET /v1/home/account`, `DELETE /v1/home/session` | `npm run verify:live -- home` |
 | Check Home capabilities, permission edits and weekly limits | `GET /v1/home/capabilities`, Settings | `npx vitest run test/home-gateway.test.ts` |
