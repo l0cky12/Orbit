@@ -634,7 +634,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 
 | Feature | Reached through | Check |
 |---|---|---|
-| Create a Bot | New Bot, Ctrl N | `npm run verify:live -- app`, `node tools/visual/saving.mjs "a new Bot keeps its look, its question and its place after a reload"` |
+| Create a Bot | Plus button in the sidebar, Ctrl N | `npm run verify:live -- app`, `node tools/visual/saving.mjs "a new Bot keeps its look, its question and its place after a reload"` |
 | Change the shape and color of a Bot | Avatar in the details pane | `node tools/visual/saving.mjs "a new shape and color show in every place and survive a reload"` |
 | Edit a Bot and block connected apps across accounts | Bot settings | `node tools/visual/saving.mjs "Bot settings save the name and profile as they are typed"`, `npx vitest run test/bot-apps.test.ts` |
 | Give a Bot its own rules, model and reasoning level | Bot settings | `npx vitest run test/personas.test.ts -t "follow an edit on the next turn"` |
@@ -645,8 +645,11 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Group Bots and rooms in sections, and create, rename, move, fold and delete a section | Right-click in the sidebar, Bot menu, room menu, Ctrl K | `node tools/visual/saving.mjs "a new section and its Bots survive a reload"` |
 | Drag a Bot on a Bot or a room, and drag cards into sections or a new order | Sidebar | `npm --prefix e2e test -- sidebar-drag.spec.ts` |
 | Keep the order of Bots and rooms | Sidebar | `node --test app/test/arrangement.test.mjs` |
-| Collapse and expand the sidebar | Sidebar button, Ctrl B, Cmd B | `node tools/visual/saving.mjs "collapses and expands the sidebar" "a collapsed sidebar stays collapsed after a reload, and an expanded one expanded" "the rail of a small window opens over the chat and leaves the saved choice alone" "the drawer of a narrow window opens and closes with every toggle and gives focus back" "focus moves to the toggle when the control that has it leaves the sidebar" "the sidebar toggle works beside open Bot details"` |
-| Open pinned Bots on the [Skydocked shelf](images/sidebar-shelf.png) | Pinned, above the list of Bots | `npm --prefix e2e test -- sidebar-avatars.spec.ts` |
+| Collapse and expand the sidebar | Sidebar button, Ctrl B, Cmd B | `node tools/visual/saving.mjs "collapses and expands the sidebar" "a collapsed sidebar stays collapsed after a reload, and an expanded one expanded" "the rail of a small window opens over the chat and leaves the saved choice alone" "the drawer of a narrow window opens and closes with every toggle and gives focus back" "the focus stays on a control that stays, and moves when its sidebar leaves the window" "the sidebar toggle works beside open Bot details"` |
+| Open a pinned Bot | Top of the [sidebar](images/sidebar.png) | `npm --prefix e2e test -- sidebar-avatars.spec.ts` |
+| See which Bot is working, asks you, has an unread reply or has an unsent draft | Sidebar. A Bot moves only for one of these reasons | `npm --prefix e2e test -- sidebar.spec.ts` |
+| Jump to a Bot that asks you and is out of sight | Count at the top of the sidebar, or above the plus button when it is collapsed | `npm --prefix e2e test -- sidebar.spec.ts` |
+| Open Apps or install an update | Account menu at the bottom of the sidebar | `node tools/visual/saving.mjs "Apps lists Google and the connectors, and Settings has the installed skills" "the sidebar offers only an available desktop update and opens its details without installing"` |
 | Find a Bot or a settings page | Ctrl K | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "the palette filters, moves with arrows and opens a Bot" "the palette opens a settings page"` |
 | Find a message and open its conversation there | Ctrl K | `node tools/visual/saving.mjs "the desktop palette shows what agentd found and opens the conversation at that message" "the conversation opened from a search result is open after a reload" "a message that agentd finds before the window has it is opened when it arrives" "the desktop palette searches the loaded conversations while agentd does not answer" "the desktop palette drops an old answer when agentd stops answering" "the desktop palette marks the best message when agentd answers"` |
 | Find a skill or a routine | Ctrl K | `node tools/visual/saving.mjs "the palette finds a skill and shows it in Apps" "the palette finds a routine with its Bot and opens it" "skills that load late join the palette and leave the marked row alone"` |

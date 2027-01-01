@@ -201,7 +201,7 @@ export function createNative({ shell, saved, opensFirst, hasSession, routineSugg
     const { [botId]: _, ...status } = world.status;
     mock.replace({
       conversations: { ...world.conversations, [botId]: items },
-      status: chat.status ? { ...status, [botId]: chat.status } : status,
+      status: chat.status ? { ...status, [botId]: { ...chat.status, ...(chat.waiting && { waiting: true as const }) } } : status,
       bots: world.bots.map((bot) => (bot.id === botId ? { ...bot, preview, ...(unread && { unread }) } : bot)),
     });
   }

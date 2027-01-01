@@ -4,6 +4,7 @@ import { CHIEF_OF_STAFF, freshWorld } from "../core/fresh";
 import { createMock, type Mock, type SavedCopy } from "../core/mock";
 import { parseCachedWorld, parseWorld, type SavedWorld } from "../core/saved";
 import type { Bot, Item, Mood, Status, World } from "../core/types";
+import { isWaiting } from "../core/routines";
 import { newAnnouncements } from "../core/text";
 import { flag, number, object } from "../lib/parse";
 import { movedKey, openDocument, type StorageTrouble } from "../lib/storage";
@@ -400,6 +401,19 @@ export function pendingClarification(items: readonly Item[]) {
   const last = items.findLast(item => item.kind === "text" && (item.from === "user" || item.clarification));
   return last?.kind === "text" && last.clarification ? last.id : undefined;
 }
+
+/** A question card stays open until it is answered or skipped, whatever the user writes in between. */
+export const hasOpenQuestion = (items: readonly Item[]) =>
+  pendingClarification(items) !== undefined || items.some((item) => item.kind === "question" && item.state === "open");
+
+/** In the app, agentd knows which approvals still count. The sample has only its messages. */
+const asksUser = (world: World, id: string) => {
+  const items = itemsIn(world, id);
+  return (native ? world.status[id]?.waiting === true : isWaiting(items)) || hasOpenQuestion(items);
+};
+export const useAsks = (id: string) => useWorld((world) => asksUser(world, id));
+/** Joined, so that the list draws again only when another Bot asks. */
+export const useAskingBots = () => useWorld((world) => world.bots.flatMap(({ id }) => (asksUser(world, id) ? id : [])).join("\n"));
 
 export const itemsOf = (id: string) => itemsIn(core.snapshot(), id);
 export const useItems = (id: string) => useWorld((world) => itemsIn(world, id));

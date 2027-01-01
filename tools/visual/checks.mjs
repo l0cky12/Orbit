@@ -55,6 +55,10 @@ function helpers(tab, url) {
       await until(`[...document.querySelectorAll(".menu [role^=menuitem]")].some((el) => el.innerText.trim().startsWith(${JSON.stringify(label)}))`);
       await t.mark(`[...document.querySelectorAll(".menu [role^=menuitem]")].find((el) => el.innerText.trim().startsWith(${JSON.stringify(label)}))`);
     },
+    async open_apps() {
+      await t.act("account-menu");
+      await t.pick("Apps");
+    },
     async select(label, value) {
       await t.mark(`[...document.querySelectorAll(".setting-row")].find((el) => el.innerText.trim().startsWith(${JSON.stringify(label)}))?.querySelector("button, .select")`);
       await t.pick(value);

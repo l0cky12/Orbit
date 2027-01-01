@@ -181,6 +181,7 @@ for (const [action, title] of [["share", "Share"], ["manage", "Skills and refere
   check(`${action} opens a dialog that Escape closes`, async (t) => {
     if (action === "open-computer") await t.reveal('[data-action="open-computer"]');
     if (action === "create-bot") await t.key("n", { ctrl: true });
+    else if (action === "open-apps") await t.open_apps();
     else await t.act(action);
     await t.see("dialog[open]", title);
     await t.key("Escape");

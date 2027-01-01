@@ -59,6 +59,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Choose **Who replies** on desktop or mobile. **Everyone** lets each Bot answer separately. **Speaker** lets one Bot combine the others’ answers. You can also type "only Pip respond to me" or "everyone respond"
 - Drag and drop in the sidebar. Drop a Bot on another Bot to make a room, on a room to add it, or between cards and on a section to move it. The Bot's menu does the same from the keyboard
 - Sections in the sidebar for Bots and rooms, which you create, rename, move, fold and delete with a right-click
+- A sidebar with one line for each Bot, where the open chat sits in a notch. It says which Bot works or asks you something, also when it is collapsed, and a Bot moves only when it has a reason
 - Pills above the message field for the background workers of a Bot, with their state, their result, approvals, and **Stop**
 - Search results that open the conversation at the message ([#22])
 - Tell a Bot "pin yourself" or "use the dark theme", and it changes the setting and offers **Undo**. A Bot can change pins, the look, the send key and the sound. It asks first to change notifications or a Bot's name, or when its chat read something from outside. It cannot change permissions

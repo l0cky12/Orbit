@@ -112,7 +112,7 @@ test.describe("with room for every card", () => {
     await expect(popup).toHaveCount(0);
     expect(calls).toHaveLength(1);
 
-    const pin = page.locator("#pinned .pin").first();
+    const pin = page.locator("#pinned .row").first();
     await pin.click();
     await expect(pin).toHaveAttribute("aria-current", "true");
     await roomCard(page, "made-1").click();
@@ -201,10 +201,11 @@ test.describe("with room for every card", () => {
     expect(await order(page)).toEqual(["[Work]", "#trip", one, "[Rooms]", "[Ungrouped]", ...others]);
 
     await section(page, "Work").getByRole("button").click();
-    expect(await order(page)).toEqual(["[Work]", "[Rooms]", "[Ungrouped]", ...others]);
+    // The open chat keeps its row in a folded section.
+    expect(await order(page)).toEqual(["[Work]", one, "[Rooms]", "[Ungrouped]", ...others]);
     await page.reload();
     await expect(section(page, "Work")).toBeVisible();
-    expect(await order(page)).toEqual(["[Work]", "[Rooms]", "[Ungrouped]", ...others]);
+    expect(await order(page)).toEqual(["[Work]", one, "[Rooms]", "[Ungrouped]", ...others]);
     await drag(page, bot(page, two!), section(page, "Work"));
     await section(page, "Work").getByRole("button").click();
     expect((await order(page)).slice(0, 4)).toEqual(["[Work]", two, "#trip", one]);
@@ -259,7 +260,7 @@ test.describe("with room for every card", () => {
   test("a pinned Bot makes rooms and stays at the top", async ({ page }) => {
     await fakeRooms(page);
     await openApp(page, "/?demo&agentd");
-    const pinned = page.locator("#pinned .pin").first();
+    const pinned = page.locator("#pinned .row").first();
     const [one] = await rowsOf(page);
     const before = await order(page);
     await hold(page, pinned, bot(page, one!), 0.02);
@@ -309,6 +310,8 @@ test.describe("with room for every card", () => {
         await page.keyboard.press(at < labels.length - 1 ? "ArrowRight" : "Enter");
       }
     };
+    // A folded section keeps the row of the open chat, and this test folds the section of the first Bot.
+    await bot(page, plain[2]!).click();
     await bot(page, plain[0]!).focus();
     await choose("Move down");
     expect((await order(page)).slice(0, 2)).toEqual([plain[1], plain[0]]);
