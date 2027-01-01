@@ -11,7 +11,7 @@ const EMPTY: Placement = { defaultBox: null, assignments: [], privateBoxes: [] }
 export function withMissingBoxes(boxes: Box[], placements: ReadonlyMap<string, string | undefined>, detail: string): Box[] {
   const seen = new Set(boxes.map(({ name }) => name));
   for (const [name, privateBot] of placements) {
-    if (!seen.has(name)) boxes.push({ name, state: 'unhealthy', lost: true, ...(privateBot && { privateBot }), detail });
+    if (!seen.has(name)) boxes.push({ name, instanceId: 'missing', state: 'unhealthy', lost: true, ...(privateBot && { privateBot }), detail });
   }
   return boxes.sort((a, b) => a.name.localeCompare(b.name));
 }

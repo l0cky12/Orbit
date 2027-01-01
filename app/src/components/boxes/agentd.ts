@@ -20,7 +20,7 @@ export function agentdClient(send?: typeof fetch): BoxesClient {
     provision: (host, name, bot, isPrivate) => call("POST", `${hostAt(host)}/provision`, { name, bot, isPrivate }),
     start: (host, box) => call("POST", `${boxAt(host, box)}/start`, {}),
     stop: (host, box) => call("POST", `${boxAt(host, box)}/stop`, {}),
-    destroy: (host, box) => call("DELETE", boxAt(host, box)),
+    destroy: (host, box, instanceId) => call("DELETE", `${boxAt(host, box)}/instances/${encodeURIComponent(instanceId)}`),
     connect: async (host, box) => (await call<{ connection: BoxConnection }>("POST", `${boxAt(host, box)}/connect`, {})).connection,
   };
 }

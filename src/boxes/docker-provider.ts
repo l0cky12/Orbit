@@ -65,7 +65,7 @@ function stateOf({ State, Status }: Row): BoxState {
   return Status.includes('(health: starting)') ? 'starting' : 'running';
 }
 
-const boxOf = (row: Row): Box => ({ name: row.Labels['orbit.box'], state: stateOf(row), ...(row.Labels['orbit.owner'] && { privateBot: row.Labels['orbit.owner'] }) });
+const boxOf = (row: Row): Box => ({ name: row.Labels['orbit.box'], instanceId: row.Id, state: stateOf(row), ...(row.Labels['orbit.owner'] && { privateBot: row.Labels['orbit.owner'] }) });
 const ownedBy = (name?: string) => encodeURIComponent(JSON.stringify({ label: [name === undefined ? 'orbit.box' : `orbit.box=${name}`] }));
 /* The labels keep the old prefix: every computer that uses the host finds its boxes and the free ports by them, whatever its version. */
 const containerName = (name: string) => `skydocked-box-${name}`;
@@ -133,7 +133,7 @@ export class DockerHostProvider implements BoxProvider {
     const made = rows.map((row): Box => {
       const name = row.Labels['orbit.box'];
       const privateBot = placements.get(name);
-      if (privateBot && privateBot !== row.Labels['orbit.owner']) return { name, state: 'unhealthy', privateBot, detail: ownerConflict };
+      if (privateBot && privateBot !== row.Labels['orbit.owner']) return { name, instanceId: row.Id, state: 'unhealthy', privateBot, detail: ownerConflict };
       return this.#view(row);
     });
     const pending = [...this.#setups.values()].map(({ box }) => box).filter(({ name }) => made.every((box) => box.name !== name));
@@ -145,7 +145,7 @@ export class DockerHostProvider implements BoxProvider {
   #view(row: Row): Box {
     const box = boxOf(row);
     const setup = this.#setups.get(box.name)?.box;
-    return setup?.state === 'starting' && box.state === 'stopped' ? setup : box;
+    return setup?.state === 'starting' && box.state === 'stopped' ? { ...setup, instanceId: row.Id } : box;
   }
 
   /** Both create routes must claim the name before their first request to Docker. */
@@ -164,7 +164,7 @@ export class DockerHostProvider implements BoxProvider {
       this.#creating.delete(name);
       throw error;
     }
-    const setup: Setup = { box: { name, state: 'starting', ...(privateBot !== undefined && { privateBot }), detail: 'Looking for the Skydocked image' }, isCancelled: false };
+    const setup: Setup = { box: { name, instanceId: `setup-${randomBytes(16).toString('hex')}`, state: 'starting', ...(privateBot !== undefined && { privateBot }), detail: 'Looking for the Skydocked image' }, isCancelled: false };
     this.#setups.set(name, setup);
     this.#setUp(name, setup, privateBot).catch((error: unknown) => {
       setup.box = { ...setup.box, state: 'unhealthy', lost: true, detail: `Setup failed: ${errorMessage(error)}` };
@@ -272,13 +272,13 @@ export class DockerHostProvider implements BoxProvider {
     return this.status(name);
   }
 
-  async destroyBox(name: string, check?: (box: Box) => void): Promise<void> {
+  async destroyBox(name: string, check?: (box: Box | undefined) => void): Promise<void> {
     const observed = await this.#rows(name);
     const [row] = observed;
     if (observed.length > 1) throw changed(name);
     const setup = this.#setups.get(name);
     const box = row ? this.#view(row) : setup?.box;
-    if (box) check?.(box);
+    check?.(box);
 
     // Docker names can be reused by another device. Only delete volumes both labelled
     // for this computer and mounted by the exact container we checked.

@@ -102,9 +102,11 @@ describe.skipIf(!address)('Bots on real computers', { timeout: 180_000 }, () => 
   });
 
   it('keeps a computer that a Bot uses, and deletes it after the Bot moved', async () => {
-    await expect(api.call('DELETE', `/v1/boxes/hosts/here/boxes/${own.box}`)).rejects.toThrow('a Bot uses');
+    const ownBox = (await boxes()).find(({ name }) => name === own.box);
+    const remove = `/v1/boxes/hosts/here/boxes/${own.box}/instances/${ownBox?.instanceId}`;
+    await expect(api.call('DELETE', remove)).rejects.toThrow('a Bot uses');
     await api.call('PUT', '/v1/boxes/placement/bots/bot-cy', { target: null });
-    await api.call('DELETE', `/v1/boxes/hosts/here/boxes/${own.box}`);
+    await api.call('DELETE', remove);
     expect((await boxes()).map(({ name }) => name)).toEqual([shared.box]);
     expect(docker('volume', 'ls', '-q', '--filter', `label=orbit.box=${own.box}`)).toBe('');
   });

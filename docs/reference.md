@@ -249,7 +249,8 @@ There is no `tcp://` address, because an open Docker port gives control of the h
 | `POST /v1/boxes/hosts/:host/boxes/:box/start` | Starts a box |
 | `POST /v1/boxes/hosts/:host/boxes/:box/stop` | Stops a box and keeps its files |
 | `POST /v1/boxes/hosts/:host/boxes/:box/connect` | Returns `desktopUrl`, and the address and token for a phone |
-| `DELETE /v1/boxes/hosts/:host/boxes/:box` | Deletes a box and its files |
+| `DELETE /v1/boxes/hosts/:host/boxes/:box/instances/:instance` | Deletes the instance selected from `GET /v1/boxes`. Use the listed `instanceId` from the confirmation, including `missing` for a missing reservation. A changed instance returns 409. Refresh and confirm again. |
+| `DELETE /v1/boxes/hosts/:host/boxes/:box` | Older clients receive 409. Update the client and server before deleting a box. |
 
 The state of a box is `starting`, `running`, `unhealthy`, or `stopped`. `detail` says what a setup is doing, or why it failed. `lost` is `true` for a box that never worked or whose VM is gone, and only such a box can be deleted while a Bot uses it. Names have up to 32 lowercase letters, digits, and hyphens.
 A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 processes. Up to 16 Bots can have a screen in one box.

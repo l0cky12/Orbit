@@ -20,7 +20,7 @@ export interface BoxesClient {
   provision(host: string, box: string, bot: string | null, isPrivate: boolean): Promise<void>;
   start(host: string, box: string): Promise<void>;
   stop(host: string, box: string): Promise<void>;
-  destroy(host: string, box: string): Promise<void>;
+  destroy(host: string, box: string, instanceId: string): Promise<void>;
   connect(host: string, box: string): Promise<BoxConnection>;
 }
 

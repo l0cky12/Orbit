@@ -121,7 +121,11 @@ function Computer({ data, open, host, box }: Shown & { host: BoxHost; box: Box }
   };
   const remove = () => {
     if (!failed && data.inUse(target)) askToMoveFirst({ data, open }, `delete ${name}`, [target]);
-    else confirmDelete(data.placeOf(host.name), name, () => run("Deleting", (boxes) => boxes.destroy(host.name, name)));
+    else {
+      const { instanceId } = box;
+      if (!instanceId) return toast("Update Skydocked on the server and refresh the list before deleting this computer.");
+      confirmDelete(data.placeOf(host.name), name, () => run("Deleting", (boxes) => boxes.destroy(host.name, name, instanceId)));
+    }
   };
   const more = (anchor: HTMLElement) => openMenu(anchor, [
     ...(isDefault ? [{ label: "Stop using as default", run: () => open({ kind: "default", target: null }) }] : []),

@@ -45,7 +45,7 @@ export type Provision = z.infer<typeof Provision>;
 
 export type BoxState = 'starting' | 'running' | 'unhealthy' | 'stopped';
 /** `detail` tells what a computer that is being set up is doing, or why its setup failed. A `lost` one holds no work, because its setup failed or its VM is gone. */
-export type Box = { name: string; state: BoxState; privateBot?: string; detail?: string; lost?: true };
+export type Box = { name: string; instanceId: string; state: BoxState; privateBot?: string; detail?: string; lost?: true };
 
 /** How agentd reaches the agentd of a box. The token stays inside agentd. `port` is the one the box proves. */
 export type BoxRuntime = { url: string; token: string; port: number };

@@ -74,8 +74,8 @@ describe('a host of virtual machines', () => {
 
   it('makes a VM, sets it up with keys of its own, and runs one box in it', async () => {
     const { engine, hypervisor, home, provider } = await start();
-    expect(await provider.provision('research', 'bot-ada')).toEqual({ name: 'research', state: 'starting', privateBot: 'bot-ada', detail: 'Creating the VM' });
-    expect(await settled(provider, 'research')).toEqual({ name: 'research', state: 'running', privateBot: 'bot-ada' });
+    expect(await provider.provision('research', 'bot-ada')).toEqual({ name: 'research', instanceId: expect.any(String), state: 'starting', privateBot: 'bot-ada', detail: 'Creating the VM' });
+    expect(await settled(provider, 'research')).toEqual({ name: 'research', instanceId: expect.any(String), state: 'running', privateBot: 'bot-ada' });
     const [id, { userData }] = only(hypervisor.vms);
     const publicKey = readFileSync(join(home, 'box-keys', id, 'user.pub'), 'utf8').trim();
     expect(userData).toContain(publicKey);

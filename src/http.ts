@@ -856,7 +856,10 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/start', async (request) => ok({ box: await boxProvider(request).startBox(boxName(request)) })],
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/stop', async (request) => ok({ box: await boxProvider(request).stopBox(boxName(request)) })],
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/connect', async (request) => ok({ connection: await boxProvider(request).connectUrl(boxName(request)) })],
-    ['DELETE', '/v1/boxes/hosts/:host/boxes/:box', (request) => removedAfter(boxHosts.destroy({ host: param(request, 'host'), box: boxName(request) }))],
+    ['DELETE', '/v1/boxes/hosts/:host/boxes/:box', (request) => {
+      throw new HttpError(409, `Update Skydocked and select ${boxName(request)} again before deleting it.`);
+    }],
+    ['DELETE', '/v1/boxes/hosts/:host/boxes/:box/instances/:instance', (request) => removedAfter(boxHosts.destroy({ host: param(request, 'host'), box: boxName(request) }, param(request, 'instance')))],
     ['GET', '/v1/cron', () => ok({ jobs: cron.list() })],
     [
       'POST',

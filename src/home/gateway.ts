@@ -23,6 +23,7 @@ const BOXES = [
   'GET boxes', 'GET boxes/discovery', 'GET boxes/placement', 'PUT boxes/placement/default', 'PUT boxes/placement/bots/:',
   'POST boxes/hosts', 'POST boxes/hosts/check', 'POST boxes/hosts/:/provision', 'DELETE boxes/hosts/:',
   'GET boxes/hosts/:/boxes/:', 'POST boxes/hosts/:/boxes/:/start', 'POST boxes/hosts/:/boxes/:/stop', 'DELETE boxes/hosts/:/boxes/:',
+  'DELETE boxes/hosts/:/boxes/:/instances/:',
 ].map((route) => route.split('/'));
 const BYO = [
   'GET byo-boxes', 'PUT byo-boxes/:/token', 'DELETE byo-boxes/:/token', 'POST byo-boxes/:/boxes',

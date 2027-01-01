@@ -153,10 +153,10 @@ export class VmHostProvider implements BoxProvider {
     return this.#view(machine);
   }
 
-  async destroyBox(name: string, check?: (box: Box) => void): Promise<void> {
+  async destroyBox(name: string, check?: (box: Box | undefined) => void): Promise<void> {
     const machine = this.#all.find((each) => each.name === name);
+    if (check) check(machine && await this.#view(machine));
     if (!machine) return;
-    if (check) check(await this.#view(machine));
     /* The setup stops at its next step, because its machine is not the current one any more. */
     this.#options.machines.put({ ...machine, step: 'failed', detail: 'This computer is being deleted.' });
     try {
@@ -291,7 +291,7 @@ export class VmHostProvider implements BoxProvider {
 
   async #view(machine: Machine): Promise<Box> {
     const { name, privateBot, step, detail } = machine;
-    const box = { name, ...(privateBot !== undefined && { privateBot }) };
+    const box = { name, instanceId: machine.id, ...(privateBot !== undefined && { privateBot }) };
     if (step === 'failed') return { ...box, state: 'unhealthy', lost: true, detail: detail ?? 'Setup failed.' };
     if (step !== 'ready') return { ...box, state: 'starting', detail: detail ?? 'Creating the VM' };
     const state = await (await this.#options.driver()).status(machine.id);

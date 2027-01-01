@@ -210,11 +210,12 @@ describe('who may use a computer', () => {
 
   it('does not delete a computer that is in use, nor detach its host', async () => {
     const { engine, api } = await start();
-    await provision(api, 'team', { bot: 'bot-ada' });
-    await expect(api.call('DELETE', '/v1/boxes/hosts/here/boxes/team')).rejects.toThrow('a Bot uses team');
+    const team = await provision(api, 'team', { bot: 'bot-ada' });
+    const remove = '/v1/boxes/hosts/here/boxes/team/instances/' + team?.instanceId;
+    await expect(api.call('DELETE', remove)).rejects.toThrow('a Bot uses team');
     await expect(api.call('DELETE', '/v1/boxes/hosts/here')).rejects.toThrow('a Bot uses team');
     await assign(api, 'bot-ada', null);
-    await api.call('DELETE', '/v1/boxes/hosts/here/boxes/team');
+    await api.call('DELETE', remove);
     expect(engine.containers.size + engine.volumes.size).toBe(0);
     await api.call('DELETE', '/v1/boxes/hosts/here');
     expect(await placementOf(api)).toEqual({ defaultBox: null, assignments: [], privateBoxes: [] });
@@ -305,8 +306,12 @@ it('manages a computer through an opted-in private Home across a restart', { tim
   expect(await api.call('GET', '/v1/boxes')).toEqual({ hosts: [] });
   await api.call('POST', '/v1/boxes/hosts', host);
   await api.call('POST', root + '/provision', { name, bot: null, isPrivate: false });
+  let instanceId: string | undefined;
   try {
     await running();
+    instanceId = (await current())?.instanceId;
+    expect(instanceId).toBeTruthy();
+    await expect(api.call('DELETE', box + '/instances/missing')).rejects.toThrow('409');
     const id = engine?.only().id;
     await api.call('POST', box + '/stop', {});
     expect(await current()).toMatchObject({ state: 'stopped' });
@@ -319,7 +324,7 @@ it('manages a computer through an opted-in private Home across a restart', { tim
     if (engine) expect(engine.only()).toMatchObject({ id, state: 'running' });
     await expect(api.call('POST', box + '/connect', {})).rejects.toThrow('404');
   } finally {
-    await api.call('DELETE', box);
+    if (instanceId) await api.call('DELETE', box + '/instances/' + instanceId);
   }
   expect(await current()).toBeUndefined();
   if (engine) expect(engine.containers.size + engine.volumes.size).toBe(0);
@@ -366,14 +371,29 @@ describe('recovering private computers', () => {
       () => boxes.runtime(target, 'ada'), () => boxes.screen('ada'), () => provider.connectUrl(target.box),
       () => boxes.assign('ben', target), () => boxes.setDefault(target),
       () => provider.startBox(target.box), () => provider.stopBox(target.box),
-      () => boxes.destroy(target), () => provider.destroyBox(target.box),
+      () => boxes.destroy(target, engine.only().id), () => provider.destroyBox(target.box),
     ]) await expect(action()).rejects.toMatchObject({ kind: 'host_denied' });
     expect(engine.asked.slice(before).every((line) => line.startsWith('GET '))).toBe(true);
     expect(engine.only().state).toBe('running');
     expect(boxes.targetFor('ada')).toEqual(target);
-    await other.destroy(target);
-    await boxes.destroy(target);
+    await other.destroy(target, engine.only().id);
+    await boxes.destroy(target, 'missing');
     expect(boxes.placement().privateBoxes).toEqual([]);
+  });
+
+  it('refuses an explicit missing confirmation when another profile has already reused the name', async () => {
+    const { path, engine } = await missingDocker();
+    const first = open(path);
+    const other = open(makeHome().path);
+    const [missing] = await first.provider(target.host).listBoxes();
+    expect(missing?.instanceId).toBe('missing');
+    await other.attach({ name: target.host, address: engine.address });
+    await other.provider(target.host).createBox({ name: target.box }, 'ada');
+    const replacement = engine.only().id;
+    await expect(first.destroy(target, 'missing')).rejects.toMatchObject({ kind: 'in_use' });
+    expect(engine.only().id).toBe(replacement);
+    expect(engine.volumes.size).toBe(2);
+    expect(first.targetFor('ada')).toEqual(target);
   });
 
   it.for(['missing', 'present', 'deleting'])('protects another profile’s replacement when the original Docker computer is %s', async (phase) => {
@@ -381,18 +401,18 @@ describe('recovering private computers', () => {
     const first = open(makeHome().path);
     const other = open(makeHome().path);
     for (const boxes of [first, other]) await boxes.attach({ name: target.host, address: engine.address });
-    if (phase !== 'missing') await first.createBox(target.host, { name: target.box });
+    const original = phase === 'missing' ? 'missing' : (await first.createBox(target.host, { name: target.box })).instanceId;
     let reads = 0;
     let replacement: string | undefined;
     engine.before = async (line) => {
       const swap = phase === 'deleting' ? line.startsWith('DELETE ') && line.includes('/containers/') : line.endsWith('/containers/json') && ++reads === 2;
       if (!swap) return;
       engine.before = async () => {};
-      if (phase !== 'missing') await other.destroy(target);
+      if (phase !== 'missing') await other.destroy(target, engine.only().id);
       await other.createBox(target.host, { name: target.box });
       replacement = engine.only().id;
     };
-    const outcome = await first.destroy(target).catch((error: unknown) => error);
+    const outcome = await first.destroy(target, original).catch((error: unknown) => error);
     expect(replacement).toBeTruthy();
     expect([...engine.containers.keys()]).toEqual([replacement]);
     expect([...engine.volumes.keys()].sort()).toEqual(engine.only().spec.HostConfig.Mounts.map(({ Source }) => Source).sort());
@@ -413,10 +433,10 @@ describe('recovering private computers', () => {
         await blocked;
       }
     };
-    const deleting = boxes.destroy(target);
+    const deleting = boxes.destroy(target, 'missing');
     try {
       await until('a missing computer awaiting release', () => waiting);
-      await expect(boxes.destroy(target)).rejects.toMatchObject({ kind: 'in_use' });
+      await expect(boxes.destroy(target, 'missing')).rejects.toMatchObject({ kind: 'in_use' });
       await expect(boxes.createBox(target.host, { name: target.box })).rejects.toMatchObject({ kind: 'in_use' });
       await expect(boxes.assign('ben', target)).rejects.toMatchObject({ kind: 'in_use' });
       await expect(boxes.setDefault(target)).rejects.toMatchObject({ kind: 'in_use' });
@@ -445,7 +465,9 @@ describe('recovering private computers', () => {
     const blocked = join(path, 'box-placement.json.new');
     mkdirSync(blocked);
     try {
-      await expect(boxes.destroy(target)).rejects.toThrow();
+      const { instanceId } = await boxes.provider(target.host).status(target.box);
+      await expect(boxes.destroy(target, 'missing')).rejects.toMatchObject({ kind: 'in_use' });
+      await expect(boxes.destroy(target, instanceId)).rejects.toThrow();
     } finally {
       rmdirSync(blocked);
       boxes.close();
@@ -453,7 +475,7 @@ describe('recovering private computers', () => {
     const reopened = open(path, driver);
     expect((await reopened.overview())[0]?.boxes).toMatchObject([{ name: target.box, state: 'unhealthy', lost: true, privateBot: 'ada', detail: expect.stringContaining('Delete') }]);
     await expect(reopened.createBox(target.host, { name: target.box })).rejects.toMatchObject({ kind: 'exists' });
-    await reopened.destroy(target);
+    await reopened.destroy(target, 'missing');
     expect(driver.destroy).toHaveBeenCalledTimes(1);
     expect(open(path, driver).placement()).toEqual({ defaultBox: null, assignments: [], privateBoxes: [] });
   });
@@ -477,7 +499,7 @@ describe('concurrent computer requests', () => {
     expect(engine.only().name).toBe('skydocked-box-work');
     expect(hosts.targetFor('bot-ada')).toEqual({ host: 'lab', box: 'work' });
     await hosts.assign('bot-ada', null);
-    await hosts.destroy({ host: 'lab', box: 'work' });
+    await hosts.destroy({ host: 'lab', box: 'work' }, engine.only().id);
     expect(engine.containers.size + engine.volumes.size).toBe(0);
   });
 });
@@ -531,7 +553,7 @@ describe('setting up a computer in Docker', () => {
     await expect(again.call('POST', '/v1/boxes/hosts/here/provision', request)).rejects.toThrow('409');
     await expect(again.call('POST', '/v1/boxes/hosts/here/boxes', { name: 'mine' })).rejects.toThrow('409');
     const requests = engine.asked.length;
-    await again.call('DELETE', '/v1/boxes/hosts/here/boxes/mine');
+    await again.call('DELETE', '/v1/boxes/hosts/here/boxes/mine/instances/missing');
     expect(engine.asked.slice(requests).some((line) => line.startsWith('DELETE'))).toBe(false);
     expect(await placementOf(again)).toEqual({ defaultBox: null, assignments: [], privateBoxes: [] });
     expect(await provision(again, 'mine', request)).toMatchObject({ state: 'running', privateBot: 'bot-ada' });
@@ -552,7 +574,7 @@ describe('setting up a computer in Docker', () => {
     const box = await provision(api, 'team', { bot: 'bot-ada' });
     expect(box).toMatchObject({ state: 'unhealthy', lost: true });
     expect(failed(box)).toContain('failed on purpose');
-    await api.call('DELETE', '/v1/boxes/hosts/here/boxes/team');
+    await api.call('DELETE', '/v1/boxes/hosts/here/boxes/team/instances/' + box?.instanceId);
     expect((await placementOf(api)).assignments).toEqual([]);
     expect(await boxesOf(api)).toEqual([]);
   });
@@ -571,7 +593,7 @@ describe('setting up a computer in Docker', () => {
     const release = holdDownload(engine);
     await api.call('POST', '/v1/boxes/hosts/here/provision', { name: 'team', bot: null, isPrivate: false });
     await until('the download', async () => (await boxesOf(api))[0]?.detail?.startsWith('Downloading'));
-    await api.call('DELETE', '/v1/boxes/hosts/here/boxes/team');
+    await api.call('DELETE', '/v1/boxes/hosts/here/boxes/team/instances/' + (await boxesOf(api))[0]?.instanceId);
     release();
     await until('the end of the download', () => engine.asked.some((line) => line.endsWith('/tag')));
     expect(await boxesOf(api)).toEqual([]);

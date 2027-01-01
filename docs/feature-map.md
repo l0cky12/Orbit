@@ -233,7 +233,7 @@ See [local-first desktop parity](local-first.md), [remote deployment parity](hom
 | Choose the default computer, and the computer of a Bot | `GET /v1/boxes/placement`, `PUT /v1/boxes/placement/default`, `PUT /v1/boxes/placement/bots/:bot` | `npm run verify:live -- boxes`, `npx vitest run test/bot-computers.test.ts -t "who may use a computer"` |
 | Open the screen of one Bot | `POST /v1/boxes/placement/bots/:bot/screen` | `npm run verify:live -- boxes` |
 | A Bot reads, writes, runs commands and browses in its box only | `POST /v1/box/calls`, `POST /v1/box/file-version`, `PUT /v1/box/files` | `npx vitest run test/bot-computers.test.ts -t "the computer of a Bot"`, `npx vitest run test/bot-computers-live.test.ts` |
-| Delete a box and its files | `DELETE /v1/boxes/hosts/:host/boxes/:box` | `npm run verify:live -- boxes` |
+| Delete the selected box and its files, refusing stale or name-only requests | `DELETE /v1/boxes/hosts/:host/boxes/:box/instances/:instance`, `DELETE /v1/boxes/hosts/:host/boxes/:box` | `npm run verify:live -- boxes`, `npx vitest run test/boxes.test.ts -t "refuses a stale confirmation even when the replacement predates the first delete lookup"` |
 | Detach a host | `DELETE /v1/boxes/hosts/:host` | `npm run verify:live -- boxes` |
 
 ### Skydocked Cloud

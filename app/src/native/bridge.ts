@@ -632,7 +632,7 @@ export const shell = {
   provisionBox: (host: string, name: string, bot: string | null, isPrivate: boolean) => invoke<void>("provision_box", { host, name, bot, isPrivate }),
   startBox: (host: string, name: string) => invoke<void>("start_box", { host, name }),
   stopBox: (host: string, name: string) => invoke<void>("stop_box", { host, name }),
-  destroyBox: (host: string, name: string) => invoke<void>("destroy_box", { host, name }),
+  destroyBox: (host: string, name: string, instanceId: string) => invoke<void>("destroy_box", { host, name, instanceId }),
   connectBox: (host: string, name: string) => invoke<BoxConnection>("connect_box", { host, name }),
 
   detectHardware: () => invoke<Hardware>("detect_hardware"),

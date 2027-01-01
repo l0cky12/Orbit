@@ -14,6 +14,7 @@ export function sampleClient({ setupMs = SETUP_MS } = {}): BoxesClient {
   const hosts = new Map<string, Omit<BoxHost, "boxes">>();
   /* A host keeps its computers when it is detached, so they are kept by its address. */
   const inventory = new Map<string, readonly Box[]>();
+  let generation = 0;
   let placement: Placement = { defaultBox: null, assignments: [], privateBoxes: [] };
 
   const hostNamed = (name: string) => {
@@ -95,13 +96,14 @@ export function sampleClient({ setupMs = SETUP_MS } = {}): BoxesClient {
     async provision(host, name, bot, isPrivate) {
       if (boxesOn(host).some((box) => box.name === name)) throw new Error(`there is already a computer named ${name}`);
       const target = { host, box: name };
-      boot(host, { name, state: "starting", ...(isPrivate && bot && { privateBot: bot }) }, "Starting the desktop.");
+      boot(host, { name, instanceId: String(++generation), state: "starting", ...(isPrivate && bot && { privateBot: bot }) }, "Starting the desktop.");
       if (bot) setAssignment(bot, target);
       if (bot && isPrivate) placement = { ...placement, privateBoxes: [...placement.privateBoxes, { bot, target }] };
     },
     start: async (host, name) => boot(host, boxNamed(host, name), "Starting the desktop."),
     stop: async (host, name) => save(host, { ...boxNamed(host, name), state: "stopped" }),
-    async destroy(host, name) {
+    async destroy(host, name, instanceId) {
+      if (boxNamed(host, name).instanceId !== instanceId) throw new Error("This computer changed. Check it before deleting it.");
       const gone = { host, box: name };
       if (!hasFailed(boxNamed(host, name))) refuseInUse((target) => same(target, gone));
       inventory.set(hostNamed(host).address, boxesOn(host).filter((box) => box.name !== name));

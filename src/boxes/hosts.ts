@@ -180,13 +180,16 @@ export class BoxHosts {
     }
   }
 
-  destroy(target: Target): Promise<void> {
-    return this.#reserve(target, { kind: 'delete' }, () => this.#destroy(target));
+  destroy(target: Target, expectedInstanceId: string): Promise<void> {
+    return this.#reserve(target, { kind: 'delete' }, () => this.#destroy(target, expectedInstanceId));
   }
 
-  async #destroy(target: Target): Promise<void> {
+  async #destroy(target: Target, expectedInstanceId: string): Promise<void> {
     await this.provider(target.host).destroyBox(target.box, (box) => {
-      if (!box.lost) this.#refuseUsed((used) => isSameTarget(used, target));
+      if (expectedInstanceId !== (box?.instanceId ?? 'missing')) {
+        throw new BoxError('in_use', `${target.box} changed since you selected it. Refresh the list and check the computer before deleting it.`);
+      }
+      if (box && !box.lost) this.#refuseUsed((used) => isSameTarget(used, target));
     });
     this.#placement.forget((used) => isSameTarget(used, target));
   }
