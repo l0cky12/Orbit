@@ -135,7 +135,9 @@ cd android && ./gradlew assembleRelease
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-The APK is signed with a debug key, so it is for your own devices and not for a store. Voice calls do not work on Android yet, and notifications there have not been tested.
+The APK is signed with a debug key, so it is for your own devices and not for a store. Notifications have not been tested on Android.
+
+Voice calls need Android 13 or later, with speech recognition and a voice for your language on the phone. Before the first call, Android may ask to download speech recognition for your language. Start the call again when the download is done.
 
 ## If it does not connect
 
@@ -161,6 +163,7 @@ The APK is signed with a debug key, so it is for your own devices and not for a 
 - **Settings > Vault** manages the keys, logins, addresses and cards on your computer. The phone keeps none of them, and a saved secret never comes back to it. With Skydocked Cloud, the Vault has its own passphrase, which you choose the first time. The app asks for it again after 15 minutes, and when you start the app. Nobody can recover that passphrase for you.
 - Skydocked lists only the 50 latest chats, so a backup has at most those. The backup does not include imported copies.
 - The microphone button in a chat uses the speech recognition of iOS, on the iPhone when it can. It needs the real app, because Expo Go does not include speech recognition, so Expo Go shows no microphone button.
+- To add a Bot, sign in to a Skydocked Home, tap **+**, then **New Bot**. Give it a name and a color, and say what it does. The Bot is in all your apps that use the same Home, and its chat opens when it is made. With a computer instead of a Home, add Bots in the desktop app.
 - Group rooms and background workers need a Skydocked that has them. Rooms are in the list with your Bots. Tap **+**, then **New room**, once Skydocked knows two Bots. A room shows what each Bot says, and asks you before a Bot changes a file. A pill above the message field shows each background worker that runs, or ended in the last 5 minutes. Tap it to see its result, to approve a call, or to stop it. If your Skydocked is too old, the rooms and the pills stay hidden.
 - For the relay, the address and token are in the iPhone keychain, on this device only. **Settings > Account > Disconnect** deletes them.
 

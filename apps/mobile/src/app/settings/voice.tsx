@@ -83,7 +83,7 @@ export default function VoiceSettings() {
       <Card style={styles.card}>
         <Label variant="heading">On this {PHONE}</Label>
         <Fact name="Dictation" value={speech ? 'Ready' : 'Not available'} />
-        <Fact name="Voice calls" value={canCall ? 'Ready' : IS_ANDROID ? 'Not on Android yet' : 'Not available'} />
+        <Fact name="Voice calls" value={canCall ? 'Ready' : IS_ANDROID ? 'Needs Android 13 or later' : 'Not available'} />
         <Label variant="small" color="textSoft">Dictation uses the speech recognition of this {PHONE}. Tap the microphone in a chat to start.</Label>
       </Card>
       <Card style={styles.card}>

@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, vi } from 'vitest';
+import { z } from 'zod';
+import { createBot } from '../../src/bots/new-bot';
 import { createChats } from '../../src/state/chat';
 import { createConnection } from '../../src/state/connection';
 import { saveDraft, draftOf } from '../../src/routines/edit';
@@ -135,3 +137,29 @@ test('a message that reached a live Home while the phone never heard back is not
     expect(await restarted.forget()).toBe(true);
     expect(vault.saved).toEqual({});
   }));
+
+test('a Bot made on the phone keeps the other Bots whole, opens its chat, and is made once', () =>
+  withHome(async ({ server, email, password }) => {
+    const connection = createConnection({ vault: memoryVault(), fetch: (url, init) => fetch(url, init), randomBytes });
+    await connection.signIn(server, email, password);
+    const { current } = connection.store.get();
+    if (current.status !== 'connected') throw new Error('The phone did not sign in');
+    const { client } = current;
+    const read = () => client.request('/v1/home/profile', z.object({ revision: z.number(), bots: z.array(z.looseObject({ id: z.string() })) }));
+    const pip = {
+      id: 'pip', name: 'Pip', instructions: 'Take notes.', selection: null,
+      profile: { about: 'Notes', shape: 'bean', color: 'purple', language: 'English', voice: { name: 'Alice', speed: 1, source: 'kokoro', id: 'bf_alice' }, tasks: [{ title: 'Draft', step: 'Polish', progress: 0.4 }], suggestions: [], pinned: true },
+    };
+    await client.request('/v1/home/profile', z.unknown(), { method: 'PUT', body: { revision: 0, bots: [pip] } });
+    const before = await read();
+
+    const marlow = { id: 'bot-from-phone', name: ' Marlow ', about: 'Plans trips', instructions: 'Keep it short.', color: 'teal' } as const;
+    const chat = await createBot(client, marlow);
+    const after = await read();
+    expect(after.bots[0]).toEqual(before.bots[0]);
+    expect(after.bots[1]).toMatchObject({ name: 'Marlow', instructions: 'Keep it short.', sessionId: chat, profile: { about: 'Plans trips', color: 'teal' } });
+    expect((await client.agents()).map(({ name }) => name)).toEqual(['Pip', 'Marlow']);
+    expect(await createBot(client, marlow)).toBe(chat);
+    await expect(createBot(client, { ...marlow, id: 'bot-other', name: 'pip' })).rejects.toThrow(/already have a Bot named pip/);
+    expect((await read()).revision).toBe(after.revision);
+  }), 20_000);

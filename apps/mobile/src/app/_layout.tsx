@@ -38,6 +38,7 @@ export default function RootLayout() {
           <Stack.Screen name="settings/usage" />
           <Stack.Screen name="settings/permissions" />
           <Stack.Screen name="chat/[id]" />
+          <Stack.Screen name="bot/new" />
           <Stack.Screen name="routine/[id]" />
           <Stack.Screen name="room/new" />
           <Stack.Screen name="room/[id]" />

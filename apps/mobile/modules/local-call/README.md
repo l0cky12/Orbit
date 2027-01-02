@@ -1,4 +1,6 @@
-# iPhone call verification
+# Call verification
+
+## iPhone
 
 Build the iOS development client with the local Expo module included. Expo Go lacks this module. Use a synthetic conversation. Keep other audio sessions idle.
 
@@ -8,3 +10,13 @@ Build the iOS development client with the local Expo module included. Expo Go la
 4. With a fixture daemon, start a regular call. Only recognized text should reach the existing chat route. Inspect captured requests for audio or WebSocket upgrades. Check another turn cannot speak, a pending draft survives, and no speech can approve a tool.
 
 Windows can exercise the controller and Expo module discovery. The synthetic levels in test/local-call.test.ts measure gate decisions only. They do not measure an acoustic path, native recognition latency or actual cancellation.
+
+## Android
+
+Build the app with the steps in `apps/mobile/README.md`. Calls need Android 13 or later. Steps 1 to 4 above apply here too, without the separate permission for recognition and the two voice modes. Also check:
+
+1. Remove the microphone permission, start a call and allow it in the dialog. The call goes on and shows Listening.
+2. On a phone without speech recognition for its language, start a call. Android offers the download, and the call ends with a notice that says so.
+3. During a call, `adb shell dumpsys audio` shows one recorder of the app. After Hang up, and after you leave the app, it shows none.
+
+An emulator has no echo canceller. Check on a phone with its speaker on that a reply does not interrupt itself.

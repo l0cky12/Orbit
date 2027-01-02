@@ -1,9 +1,10 @@
 import { createStore } from '../state/store';
 import type { Chat } from '../state/chat';
 import { notices } from './dictation';
-import { PHONE } from '../lib/phone';
+import { IS_ANDROID, PHONE } from '../lib/phone';
 
-type Failure = 'denied' | 'unavailable' | 'busy' | 'interrupted';
+/** `model` comes only from Android, which downloads the speech of a language on demand. */
+type Failure = 'denied' | 'unavailable' | 'model' | 'busy' | 'interrupted';
 export type Input =
   | { kind: 'level'; rms: number; ms: number; playing: boolean }
   | { kind: 'text'; text: string; final: boolean }
@@ -20,7 +21,8 @@ export type CallAudio = {
 
 const failures = {
   ...notices,
-  unavailable: `On-device recognition is unavailable for this language on this ${PHONE}. Calls will not switch to cloud recognition.`,
+  unavailable: `${IS_ANDROID ? 'Calls need Android 13 or later, with speech recognition and a voice for your language on the phone.' : `On-device recognition is unavailable for this language on this ${PHONE}.`} Calls will not switch to cloud recognition.`,
+  model: 'This phone first has to download speech recognition for your language, and asked Android for it. Start the call again when the download is done.',
   interrupted: 'The call was interrupted. Start again when the microphone is free.',
 };
 
@@ -37,6 +39,7 @@ export function activity(threshold = 0.025, holdMs = 60) {
 export function createCall(audio: CallAudio, permission: () => Promise<boolean>, chat: Pick<Chat, 'store' | 'sendSpoken'>) {
   const store = createStore<{ active: boolean; status: string; notice: string | null }>({ active: false, status: '', notice: null });
   let epoch = 0;
+  let asking = false;
   let disconnect = () => {};
   const end = (notice: string | null = null) => {
     if (!store.get().active) return;
@@ -54,7 +57,9 @@ export function createCall(audio: CallAudio, permission: () => Promise<boolean>,
     const fail = () => { if (current()) end(failures.busy); };
     store.set({ active: true, status: 'Starting call…', notice: null });
     try {
-      const allowed = await permission();
+      let allowed: boolean;
+      asking = true;
+      try { allowed = await permission(); } finally { asking = false; }
       if (!current()) return;
       if (!allowed) return end(failures.denied);
       let turn: string | null = null;
@@ -143,5 +148,8 @@ export function createCall(audio: CallAudio, permission: () => Promise<boolean>,
     } catch { fail(); }
   }
 
-  return { store, start, end, dismiss: () => store.set({ notice: null }) };
+  /** Android also reports the background while its permission dialog covers the app. */
+  const background = () => { if (!asking) end(); };
+
+  return { store, start, end, background, dismiss: () => store.set({ notice: null }) };
 }

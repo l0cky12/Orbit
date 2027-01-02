@@ -41,7 +41,7 @@ export default function NewRoom() {
   return (
     <Screen title="New room" resource={resource} lead={<BackButton fallback="/" />}>
       {error && !agents ? <Trouble error={error} onRetry={() => void reload()} /> : null}
-      {agents && agents.length < 2 && <Notice icon="person.3" title="A room needs two Bots" text="Add another Bot in Skydocked on your computer first." />}
+      {agents && agents.length < 2 && <Notice icon="person.3" title="A room needs two Bots" text={client.account ? 'Go back, tap + and choose New Bot first.' : 'Add another Bot in Skydocked on your computer first.'} />}
       {agents && agents.length >= 2 && (
         <>
           <Field testID="room-title" label="Title" placeholder="Plan the trip" value={title} onChangeText={setTitle} editable={!isCreating} maxLength={200} />

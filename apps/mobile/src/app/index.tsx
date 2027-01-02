@@ -82,9 +82,14 @@ export default function Bots() {
     opened.current = id;
     openChat(id);
   };
+  const more = [
+    ...(client.account ? [['New Bot', () => router.push('/bot/new')] as const] : []),
+    ...(canCreateRoom ? [['New room', () => router.push('/room/new')] as const] : []),
+  ];
   const create = () => {
-    if (!canCreateRoom) return openChat('new');
-    choose({ options: ['New chat', 'New room', 'Cancel'], onPick: (index) => (index === 0 ? openChat('new') : router.push('/room/new')) });
+    if (more.length === 0) return openChat('new');
+    const all = [['New chat', () => openChat('new')] as const, ...more];
+    choose({ options: [...all.map(([name]) => name), 'Cancel'], onPick: (index) => all[index]![1]() });
   };
   const refresh = async () => {
     setRefreshing(true);
@@ -107,7 +112,7 @@ export default function Bots() {
             <View style={styles.head}>
               <HeadButton icon="gearshape" label="Settings" onPress={() => router.push('/settings')} />
               <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>Bots</Text>
-              <HeadButton icon="plus" label="New chat" onPress={create} />
+              <HeadButton icon="plus" label={more.length ? 'New' : 'New chat'} onPress={create} />
             </View>
             <FlatList
               data={shown}

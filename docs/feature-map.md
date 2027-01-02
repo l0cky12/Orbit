@@ -762,6 +762,8 @@ The features of the iPhone app have their checks in `apps/mobile`. Run them ther
 - The list of Bots and rooms, which is the first screen: `test/bots.test.ts`
 - **Settings > Providers**, **Usage** and **Permissions**: `test/settings.test.ts`
 - The Android app: `test/android.test.ts`
+- Make a new Bot in a Skydocked Home: `test/new-bot.test.ts`, `test/live/home.test.ts`
+- Voice calls: `test/local-call.test.ts`, and by hand with `modules/local-call/README.md`
 - Notifications, mutes, quiet hours and ntfy, in **Settings > General > Notifications**: `test/notifications.test.ts`, `test/live/notifications.test.ts`
 - Save, edit, delete, test and import Vault entries, show a 2FA code, back up and restore, in **Settings > Vault**: `test/vault.test.ts`, `test/live/daemon.test.ts`
 - `orbit://` links, and links that lead nowhere: `test/links.test.ts`, `e2e/links.yaml`

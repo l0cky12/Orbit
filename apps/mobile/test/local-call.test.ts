@@ -183,6 +183,20 @@ test('echo is matched at capture even when the final arrives late, then a fresh 
   }
 });
 
+test('the background ends a call, but not while the phone asks for permission', async () => {
+  let allow!: () => void;
+  const { call, audio } = fixture('ready', () => new Promise(resolve => { allow = () => resolve(true); }));
+  const opening = call.start();
+  call.background();
+  allow();
+  await opening;
+  expect(audio.start).toHaveBeenCalledOnce();
+  expect(call.store.get().status).toBe('Listening');
+  call.background();
+  expect(audio.stop).toHaveBeenCalledOnce();
+  expect(call.store.get().active).toBe(false);
+});
+
 test('hang-up while native startup is pending discards its completion and removes listeners', async () => {
   const { call, audio, level, say } = fixture();
   let ready!: () => void;
