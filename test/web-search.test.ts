@@ -117,6 +117,11 @@ it('checks a ban that is written inside a Never ask rule', async () => {
   expect((await searchThreeTimes(JSON.stringify({ ...ordinary, match: 'block' }), rule)).results[0]).toBe('denied');
 });
 
+it('adds no check for a Never ask rule in Run everything', async () => {
+  const searched = await searchThreeTimes(JSON.stringify({ ...ordinary, match: 'ask' }), { mode: 'run', neverAsk: ['Read files'] });
+  expect(searched).toEqual({ reviews: 0, checks: 0, cards: 0, results: ['ok', 'ok', 'ok'] });
+});
+
 it('searches when no rule matches and the review says that the user must choose', async () => {
   expect(await searchThreeTimes(JSON.stringify({ ...ordinary, impact: 'choice' }), mailRule)).toMatchObject({ cards: 0, results: ['ok', 'ok', 'ok'] });
 });

@@ -168,7 +168,7 @@ export function decide(settings: Permissions, action: Action, answer?: Verdict):
   if (rule === 'deny' || group === 'deny') return 'deny';
   if (!tool) return null;
   // A positive exception alone cannot change an action that already runs.
-  const checks = settings.askFirst.length || settings.neverAllow.length || (tool.unreviewed && settings.neverAsk.length) ||
+  const checks = settings.askFirst.length || settings.neverAllow.length || (tool.unreviewed && settings.mode === 'auto' && settings.neverAsk.length) ||
     settings.neverAsk.some(rule => /\bnever\s+allow\b/i.test(rule));
   if (checks && !answer) return 'review';
   const isLookup = tool.unreviewed && tool.access === 'safe' && !secret && !action.outside;
