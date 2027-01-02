@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-"""Measure a private reference screenshot.
+"""Measure a Skydocked baseline screenshot.
 
   measure.py runs NAME x POS FROM TO     colour runs along row y=POS
   measure.py runs NAME y POS FROM TO     colour runs along column x=POS
   measure.py ink  NAME X0 Y0 X1 Y1       ink rows inside a box, with extents and peak colour
 
-Coordinates are physical pixels. The reference directory comes from SKYDOCKED_REFERENCE.
+Coordinates are physical pixels. The baseline directory comes from SKYDOCKED_BASELINES,
+or design/baselines in this repository.
 """
 import os
 import sys
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-REF = os.environ.get(
-    "SKYDOCKED_REFERENCE",
-    os.path.expanduser("~/Projects/grok-bot-clone/reference/transfer/reference/media"),
-)
+ROOT = Path(__file__).resolve().parents[2]
+REF = os.environ.get("SKYDOCKED_BASELINES", str(ROOT / "design" / "baselines"))
 
 
 def load(name):
-    path = name if os.path.exists(name) else os.path.join(REF, name + ".png")
+    path = name if os.path.exists(name) else os.path.join(REF, name if name.endswith(".png") else name + ".png")
     return np.asarray(Image.open(path).convert("RGB")).astype(int)
 
 
