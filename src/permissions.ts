@@ -168,7 +168,7 @@ export function decide(settings: Permissions, action: Action, answer?: Verdict):
   if (rule === 'deny' || group === 'deny') return 'deny';
   if (!tool) return null;
   // A positive exception alone cannot change an action that already runs.
-  const checks = settings.askFirst.length || settings.neverAllow.length ||
+  const checks = settings.askFirst.length || settings.neverAllow.length || (tool.unreviewed && settings.neverAsk.length) ||
     settings.neverAsk.some(rule => /\bnever\s+allow\b/i.test(rule));
   if (checks && !answer) return 'review';
   const isLookup = tool.unreviewed && tool.access === 'safe' && !secret && !action.outside;
@@ -235,6 +235,8 @@ export async function reviewAction(provider: Provider, settings: Permissions, ac
     const parsed: unknown = JSON.parse(answer.text);
     if (settings.mode === 'run') return LegacyAnswer.parse(parsed);
     const facts = ReviewAnswer.parse(parsed);
+    // A rule that matched stops the action, whatever else is wrong with the answer.
+    if (facts.match === 'block' || facts.match === 'ask') return facts;
     if (facts.secret !== undefined && facts.secret !== action.secret) return 'unclear';
     if (facts.authority === 'routine') {
       const saved = action.routine && messages[0];

@@ -41,7 +41,7 @@ export function webSearch(secrets: Secrets, limit: number, route?: ProxyRoute, f
     access: 'safe',
     unreviewed: true,
     check: ({ query }) => {
-      if (secrets.mentionedIn(query).length || secrets.redact(query) !== query) throw new Error('Search cannot send secrets.');
+      if (secrets.mentionedIn(query).length || secrets.redact(query) !== query || query.includes('[redacted:')) throw new Error('Search cannot send secrets.');
     },
     run: async ({ query }, { signal }) => {
       const xml = await fetchResults(query, AbortSignal.any([signal, AbortSignal.timeout(12_000)]), route);

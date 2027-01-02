@@ -275,7 +275,7 @@ In the Access column, `safe` describes the tool’s default classification. Auto
 | `propose_permission_rule` | always asks | On desktop, propose the exact `rule` and `list` you requested. Only your tap saves it. |
 | `open_in_browser` | safe, for a message from the user | Opens an http or https `url` in a new tab of the default browser. Windows only. It shows a card once the conversation holds text from outside. |
 | `weather_forecast` | safe | Public `city`, optional two-letter `country` code and `region` name. Open-Meteo supplies the location, current conditions and local daily forecast. |
-| `web_search` | safe | `query`, up to 500 characters. Skydocked sends the search terms to Bing. It runs without asking, except in a run that an outside event started. |
+| `web_search` | safe | `query`, up to 500 characters. Skydocked sends the search terms to Bing. It runs without asking, except in Auto-review when an outside event started the run. |
 | `read_file` | safe | `path`, and `containing` for only the lines that have this exact text |
 | `list_files` | safe | `path` |
 | `write_file` | auto-review | `path`, and either `content` for the whole file or `find` and `replace` for one exact match |
