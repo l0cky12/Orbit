@@ -91,7 +91,7 @@ async function isCommandOff(reached: Reached): Promise<boolean> {
 }
 
 /** Runs the check of agentd. A workspace that agentd did not create yet stays missing, and an empty folder takes its place. */
-async function bwrapProblem(home: string): Promise<string | null> {
+export async function bwrapProblem(home: string): Promise<string | null> {
   let empty: string | undefined;
   try {
     const config = readConfigFile(home);

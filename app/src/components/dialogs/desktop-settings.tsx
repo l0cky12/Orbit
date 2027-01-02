@@ -78,8 +78,8 @@ function Diagnostics() {
   return (
     <Section title="Diagnostics">
       <DebugMode />
-      <Row label="Report a bug" note="Describe what went wrong and save it in one file with the recent log.">
-        <button className="pill is-quiet" data-action="report-bug" onClick={openReport}>Report a bug</button>
+      <Row label="Report a problem" note="Describe what went wrong and send it to the Skydocked team.">
+        <button className="pill is-quiet" data-action="report-bug" onClick={openReport}>Report a problem</button>
       </Row>
       <Row label="For a bug report" note="Keys, tokens and messages are left out. Read the text before you share it.">
         <button className="pill is-quiet" data-action="copy-diagnostics" disabled={collecting} onClick={copy}>Copy Redacted Diagnostics</button>

@@ -1,17 +1,19 @@
+import { env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fakeGitHub, freshId, type GitHub, INSTALLATION_ID, newReport, send, TOKEN, useOwnHour, withId } from './harness';
+import type { Env } from '../src/index';
+import { call, fakeGitHub, freshId, type GitHub, INSTALLATION_ID, newReport, send, TOKEN, useOwnHour, withId } from './harness';
 
 useOwnHour();
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const issuePosts = (github: GitHub) => github.sent.filter(({ path }) => path.endsWith('/issues'));
+const issuePosts = (github: GitHub) => github.sent.filter(({ method, path }) => method === 'POST' && path.endsWith('/issues'));
 
 describe('the GitHub App', () => {
   it('files the issue in the fixed repository with a token for issues only', async () => {
     const github = fakeGitHub();
-    const response = await send({ ...newReport(), diagnostics: { version: '1.2.3', errors: 2 } });
+    const response = await send({ ...newReport(), diagnostics: { version: '1.2.3', home: true } });
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual({ number: 100 });
 
@@ -19,10 +21,11 @@ describe('the GitHub App', () => {
     expect(mint).toMatchObject({
       method: 'POST',
       path: `/app/installations/${INSTALLATION_ID}/access_tokens`,
-      body: { repositories: ['Skydocked'], permissions: { issues: 'write' } },
+      body: { repositories: ['Skydocked-reports'], permissions: { issues: 'write' } },
     });
-    expect(issue).toMatchObject({ method: 'POST', path: '/repos/l0cky12/Skydocked/issues', authorization: `Bearer ${TOKEN}` });
-    expect(Object.keys(issue?.body)).toEqual(['title', 'body']);
+    expect(issue).toMatchObject({ method: 'POST', path: '/repos/l0cky12/Skydocked-reports/issues', authorization: `Bearer ${TOKEN}` });
+    expect(Object.keys(issue?.body)).toEqual(['title', 'body', 'labels']);
+    expect(issue?.body.labels).toEqual(['needs-triage']);
     expect(revoke).toMatchObject({ method: 'DELETE', path: '/installation/token', authorization: `Bearer ${TOKEN}` });
     expect(github.sent).toHaveLength(3);
     for (const sent of github.sent) {
@@ -64,10 +67,16 @@ describe('the issue text', () => {
     expect(body).toContain('``````\n| before ````` ``` after\n| ```\n| @everyone\n``````');
   });
 
-  it('shows diagnostics and the id outside the code block', async () => {
-    const { body } = await file('x', { version: '1.2.3', sandbox: false, errors: 0, platform: 'linux' });
-    expect(body).toContain('## Diagnostics\n\n- Skydocked: 1.2.3\n- Platform: linux\n- Bubblewrap available: false\n- Recent errors: 0\n');
+  it('shows the facts, the steps and the id outside the description', async () => {
+    const { body } = await file('x', { version: '0.2.2-nightly.20261231.115', package: 'appimage', system: 'Ubuntu 26.04 LTS', desktop: 'GNOME', session: 'wayland', home: false, provider: 'claude-cli', sandbox: 'fails' });
+    expect(body).toContain(
+      '## Facts\n\n- Skydocked: 0.2.2-nightly.20261231.115, AppImage\n- System: Ubuntu 26.04 LTS\n- Desktop: GNOME, Wayland\n- Uses Skydocked Home: no\n' +
+        '- Default model service: claude-cli\n- Service: not available\n- Settings: not available\n- Sandbox: fails\n',
+    );
     expect(body.endsWith(`Report id: \`${body.match(/[0-9a-f-]{36}/)?.[0]}\``)).toBe(true);
+    const github = fakeGitHub();
+    await send(withId(freshId(), { steps: 'open\n/close' }));
+    expect(github.issues[0]?.body).toContain('## Steps\n\n```\n| open\n| /close\n```');
   });
 
   it.each([
@@ -86,9 +95,9 @@ describe('the issue text', () => {
 describe('deduplication', () => {
   it('answers a retry with the same issue number and files nothing new', async () => {
     const github = fakeGitHub();
-    const body = withId(freshId(), { diagnostics: { errors: 1, version: '1.0.0' } });
+    const body = withId(freshId(), { diagnostics: { home: true, version: '1.0.0' } });
     expect((await send(body)).status).toBe(201);
-    const retry = await send({ ...body, diagnostics: { version: '1.0.0', errors: 1 } });
+    const retry = await send({ ...body, diagnostics: { version: '1.0.0', home: true } });
     expect(retry.status).toBe(200);
     expect(await retry.json()).toEqual({ number: 100 });
     expect(issuePosts(github)).toHaveLength(1);
@@ -111,7 +120,10 @@ describe('deduplication', () => {
   it.each<[string, object]>([
     ['other text', { description: 'something else' }],
     ['text with other space inside', { description: 'The daemon stops  when I close the lid.' }],
-    ['added diagnostics', { diagnostics: { errors: 1 } }],
+    ['added diagnostics', { diagnostics: { home: true } }],
+    ['added steps', { steps: 'open it' }],
+    ['an added email', { email: 'a@example.com' }],
+    ['an added log', { log: 'line' }],
   ])('answers 409 when the id comes back with %s', async (_name, change) => {
     const github = fakeGitHub();
     const id = freshId();
@@ -191,22 +203,27 @@ describe('when GitHub does not answer cleanly', () => {
     const retry = await send(body);
     expect(retry.status).toBe(200);
     expect(await retry.json()).toEqual({ number: 100 });
-    const search = github.sent.at(-1)!;
-    expect(search.method).toBe('GET');
-    expect(search.authorization).toBe('');
-    expect(decodeURIComponent(search.path)).toBe(`/search/issues?q=repo:l0cky12/Skydocked is:issue in:body "${body.id}"&per_page=5`);
+    const requests = github.sent.length;
     expect((await send(body)).status).toBe(200);
-    expect(github.sent.at(-1)).toBe(search);
+    expect(github.sent).toHaveLength(requests);
     expect(issuePosts(github)).toHaveLength(1);
   });
 
-  it('never reposts or links an unrelated search result when GitHub cannot confirm delivery', async () => {
+  it('files the report after a minute when the first attempt made no issue, and links no other report', async () => {
     const { github, body } = await uncertain((fake) => fake.onIssue(() => new Response(null, { status: 502 })));
-    github.issues.push({ number: 101, title: 'Another issue', body: body.id });
+    github.issues.push({ number: 7, title: 'Another report', body: `\`\`\`\n| Report id: \`${body.id}\`\n\`\`\`` });
+    github.onIssue(() => 'create');
     vi.setSystemTime(Date.now() + 60_000);
-    expect((await send(body)).status).toBe(409);
-    expect((await send(body)).status).toBe(409);
-    expect(github.sent.filter(({ method }) => method === 'GET')).toHaveLength(1);
+    const retry = await send(body);
+    expect([retry.status, await retry.json()]).toEqual([201, { number: 101 }]);
+  });
+
+  it('files nothing while GitHub cannot say whether the issue exists', async () => {
+    const { github, body } = await uncertain((fake) => fake.onIssue(() => 'lose'));
+    github.refuseList = true;
+    vi.setSystemTime(Date.now() + 60_000);
+    expect(await (await send(body)).json()).toEqual({ error: 'report_uncertain' });
+    expect(await (await send(body)).json()).toEqual({ error: 'report_pending' });
     expect(issuePosts(github)).toHaveLength(1);
   });
 
@@ -308,6 +325,101 @@ describe('limits', () => {
     expect((await send({ ...newReport(), extra: 1 }, {}, overrides)).status).toBe(400);
     expect((await send({ ...newReport(), description: 'ghp_0123456789abcdefghijklmnopqrstuvwxyz' }, {}, overrides)).status).toBe(422);
     expect((await send(withId(freshId()), {}, overrides)).status).toBe(201);
+  });
+});
+
+describe('the status', () => {
+  const ask = (id: string, headers = {}) => call(`/v1/reports/${id}`, { headers });
+
+  it('tells the sender the number and the progress, and nothing else', async () => {
+    const github = fakeGitHub();
+    const { id } = await filed();
+    const issue = github.issues[0]!;
+    expect(await (await ask(id)).json()).toEqual({ number: 100, progress: 'received' });
+    issue.labels = [{ name: 'accepted' }];
+    expect(await (await ask(id.toUpperCase())).json()).toEqual({ number: 100, progress: 'accepted' });
+    Object.assign(issue, { state: 'closed', state_reason: 'completed' });
+    expect(await (await ask(id)).json()).toEqual({ number: 100, progress: 'fixed' });
+    issue.state_reason = 'not_planned';
+    expect(await (await ask(id)).json()).toEqual({ number: 100, progress: 'closed' });
+  });
+
+  it('gives nothing for an issue number or a guessed id', async () => {
+    fakeGitHub();
+    await filed();
+    for (const id of ['100', crypto.randomUUID(), '../private/x', '']) expect((await ask(id)).status).toBe(404);
+  });
+
+  it('has its own limit, so that checks cannot block a report', async () => {
+    fakeGitHub();
+    const headers = { 'cf-connecting-ip': '203.0.113.77' };
+    const body = withId(freshId());
+    for (let i = 0; i < 31; i++) await ask(body.id, headers);
+    expect((await ask(body.id, headers)).status).toBe(429);
+    expect((await send(body, headers)).status).toBe(201);
+  });
+
+  async function filed() {
+    const body = withId(freshId());
+    await send(body);
+    return body;
+  }
+});
+
+describe('the log and the email', () => {
+  const privatePart = { email: 'sam@example.com', log: 'Log, 1 lines\nmeeting failed step=opening' };
+  const linkIn = (body = '') => new URL(/\((https:[^)]+)\)/.exec(body)?.[1] ?? 'https://none.example/');
+
+  it('stay out of GitHub, and only the link in the issue opens them', async () => {
+    const github = fakeGitHub();
+    const body = withId(freshId(), privatePart);
+    const response = await send(body);
+    expect(await response.text()).toBe('{"number":100}');
+    expect(JSON.stringify(github.sent.map((sent) => sent.body))).not.toMatch(/sam@|step=opening/);
+
+    const link = linkIn(github.issues[0]?.body);
+    expect(link.origin).toBe('https://report.example.com');
+    const page = await call(link.pathname);
+    expect(await page.text()).toBe('Reply to: sam@example.com\n\nLog, 1 lines\nmeeting failed step=opening');
+    expect(page.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    expect(page.headers.get('content-security-policy')).toContain('sandbox');
+    for (const path of ['/v1/private/', `/v1/private/${body.id}`, `/v1/private/${'0'.repeat(64)}`]) expect((await call(path)).status).toBe(404);
+  });
+
+  it('leave after 90 days, and the record after a year', async () => {
+    const github = fakeGitHub();
+    const body = withId(freshId(), privatePart);
+    await send(body);
+    const token = linkIn(github.issues[0]?.body).pathname.split('/').at(-1)!;
+    const { REPORT_PRIVATE_PARTS, REPORT_RECORDS } = env as unknown as Env;
+    const part = REPORT_PRIVATE_PARTS.getByName(token);
+    const record = REPORT_RECORDS.getByName(body.id);
+    const days = (stub: typeof part | typeof record) =>
+      runInDurableObject(stub as never, async (_, state) => Math.round(((await state.storage.getAlarm())! - Date.now()) / 86_400_000));
+    expect([await days(part), await days(record)]).toEqual([90, 365]);
+
+    expect(await runDurableObjectAlarm(part)).toBe(true);
+    expect((await call(`/v1/private/${token}`)).status).toBe(404);
+    expect((await call(`/v1/reports/${body.id}`)).status).toBe(200);
+    expect(await runDurableObjectAlarm(record)).toBe(true);
+    expect((await call(`/v1/reports/${body.id}`)).status).toBe(404);
+  });
+
+  it('keep the link that the issue has when a reply was lost', async () => {
+    const github = fakeGitHub();
+    github.onIssue(() => 'lose');
+    const body = withId(freshId(), privatePart);
+    await send(body);
+    vi.setSystemTime(Date.now() + 60_000);
+    expect((await send(body)).status).toBe(200);
+    expect((await call(linkIn(github.issues[0]?.body).pathname)).status).toBe(200);
+  });
+
+  it('go when GitHub refuses the report', async () => {
+    const github = fakeGitHub();
+    github.onIssue(() => new Response(null, { status: 403 }));
+    await send(withId(freshId(), privatePart));
+    expect((await call(linkIn(issuePosts(github)[0]?.body.body).pathname)).status).toBe(404);
   });
 });
 

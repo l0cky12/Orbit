@@ -4601,30 +4601,40 @@ function computerShell(report, agentd) {
 const CONNECTED = { state: "connected", url: "http://127.0.0.1:7717" };
 const UNAVAILABLE = { state: "unavailable", reason: "agentd stopped" };
 const textOf = (t, selector) => t.evaluate(`document.querySelector(${js(selector)}).innerText`);
-function reportShell(enabled, slow, unavailable) {
+const FACTS = { version: "0.2.2-nightly.20261231.115", package: "appimage", platform: "linux", system: "Ubuntu 26.04 LTS", desktop: "GNOME", session: "wayland", home: false };
+const LOG = "System\nSkydocked: 0.2.0\n\nLog\nmeeting failed step=opening\n";
+function reportShell({ enabled, slow, unavailable }, facts, log) {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   globalThis.reports = [];
   globalThis.lookups = [];
   globalThis.outcome = { status: "sent", number: 42 };
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
-    if (slow && command === "collect_diagnostics") await new Promise((resolve) => { globalThis.finishChecks = resolve; });
     if (command === "bug_reporting_enabled") return enabled;
-    if (command === "problem_report") return "System\nSkydocked: 0.2.0\n\nLog\nmeeting failed step=opening\n";
+    if (command === "report_facts") return facts;
+    if (command === "check_sandbox") {
+      if (unavailable) throw { kind: "refused", message: "private path" };
+      return true;
+    }
+    if (command === "problem_report") {
+      if (slow) await new Promise((resolve) => { globalThis.finishLog = resolve; });
+      if (unavailable) throw { kind: "refused", message: "private path" };
+      return log;
+    }
     if (command === "debug_logging") return globalThis.debugMode ?? false;
     if (command === "set_debug_logging") {
       if (globalThis.refusesDebug) throw "the disk is full";
       globalThis.debugMode = args.on;
       return null;
     }
-    if (command === "installed_version") return unavailable ? "" : "0.2.0";
+    if (command === "installed_version") return "0.2.0";
     if (command === "collect_diagnostics" && unavailable) throw { kind: "refused", message: "private path" };
     if (command === "submit_bug_report") {
       globalThis.reports.push(args.report);
       return globalThis.outcome;
     }
     if (command === "bug_report_status") {
-      globalThis.lookups.push(args.number);
-      return "closed";
+      globalThis.lookups.push(args.id);
+      return "accepted";
     }
     return invoke(command, args);
   };
@@ -4634,20 +4644,27 @@ async function openAbout(t) {
   await t.act("account-menu");
   await t.pick("More");
   await t.pick("About Skydocked");
-  await t.see(".dialog-about", "Report a bug");
+  await t.see(".dialog-about", "Report a problem");
 }
+
+const PREVIEW = ".report-preview pre";
+const LOG_SWITCH = '.dialog-report [role="switch"]';
+/** The preview is closed at first, so this reads its text and not what shows. */
+const previewHas = (t, text) => t.until(`document.querySelector(${js(PREVIEW)})?.textContent.includes(${js(text)})`);
 
 async function openReport(t, { enabled = true, slow = false, unavailable = false } = {}) {
   const report = runningReport();
   report.log.entries.push({ level: "error", message: "personal conversation", error: "token=private" });
   await beforeLoad(t, `
     localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}');
-    (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(CONNECTED)}); (${reportShell})(${enabled}, ${slow}, ${unavailable});
+    (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(CONNECTED)}); (${reportShell})(${js({ enabled, slow, unavailable })}, ${js(FACTS)}, ${js(LOG)});
   `);
   await t.open(installed);
   await openAbout(t);
   await t.act("report-bug");
-  await t.see(".dialog-report", slow ? "Checking this device" : unavailable ? "Diagnostics are unavailable" : "Recent errors: 1");
+  await previewHas(t, unavailable ? "Service: not available" : "Sandbox: works");
+  await previewHas(t, "Ubuntu 26.04 LTS");
+  if (!slow && !unavailable) await previewHas(t, "step=opening");
 }
 
 async function reopenReport(t) {
@@ -4655,156 +4672,157 @@ async function reopenReport(t) {
   await t.act("report-bug");
 }
 
-const postReport = (t) => t.click('.dialog-report [type="submit"]');
-check("bug report previews safe details, posts once and keeps only an issue number through a reload", async (t) => {
+const sendReport = (t) => t.click('.dialog-report [type="submit"]');
+/** The facts arrive in any order. */
+const sorted = (report) => ({ ...report, diagnostics: Object.fromEntries(Object.entries(report.diagnostics).sort()) });
+const DIAGNOSTICS = { ...FACTS, provider: "claude-cli", daemon: "running", config: "readable", sandbox: "works" };
+
+check("bug report shows what it sends, sends it once and keeps a receipt through a reload", async (t) => {
   await openReport(t);
-  equal(await t.evaluate("reports.length"), 0, "posts before consent");
-  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "empty report blocked");
+  await sendReport(t);
+  await t.see(".dialog-report [role=alert]", "Describe what went wrong.");
+  await t.until('document.activeElement?.name === "description"');
+  equal(await t.evaluate("reports.length"), 0, "nothing sent without words");
   await fill(t, "description", "The tray icon disappears after waking my computer.");
-  await postReport(t);
-  await t.see(".dialog-report", "Issue #42");
+  await t.click(".report-preview summary");
+  await t.see(PREVIEW, "The tray icon disappears");
+  await t.see(PREVIEW, "Skydocked: 0.2.2-nightly.20261231.115, AppImage");
+  await t.see(PREVIEW, "meeting failed step=opening");
+  await sendReport(t);
+  await t.see(".dialog-report", "Report 42 was received");
   const posted = await t.evaluate("reports");
-  equal(posted.length, 1, "posts");
+  equal(posted.length, 1, "reports");
   if (!/^[a-f0-9-]{36}$/.test(posted[0].id)) throw new Error("Missing retry id");
-  equal(posted[0], {
-    id: posted[0].id, description: "The tray icon disappears after waking my computer.",
-    diagnostics: { version: "0.2.0", node: "24.24.0", platform: "linux", arch: "x64", daemon: "running", config: "readable", sandbox: true, errors: 1 },
-  }, "only visible diagnostics");
-  equal(await t.evaluate('JSON.parse(localStorage.getItem("shell:bug-reports"))'), { version: 1, value: [42] }, "stored receipt");
+  equal(sorted(posted[0]), sorted({ id: posted[0].id, description: "The tray icon disappears after waking my computer.", log: LOG, diagnostics: DIAGNOSTICS }), "only what the preview shows");
+  equal(JSON.stringify(posted).includes("private"), false, "no private text");
+  equal(await t.evaluate('JSON.parse(localStorage.getItem("shell:problem-reports"))'), { version: 1, value: [{ id: posted[0].id, number: 42 }] }, "stored receipt");
   await t.open(installed);
   await openAbout(t);
   await t.act("my-reports");
-  await t.see(".dialog-report", "Issue #42");
-  equal(await t.evaluate('document.querySelector(".dialog-report a").href'), "https://github.com/l0cky12/Skydocked/issues/42", "issue link");
+  await t.see(".dialog-report", "Report 42");
   equal(await t.evaluate("lookups"), [], "no background lookups");
   await t.click(".dialog-report li button");
-  await t.see(".dialog-report", "Closed");
-  equal(await t.evaluate("lookups"), [42], "check requested issue");
+  await t.see(".dialog-report", "Accepted");
+  equal(await t.evaluate("lookups"), [posted[0].id], "asks with the id that only this device has");
 });
 
-check("bug report omits diagnostics, blocks a pasted secret and reuses the id on retry", async (t) => {
+check("bug report takes steps and an email, checks both, and leaves the log out", async (t) => {
   await openReport(t);
-  await t.click('.dialog-report [role="switch"]');
+  await t.click(LOG_SWITCH);
+  await t.until(`!document.querySelector(${js(PREVIEW)}).textContent.includes("step=opening")`);
   await fill(t, "description", "token=private");
   await t.see(".dialog-report [role=alert]", "Remove passwords");
-  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "credential blocked");
+  await sendReport(t);
+  await fill(t, "description", "Start\u200f over");
+  await t.see(".dialog-report [role=alert]", "Remove hidden characters");
+  await sendReport(t);
+  equal(await t.evaluate("reports"), [], "secrets and hidden text blocked");
   await fill(t, "description", "The window went blank");
-  await t.evaluate('outcome = { status: "offline" }');
-  await postReport(t);
-  await t.see(".dialog-report [role=alert]", "Check your connection");
-  await t.evaluate('outcome = { status: "sent", number: 42 }');
-  await postReport(t);
-  await t.see(".dialog-report", "Issue #42");
-  const posted = await t.evaluate("reports");
-  equal(posted, Array(2).fill({ id: posted[0].id, description: "The window went blank" }), "identical retries without diagnostics");
+  await t.click(".dialog-report details:not(.report-preview) summary");
+  await fill(t, "steps", "Open Apps");
+  await fill(t, "email", "sam");
+  await sendReport(t);
+  await t.see(".dialog-report [role=alert]", "Enter an email address");
+  equal(await t.evaluate("reports"), [], "wrong address blocked");
+  await fill(t, "email", "sam@example.com");
+  await sendReport(t);
+  await t.see(".dialog-report", "Report 42 was received");
+  const [sent] = await t.evaluate("reports");
+  equal(sorted(sent), sorted({ id: sent.id, description: "The window went blank", steps: "Open Apps", email: "sam@example.com", diagnostics: DIAGNOSTICS }), "sent fields");
 });
 
-check("bug report survives closing after an uncertain post and keeps the same id and opt-out", async (t) => {
+check("bug report survives closing after an uncertain send and is the same on every retry", async (t) => {
   await openReport(t);
-  await fill(t, "description", "Start\u200f over");
-  await t.see(".dialog-report [role=alert]", "direction marks");
-  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "hidden text blocked");
   await fill(t, "description", "Basic functionality is broken");
-  await t.click('.dialog-report [role="switch"]');
   await t.evaluate('outcome = {status: "uncertain"}');
-  await postReport(t);
-  await t.see(".dialog-report [role=alert]", "Find this report");
+  await sendReport(t);
+  await t.see(".dialog-report [role=alert]", "won’t send it twice");
   const original = await t.evaluate("reports[0]");
+  await sendReport(t);
+  await t.until("reports.length === 2");
   await t.key("Escape");
   await reopenReport(t);
   await t.see(".dialog-report", "Discard report");
-  await t.until('document.querySelector(".dialog-report [role=switch]")');
-  equal(await t.evaluate('document.querySelector(".dialog-report [role=switch]").getAttribute("aria-checked")'), "false", "still opted out");
-  equal(await t.evaluate('document.querySelector(".dialog-report [role=alert] a").href.endsWith(reports[0].id)'), true, "search by original id");
   await t.evaluate('outcome = {status: "sent", number: 42}');
-  await postReport(t);
-  await t.see(".dialog-report", "Issue #42");
-  equal(await t.evaluate("reports"), [original, original], "retry is unchanged");
+  await sendReport(t);
+  await t.see(".dialog-report", "Report 42 was received");
+  equal(await t.evaluate("reports"), [original, original, original], "retries are unchanged");
 });
 
 check("bug report can be discarded after an error and a new report starts empty", async (t) => {
   await openReport(t);
   await fill(t, "description", "The screen flickers");
   await t.evaluate('outcome = {status: "offline"}');
-  await postReport(t);
+  await sendReport(t);
+  await t.see(".dialog-report [role=alert]", "Check your connection");
   await t.see(".dialog-report", "Discard report");
-  await t.click('.dialog-report .dialog-actions [type="button"]');
+  await t.click('.dialog-report .dialog-actions [type="button"]:not([data-action])');
   await reopenReport(t);
-  await t.see(".dialog-report", "Recent errors: 1");
+  await t.see(".dialog-report", "Send report");
   equal(await t.evaluate('document.querySelector(".dialog-report textarea").value'), "", "discarded text");
   equal(await t.evaluate("reports.length"), 1, "no automatic retry");
 });
 
-check("bug report sent before diagnostics finish never attaches them on retry", async (t) => {
+check("bug report waits for the log only while it is wanted", async (t) => {
   await openReport(t, { slow: true });
   await fill(t, "description", "The window went blank");
-  await t.evaluate('outcome = { status: "offline" }');
-  await postReport(t);
-  await t.see(".dialog-report [role=alert]", "Check your connection");
-  await t.evaluate('finishChecks(); outcome = { status: "sent", number: 42 }');
-  await t.until("collected === 1");
-  await postReport(t);
-  await t.see(".dialog-report", "Issue #42");
-  const posted = await t.evaluate("reports");
-  equal(posted, Array(2).fill({ id: posted[0].id, description: "The window went blank" }), "consent and id across retries");
+  await t.see(".dialog-report", "Reading the log");
+  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "waits for the log");
+  await t.click(LOG_SWITCH);
+  await sendReport(t);
+  await t.see(".dialog-report", "Report 42 was received");
+  equal(await t.evaluate('"log" in reports[0]'), false, "no log");
 });
 
-check("bug report pending during a dialog close can only be posted once", async (t) => {
+check("bug report pending during a dialog close can only be sent once", async (t) => {
   await openReport(t);
   await fill(t, "description", "The sidebar freezes");
   await t.evaluate('outcome = new Promise((resolve) => { globalThis.finishPost = resolve; }); void 0');
-  await postReport(t);
-  await t.see(".dialog-report", "Posting…");
+  await sendReport(t);
+  await t.see(".dialog-report", "Sending…");
   await t.key("Escape");
   await reopenReport(t);
-  await t.see(".dialog-report", "Posting…");
-  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "pending post blocked");
+  await t.see(".dialog-report", "Sending…");
+  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "pending send blocked");
   await t.evaluate('finishPost({ status: "sent", number: 42 })');
-  await t.see(".dialog-report", "Issue #42");
-  equal(await t.evaluate("reports.length"), 1, "only one post");
+  await t.see(".dialog-report", "Report 42 was received");
+  equal(await t.evaluate("reports.length"), 1, "only one send");
 });
 
-check("bug report can be filed when diagnostics fail and a full disk cannot store the receipt", async (t) => {
+check("bug report goes out without the log and agentd, keeps its id on retry, and says when a full disk loses the receipt", async (t) => {
   await openReport(t, { unavailable: true });
-  equal(await has(t, '.dialog-report [role="switch"]'), false, "no details to include");
-  await t.evaluate('globalThis.refusesDocument = "bug-reports"');
+  await t.see(".dialog-report", "The log could not be read");
+  await t.evaluate('globalThis.refusesDocument = "problem-reports"; outcome = { status: "offline" }');
   await fill(t, "description", "My disk is full.");
-  await postReport(t);
-  await t.see(".dialog-report", "Save this link");
-  await t.see(".dialog-report", "Issue #42");
+  await sendReport(t);
+  await t.see(".dialog-report [role=alert]", "Check your connection");
+  await t.evaluate('outcome = { status: "sent", number: 42 }');
+  await sendReport(t);
+  await t.see(".dialog-report", "Report 42 was received");
+  await t.see(".dialog-report", "write it down");
   const posted = await t.evaluate("reports");
-  equal(posted, [{ id: posted[0].id, description: "My disk is full." }], "description only");
-  equal(await t.evaluate('localStorage.getItem("shell:bug-reports")'), null, "no saved receipt");
-  equal(await has(t, '.dialog-report [type="submit"]'), false, "no second submission");
+  equal(posted, Array(2).fill({ id: posted[0].id, description: "My disk is full.", diagnostics: FACTS }), "the facts of the window only");
+  equal(await t.evaluate('localStorage.getItem("shell:problem-reports")'), null, "no saved receipt");
 });
 
-check("bug report in an unconfigured build offers a manual copy without sending anything", async (t) => {
+check("bug report in a build without the service saves the description and the log in one file and sends nothing", async (t) => {
   await openReport(t, { enabled: false });
-  await t.see(".dialog-report", "Copy report");
-  equal(await has(t, '.dialog-report [type="submit"]'), false, "no direct submission");
-  await t.evaluate('navigator.clipboard.writeText = async (text) => clipboard.push(text)');
-  await fill(t, "description", "The window went blank");
-  await t.click(".dialog-report .dialog-actions button");
-  await t.until('clipboard[0]?.includes("The window went blank")');
-  equal(await t.evaluate("reports"), [], "manual copy never posts");
-  equal(await t.evaluate('clipboard[0].includes("private")'), false, "no private log data");
-});
-
-check("bug report saves the description and the log in one file without posting anything", async (t) => {
-  await openReport(t);
-  await t.evaluate(`URL.createObjectURL = (blob) => { globalThis.savedFile = blob; return "blob:saved"; };
+  await t.see(".dialog-report", "can’t send reports itself");
+  equal(await has(t, '.dialog-report [type="submit"]'), false, "no direct sending");
+  await t.evaluate(`navigator.clipboard.writeText = async (text) => clipboard.push(text);
+    URL.createObjectURL = (blob) => { globalThis.savedFile = blob; return "blob:saved"; };
     HTMLAnchorElement.prototype.click = function () { globalThis.savedName = this.download; }; void 0`);
-  await t.until(`!document.querySelector('[data-action="save-report"]').disabled`);
   await fill(t, "description", "My reminder never came.");
-  await t.click(".report-file summary");
-  await t.see(".report-file pre", "My reminder never came.");
-  await t.see(".report-file pre", "meeting failed step=opening");
   await t.act("save-report");
   await t.until("globalThis.savedFile");
   const text = await t.evaluate("savedFile.text()");
-  equal(text, "Skydocked problem report\n\nWhat went wrong\nMy reminder never came.\n\nSystem\nSkydocked: 0.2.0\n\nLog\nmeeting failed step=opening\n", "saved text");
+  equal(text.startsWith("Skydocked problem report\n\nWhat went wrong\nMy reminder never came.\n\nFacts\nSkydocked: 0.2.2-nightly.20261231.115, AppImage\n"), true, "saved words and facts");
+  equal(text.endsWith(LOG), true, "saved log");
   equal(await t.evaluate("/^skydocked-report-\\d{4}-\\d\\d-\\d\\d\\.txt$/.test(savedName)"), true, "file name");
-  equal(await t.evaluate("reports"), [], "nothing posted");
+  await t.click(".dialog-report .dialog-actions button:not([data-action])");
+  await t.until('clipboard[0]?.includes("My reminder never came.")');
+  equal(await t.evaluate('clipboard[0].includes("step=opening")'), false, "the copy for GitHub has no log");
+  equal(await t.evaluate("reports"), [], "nothing sent");
 });
 
 check("Debug mode turns on without a restart, and goes back when it cannot be saved", async (t) => {

@@ -1,8 +1,8 @@
-//! Sends a bug report to Skydocked's report worker without a GitHub account, and reads the public status of the issue it made.
+//! Sends a problem report to Skydocked's report worker without a GitHub account, and asks it how far the report is.
 //!
 //! The worker's origin is fixed when Skydocked is built. The webview never names a URL, and nothing here carries a secret.
 
-use std::{num::NonZeroU64, time::Duration};
+use std::{env, ffi::OsString, fs, num::NonZeroU64, path::Path, time::Duration};
 
 use reqwest::{Client, StatusCode, redirect::Policy};
 use serde::{Deserialize, Serialize};
@@ -14,17 +14,23 @@ const ORIGIN: Option<&str> = match option_env!("SKYDOCKED_REPORT_ORIGIN") {
     named => named,
 };
 const REPORTS: &str = "/v1/reports";
-const GITHUB: &str = "https://api.github.com";
-const ISSUES: &str = "repos/l0cky12/Skydocked/issues";
 const WITHIN: Duration = Duration::from_secs(35);
-const LONGEST_ANSWER: usize = 256 * 1024;
-const LONGEST_DESCRIPTION: usize = 4000;
+const LONGEST_ANSWER: usize = 4096;
+const LONGEST_WORDS: usize = 4000;
+const LONGEST_LOG: usize = 256 * 1024;
+const LONGEST_NAME: usize = 80;
 
 #[derive(Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Report {
     id: String,
     description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    steps: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    email: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    log: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     diagnostics: Option<Diagnostics>,
 }
@@ -35,47 +41,145 @@ struct Diagnostics {
     #[serde(skip_serializing_if = "Option::is_none")]
     version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    node: Option<String>,
+    package: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     platform: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    arch: Option<String>,
+    system: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    desktop: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    home: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     daemon: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     config: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    sandbox: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    errors: Option<u32>,
+    sandbox: Option<String>,
 }
 
 impl Diagnostics {
     fn is_valid(&self) -> bool {
-        let version = |text: &str| {
-            let mut parts = text.split('.');
-            (0..3).all(|_| parts.next().is_some_and(|n| (1..=5).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit())))
-                && parts.next().is_none()
-        };
-        self.version.as_deref().is_none_or(version)
-            && self.node.as_deref().is_none_or(version)
-            && matches!(self.platform.as_deref(), None | Some("linux" | "darwin" | "win32"))
-            && matches!(self.arch.as_deref(), None | Some("x64" | "arm64" | "arm" | "ia32"))
-            && matches!(self.daemon.as_deref(), None | Some("running" | "stopped" | "unknown"))
-            && matches!(self.config.as_deref(), None | Some("readable" | "missing" | "invalid"))
-            && self.errors.is_none_or(|errors| errors <= 100)
+        let one_of = |value: &Option<String>, known: &[&str]| value.as_deref().is_none_or(|value| known.contains(&value));
+        self.version.as_deref().is_none_or(is_version)
+            && self.system.as_deref().is_none_or(is_name)
+            && self.desktop.as_deref().is_none_or(is_name)
+            && self
+                .provider
+                .as_deref()
+                .is_none_or(|kind| (1..=40).contains(&kind.len()) && kind.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
+            && one_of(&self.package, &["appimage", "arch", "deb", "windows", "other"])
+            && one_of(&self.platform, &["linux", "darwin", "win32"])
+            && one_of(&self.session, &["wayland", "x11"])
+            && one_of(&self.daemon, &["running", "stopped", "unknown"])
+            && one_of(&self.config, &["readable", "missing", "invalid"])
+            && one_of(&self.sandbox, &["works", "fails"])
     }
 }
 
 impl Report {
     fn is_valid(&self) -> bool {
-        let description = &self.description;
         is_uuid_v4(&self.id)
+            && are_words(&self.description)
+            && self.steps.as_deref().is_none_or(are_words)
+            && self.email.as_deref().is_none_or(|email| email.len() <= 254 && email.contains('@') && !email.contains(char::is_whitespace))
+            && self.log.as_deref().is_none_or(|log| (1..=LONGEST_LOG).contains(&log.len()))
             && self.diagnostics.as_ref().is_none_or(Diagnostics::is_valid)
-            && !description.is_empty()
-            && description.trim() == description
-            && description.encode_utf16().count() <= LONGEST_DESCRIPTION
     }
+}
+
+fn are_words(text: &str) -> bool {
+    !text.is_empty() && text.trim() == text && text.encode_utf16().count() <= LONGEST_WORDS
+}
+
+/// `1.2.3`, or `1.2.3-nightly.20261231.115`.
+fn is_version(text: &str) -> bool {
+    let (release, nightly) = text.split_once("-nightly.").map_or((text, None), |(release, nightly)| (release, Some(nightly)));
+    let are_numbers = |text: &str, count: usize, longest: usize| {
+        text.split('.').count() == count
+            && text.split('.').all(|n| (1..=longest).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    are_numbers(release, 3, 5) && nightly.is_none_or(|stamp| are_numbers(stamp, 2, 8))
+}
+
+fn in_name(c: char) -> bool {
+    c.is_alphanumeric() || " .,:;()/+-".contains(c)
+}
+
+fn is_name(text: &str) -> bool {
+    (1..=LONGEST_NAME).contains(&text.chars().count()) && text.chars().all(in_name)
+}
+
+/// Another program chose this name, so only the characters that a report can have stay.
+fn name(text: &str) -> Option<String> {
+    let name: String = text.chars().filter(|c| in_name(*c)).take(LONGEST_NAME).collect();
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// What the window knows about this copy of Skydocked without agentd. It also works in Skydocked Home.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Facts {
+    version: String,
+    package: &'static str,
+    platform: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    system: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    desktop: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session: Option<&'static str>,
+    home: bool,
+}
+
+impl Facts {
+    pub fn collect(version: String, home: bool, is_appimage: bool) -> Self {
+        let linux = cfg!(target_os = "linux");
+        Self {
+            version,
+            package: package(is_appimage, Path::new("/")),
+            platform: match env::consts::OS {
+                "windows" => "win32",
+                "macos" => "darwin",
+                _ => "linux",
+            },
+            system: fs::read_to_string("/etc/os-release").ok().as_deref().and_then(system_name),
+            desktop: env::var("XDG_CURRENT_DESKTOP").ok().as_deref().and_then(name).filter(|_| linux),
+            session: linux.then(|| session(env::var_os("WAYLAND_DISPLAY"), env::var_os("DISPLAY"))).flatten(),
+            home,
+        }
+    }
+}
+
+/// The package manager that has Skydocked on its list. Both packages put the program in the same folder.
+pub fn package(is_appimage: bool, root: &Path) -> &'static str {
+    let lists = |folder: &str, is_ours: fn(&str) -> bool| {
+        fs::read_dir(root.join(folder)).is_ok_and(|files| files.flatten().any(|file| file.file_name().to_str().is_some_and(is_ours)))
+    };
+    if cfg!(windows) {
+        "windows"
+    } else if is_appimage {
+        "appimage"
+    } else if lists("var/lib/dpkg/info", |file| file.starts_with("skydocked") && file.ends_with(".list")) {
+        "deb"
+    } else if lists("var/lib/pacman/local", |folder| folder.starts_with("skydocked-")) {
+        "arch"
+    } else {
+        "other"
+    }
+}
+
+pub fn system_name(os_release: &str) -> Option<String> {
+    name(os_release.lines().find_map(|line| line.strip_prefix("PRETTY_NAME="))?.trim_matches(['"', '\'']))
+}
+
+fn session(wayland: Option<OsString>, x11: Option<OsString>) -> Option<&'static str> {
+    let is_set = |display: Option<OsString>| display.is_some_and(|display| !display.is_empty());
+    if is_set(wayland) { Some("wayland") } else { is_set(x11).then_some("x11") }
 }
 
 fn is_uuid_v4(id: &str) -> bool {
@@ -105,10 +209,13 @@ pub enum Sent {
     Offline,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+/// How far the maintainers are with a report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub enum IssueStatus {
-    Open,
+pub enum Progress {
+    Received,
+    Accepted,
+    Fixed,
     Closed,
     Unknown,
 }
@@ -148,9 +255,9 @@ pub async fn submit(report: Value) -> Sent {
     send(&client(), &url, report).await
 }
 
-pub async fn status(number: u64) -> IssueStatus {
-    let base = GITHUB.parse().expect("the GitHub address is a URL");
-    issue_status(&client(), &base, number).await
+pub async fn status(id: &str) -> Progress {
+    let Some(url) = endpoint(ORIGIN) else { return Progress::Unknown };
+    progress(&client(), &url, id).await
 }
 
 /// Posts `report` to `url` as it came, once it has the shape the worker accepts.
@@ -177,20 +284,15 @@ pub async fn send(http: &Client, url: &Url, report: Value) -> Sent {
     }
 }
 
-/// Reads one public issue without a login. A pull request, a missing issue and any failure are all unknown.
-pub async fn issue_status(http: &Client, base: &Url, number: u64) -> IssueStatus {
-    if number == 0 {
-        return IssueStatus::Unknown;
+/// Asks for one report by the random id that only this device has. Any failure is unknown.
+pub async fn progress(http: &Client, reports: &Url, id: &str) -> Progress {
+    if !is_uuid_v4(id) {
+        return Progress::Unknown;
     }
-    let Ok(url) = Url::parse(&format!("{}/{ISSUES}/{number}", base.as_str().trim_end_matches('/'))) else { return IssueStatus::Unknown };
-    let Ok(answer) = http.get(url).header("Accept", "application/vnd.github+json").send().await else { return IssueStatus::Unknown };
-    if answer.status() != StatusCode::OK {
-        return IssueStatus::Unknown;
-    }
-    match body::<Issue>(answer).await {
-        Some(Issue { pull_request: None, state: Some(state) }) if state == "open" => IssueStatus::Open,
-        Some(Issue { pull_request: None, state: Some(state) }) if state == "closed" => IssueStatus::Closed,
-        _ => IssueStatus::Unknown,
+    let Ok(url) = Url::parse(&format!("{}/{id}", reports.as_str().trim_end_matches('/'))) else { return Progress::Unknown };
+    match http.get(url).send().await {
+        Ok(answer) if answer.status() == StatusCode::OK => body::<Status>(answer).await.map_or(Progress::Unknown, |status| status.progress),
+        _ => Progress::Unknown,
     }
 }
 
@@ -200,9 +302,8 @@ struct Created {
 }
 
 #[derive(Deserialize)]
-struct Issue {
-    state: Option<String>,
-    pull_request: Option<Value>,
+struct Status {
+    progress: Progress,
 }
 
 async fn body<T: for<'de> Deserialize<'de>>(mut answer: reqwest::Response) -> Option<T> {

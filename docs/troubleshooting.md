@@ -15,10 +15,10 @@ Find your problem in this list:
 
 ## Read the log
 
-Skydocked keeps a log on your computer, and sends it nowhere. It says which step of a request, a call, a meeting or a routine failed, and why.
+Skydocked keeps a log on your computer. It leaves your computer only when you send a [problem report](#report-a-problem) with **Include the recent log** on. It says which step of a request, a call, a meeting or a routine failed, and why.
 
 - `agentctl logs` prints the newest entries, and `agentctl logs --follow` keeps printing new ones. `agentctl doctor` checks the setup and prints a fix for each problem.
-- **Save report** in **Report a bug** saves the log in one file. See [Report a problem](#report-a-problem).
+- **See what is sent** in **Report a problem** shows the newest part of the log. See [Report a problem](#report-a-problem).
 - The files are in `~/.agentd/logs`. If `agentd` runs as a systemd user service, `journalctl --user -u agentd` has its lines too.
 
 The lines of one attempt have the same `attempt` id. `step` says how far it got, and `error`, `type`, `code` and `at` say why it failed.
@@ -31,7 +31,7 @@ It takes up to 25 MB, and Skydocked removes entries after 30 days.
 
 1. Open **Settings**, **General**.
 2. Under **Diagnostics**, turn on **Debug mode**. You don’t need to restart Skydocked.
-3. Do what failed again, then save a report.
+3. Do what failed again, then [report the problem](#report-a-problem).
 
 Debug mode adds each request, retry and wait. It takes up to 25 MB more and stays on until you turn it off. It leaves out the same private text.
 
@@ -285,25 +285,27 @@ WEBKIT_DISABLE_DMABUF_RENDERER=1 skydocked
 
 ## Report a problem
 
-### Save a report on this computer
+You do not need a GitHub account. For security problems, follow the [security policy](../SECURITY.md) instead.
 
-1. Open **Settings**, **General**, **Report a bug**. It is in **About Skydocked** too.
-2. Describe what you did and what happened.
-3. Open **Read it first** to check the file, then choose **Save report**.
+1. Open **Settings**, **General**, **Report a problem**. It is in **About Skydocked** too.
+2. Describe what went wrong. Leave out passwords and keys.
+3. To add steps or an email address for a reply, open **Add steps or an email for a reply**.
+4. To read the whole report first, open **See what is sent**. To leave out the log, turn off **Include the recent log**.
+5. Choose **Send report**. Skydocked shows the number of your report.
 
-The file has your description, facts about this computer and the newest part of the [log](#read-the-log). Skydocked sends it nowhere. Give it to the person or the agent who helps you.
+To see how far a report is, open **About Skydocked**, **My reports**, then choose **Check status**. It says **Received**, **Accepted**, **Fixed** or **Closed**. Skydocked keeps the last 20 reports of this device.
 
-### Post a public issue
+### What a report contains
 
-For security problems, follow the [security policy](../SECURITY.md). Anyone can read a public issue, including earlier versions after an edit. It never includes the log.
+- Your description, and the steps and the email address if you add them
+- The version and the package of Skydocked, the name of your system, your desktop, and whether you use Skydocked Home
+- The kind of your default model service, and whether the service, its settings and the sandbox work
+- The newest part of the [log](#read-the-log), up to 256 KB
 
-1. Open the account menu and choose **More**, **About Skydocked**, then **Report a bug**.
-2. Describe what you did and what happened. Remove personal details, passwords and keys.
-3. Review the technical details below the description. Turn off **Include diagnostics** to send only your description.
-4. Choose **Post public issue**. Skydocked posts through a GitHub App. You do not need a GitHub account.
+Only the Skydocked team can read a report. The log and the email address are deleted after 90 days, and the rest 12 months after the report arrived. Our hosting service can keep a backup for 30 more days.
 
-Open **My reports** in **About Skydocked** to see your last 20 issue numbers for this profile on this device. Select an issue to read the discussion, or choose **Check status** to ask GitHub whether the issue is open or closed.
+### If a report does not go out
 
-If Skydocked cannot confirm delivery, leave the description and diagnostics unchanged. Wait a minute and try again. Skydocked checks for the original issue. You can close and reopen the dialog to retry while Skydocked is running. **Discard report** or quitting Skydocked clears the failed attempt. Use **Find this report** before starting over, since a new report can create a duplicate.
+Keep the text as it is, wait a minute and choose **Send report** again. Skydocked recognizes the report and does not file it twice. You can close the window and open it again while Skydocked runs. **Discard report** or quitting Skydocked clears it.
 
-If you see **Copy report**, this build has no [reporting service](../infra/report-worker/README.md). Copy the text, choose **Open GitHub**, sign in and paste it into a new issue. If Skydocked will not open, use the [GitHub bug report form](https://github.com/l0cky12/Skydocked/issues/new?template=bug_report.yml).
+A build without the [reporting service](../infra/report-worker/README.md) shows **Save report**, **Copy report** and **Open GitHub** instead. **Save report** puts the whole report in one file and sends it nowhere. **Copy report** leaves out the log, because anyone can read an issue on GitHub. If Skydocked does not open, use the [GitHub form](https://github.com/l0cky12/Skydocked/issues/new?template=bug_report.yml).

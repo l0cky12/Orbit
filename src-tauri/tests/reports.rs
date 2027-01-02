@@ -1,6 +1,6 @@
 use reqwest::Url;
 use serde_json::{Value, json};
-use skydocked_desktop::reports::{IssueStatus, Sent, client, endpoint, issue_status, send};
+use skydocked_desktop::reports::{Progress, Sent, client, endpoint, package, progress, send, system_name};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -52,7 +52,14 @@ async fn the_report_goes_to_the_worker_unchanged() {
     let body = json!({
         "id": ID,
         "description": "Skydocked closed when I opened a chat. The ending is not trimmed away.",
-        "diagnostics": { "version": "0.2.0", "node": "24.1.0", "platform": "linux", "arch": "x64", "daemon": "running", "config": "readable", "sandbox": true, "errors": 3 },
+        "steps": "1. Open a chat",
+        "email": "sam@example.com",
+        "log": "Log, 1 lines\nmeeting failed step=opening\n",
+        "diagnostics": {
+            "version": "0.2.2-nightly.20261231.115", "package": "appimage", "platform": "linux", "system": "Debian GNU/Linux 13 (trixie)",
+            "desktop": "ubuntu:GNOME", "session": "wayland", "home": false, "provider": "claude-cli",
+            "daemon": "running", "config": "readable", "sandbox": "works",
+        },
     });
 
     let sent = send(&client(), &url.join("/v1/reports").unwrap(), body.clone()).await;
@@ -141,11 +148,15 @@ async fn a_report_of_the_wrong_shape_never_leaves_skydocked() {
         json!({ "id": ID, "description": long }),
         json!({ "id": ID, "description": "x", "extra": true }),
         json!({ "id": ID, "description": "x", "diagnostics": { "version": "1", "cwd": "/home/me" } }),
-        json!({ "id": ID, "description": "x", "diagnostics": { "errors": -1 } }),
-        json!({ "id": ID, "description": "x", "diagnostics": { "sandbox": "yes" } }),
-        json!({ "id": ID, "description": "x", "diagnostics": { "errors": 101 } }),
-        json!({ "id": ID, "description": "x", "diagnostics": { "arch": "/home/private" } }),
+        json!({ "id": ID, "description": "x", "diagnostics": { "sandbox": true } }),
+        json!({ "id": ID, "description": "x", "diagnostics": { "package": "/home/private" } }),
         json!({ "id": ID, "description": "x", "diagnostics": { "version": "0.2.0-private" } }),
+        json!({ "id": ID, "description": "x", "diagnostics": { "version": "0.2.0-nightly.private.1" } }),
+        json!({ "id": ID, "description": "x", "diagnostics": { "system": "[a](b)" } }),
+        json!({ "id": ID, "description": "x", "diagnostics": { "provider": "https://private" } }),
+        json!({ "id": ID, "description": "x", "steps": " " }),
+        json!({ "id": ID, "description": "x", "email": "sam" }),
+        json!({ "id": ID, "description": "x", "log": "a".repeat(256 * 1024 + 1) }),
         json!("a string"),
     ];
     for report in reports {
@@ -194,48 +205,59 @@ fn reporting_needs_a_bare_https_origin() {
     assert_eq!(endpoint(None), None);
 }
 
-async fn status_of(answer: String, number: u64) -> (IssueStatus, Option<String>) {
+async fn progress_of(answer: String, id: &str) -> (Progress, Option<String>) {
     let (url, mut requests) = serve(answer).await;
-    let status = issue_status(&client(), &url, number).await;
-    (status, requests.try_recv().ok())
+    let progress = progress(&client(), &url.join("/v1/reports").unwrap(), id).await;
+    (progress, requests.try_recv().ok())
 }
 
 #[tokio::test]
-async fn a_public_issue_is_open_or_closed() {
-    let (status, request) = status_of(json_answer("200 OK", r#"{"number":42,"state":"open"}"#), 42).await;
-    assert_eq!(status, IssueStatus::Open);
-    let request = request.unwrap();
-    assert!(request.starts_with("GET /repos/l0cky12/Skydocked/issues/42 HTTP/1.1"), "{request}");
-    assert!(!request.to_ascii_lowercase().contains("authorization"), "{request}");
-
-    let long_issue = json!({"state": "closed", "body": "文".repeat(4000), "metadata": "x".repeat(6000)});
-    assert_eq!(status_of(json_answer("200 OK", &long_issue.to_string()), 42).await.0, IssueStatus::Closed);
-}
-
-#[tokio::test]
-async fn anything_else_about_an_issue_is_unknown() {
-    let answers = [
-        json_answer("200 OK", r#"{"state":"open","pull_request":{"url":"https://api.github.com/repos/l0cky12/Skydocked/pulls/42"}}"#),
-        json_answer("200 OK", r#"{"state":"merged"}"#),
-        json_answer("200 OK", r#"{"number":42}"#),
-        json_answer("200 OK", "not json"),
-        json_answer("404 Not Found", r#"{"state":"open"}"#),
-        json_answer("403 Forbidden", r#"{"state":"open"}"#),
-        json_answer("301 Moved Permanently", r#"{"state":"open"}"#),
-    ];
-    for answer in answers {
-        assert_eq!(status_of(answer.clone(), 42).await.0, IssueStatus::Unknown, "{answer}");
+async fn the_worker_says_how_far_a_report_is() {
+    let states =
+        [("received", Progress::Received), ("accepted", Progress::Accepted), ("fixed", Progress::Fixed), ("closed", Progress::Closed)];
+    for (word, expected) in states {
+        let (progress, request) = progress_of(json_answer("200 OK", &format!(r#"{{"number":42,"progress":"{word}"}}"#)), ID).await;
+        assert_eq!(progress, expected);
+        assert_eq!(serde_json::to_value(progress).unwrap(), json!(word));
+        let request = request.unwrap();
+        assert!(request.starts_with(&format!("GET /v1/reports/{ID} HTTP/1.1")), "{request}");
+        assert!(!request.to_ascii_lowercase().contains("authorization"), "{request}");
     }
 }
 
 #[tokio::test]
-async fn issue_zero_is_not_asked_for() {
-    let (status, request) = status_of(json_answer("200 OK", r#"{"state":"open"}"#), 0).await;
-    assert_eq!((status, request), (IssueStatus::Unknown, None));
+async fn any_other_answer_about_a_report_is_unknown() {
+    let answers = [
+        json_answer("200 OK", r#"{"progress":"merged"}"#),
+        json_answer("200 OK", r#"{"number":42}"#),
+        json_answer("200 OK", "not json"),
+        json_answer("404 Not Found", r#"{"progress":"fixed"}"#),
+        json_answer("301 Moved Permanently", r#"{"progress":"fixed"}"#),
+    ];
+    for answer in answers {
+        assert_eq!(progress_of(answer.clone(), ID).await.0, Progress::Unknown, "{answer}");
+    }
+    let (progress, request) = progress_of(json_answer("200 OK", r#"{"progress":"fixed"}"#), "../private/x").await;
+    assert_eq!((progress, request), (Progress::Unknown, None), "only a report id is asked for");
 }
 
 #[test]
-fn the_ui_gets_the_issue_status_as_a_word() {
-    assert_eq!(serde_json::to_value(IssueStatus::Closed).unwrap(), json!("closed"));
-    assert_eq!(serde_json::to_value(IssueStatus::Unknown).unwrap(), json!("unknown"));
+fn the_system_name_has_only_characters_that_a_report_can_have() {
+    assert_eq!(system_name("ID=debian\nPRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\n").as_deref(), Some("Debian GNU/Linux 13 (trixie)"));
+    assert_eq!(system_name("PRETTY_NAME='My [OS](https://x.y) `1`'").as_deref(), Some("My OS(https://x.y) 1"));
+    assert_eq!(system_name("PRETTY_NAME=\"\""), None);
+    assert_eq!(system_name("ID=arch"), None);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_package_is_the_one_that_the_package_manager_lists() {
+    let root = tempfile::tempdir().unwrap();
+    assert_eq!(package(false, root.path()), "other");
+    std::fs::create_dir_all(root.path().join("var/lib/pacman/local/skydocked-0.2.2-1")).unwrap();
+    assert_eq!(package(false, root.path()), "arch");
+    std::fs::create_dir_all(root.path().join("var/lib/dpkg/info")).unwrap();
+    std::fs::write(root.path().join("var/lib/dpkg/info/skydocked.list"), "").unwrap();
+    assert_eq!(package(false, root.path()), "deb");
+    assert_eq!(package(true, root.path()), "appimage");
 }

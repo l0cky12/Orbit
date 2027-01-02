@@ -1,5 +1,6 @@
 import { defaultHome } from './config.js';
 import { startDaemon } from './daemon.js';
+import { bwrapProblem } from './cli-health.js';
 import { collectDiagnostics, redactSecrets } from './diagnostics.js';
 import { logFolder, openJournal } from './journal.js';
 import { cleanText, describeError } from './log-fields.js';
@@ -42,6 +43,7 @@ async function runDaemon() {
 const [command, logFile] = process.argv.slice(2);
 try {
   if (command === 'diagnostics') process.stdout.write(`${JSON.stringify(await collectDiagnostics(logFile === undefined ? {} : { logFile }), null, 2)}\n`);
+  else if (command === 'sandbox') process.stdout.write(`${(await bwrapProblem(defaultHome())) === null ? 'works' : 'fails'}\n`);
   else if (command === 'report') process.stdout.write(await printReport(logFile));
   else await runDaemon();
 } catch (error) {

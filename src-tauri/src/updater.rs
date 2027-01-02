@@ -148,6 +148,21 @@ fn changed() -> Problem {
     Problem { kind: Trouble::Changed, message: "The update is no longer available at that version".into() }
 }
 
+/// Also true where `image` refuses to update, such as behind a link.
+pub fn is_appimage<R: Runtime>(app: &AppHandle<R>) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let env = app.env();
+        std::env::current_exe()
+            .is_ok_and(|running| crate::autostart::program(running.clone(), env.appimage, env.appdir).is_appimage(&running))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        false
+    }
+}
+
 pub fn image<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, Problem> {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {

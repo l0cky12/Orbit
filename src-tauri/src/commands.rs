@@ -35,7 +35,7 @@ use crate::{
     point_and_chat::{self, Question, Region},
     policies::{HistoryFormat, Rule, ToolRule},
     providers::{AccountAnswer, ApiProvider, Install, LocalAi, LocalAiRun, Login, LoginMethod, NewAgent, Overview, Selection},
-    reports::{self, IssueStatus, Sent},
+    reports::{self, Facts, Sent},
     routine_suggestions::{ReadAccess, Settings as SuggestionSettings, Suggested, SuggestionDraft},
     routines::{Listing, RoutineChange, Run, Schedule},
     search::Found,
@@ -100,6 +100,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         check_connector,
         cached_update,
         check_for_update,
+        check_sandbox,
         clean_transcript,
         cloud_view,
         collect_diagnostics,
@@ -247,6 +248,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         claim_reminders,
         set_routine_suggestion_settings,
         rename_google_account,
+        report_facts,
         set_debug_logging,
         set_google_default,
         set_obsidian_skills,
@@ -870,6 +872,14 @@ async fn collect_diagnostics(accounts: State<'_, Accounts>, current: Current) ->
     launch.diagnostics(local, None).await
 }
 
+#[tauri::command]
+async fn check_sandbox(accounts: State<'_, Accounts>, current: Current) -> Answer<bool> {
+    let local =
+        current.local_daemon.as_ref().ok_or_else(|| ApiError::Refused("Local diagnostics are unavailable in Skydocked Home.".into()))?;
+    let launch = accounts.launch.as_ref().ok_or_else(|| ApiError::Unreachable("agentd was not found on this computer".to_owned()))?;
+    launch.sandbox_works(local).await
+}
+
 /// The text that the user can read and save. The log also comes along when agentd cannot run.
 #[tauri::command]
 async fn problem_report(accounts: State<'_, Accounts>, current: Current) -> Answer<String> {
@@ -1116,8 +1126,13 @@ async fn submit_bug_report(report: Value) -> Sent {
 }
 
 #[tauri::command]
-async fn bug_report_status(number: u64) -> IssueStatus {
-    reports::status(number).await
+async fn bug_report_status(id: String) -> reports::Progress {
+    reports::status(&id).await
+}
+
+#[tauri::command]
+fn report_facts(app: AppHandle, current: Current) -> Facts {
+    Facts::collect(app.package_info().version.to_string(), current.local_daemon.is_none(), updater::is_appimage(&app))
 }
 
 #[tauri::command]
