@@ -9,6 +9,7 @@ import type { AgentEvent } from '../src/events.js';
 import type { Recordings } from '../src/meet/recordings.js';
 import { Cast, enlist, gate, type Scene } from './cast.js';
 import { makeHome, startInProcess, until, type Home, type Session } from './helpers.js';
+import { ordinary } from './review-fixture.js';
 
 const LINK = 'https://meet.google.com/abc-defg-hij';
 type Overview = ReturnType<Recordings['overview']>;
@@ -197,7 +198,7 @@ describe.skipIf(process.platform === 'win32')('recording a call by asking', () =
   });
 
   it('obeys a “never allow” rule, by name and in words, and no other rule stands in between', async () => {
-    const { sam, api, desktop, model } = await setup({ play: () => JSON.stringify({ match: 'block', risk: 'ordinary', reason: 'rule' }) });
+    const { sam, api, desktop, model } = await setup({ play: () => JSON.stringify({ ...ordinary, match: 'block', reason: 'rule' }) });
     await api.call('PUT', '/v1/tools/join_meeting/rule', { rule: 'deny' });
     await sam.post(LINK);
     await until_(sam, 'do not let me record');
