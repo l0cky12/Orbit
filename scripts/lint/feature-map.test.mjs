@@ -34,6 +34,7 @@ const checksExist = (file, names) => {
 };
 const commands = [
   { form: /^npm --prefix e2e test -- ([\w-]+\.spec\.ts)$/, exists: (file) => existsSync(join(root, 'e2e', file)) },
+  { form: /^npm --prefix (infra\/[\w-]+) test$/, exists: (folder) => existsSync(join(root, folder, 'package.json')) && 'test' in JSON.parse(read(`${folder}/package.json`)).scripts },
   { form: /^npm run verify:live -- (\S+)$/, exists: (flow) => flows.includes(flow) },
   { form: /^npm run (eval:memory) -- \S+ (?:development|holdout)$/, exists: (script) => script in JSON.parse(read('package.json')).scripts },
   { form: /^node (scripts\/[\w-]+\/check\.mjs)$/, exists: (file) => existsSync(join(root, file)) },
