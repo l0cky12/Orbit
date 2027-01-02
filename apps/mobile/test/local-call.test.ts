@@ -183,6 +183,19 @@ test('echo is matched at capture even when the final arrives late, then a fresh 
   }
 });
 
+test('a microphone without any sound says so until it gives sound', async () => {
+  const { call, level } = fixture();
+  await call.start();
+  for (let i = 0; i < 249; i++) level(0, false);
+  expect(call.store.get().status).toBe('Listening');
+  level(0, false);
+  expect(call.store.get().status).toBe('No sound from your microphone');
+  level(0.004, false);
+  expect(call.store.get().status).toBe('Listening');
+  for (let i = 0; i < 300; i++) level(0.004, false);
+  expect(call.store.get().status).toBe('Listening');
+});
+
 test('the background ends a call, but not while the phone asks for permission', async () => {
   let allow!: () => void;
   const { call, audio } = fixture('ready', () => new Promise(resolve => { allow = () => resolve(true); }));

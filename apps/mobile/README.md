@@ -139,6 +139,8 @@ The APK is signed with a debug key, so it is for your own devices and not for a 
 
 Voice calls need Android 13 or later, with speech recognition and a voice for your language on the phone. Before the first call, Android may ask to download speech recognition for your language. Start the call again when the download is done.
 
+A call that says **No sound from your microphone** gets silence from the phone. Check that no switch or other app blocks the microphone. An emulator gives silence until it gets the microphone of the computer.
+
 ## If it does not connect
 
 | The app says | What to do |

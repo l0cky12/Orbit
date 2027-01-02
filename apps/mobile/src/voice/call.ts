@@ -26,6 +26,10 @@ const failures = {
   interrupted: 'The call was interrupted. Start again when the microphone is free.',
 };
 
+/** A microphone that works gives some noise, also in a quiet room. */
+const NO_SOUND_RMS = 0.0005;
+const NO_SOUND_MS = 5000;
+
 const words = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 export function activity(threshold = 0.025, holdMs = 60) {
@@ -67,6 +71,8 @@ export function createCall(audio: CallAudio, permission: () => Promise<boolean>,
       let playing = false;
       let interrupted = false;
       let heard = false;
+      let silentMs = 0;
+      let isSilent = false;
       let echoUntil = 0;
       let detectsVoice = activity();
       let partial = '';
@@ -93,9 +99,12 @@ export function createCall(audio: CallAudio, permission: () => Promise<boolean>,
         if (event.kind === 'error') return end(failures[event.reason]);
         if (event.kind === 'noSpeech') return resetInput();
         if (event.kind === 'level') {
-          if (event.playing !== playing) {
+          silentMs = event.rms < NO_SOUND_RMS ? silentMs + event.ms : 0;
+          const wasSilent = isSilent;
+          isSilent = silentMs >= NO_SOUND_MS;
+          if (event.playing !== playing || isSilent !== wasSilent) {
             playing = event.playing;
-            store.set({ status: playing ? 'Speaking · Talk to interrupt' : 'Listening' });
+            store.set({ status: isSilent ? 'No sound from your microphone' : playing ? 'Speaking · Talk to interrupt' : turn ? 'Waiting for reply' : 'Listening' });
           }
           const now = Date.now();
           if (playing) echoUntil = now + 1200;
