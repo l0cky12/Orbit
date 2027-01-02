@@ -1,11 +1,13 @@
 # Reference map
 
+> **Historical.** This map describes the old Grok Bot captures that once guided the interface.
+> The screenshot checker no longer reads those captures. It compares the current app with Skydocked's own baselines in `design/baselines/`. See `tools/visual/README.md`.
+
 This document says which private reference capture backs each part of the interface.
 
 The reference is private.
 Git ignores `reference/`, `verification/`, and `tools/visual/fixtures/`, and none of them go into `dist/skydocked.html`.
-The comparison tools read the captures from `reference/transfer/reference/media/`.
-Set `SKYDOCKED_REFERENCE` to use another folder.
+The old comparison tools read the captures from `reference/transfer/reference/media/`.
 
 ## Collections
 

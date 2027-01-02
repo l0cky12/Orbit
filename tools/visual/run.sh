@@ -11,6 +11,11 @@ if [ ${#names[@]} -eq 0 ]; then
   mapfile -t names <<< "$scenes"
 fi
 
+if [ ! -f app/dist/index.html ] && [ -z "${SKYDOCKED_PAGE:-}" ]; then
+  echo "Build the app first: npm --prefix app run build" >&2
+  exit 1
+fi
+
 out=$(mktemp -d) || exit 1
 workers=4
 failed=0
