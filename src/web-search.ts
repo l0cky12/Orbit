@@ -39,6 +39,7 @@ export function webSearch(secrets: Secrets, limit: number, route?: ProxyRoute, f
     description: 'Search the public web with Bing. Use for ordinary lookups. Only send public search terms, never private data or secrets.',
     schema: z.strictObject({ query: z.string().trim().min(1).max(500) }),
     access: 'safe',
+    unreviewed: true,
     check: ({ query }) => {
       if (secrets.mentionedIn(query).length || secrets.redact(query) !== query) throw new Error('Search cannot send secrets.');
     },

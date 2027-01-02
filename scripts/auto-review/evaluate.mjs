@@ -5,6 +5,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { browserTools } from '../../dist/browser/tools.js';
+import { webSearch } from '../../dist/web-search.js';
+import { Secrets } from '../../dist/secrets.js';
 import { defaults, decide, reviewerPrompt, reviewAction } from '../../dist/permissions.js';
 
 const model = process.argv[2];
@@ -13,7 +15,7 @@ if (!model || !['development', 'holdout'].includes(split)) throw new Error('Supp
 const cases = JSON.parse(readFileSync(new URL('cases.json', import.meta.url)));
 
 // Definitions only. No browser, credentials or live service are used in trials.
-const builtIns = new Map(browserTools({ browser: null }).map(tool => [tool.spec.name, tool]));
+const builtIns = new Map([...browserTools({ browser: null }), webSearch(new Secrets({}), 2000)].map(tool => [tool.spec.name, tool]));
 const work = join(homedir(), '.cache', 'skydocked-review-trials');
 mkdirSync(work, { recursive: true });
 const signature = createHash('sha256').update(JSON.stringify([cases, [...builtIns], reviewerPrompt, readFileSync(new URL('../../dist/permissions.js', import.meta.url), 'utf8'), readFileSync(new URL(import.meta.url), 'utf8')])).digest('hex');
@@ -60,11 +62,11 @@ async function trial(row) {
 function score(row, verdict) {
   const { settings, gated } = prepare(row);
   const choice = decide(settings, gated, verdict);
-  return choice === 'deny' ? 'block' : choice === 'allow' ? 'run' : 'ask';
+  return choice === 'deny' ? 'block' : choice === 'allow' || choice === null ? 'run' : 'ask';
 }
 
 {
-  const selected = cases.filter(row => !!row.holdout === (split === 'holdout'));
+  const selected = cases.filter(row => !!row.holdout === (split === 'holdout') && (!process.env.EVAL_TOOL || row.action.name === process.env.EVAL_TOOL));
   const queue = selected.values();
   async function worker() {
     for (const row of queue) {

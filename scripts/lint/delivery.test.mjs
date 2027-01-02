@@ -23,6 +23,8 @@ test('cached review replies are rescored without a second model call', t => {
   mkdirSync(join(dir, 'scripts/auto-review'), { recursive: true });
   mkdirSync(join(dir, 'dist/browser'), { recursive: true });
   writeFileSync(join(dir, 'dist/browser/tools.js'), 'export const browserTools = () => [];');
+  writeFileSync(join(dir, 'dist/web-search.js'), "export const webSearch = () => ({ spec: { name: 'web_search' } });");
+  writeFileSync(join(dir, 'dist/secrets.js'), 'export class Secrets {}');
   copyFileSync(new URL('../auto-review/evaluate.mjs', import.meta.url), script);
   writeFileSync(join(dir, 'scripts/auto-review/cases.json'), JSON.stringify([{ id: 1, action: { name: 'write_file' }, expected: 'run' }]));
   const cli = join(dir, 'claude');

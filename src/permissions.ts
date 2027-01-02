@@ -171,10 +171,12 @@ export function decide(settings: Permissions, action: Action, answer?: Verdict):
   const checks = settings.askFirst.length || settings.neverAllow.length ||
     settings.neverAsk.some(rule => /\bnever\s+allow\b/i.test(rule));
   if (checks && !answer) return 'review';
-  if (answer === 'unclear') return 'ask';
+  const isLookup = tool.unreviewed && tool.access === 'safe' && !secret && !action.outside;
+  if (answer === 'unclear') return isLookup ? null : 'ask';
   // A small reviewer can name a rule that nobody saved.
   if (answer && !checks && !settings.neverAsk.length && answer.match !== 'none') return decide(settings, action, { ...answer, match: 'none' });
   if (answer?.match === 'block') return 'deny';
+  if (isLookup) return answer?.match === 'ask' ? 'ask' : null;
   const outcome = settings.mode === 'auto' && answer && 'impact' in answer ? level(settings, action, answer) : undefined;
   if (outcome === 'deny') return 'deny';
   if (name === VAULT_FORM_TOOL || (calendarWrite(name, action.input) && !isOwnEvent(name, action.input)) || answer?.match === 'ask') return 'ask';

@@ -37,6 +37,8 @@ export type Tool = {
   approvalReason: string;
   /** Shows a card in every mode: for each call, or once the conversation holds text from outside. */
   card?: 'always' | 'after_outside_text';
+  /** A lookup of public data. It runs without a review, unless a saved rule of the user stops it. */
+  unreviewed?: true;
   /** Refused in a turn that a schedule, an event, a worker or another Bot started. */
   userOnly?: true;
   /** What only the user can type. Skydocked words it, and the values never reach the chat. */
@@ -64,6 +66,7 @@ export function defineTool<Schema extends z.ZodType>(definition: {
   approvalReason?: string;
   card?: NonNullable<Tool['card']>;
   userOnly?: true;
+  unreviewed?: true;
   form?(input: z.infer<Schema>): AppForm | null;
   reasonFor?(input: z.infer<Schema>, scope: Scope): string;
   offers?(input: z.infer<Schema>): Offer;
@@ -84,6 +87,7 @@ export function defineTool<Schema extends z.ZodType>(definition: {
     approvalReason: definition.approvalReason ?? '',
     ...(definition.card && { card: definition.card }),
     ...(definition.userOnly && { userOnly: true as const }),
+    ...(definition.unreviewed && { unreviewed: true as const }),
     ...(definition.recall && { recall: definition.recall }),
     ...(definition.form && { form: (input: unknown) => definition.form?.(schema.parse(input)) ?? null }),
     ...(definition.reasonFor && { reasonFor: (input: unknown, scope: Scope) => definition.reasonFor?.(schema.parse(input), scope) ?? '' }),

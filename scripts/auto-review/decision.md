@@ -4,6 +4,7 @@
 |---|---|
 | App or policy block, Never allow, prohibited part of a rule | Block |
 | Ask first, existing mandatory confirmation, outside run restriction, missing or stale review | Keep the stricter gate |
+| Web search that no saved rule matches, also when the review fails | Run without a review |
 | Missing choice | Ask a question |
 | Payment, outage or loss of access, unclear effect, unverified prerequisite | Stop even with a rule |
 | Never ask covers the effect and destination, including recipient and purpose for sends | Run within those limits (2) |

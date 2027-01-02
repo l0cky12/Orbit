@@ -1168,7 +1168,7 @@ export class Engine {
       return { ...base, rule: 'deny', denial: 'Vault values cannot be inserted into tool arguments. Use a dedicated sign-in or key test instead.' };
     }
     if (rule === 'review') return { ...base, rule: 'ask', pending: { settings, key, secret } };
-    return { ...base, rule, verdict: answer, ...(stale && saved.mode === 'auto' && { stale: true }) };
+    return { ...base, rule, verdict: answer, ...(stale && (saved.mode === 'auto' || base.tool?.unreviewed) && { stale: true }) };
   }
 
   /** A fact that the user does not want to share stays with its Bot, which does not ask about it again. */
