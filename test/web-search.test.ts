@@ -103,3 +103,46 @@ it.each(['auto', 'run'] as const)('does not search in %s mode when a rule change
   await session.send(call('web_search', { query: QUERY }));
   expect((await session.results()).filter(({ status }) => status === 'ok')).toEqual([]);
 });
+
+const webRule = { neverAllow: ['Search the web'] };
+
+it.each([['block', 'denied'], ['ask', undefined]] as const)('keeps a matched %s when another field of the review is wrong', async (match, status) => {
+  const searched = await searchThreeTimes(JSON.stringify({ ...ordinary, match, authority: 'routine' }), webRule);
+  expect(searched.cards).toBe(match === 'ask' ? 1 : 0);
+  expect(searched.results[0]).toBe(status);
+});
+
+it('checks a ban that is written inside a Never ask rule', async () => {
+  const rule = { neverAsk: ['Look things up, but never search the web for people'] };
+  expect((await searchThreeTimes(JSON.stringify({ ...ordinary, match: 'block' }), rule)).results[0]).toBe('denied');
+});
+
+it('searches when no rule matches and the review says that the user must choose', async () => {
+  expect(await searchThreeTimes(JSON.stringify({ ...ordinary, impact: 'choice' }), mailRule)).toMatchObject({ cards: 0, results: ['ok', 'ok', 'ok'] });
+});
+
+it.each(['auto', 'run'] as const)('refuses a masked or literal secret in %s mode without a card', async (mode) => {
+  const { api } = await startInProcess(makeHome({}, { TOKEN: 'a-very-secret-value' }));
+  await api.call('PUT', '/v1/permissions', { ...await api.call<object>('GET', '/v1/permissions'), mode });
+  for (const query of ['what is a-very-secret-value', 'what is [redacted:TOKEN]']) {
+    const session = await Session.create(api);
+    expect((await session.send(call('web_search', { query }))).approvals).toEqual([]);
+    expect(await session.results()).toMatchObject([{ status: 'error' }]);
+  }
+});
+
+it('runs a search that the user approved, although an unrelated setting changed in Run everything', async () => {
+  const fake = new FakeProvider();
+  const answer = JSON.stringify({ match: 'ask', risk: 'ordinary', reason: 'rule' });
+  const { api } = await startInProcess(makeHome(), { complete: async (request, signal) => {
+    const reply = await fake.complete(request, signal);
+    return request.allowTools ? reply : { ...reply, content: [{ type: 'text', text: answer }] };
+  } });
+  const save = async (rules: object) => api.call('PUT', '/v1/permissions', { ...await api.call<object>('GET', '/v1/permissions'), ...rules });
+  await save({ mode: 'run', askFirst: ['Ask before searching the web'] });
+  const session = await Session.create(api);
+  await session.send(call('web_search', { query: QUERY }));
+  await save({ askFirst: ['Ask before searching the web', 'Ask before sending email'] });
+  await session.decideNext('approve');
+  expect(await session.results()).toMatchObject([{ status: 'ok' }]);
+});
