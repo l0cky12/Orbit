@@ -1,0 +1,15 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.l0cky12.localcall'
+version = '0.1.0'
+
+android {
+  namespace "dev.l0cky12.localcall"
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+  }
+}

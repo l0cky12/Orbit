@@ -2,7 +2,7 @@ import { DaemonError, problemText, type DaemonClient } from '../api/client';
 import type { AgentEvent, Selection, Session, Settlement } from '../api/schema';
 import { NEW_CHAT, retryDelay, type Drafts, type Unsent } from './connection';
 import { createStore, type Store } from './store';
-import { addEvents, emptyTranscript, type Transcript } from './transcript';
+import { addEvents, emptyTranscript, isSpoken, spokenTurn, type Transcript } from './transcript';
 
 /** Shown on a message that was still on its way when the chat or the app closed. Skydocked drops a turn it already has, so sending it again is safe. */
 const UNCONFIRMED = 'It may not have reached Skydocked.';
@@ -56,6 +56,7 @@ export type Chat = {
   send(text: string): Promise<void>;
   resend(text: string): Promise<void>;
   sendFromInbox(text: string, turnId: string, accepted: () => void): Promise<void>;
+  /** Sends what was said in a voice call. The chat does not show it, nor the reply. */
   sendSpoken(text: string): string;
   retry(): Promise<void>;
   /** Removes the message that did not arrive, and gives back its text. */
@@ -293,7 +294,7 @@ export function createChat({ client, sessionId, unsent, drafts, selection, newId
     try {
       let id = store.get().sessionId;
       if (id === null) {
-        opening ??= client.createSession(titleFrom(text)).then(session => {
+        opening ??= client.createSession(isSpoken(turnId) ? 'Voice chat' : titleFrom(text)).then(session => {
           const draft = drafts?.store.get().byChat[NEW_CHAT];
           if (draft && !turnId.startsWith('inbox-')) {
             drafts?.keep(session.id, draft);
@@ -391,7 +392,7 @@ export function createChat({ client, sessionId, unsent, drafts, selection, newId
       } : null);
     },
     sendSpoken(text) {
-      const turnId = newId();
+      const turnId = spokenTurn(newId());
       const choice = selectionOf(store.get());
       void deliver({ turnId, text, problem: null, ...(choice && { selection: choice }) });
       return turnId;

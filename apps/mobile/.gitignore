@@ -10,3 +10,4 @@ expo-env.d.ts
 *.mobileprovision
 /e2e-output/
 .env*.local
+modules/*/android/build/

@@ -3,6 +3,7 @@ import { AgentEvent, Session } from '../src/api/schema';
 import { findRows, rowsOf, rowTime, statusOf } from '../src/bots/list';
 import { createPreviews, lastSaid, plain } from '../src/bots/preview';
 import { HomeProfile } from '../src/bots/schema';
+import { spokenTurn } from '../src/state/transcript';
 
 const at = '2026-12-31T10:00:00.000Z';
 const events = (...list: object[]) => list.map((event, index) => AgentEvent.parse({ id: `e${index}`, sessionId: 's', seq: index + 1, turnId: 't', at, ...event }));
@@ -20,6 +21,11 @@ test('the preview names the user, and not another Bot', () => {
   expect(lastSaid(events(asked('hi'), said('hello')))).toEqual({ text: 'hello', at });
   expect(lastSaid(events(said('hello'), asked('thanks')))?.text).toBe('You: thanks');
   expect(lastSaid([])).toBeNull();
+});
+
+test('the preview skips a voice call', () => {
+  const turnId = spokenTurn('1');
+  expect(lastSaid(events(said('typed reply'), asked('hi', { turnId }), { ...said('spoken reply'), turnId }))?.text).toBe('typed reply');
 });
 
 test('previews look further back after a long run of tools, and read a quiet chat once', async () => {

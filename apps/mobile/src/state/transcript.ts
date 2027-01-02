@@ -8,6 +8,11 @@ import { describeCall, field, visible, type CallKind } from '../lib/calls';
 import { vaultRequestIn, type VaultRequest } from '../cards/vault-form/form';
 import { entryFor } from '../rooms/source';
 
+const SPOKEN = 'call-';
+/** Skydocked keeps the turn id that the phone chose, so it still tells the words of a voice call from typed ones after a restart. */
+export const spokenTurn = (id: string): string => SPOKEN + id;
+export const isSpoken = (turnId: string | undefined): boolean => turnId?.startsWith(SPOKEN) ?? false;
+
 export type CallState = 'queued' | 'needs_approval' | 'running' | 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled' | 'blocked';
 export type Approval = 'waiting' | 'allowed' | 'denied' | 'stopped';
 export type Call = {
@@ -32,7 +37,7 @@ export type Call = {
 export type Entry =
   | { kind: 'user'; id: string; turnId: string; replyable?: boolean; text: string; at: number }
   | { kind: 'assistant'; id: string; turnId?: string; text: string; model: string; at: number }
-  | { kind: 'note'; id: string; text: string; tone: 'quiet' | 'bad' }
+  | { kind: 'note'; id: string; turnId?: string; text: string; tone: 'quiet' | 'bad' }
   | { kind: 'teammate'; id: string; name: string; text: string; at: number }
   | Call
   | QuestionEntry;
@@ -183,9 +188,9 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
         turnId = active.at(-1)?.turnId ?? null;
         if (event.kind === 'turn_ended') showNote(event.turnId);
         else notes.delete(event.turnId);
-        if (event.kind === 'chat_cancel' || event.status === 'cancelled') entries.push({ kind: 'note', id: `e${event.seq}`, text: 'Stopped', tone: 'quiet' });
+        if (event.kind === 'chat_cancel' || event.status === 'cancelled') entries.push({ kind: 'note', id: `e${event.seq}`, turnId: event.turnId, text: 'Stopped', tone: 'quiet' });
         if (event.kind === 'call_result' && event.text) entries.push({ kind: 'assistant', id: `e${event.seq}`, turnId: event.turnId, text: event.text, model: '', at });
-        if (event.kind !== 'chat_cancel' && event.status === 'failed') entries.push({ kind: 'note', id: `e${event.seq}`, text: `This turn failed: ${event.reason}`, tone: 'bad' });
+        if (event.kind !== 'chat_cancel' && event.status === 'failed') entries.push({ kind: 'note', id: `e${event.seq}`, turnId: event.turnId, text: `This turn failed: ${event.reason}`, tone: 'bad' });
         break;
       case 'other':
         break;
@@ -199,9 +204,10 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
 
 export const callsOf = ({ entries }: Transcript): readonly Call[] => entries.filter((entry): entry is Call => entry.kind === 'call');
 
-/** Keep all calls in Activity, but only put actionable cards and confirmed messages in the chat list. */
+/** Keep all calls in Activity, but only put actionable cards and confirmed messages in the chat list. What is said in a voice call stays out. */
 export function chatEntries({ entries }: Transcript): Entry[] {
   return entries.filter((entry) => {
+    if ((entry.kind === 'user' || entry.kind === 'assistant' || entry.kind === 'note') && isSpoken(entry.turnId)) return false;
     if (entry.kind !== 'call' || entry.state === 'needs_approval' || entry.vaultRequest) return true;
     if (entry.state === 'blocked' && entry.reason) return true;
     return entry.state === 'ok' && (entry.teammateReceipt || writtenPage(entry) || draftCardOf(entry));
