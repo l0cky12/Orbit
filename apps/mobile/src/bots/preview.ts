@@ -1,5 +1,6 @@
 import type { AgentEvent, Session } from '../api/schema';
 import { previewOf } from '../rooms/room';
+import { isSpoken } from '../state/transcript';
 
 export type Preview = { text: string; at: string };
 
@@ -13,10 +14,11 @@ export const plain = (text: string): string =>
       .replace(/(\*\*|__|~~|`)/g, ''),
   );
 
-/** The last thing that the Bot or the user said. */
+/** The last thing that the Bot or the user said in the chat, and not in a voice call. */
 export function lastSaid(events: readonly AgentEvent[]): Preview | null {
   for (let index = events.length - 1; index >= 0; index--) {
     const event = events[index]!;
+    if ('turnId' in event && isSpoken(event.turnId)) continue;
     if (event.kind === 'assistant_message') {
       const text = plain(event.content.map((block) => (block.type === 'text' ? (block.text ?? '') : '')).join(' '));
       if (text) return { text, at: event.at };

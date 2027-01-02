@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Overview, Settlement } from '../../api/schema';
@@ -18,7 +18,7 @@ import { connection, useClient } from '../../state/app';
 import { selectionOf } from '../../state/chat';
 import { NEW_CHAT } from '../../state/connection';
 import { createEndFollower } from '../../state/end-follower';
-import { callsOf, chatEntries, statusOf } from '../../state/transcript';
+import { callsOf, chatEntries, isSpoken, statusOf } from '../../state/transcript';
 import { useStore } from '../../state/use-store';
 import { Button, IconButton } from '../../ui/Button';
 import { choose } from '../../ui/choose';
@@ -91,11 +91,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
   }, [isOffline, chat]);
 
   const { transcript, outgoing, phase, deciding, stopping, problem, link } = state;
-  const sending = outgoing?.turnId;
-  // What you say in a call is sent without the Send button. It runs before the list reports its new height.
-  useLayoutEffect(() => {
-    if (sending) end.follow();
-  }, [end, sending]);
+  const showsOutgoing = outgoing !== null && (outgoing.problem !== null || !isSpoken(outgoing.turnId));
   const showsProblem = problem !== null && !(isOffline && phase === 'loading');
   const selection = selectionOf(state);
   const configured = useConfigured(selection === null && !isOffline);
@@ -148,7 +144,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
             ) : undefined
           }
           ListFooterComponent={
-            outgoing ? (
+            showsOutgoing ? (
               <OutgoingRow outgoing={outgoing} saving={unsentSaving} onRetry={() => void chat.retry()} onEdit={edit} onDiscard={discard} />
             ) : undefined
           }

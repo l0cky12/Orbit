@@ -227,12 +227,12 @@ test('a call posts only recognized text and speaks its own committed reply throu
     emit({ kind: 'text', text: 'Draft', final: false });
     expect(client.post).not.toHaveBeenCalled();
     emit({ kind: 'text', text: 'What time is it?', final: true });
-    expect(client.post.mock.calls).toStrictEqual([['s1', { turnId: 't1', text: 'What time is it?', selection: undefined }]]);
+    expect(client.post.mock.calls).toStrictEqual([['s1', { turnId: 'call-t1', text: 'What time is it?', selection: undefined }]]);
     say({ kind: 'assistant_message', turnId: 'elsewhere', content: [{ type: 'text', text: 'Other reply' }], model: 'm' });
-    say({ kind: 'assistant_message', content: [{ type: 'text', text: 'It is noon.' }], model: 'm' });
+    say({ kind: 'assistant_message', turnId: 'call-t1', content: [{ type: 'text', text: 'It is noon.' }], model: 'm' });
     await vi.waitFor(() => expect(texts(state())).toContain('It is noon.'));
     expect(speak).not.toHaveBeenCalled();
-    say({ kind: 'turn_ended', status: 'completed', reason: '' });
+    say({ kind: 'turn_ended', turnId: 'call-t1', status: 'completed', reason: '' });
     await vi.waitFor(() => expect(speak).toHaveBeenCalledExactlyOnceWith('It is noon.'));
   } finally {
     call.end();
