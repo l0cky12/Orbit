@@ -711,7 +711,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Limit the tokens of a Bot or a routine for each week, and choose the local model that goes on after it | Settings, Usage, `GET /v1/usage-limits`, `PUT /v1/usage-limits` | `npx vitest run test/usage-limits.test.ts`, `npm --prefix e2e test -- usage.spec.ts` |
 | Read what each recorded model call used, and whether you, a routine or a Bot caused it | `GET /v1/usage` | `npx vitest run test/usage.test.ts` |
 | Copy a redacted report for a bug report | Settings, `agentd diagnostics` | `node tools/visual/saving.mjs "Copy Redacted Diagnostics copies the report" "a report that cannot be collected or copied"`, `npx vitest run test/diagnostics.test.ts` |
-| Send a problem report without a GitHub account, read it first, and choose whether the log goes along | About Skydocked, Settings, Report a problem | `node tools/visual/saving.mjs "bug report"`, `npm --prefix infra/report-worker test` |
+| Send a problem report without a GitHub account, read it first, and choose whether the log goes along | About Skydocked, Settings, Report a problem | `node tools/visual/saving.mjs "bug report"`, `npm --prefix infra/report-service test` |
 | See how far your report is | About Skydocked, My reports | `node tools/visual/saving.mjs "bug report shows what it sends"` |
 | Save a problem report in one file when the build cannot send it | About Skydocked, Settings, Report a problem | `node tools/visual/saving.mjs "bug report in a build without the service"` |
 | Keep a more detailed log | Settings, General, Debug mode | `node tools/visual/saving.mjs "Debug mode turns on without a restart"` |

@@ -1,6 +1,6 @@
-//! Sends a problem report to Skydocked's report worker without a GitHub account, and asks it how far the report is.
+//! Sends a problem report to Skydocked's report service without a GitHub account, and asks it how far the report is.
 //!
-//! The worker's origin is fixed when Skydocked is built. The webview never names a URL, and nothing here carries a secret.
+//! The service's origin is fixed when Skydocked is built. The webview never names a URL, and nothing here carries a secret.
 
 use std::{env, ffi::OsString, fs, num::NonZeroU64, path::Path, time::Duration};
 
@@ -193,7 +193,7 @@ fn is_uuid_v4(id: &str) -> bool {
         })
 }
 
-/// What the webview learns about a send. It never carries what the worker or the network said.
+/// What the webview learns about a send. It never carries what the service or the network said.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "status", rename_all = "lowercase")]
 pub enum Sent {
@@ -203,7 +203,7 @@ pub enum Sent {
     Invalid,
     Sensitive,
     Throttled,
-    /// The worker cannot tell whether this report already made an issue.
+    /// The service cannot tell whether this report already made an issue.
     Uncertain,
     Unavailable,
     Offline,
@@ -260,7 +260,7 @@ pub async fn status(id: &str) -> Progress {
     progress(&client(), &url, id).await
 }
 
-/// Posts `report` to `url` as it came, once it has the shape the worker accepts.
+/// Posts `report` to `url` as it came, once it has the shape the service accepts.
 pub async fn send(http: &Client, url: &Url, report: Value) -> Sent {
     let report = match serde_json::from_value::<Report>(report) {
         Ok(report) if report.is_valid() => report,

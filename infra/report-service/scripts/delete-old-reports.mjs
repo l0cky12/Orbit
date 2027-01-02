@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
  * Deletes the reports that arrived more than 12 months ago, for good. Only the repository owner can delete an issue, so the
- * Worker cannot do it. Without --delete this only lists them.
+ * service cannot do it. Without --delete this only lists them.
  */
 import { execFileSync } from 'node:child_process';
 

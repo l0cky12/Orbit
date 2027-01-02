@@ -7,6 +7,9 @@ export interface GitHubApp {
   privateKey: string;
 }
 
+/** Keeps the function alive until `work` ends, also after the answer. */
+export type WaitUntil = (work: Promise<unknown>) => void;
+
 export type Outcome = { number: number } | 'notCreated' | 'maybeCreated';
 
 const API = 'https://api.github.com';
@@ -36,7 +39,7 @@ async function github(method: string, path: string, credential?: string, body?: 
         ...(credential && { authorization: `Bearer ${credential}` }),
         accept: 'application/vnd.github+json',
         'x-github-api-version': '2022-11-28',
-        'user-agent': 'orbit-report-worker',
+        'user-agent': 'skydocked-report-service',
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       body: body === undefined ? null : JSON.stringify(body),
@@ -73,7 +76,7 @@ const ListReply = z.array(IssueReply.extend({ body: z.string().nullable() }));
  * Lists the issues since `since` with the token of the app. A list has no search index, so it has no indexing delay.
  * `unknown` means that GitHub did not show the whole list, so the issue can still exist.
  */
-export async function findIssue(app: GitHubApp, id: string, since: number, ctx: ExecutionContext): Promise<number | 'absent' | 'unknown'> {
+export async function findIssue(app: GitHubApp, id: string, since: number, waitUntil: WaitUntil): Promise<number | 'absent' | 'unknown'> {
   const token = await mintToken(app);
   if (!token) return 'unknown';
   try {
@@ -91,14 +94,14 @@ export async function findIssue(app: GitHubApp, id: string, since: number, ctx: 
     }
     return 'unknown';
   } finally {
-    ctx.waitUntil(github('DELETE', '/installation/token', token));
+    waitUntil(github('DELETE', '/installation/token', token));
   }
 }
 
 export type Progress = 'received' | 'accepted' | 'fixed' | 'closed';
 const StateReply = z.object({ state: z.enum(['open', 'closed']), state_reason: z.string().nullish(), labels: z.array(z.object({ name: z.string() })) });
 
-export async function readProgress(app: GitHubApp, number: number, ctx: ExecutionContext): Promise<Progress | null> {
+export async function readProgress(app: GitHubApp, number: number, waitUntil: WaitUntil): Promise<Progress | null> {
   const token = await mintToken(app);
   if (!token) return null;
   try {
@@ -109,11 +112,11 @@ export async function readProgress(app: GitHubApp, number: number, ctx: Executio
     if (state === 'closed') return state_reason === 'completed' ? 'fixed' : 'closed';
     return labels.some(({ name }) => name === 'accepted') ? 'accepted' : 'received';
   } finally {
-    ctx.waitUntil(github('DELETE', '/installation/token', token));
+    waitUntil(github('DELETE', '/installation/token', token));
   }
 }
 
-export async function createIssue(app: GitHubApp, issue: { title: string; body: string }, ctx: ExecutionContext): Promise<Outcome> {
+export async function createIssue(app: GitHubApp, issue: { title: string; body: string }, waitUntil: WaitUntil): Promise<Outcome> {
   const token = await mintToken(app);
   if (!token) return 'notCreated';
   try {
@@ -126,6 +129,6 @@ export async function createIssue(app: GitHubApp, issue: { title: string; body: 
     console.error({ event: 'github_issue_failed', status: reply.status });
     return reply.status >= 400 && reply.status < 500 ? 'notCreated' : 'maybeCreated';
   } finally {
-    ctx.waitUntil(github('DELETE', '/installation/token', token));
+    waitUntil(github('DELETE', '/installation/token', token));
   }
 }

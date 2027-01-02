@@ -1,0 +1,26 @@
+{
+  "name": "skydocked-report-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vercel Function that files problem reports from Skydocked users in a private GitHub repository through a GitHub App",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "build": "esbuild src/vercel.ts --bundle --platform=node --target=node24 --format=esm --outfile=dist/api/index.mjs && cp vercel.json dist/",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@vercel/functions": "4.0.10",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "0.28.2",
+    "redis": "6.4.0",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}

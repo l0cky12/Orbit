@@ -46,13 +46,21 @@ describe('routes', () => {
     { GITHUB_APP_PRIVATE_KEY: '' },
     { GITHUB_APP_PRIVATE_KEY: 'not a key' },
     { GITHUB_APP_PRIVATE_KEY: '-----BEGIN RSA PRIVATE KEY-----' },
+    { KV_REST_API_URL: '' },
+    { KV_REST_API_TOKEN: '' },
     { GLOBAL_LIMIT_PER_HOUR: '0' },
     { GLOBAL_LIMIT_PER_HOUR: 'many' },
   ])('answers 503 for the setting %j', async (change) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const response = await call('/health', {}, change);
     expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ error: 'worker_misconfigured' });
+    expect(await response.json()).toEqual({ error: 'service_misconfigured' });
+  });
+
+  it('answers 503 when the database refuses the token', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const response = await call('/health', {}, { KV_REST_API_TOKEN: 'wrong' });
+    expect([response.status, await response.json()]).toEqual([503, { error: 'storage_unavailable' }]);
   });
 
   it('answers 503 and files nothing when the settings are wrong', async () => {
