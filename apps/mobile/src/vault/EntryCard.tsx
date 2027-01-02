@@ -55,7 +55,7 @@ export function EntryCard({ entry, providers, onEdit, onRemoved }: Props) {
   };
   const confirmRemove = () => {
     haptics.attention();
-    Alert.alert(`Delete ${title}?`, 'Your Bots can no longer use it. You cannot undo this.', [
+    Alert.alert(`Delete ${title}?`, 'You cannot undo this.', [
       { text: 'Keep', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => void remove() },
     ]);

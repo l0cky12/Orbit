@@ -1,8 +1,10 @@
 import { DarkTheme, DefaultTheme, SplashScreen, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { IS_ANDROID } from '../lib/phone';
 import { DeviceHooks } from '../notifications/DeviceHooks';
 import { useConnection } from '../state/app';
+import { ChoiceHost } from '../ui/ChoiceHost';
 import { useTheme } from '../ui/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -23,7 +25,18 @@ export default function RootLayout() {
       <StatusBar style="auto" />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Protected guard={status === 'connected'}>
-          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="index" />
+          <Stack.Screen name="chats" />
+          <Stack.Screen name="routines" />
+          <Stack.Screen name="memory" />
+          <Stack.Screen name="skills" />
+          <Stack.Screen name="settings/index" />
+          <Stack.Screen name="settings/general" />
+          <Stack.Screen name="settings/providers" />
+          <Stack.Screen name="settings/voice" />
+          <Stack.Screen name="settings/account" />
+          <Stack.Screen name="settings/usage" />
+          <Stack.Screen name="settings/permissions" />
           <Stack.Screen name="chat/[id]" />
           <Stack.Screen name="routine/[id]" />
           <Stack.Screen name="room/new" />
@@ -45,6 +58,7 @@ export default function RootLayout() {
         </Stack.Protected>
       </Stack>
       <DeviceHooks />
+      {IS_ANDROID && <ChoiceHost />}
     </ThemeProvider>
   );
 }

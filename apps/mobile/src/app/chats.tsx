@@ -1,18 +1,17 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
-import type { Session } from '../../api/schema';
-import { RoomsCard } from '../../rooms/RoomsCard';
-import { connection, useClient } from '../../state/app';
-import { titleFrom } from '../../state/chat';
-import { NEW_CHAT } from '../../state/connection';
-import { useResource } from '../../state/use-resource';
-import { useStore } from '../../state/use-store';
-import { Button, IconButton } from '../../ui/Button';
-import { Card } from '../../ui/Glass';
-import { Label } from '../../ui/Label';
-import { OfflineBanner } from '../../ui/OfflineBanner';
-import { Chip, Row } from '../../ui/Row';
-import { Notice, Screen, Trouble } from '../../ui/Screen';
+import type { Session } from '../api/schema';
+import { connection, useClient } from '../state/app';
+import { titleFrom } from '../state/chat';
+import { NEW_CHAT } from '../state/connection';
+import { useResource } from '../state/use-resource';
+import { useStore } from '../state/use-store';
+import { BackButton } from '../ui/BackButton';
+import { Button, IconButton } from '../ui/Button';
+import { Card } from '../ui/Glass';
+import { OfflineBanner } from '../ui/OfflineBanner';
+import { Chip, Row } from '../ui/Row';
+import { Notice, Screen, Trouble } from '../ui/Screen';
 
 const REFRESH_MS = 10_000;
 const NOT_SENT = <Chip text="Not sent" tone="danger" />;
@@ -47,7 +46,7 @@ export default function Chats() {
   }, [reach.status, reload]);
 
   return (
-    <Screen title="Chats" resource={resource} action={<IconButton icon="square.and.pencil" label="New chat" onPress={() => open('new')} />}>
+    <Screen title="Chats" lead={<BackButton fallback="/" />} resource={resource} action={<IconButton icon="square.and.pencil" label="New chat" onPress={() => open('new')} />}>
       {reach.status === 'offline' && <OfflineBanner reach={reach} onRetry={connection.reconnect} />}
       {error && reach.status === 'online' ? <Trouble error={error} onRetry={() => void reload()} /> : null}
       {client.account && agents.error && !error && reach.status === 'online' ? <Trouble error={agents.error} onRetry={() => void agents.reload()} /> : null}
@@ -56,22 +55,7 @@ export default function Chats() {
           <Row icon="bubble.left" title={titleFrom(unsentNewChat.text) || 'New chat'} end={NEW_CHAT in byChat ? NOT_SENT : DRAFT} onPress={() => open('new')} />
         </Card>
       )}
-      {bots.length > 0 && (
-        <Card>
-          <Label variant="small" color="textSoft" accessibilityRole="header">Bots</Label>
-          {bots.map(({ id, name, sessionId }) => (
-            <Row
-              key={id}
-              icon="bubble.left"
-              title={name}
-              end={chipFor(data?.find((session) => session.id === sessionId)?.status ?? 'idle', sessionId in byChat, sessionId in drafts)}
-              onPress={() => open(sessionId)}
-            />
-          ))}
-        </Card>
-      )}
-      <RoomsCard canCreate={(agents.data?.length ?? 0) >= 2} />
-      {sessions?.length === 0 && bots.length === 0 && !unsentNewChat && (
+      {sessions?.length === 0 && !unsentNewChat && (
         <Notice icon="bubble.left.and.bubble.right" title="No chats yet" text="Ask Skydocked something and follow along here.">
           <Button label="New chat" icon="square.and.pencil" onPress={() => open('new')} />
         </Notice>

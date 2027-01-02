@@ -9,6 +9,7 @@ import { forgetIntents } from '../intents/files';
 import { alerts } from '../notifications/phone';
 import { createChats } from './chat';
 import { createConnection } from './connection';
+import { forgetSeen } from './keep';
 import { withOldNames } from './renamed';
 
 const options: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
@@ -26,6 +27,7 @@ export const connection = createConnection({
   async resetDevice() {
     await alerts.disconnect();
     forgetIntents();
+    forgetSeen();
   },
 });
 

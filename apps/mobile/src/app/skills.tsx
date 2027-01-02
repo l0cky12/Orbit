@@ -1,17 +1,18 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { isUnsupported } from '../../api/client';
-import type { SkillSummary } from '../../api/schema';
-import { findSkills, readInstructions } from '../../lib/skills';
-import { SkillEditor } from '../../skills/SkillEditor';
-import { useClient } from '../../state/app';
-import { useResource } from '../../state/use-resource';
-import { IconButton } from '../../ui/Button';
-import { Field } from '../../ui/Field';
-import { Card } from '../../ui/Glass';
-import { Label } from '../../ui/Label';
-import { Row } from '../../ui/Row';
-import { Notice, Screen, Trouble } from '../../ui/Screen';
+import { isUnsupported } from '../api/client';
+import type { SkillSummary } from '../api/schema';
+import { findSkills, readInstructions } from '../lib/skills';
+import { SkillEditor } from '../skills/SkillEditor';
+import { useClient } from '../state/app';
+import { useResource } from '../state/use-resource';
+import { BackButton } from '../ui/BackButton';
+import { IconButton } from '../ui/Button';
+import { Field } from '../ui/Field';
+import { Card } from '../ui/Glass';
+import { Label } from '../ui/Label';
+import { Row } from '../ui/Row';
+import { Notice, Screen, Trouble } from '../ui/Screen';
 
 /** The instructions of each skill, from the moment that a search needs them. After the list reloads, the old ones stay until the new ones are here. */
 function useInstructions(skills: readonly SkillSummary[] | undefined, isSearching: boolean) {
@@ -46,7 +47,7 @@ export default function SkillsTab() {
 
   if (isUnsupported(error)) {
     return (
-      <Screen title="Skills" resource={resource}>
+      <Screen title="Skills" lead={<BackButton fallback="/settings/general" />} resource={resource}>
         <Notice icon="arrow.down.circle" title="Update Skydocked on your computer" text="The version on your computer does not have skills yet. Chats still work." />
       </Screen>
     );
@@ -54,7 +55,7 @@ export default function SkillsTab() {
   const shown = data && findSkills(data.skills, query, instructions);
   const isPartial = !isReading && data?.skills.some(({ slug }) => !instructions?.has(slug));
   return (
-    <Screen title="Skills" resource={resource} action={data && <IconButton icon="plus" label="New skill" onPress={() => setAdding(true)} />}>
+    <Screen title="Skills" lead={<BackButton fallback="/settings/general" />} resource={resource} action={data && <IconButton icon="plus" label="New skill" onPress={() => setAdding(true)} />}>
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : null}
       {data && (data.skills.length > 0 || isSearching) && (
         <Field testID="skill-search" label="Search" value={query} onChangeText={setQuery} autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search" />

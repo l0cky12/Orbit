@@ -1,6 +1,7 @@
 import { createStore } from '../state/store';
 import type { Chat } from '../state/chat';
 import { notices } from './dictation';
+import { PHONE } from '../lib/phone';
 
 type Failure = 'denied' | 'unavailable' | 'busy' | 'interrupted';
 export type Input =
@@ -19,7 +20,7 @@ export type CallAudio = {
 
 const failures = {
   ...notices,
-  unavailable: 'On-device recognition is unavailable for this language on this iPhone. Calls will not switch to cloud recognition.',
+  unavailable: `On-device recognition is unavailable for this language on this ${PHONE}. Calls will not switch to cloud recognition.`,
   interrupted: 'The call was interrupted. Start again when the microphone is free.',
 };
 

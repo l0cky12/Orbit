@@ -2,8 +2,9 @@ appId: dev.l0cky12.orbit
 ---
 # run.sh seeded the Bots Marlow and Pip, and started a background worker of Marlow that waits for an approval.
 - launchApp
-- extendedWaitUntil: { visible: 'New room', timeout: 60000 }
+- extendedWaitUntil: { visible: 'Marlow.*', timeout: 60000 }
 - takeScreenshot: 31-rooms-card
+- tapOn: 'New chat'
 - tapOn: 'New room'
 - extendedWaitUntil: { visible: 'Pick at least two Bots.*', timeout: 10000 }
 - assertVisible: { text: 'Create room', enabled: false }

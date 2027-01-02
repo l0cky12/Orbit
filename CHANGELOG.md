@@ -105,8 +105,11 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 #### iPhone app
 
-- **Skills** tab in the iPhone app, to search, read, write, edit, and delete skills
-- Edit a saved memory, and show one kind of memory at a time on the **Memory** tab
+- The phone app builds for Android, with the same screens as on the iPhone. Voice calls are not on Android yet
+- The phone app opens on a list of your Bots and rooms. Settings has seven pages: General, Providers, Voice, Account, Usage, Permissions, and Vault
+- The Vault of Skydocked Cloud in the phone app, behind a passphrase that you choose
+- **Skills** in the iPhone app, to search, read, write, edit, and delete skills
+- Edit a saved memory, and show one kind of memory at a time on the **Memory** screen
 - Group rooms and the pills for background workers on the iPhone
 - Hold a message in a chat to open **Copy**, **Copy as Markdown**, **Send again**, and **Ask again**
 - Create, edit, and delete routines on the iPhone, with a schedule builder that shows the next five runs

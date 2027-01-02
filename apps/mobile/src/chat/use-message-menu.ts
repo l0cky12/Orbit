@@ -1,7 +1,8 @@
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useState } from 'react';
-import { AccessibilityInfo, ActionSheetIOS } from 'react-native';
+import { AccessibilityInfo } from 'react-native';
 import type { Chat } from '../state/chat';
+import { choose } from '../ui/choose';
 import { haptics } from '../ui/haptics';
 import { actionsOf, replyQuoteOf, resendTextOf } from './message-actions';
 
@@ -23,13 +24,10 @@ export function useMessageMenu(chat: Chat, onSent: () => void) {
       const entry = chat.store.get().transcript.entries.find(item => item.id === entryId);
       const quote = replyQuoteOf(entry);
       haptics.light();
-      ActionSheetIOS.showActionSheetWithOptions(
-        {
+      choose({
           options: [...actions.map(({ label }) => label), ...(quote ? ['Reply'] : []), 'Cancel'],
-          cancelButtonIndex: actions.length + (quote ? 1 : 0),
           disabledButtonIndices: actions.flatMap((action, index) => (action.kind === 'send' && action.isDisabled ? [index] : [])),
-        },
-        (picked) => {
+        onPick: (picked) => {
           if (quote && picked === actions.length) return chat.reply(entryId, quote);
           const action = actions[picked];
           if (action?.kind === 'copy') {
@@ -46,7 +44,7 @@ export function useMessageMenu(chat: Chat, onSent: () => void) {
             void chat.resend(text);
           }
         },
-      );
+      });
     },
     [chat, onSent],
   );
