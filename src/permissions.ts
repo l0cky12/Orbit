@@ -235,8 +235,8 @@ export async function reviewAction(provider: Provider, settings: Permissions, ac
     const parsed: unknown = JSON.parse(answer.text);
     if (settings.mode === 'run') return LegacyAnswer.parse(parsed);
     const facts = ReviewAnswer.parse(parsed);
-    // A rule that matched stops the action, whatever else is wrong with the answer.
-    if (facts.match === 'block' || facts.match === 'ask') return facts;
+    // An unclear answer lets a search run, so a rule that matched must survive the checks below.
+    if (action.name === 'web_search' && (facts.match === 'block' || facts.match === 'ask')) return facts;
     if (facts.secret !== undefined && facts.secret !== action.secret) return 'unclear';
     if (facts.authority === 'routine') {
       const saved = action.routine && messages[0];

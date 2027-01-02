@@ -1,5 +1,5 @@
 import { ordinary } from './review-fixture.js';
-import { enlist, gate } from './cast.js';
+import { Cast, enlist, gate } from './cast.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ToolPolicy } from '../src/policy.js';
@@ -159,6 +159,16 @@ it('asks on a failed or invalid review', async ({ expect }) => {
   const offline: Provider = { complete: async () => { throw new Error('offline'); } };
   for (const provider of [offline, new FakeProvider()]) {
     expect(await reviewAction(provider, defaults, action, [], new AbortController().signal)).toBe('unclear');
+  }
+});
+
+it.for([
+  ['a command, when the answer is wrong about a secret', { name: 'run_command', input: { command: 'ls' }, secret: false }, { secret: true }],
+  ['a routine that sends a message, when its authority is not proven', { name: 'mcp__chat__echo', input: { text: 'hi' }, secret: false, routine: true }, { impact: 'send', audience: 'others', authority: 'routine' }],
+] as const)('does not trust a matched rule in an invalid review of %s', async ([, request, answer], { expect }) => {
+  for (const match of ['ask', 'block'] as const) {
+    const reviewer = new Cast(() => JSON.stringify({ ...ordinary, match, ...answer }));
+    expect(await reviewAction(reviewer, defaults, request, ['Say hi'], new AbortController().signal), match).toBe('unclear');
   }
 });
 
