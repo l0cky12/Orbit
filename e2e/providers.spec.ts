@@ -80,7 +80,7 @@ test("chat and Bot can pin the sole API account before another becomes the defau
   await expect(trigger).toContainText("Saved key");
   await page.keyboard.press("Escape");
 
-  const manage = page.getByRole("button", { name: "Manage Bot", exact: true });
+  const manage = page.getByRole("button", { name: "Edit Bot", exact: true });
   const model = page.locator('[data-setting="model"]');
   const botAccount = page.getByLabel("Anthropic API account", { exact: true });
   await manage.click();
@@ -129,7 +129,7 @@ test("browses a named API account and pins it only after a model is chosen in th
   await expect(pinned).toHaveAttribute("aria-pressed", "true");
   await expect(account.locator('option[value=""]')).toHaveText("Default · Saved key");
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Manage Bot", exact: true }).click();
+  await page.getByRole("button", { name: "Edit Bot", exact: true }).click();
   const model = page.locator('[data-setting="model"]');
   await model.click();
   const botAccount = page.getByLabel("Anthropic API account", { exact: true });

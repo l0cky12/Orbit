@@ -82,7 +82,7 @@ test.describe("Skydocked keyboard navigation", () => {
 
   test("Ctrl+/ opens the shortcuts and Escape gives focus back", async ({ page }) => {
     await openApp(page);
-    const share = page.getByRole("button", { name: "Share" });
+    const share = page.getByRole("button", { name: "Share", exact: true });
     await share.focus();
     await page.keyboard.press("Control+/");
     const shortcuts = page.getByRole("dialog", { name: "Keyboard shortcuts" });
@@ -158,8 +158,8 @@ test.describe("Skydocked keyboard navigation", () => {
     await expect(page.locator("#details")).not.toHaveAttribute("inert");
     const bot = page.locator("#sidebar [data-bot][aria-current]");
     const composer = page.locator("#composer-input");
-    const tab = page.locator('#details [role="tab"][aria-selected="true"]');
-    await page.getByRole("button", { name: "Share" }).focus();
+    const tab = page.locator("#details-close");
+    await page.getByRole("button", { name: "Share", exact: true }).focus();
     await page.keyboard.press("F6");
     await expect(tab).toBeFocused();
     expect(await focusedDescriptor(page)).toMatchObject({ focusVisible: true, outlineStyle: "solid", outlineWidth: "2px" });
@@ -179,13 +179,15 @@ test.describe("Skydocked keyboard navigation", () => {
     await expect(bot).toBeFocused();
   });
 
-  test("arrow keys move through the Details tabs, the Settings pages and the saved facts", async ({ page }) => {
+  test("the Details pages give the focus back, and arrow keys move through the Settings pages and the saved facts", async ({ page }) => {
     await openApp(page);
-    await page.locator("#tab-activity").focus();
-    await page.keyboard.press("ArrowRight");
-    await expect(page.locator("#tab-library")).toBeFocused();
+    const library = page.locator('#tab-panel [data-tab="library"]');
+    await library.focus();
     await page.keyboard.press("Enter");
-    await expect(page.locator("#tab-library")).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#details-title")).toHaveText("Library");
+    await expect(page.locator("#details-back")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(library).toBeFocused();
 
     await page.keyboard.press("Control+,");
     const nav = page.getByRole("dialog", { name: "Settings" }).locator(".settings-nav [data-page]");
@@ -226,12 +228,12 @@ test.describe("Skydocked keyboard navigation", () => {
     await expect(page.locator("#details")).toHaveAttribute("inert");
     await expect(page.locator("#identity")).toBeFocused();
 
-    const share = page.getByRole("button", { name: "Share" });
+    const share = page.getByRole("button", { name: "Share", exact: true });
     await share.focus();
     await page.keyboard.press("Control+Alt+b");
     await expect(page.locator("#details")).not.toHaveAttribute("inert");
     await page.keyboard.press("F6");
-    await expect(page.locator('#details [role="tab"][aria-selected="true"]')).toBeFocused();
+    await expect(page.locator("#details-close")).toBeFocused();
     await page.keyboard.press("Control+Alt+b");
     await expect(page.locator("#details")).toHaveAttribute("inert");
     await expect(share).toBeFocused();
@@ -240,7 +242,7 @@ test.describe("Skydocked keyboard navigation", () => {
     await page.keyboard.press("Control+Alt+b");
     await expect(page.locator("#details")).not.toHaveAttribute("inert");
     await page.keyboard.press("Shift+F6");
-    await expect(page.locator('#details [role="tab"][aria-selected="true"]')).toBeFocused();
+    await expect(page.locator("#details-close")).toBeFocused();
     await page.keyboard.press("Control+Alt+b");
     await expect(page.locator("#identity")).toBeFocused();
   });

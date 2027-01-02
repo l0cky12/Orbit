@@ -107,7 +107,7 @@ test.describe("Skydocked routines", () => {
 
   test("keeps the manual editor available for a Bot without routines", async ({ page }) => {
     await openApp(page, "/?demo&bot=marlow");
-    await expandDetails(page, "More details");
+    await expandDetails(page, "Routines");
     await expect(page.locator('[data-action="add-routine"]')).toBeVisible();
     await expect(page.locator('[data-action="open-routines"]')).toHaveCount(0);
     await expect(page.locator(".routine[data-routine]")).toHaveCount(0);
@@ -117,7 +117,7 @@ test.describe("Skydocked routines", () => {
 test.describe("Routine setup in chat", () => {
   test.use({ timezoneId: "America/Chicago", viewport: { width: 1706, height: 720 } });
 
-  test("creates a morning weather check, reviews the answers and manages it from Activity", async ({ page }) => {
+  test("creates a morning weather check, reviews the answers and manages it from Bot details", async ({ page }) => {
     await openApp(page, "/?demo&bot=marlow");
     await expandDetails(page, "More details");
     const create = page.getByRole("button", { name: "Create a routine", exact: true });
@@ -149,12 +149,12 @@ test.describe("Routine setup in chat", () => {
     await review.getByRole("button", { name: "Next" }).click();
     await expect(review).toContainText("6:00 AM");
     await expandDetails(page, "Routines");
-    const row = page.getByRole("button", { name: new RegExp(title) });
+    const row = page.locator(".routine-text", { hasText: title });
+    const nextRun = page.locator(".routine dd").first();
     await expect(row).toContainText("Every day around 6:00 AM");
-    await expect(create).toHaveCount(0);
     const toggle = page.getByRole("switch", { name: title });
     await toggle.click();
-    await expect(row).toContainText("Paused");
+    await expect(nextRun).toHaveText("Paused");
     await row.click({ button: "right" });
     await page.getByRole("menuitem", { name: "Resume" }).click();
     await expect(toggle).toBeChecked();
@@ -162,9 +162,16 @@ test.describe("Routine setup in chat", () => {
     await expandDetails(page, "Routines");
     await expect(toggle).toBeChecked();
     await row.press("Shift+F10");
-    await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
-    await expect(input).toHaveValue("Edit your routine: " + title);
+    await page.getByRole("menuitem", { name: "Change", exact: true }).click();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue(`Change routine “${title}”: `);
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    await input.pressSequentially("weekdays at 7 am");
     await input.press("Enter");
+    await expect(row).toContainText("Weekdays at 7:00 AM");
+    await expect(input).toHaveValue("");
+    await row.press("Shift+F10");
+    await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "Edit routine" });
     await expect(editor.locator('[name="prompt"]')).toHaveValue(/New York.*What to wear/);
     await expect(editor.locator('[name="prompt"]')).toHaveValue(/weather_forecast.*local date/);
@@ -225,6 +232,6 @@ test.describe("Routine setup in chat", () => {
     await card.getByRole("radio", { name: "Weekdays" }).click();
     await card.getByRole("button", { name: "Done" }).click();
     await expandDetails(page, "Routines");
-    await expect(page.getByRole("button", { name: /Montréal team.*Weekdays/ })).toBeVisible();
+    await expect(page.locator(".routine-text", { hasText: /Montréal team.*Weekdays/ })).toBeVisible();
   });
 });

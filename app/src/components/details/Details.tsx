@@ -1,21 +1,46 @@
-import { useLayoutEffect, useRef, type ComponentType, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, type ComponentType } from "react";
 import type { Bot } from "../../core/types";
-import { toggleDetails } from "../../ui/actions";
-import { useView, view } from "../../ui/session";
-import { TABS, type Tab } from "../../ui/state";
-import { openBotSettings } from "../bot-settings/BotSettings";
+import { toggleDetails, toggleNotifications } from "../../ui/actions";
+import { useView } from "../../ui/session";
+import type { Tab } from "../../ui/state";
 import { Icon } from "../Icon";
-import { Activity } from "./Activity";
+import { Switch } from "../Switch";
 import { Browser } from "./Browser";
-import { Hero } from "./Hero";
 import { Library } from "./Library";
+import { openPage } from "./navigate";
+import { Overview } from "./Overview";
+import { RoutinesPage } from "./RoutinesPage";
+import { SkillsPage } from "./SkillsPage";
 
-const PANELS = { activity: Activity, library: Library, browser: Browser } satisfies Record<Tab, ComponentType<{ bot: Bot }>>;
-const TAB_LABELS = { activity: "Activity", library: "Library", browser: "Browser" } satisfies Record<Tab, string>;
+const PAGES = {
+  activity: { title: "Bot details", Page: Overview },
+  library: { title: "Library", Page: Library },
+  browser: { title: "Browser", Page: Browser },
+  routines: { title: "Routines", Page: RoutinesPage },
+  skills: { title: "Skills", Page: SkillsPage },
+} satisfies Record<Tab, { title: string; Page: ComponentType<{ bot: Bot }> }>;
+
+function Notifications({ bot }: { bot: Bot }) {
+  const allowed = useView((v) => v.prefs.notify);
+  const muted = useView((v) => v.mutedBots?.includes(bot.id) ?? false);
+  return (
+    <footer className="details-foot">
+      <Icon name="bell" size={18} />
+      <span>
+        <b>Notifications</b>
+        <small>{!allowed ? "Off for every Bot in Settings" : muted ? "Off. New replies still show a dot" : "Replies, questions and routines"}</small>
+      </span>
+      <Switch
+        on={allowed && !muted} disabled={!allowed} label={`Notifications from ${bot.name}`}
+        onToggle={() => toggleNotifications(bot.id)} data={{ "data-action": "toggle-notifications" }}
+      />
+    </footer>
+  );
+}
 
 export function Details({ bot }: { bot: Bot }) {
   const tab = useView((v) => v.tab);
-  const Panel = PANELS[tab];
+  const { title, Page } = PAGES[tab];
   const scroll = useRef<HTMLDivElement>(null);
   const positions = useRef(new Map<string, number>());
   useLayoutEffect(() => {
@@ -27,54 +52,25 @@ export function Details({ bot }: { bot: Bot }) {
     return () => element.removeEventListener("scroll", remember);
   }, [bot.id, tab]);
 
-  const navigate = (event: KeyboardEvent, index: number) => {
-    const count = TABS.length;
-    const next = { ArrowRight: (index + 1) % count, ArrowLeft: (index + count - 1) % count, Home: 0, End: count - 1 }[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    const target = TABS[next]!;
-    view.set({ tab: target });
-    document.getElementById(`tab-${target}`)?.focus({ preventScroll: true });
-  };
-
   return (
     <div className="details-inner">
       <header className="details-head">
-        <div className="hero" id="hero">
-          <Hero key={bot.id} bot={bot} />
-        </div>
-        <button className="round" data-action="manage" aria-label="Manage Bot" title="Manage Bot" onClick={() => openBotSettings(bot)}>
-          <Icon name="gear" size={17} />
-        </button>
-        <button className="round" data-action="toggle-details" aria-label="Close details" title="Close details" onClick={toggleDetails}>
+        {tab !== "activity" && (
+          <button className="round" id="details-back" data-action="set-tab" data-tab="activity" aria-label="Back to Bot details" title="Back" onClick={() => openPage("activity")}>
+            <Icon name="chevronRight" size={17} />
+          </button>
+        )}
+        <h2 id="details-title">{title}</h2>
+        <button className="round" id="details-close" data-action="toggle-details" aria-label="Close details" title="Close details" onClick={toggleDetails}>
           <Icon name="close" size={18} />
         </button>
       </header>
       <div className="details-scroll scrolls" id="details-scroll" ref={scroll}>
-        <div id="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} data-tab={tab}>
-          <Panel bot={bot} />
+        <div id="tab-panel" role="region" aria-labelledby="details-title" data-tab={tab}>
+          <Page bot={bot} />
         </div>
       </div>
-      <div className="tabs" role="tablist" aria-label="Details">
-        {TABS.map((id, index) => (
-          <button
-            key={id}
-            role="tab"
-            className="tab"
-            id={`tab-${id}`}
-            data-action="set-tab"
-            data-tab={id}
-            aria-controls="tab-panel"
-            aria-selected={id === tab}
-            tabIndex={id === tab ? 0 : -1}
-            onKeyDown={(event) => navigate(event, index)}
-            onClick={() => view.set({ tab: id })}
-          >
-            <Icon name={id === "activity" ? "clock" : id === "library" ? "page" : "globe"} size={16} />
-            {TAB_LABELS[id]}
-          </button>
-        ))}
-      </div>
+      {tab === "activity" && <Notifications bot={bot} />}
     </div>
   );
 }

@@ -570,7 +570,7 @@ check("resizing across every width keeps the chat inside the window", async (t) 
 
 const FACE = `document.body.innerHTML.length + "|" + JSON.stringify([Skydocked.state, Skydocked.data.bots]) + "|" + document.querySelectorAll("dialog[open], .menu, .toast").length + document.activeElement.id + document.activeElement.className`;
 for (const bot of ["pip", "marlow", "quill", "tally", "sprocket", "juno", "fern", "launch-crew"]) {
-  for (const tab of ["activity", "library"]) {
+  for (const tab of ["activity", "library", ...(process.env.SKYDOCKED_PAGE ? ["routines", "skills"] : [])]) {
     check(`every button works for ${bot}, ${tab}`, async (t) => {
       await t.call("Page.addScriptToEvaluateOnNewDocument", { source: "localStorage.clear()" });
       const ready = `Skydocked.set({ selected: ${JSON.stringify(bot)}, tab: "${tab}" })`;

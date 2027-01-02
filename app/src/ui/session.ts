@@ -115,6 +115,7 @@ export const home = ownsProfile ? createHomeSync(shell, (bots, replaced) => {
     const replyTargets = { ...view.get().replyTargets };
     for (const id of replaced) delete replyTargets[id];
     view.set({ replyTargets });
+    forgetNotes(replaced);
   }
   const bot = hasOpened ? currentBot() : openingBot(core.snapshot().bots);
   if (bot) {
@@ -169,6 +170,15 @@ export function restoreMessage(botId: string, text: string, replyTo?: string | n
 export const routineSuggestions = isNative && isMainWindow && params.point === null && mode.kind !== "error"
   ? createRoutineSuggestions(shell, () => !document.hidden && document.hasFocus())
   : null;
+
+/** The notes of a chat follow its messages, so they go with them. */
+export function forgetNotes(botIds: readonly string[]) {
+  const { chatNotes = {}, startedRuns = [] } = view.get();
+  view.set({
+    chatNotes: Object.fromEntries(Object.entries(chatNotes).filter(([id]) => !botIds.includes(id))),
+    startedRuns: startedRuns.filter(({ botId }) => !botIds.includes(botId)),
+  });
+}
 
 export interface Place {
   readonly cloud: string;

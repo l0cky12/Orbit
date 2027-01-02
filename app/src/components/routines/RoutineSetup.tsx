@@ -5,7 +5,6 @@ import { build } from "../../ui/build";
 import { isInterviewing } from "../../ui/interview";
 import { toast } from "../../ui/overlay-state";
 import type { RoutineSetupState } from "../../ui/state";
-import type { Bot, Routine } from "../../core/types";
 import type { Question, Settlement } from "../../core/question-card";
 import { timeOf } from "../../native/schedule";
 import { writeMessage } from "../../ui/actions";
@@ -15,7 +14,6 @@ import { Icon } from "../Icon";
 import { QuestionCardView } from "../question-card/QuestionCardView";
 
 const starter = "Help me set up a routine. Ask me what it should do and when it should run, and suggest a few ideas I can start from.";
-const editText = (routine: Routine) => `Edit your routine: ${routine.title}`;
 
 function updateSetup(botId: string, setup: RoutineSetupState | undefined) {
   view.set({ routineSetups: { ...view.get().routineSetups, [botId]: setup } });
@@ -24,45 +22,35 @@ function updateSetup(botId: string, setup: RoutineSetupState | undefined) {
 export function cancelSetup(botId: string) {
   const setup = view.get().routineSetups?.[botId];
   const draft = view.get().drafts[botId];
-  if (setup && !setup.request && draft === (setup.edit?.prefix ?? starter)) writeMessage(botId, "");
+  if (setup && !setup.request && draft === starter) writeMessage(botId, "");
   updateSetup(botId, undefined);
 }
 
-const hasExtras = (botId: string) => pending.get().files[botId]?.length || adding.has(botId) || view.get().replyTargets[botId];
+export const hasExtras = (botId: string) => pending.get().files[botId]?.length || adding.has(botId) || view.get().replyTargets[botId];
 
-export function startRoutine(botId: string, routine?: Routine) {
+export function startRoutine(botId: string) {
   const { drafts, routineSetups, recording } = view.get();
   const current = routineSetups?.[botId];
   if (drafts[botId]?.trim() || hasExtras(botId) || recording || isInterviewing(botId) || (current?.request && !current.saved)) {
-    return askRoutine(botId, routine);
+    return askRoutine(botId);
   }
   flushSync(() => {
     view.set({ drawer: null });
-    updateSetup(botId, { id: crypto.randomUUID(), ...(routine && { edit: { id: routine.id, prefix: editText(routine) } }) });
-    writeMessage(botId, routine ? editText(routine) : starter);
+    updateSetup(botId, { id: crypto.randomUUID() });
+    writeMessage(botId, starter);
   });
   const field = document.getElementById("composer-input");
   if (field instanceof HTMLTextAreaElement) {
     field.focus();
-    if (routine) field.setSelectionRange(field.value.length, field.value.length);
-    else field.select();
+    field.select();
   }
 }
 
-export function submitRoutine(bot: Bot, setup: RoutineSetupState, draft: string) {
+export function submitRoutine(botId: string, setup: RoutineSetupState, draft: string) {
   if (!draft.trim()) return;
-  if (hasExtras(bot.id)) return toast("Remove attachments and replies before setting up a routine.");
-  if (setup.edit) {
-    const { id: editId, prefix } = setup.edit;
-    const routine = bot.routines.find(({ id }) => id === editId);
-    if (!routine) return toast("This routine no longer exists.");
-    const instructions = draft.startsWith(prefix) ? draft.slice(prefix.length).trim() : draft.trim();
-    askRoutine(bot.id, instructions ? { ...routine, prompt: instructions } : routine);
-    updateSetup(bot.id, undefined);
-  } else {
-    updateSetup(bot.id, { ...setup, request: draft });
-  }
-  writeMessage(bot.id, "");
+  if (hasExtras(botId)) return toast("Remove attachments and replies before setting up a routine.");
+  updateSetup(botId, { ...setup, request: draft });
+  writeMessage(botId, "");
 }
 
 const guided = {

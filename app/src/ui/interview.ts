@@ -6,7 +6,9 @@ import { useStore } from "../lib/store";
 import { isNative, shell, troubleOf } from "../native/bridge";
 import { memoryService } from "./memories";
 import { announce, toast } from "./overlay-state";
-import { core, mode, onTrouble, savedToDisk, saveNow, uiStorage, useItems, useView, view, withTextBack } from "./session";
+import { withNotes } from "./routine-results";
+import { core, mode, onTrouble, savedToDisk, saveNow, uiStorage, useItems, useView, useWorld, view, withTextBack } from "./session";
+import type { ChatNote, StartedRun } from "./state";
 
 const nameNow = () => core.snapshot().bots.find(({ id }) => id === CHIEF_OF_STAFF.id)?.name ?? CHIEF_OF_STAFF.name;
 
@@ -58,13 +60,22 @@ export function isInterviewing(botId: string) {
 }
 
 const NO_ITEMS: readonly Item[] = [];
+const NO_NOTES: readonly ChatNote[] = [];
+const NO_RUNS: readonly StartedRun[] = [];
 
 export function useChatItems(botId: string): readonly Item[] {
   const items = useItems(botId);
   const asked = useStore(interview, (state) => (botId === CHIEF_OF_STAFF.id ? state.items : NO_ITEMS));
   const reports = useView(state => state.desktopReports?.[botId]);
+  const notes = useView(state => state.chatNotes?.[botId] ?? NO_NOTES);
+  const started = useView(state => state.startedRuns ?? NO_RUNS);
+  const runs = useWorld(world => world.runs);
   return useMemo(() => {
-    const chat = asked.length > 0 ? [...asked, ...items] : items;
+    const noted = withNotes(asked.length > 0 ? [...asked, ...items] : items, notes, asked.length);
+    const waiting = started.filter((run) => run.botId === botId && runs.some(({ id, outcome }) => id === run.runId && outcome === "waiting_approval"));
+    const chat = waiting.length === 0 ? noted : [...noted, ...waiting.map(({ runId, routineId, title }): Item => (
+      { id: `waiting-${runId}`, kind: "event", icon: "clock", lead: "Needs your answer", detail: title, routine: { id: routineId, runId } }
+    ))];
     if (mode.kind !== "local" || !reports?.length) return chat;
     const shown = [...chat];
     for (const { id, after, task, answer } of reports.toReversed()) {
@@ -74,7 +85,7 @@ export function useChatItems(botId: string): readonly Item[] {
         { id, kind: "text", from: "bot", md: answer, replyable: false });
     }
     return shown;
-  }, [asked, items, reports]);
+  }, [asked, items, reports, notes, started, runs, botId]);
 }
 
 export const useQuestion = (botId: string) => useStore(interview, ({ question }) => (botId === CHIEF_OF_STAFF.id ? question : null));

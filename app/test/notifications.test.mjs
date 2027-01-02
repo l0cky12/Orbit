@@ -20,7 +20,7 @@ documents.skydocked = JSON.stringify({ version: 1, value: { world: roster(), vie
 const { runMainWindow } = await load("/src/native/desktop.ts");
 const { core, currentBot, native, view } = await load("/src/ui/session.ts");
 const { overlays } = await load("/src/ui/overlay-state.ts");
-const { selectBot } = await load("/src/ui/actions.ts");
+const { selectBot, toggleNotifications } = await load("/src/ui/actions.ts");
 const { Sidebar } = await load("/src/components/sidebar/Sidebar.tsx");
 await core.load();
 await runMainWindow();
@@ -164,6 +164,19 @@ test("the settings switch notifications and their sound off", () => {
   reply("marlow", "Three");
   list(run(1, "completed"));
   assert.deepEqual(told(), []);
+});
+
+test("a muted Bot and its routines send nothing, but its reply still counts as unread", () => {
+  toggleNotifications("marlow");
+  toggleNotifications("pip");
+  reply("marlow", "One");
+  list(run(1, "completed"));
+  assert.deepEqual(told(), []);
+  assert.equal(unreadCount(), 1);
+  toggleNotifications("marlow");
+  toggleNotifications("pip");
+  reply("marlow", "Two");
+  assert.deepEqual(told(), [["marlow", "Marlow", "Two"]]);
 });
 
 test("a click opens the Bot, or the routine run", () => {

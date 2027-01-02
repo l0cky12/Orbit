@@ -28,6 +28,7 @@ import { VaultFormCard } from "../cards/vault-form/VaultFormCard";
 import { useComments } from "../reminders/Reminders";
 import { CallLine } from "./CallLine";
 import { AccessCard } from "./AccessCard";
+import { RoutineLine } from "./RoutineLine";
 import { SharedLine } from "./SharedLine";
 import { canReply } from "./resend";
 import { ReplyActions } from "./ReplyActions";
@@ -155,6 +156,7 @@ const Entry = memo(function Entry({ item, gap, isNew, isPast, botId, avatarBot }
       return <div className={cx("msg-note", entering)} {...frame}>{item.label}</div>;
     case "event":
       if (item.callId) return <CallLine item={item} callId={item.callId} botId={botId} className={cx("msg-event", entering)} {...frame} />;
+      if (item.routine) return <RoutineLine item={item} routine={item.routine} botId={botId} className={cx("msg-event", entering)} {...frame} />;
       return (
         <div className={cx("msg-event", entering)} {...frame}>
           {item.lead} <Icon name={item.icon} size={13} /> <span>{item.detail}</span>

@@ -132,10 +132,10 @@ test("the pane edges resize, survive reload, reset and disappear in drawers", as
   await page.mouse.up();
   await expect(page.locator("#sidebar")).toHaveCSS("width", "278px");
   await right.press("ArrowLeft");
-  await expect(page.locator("#details")).toHaveCSS("width", "310px");
+  await expect(page.locator("#details")).toHaveCSS("width", "350px");
   await page.reload();
   await expect(page.locator("#sidebar")).toHaveCSS("width", "278px");
-  await expect(page.locator("#details")).toHaveCSS("width", "310px");
+  await expect(page.locator("#details")).toHaveCSS("width", "350px");
   await page.setViewportSize({ width: 1100, height: 800 });
   await right.press("End");
   await left.press("End");

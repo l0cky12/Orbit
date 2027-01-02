@@ -271,8 +271,8 @@ check("routines that are added, edited and switched off survive a reload", async
   await fill(t, "title", "Battery digest");
   await submit(t);
   await t.click('.routine [role="switch"]');
-  const routines = `[...document.querySelectorAll(".routine")].map((el) => [el.innerText.trim(), el.querySelector("[role=switch]").ariaChecked])`;
-  const expected = [["Battery digest\nPaused", "false"], ["Reading list\nSundays at 10:00 AM", "true"]];
+  const routines = `[...document.querySelectorAll(".routine")].map((el) => [el.querySelector(".routine-text").innerText.trim(), el.querySelector("dd").innerText === "Paused", el.querySelector("[role=switch]").ariaChecked])`;
+  const expected = [["Battery digest\nEvery weekday at 8:00 AM", true, "false"], ["Reading list\nSundays at 10:00 AM", false, "true"]];
   equal(await t.evaluate(routines), expected, "routines");
   await reload(t);
   await t.reveal(".routine-text");
@@ -567,7 +567,7 @@ check("theme, accent, panes and the chosen tab survive a reload", async (t) => {
   equal(await t.evaluate(`document.documentElement.dataset.theme`), "light", "theme");
   equal(await t.evaluate(BUBBLE), color, "accent");
   await t.until(`document.getElementById("app").matches(".is-compact.has-details")`);
-  await t.until(`document.querySelector("#tab-library").ariaSelected === "true"`);
+  await t.until(`document.querySelector("#tab-panel").dataset.tab === "library"`);
   await t.act("toggle-details");
   await reload(t);
   await t.until(`!document.getElementById("app").matches(".has-details")`);
@@ -2115,16 +2115,14 @@ check("the model picker stays over its trigger with both side panels closed", as
   await t.until('document.activeElement.matches(".picker-trigger")');
 });
 
-check("the details tabs and Library keep each Bot's search separate", async (t) => {
+check("the details pages and Library keep each Bot's search separate", async (t) => {
   await t.select_bot("sprocket");
   await t.see(".pending", "Waiting for your approval");
-  await t.click("#tab-activity");
-  await t.key("ArrowRight");
-  await t.until('document.activeElement.id === "tab-library"');
+  await t.click('[data-tab="library"]');
   await t.click("#library-search");
   await t.type("tide");
-  await t.click("#tab-browser");
-  await t.key("ArrowLeft");
+  await t.click("#details-back");
+  await t.click('[data-tab="library"]');
   await t.until('document.querySelector("#library-search")?.value === "tide"');
   await t.select_bot("quill");
   await t.until('document.querySelector("#library-search")?.value === ""');
@@ -2141,7 +2139,7 @@ check("a Bot keeps the draft and reading position through a trip to another Bot"
   await t.evaluate('document.querySelector("#chat-scroll").scrollTop = 70');
   await t.wait(100);
   await t.click("#identity");
-  await t.click("#tab-library");
+  await t.click('#tab-panel [data-tab="library"]');
   await t.select_bot("quill");
   await t.select_bot("sprocket");
   await t.click('#details [data-action="toggle-details"]');
@@ -2152,7 +2150,7 @@ check("a Bot keeps the draft and reading position through a trip to another Bot"
 
 check("phone details give the keyboard back to the Bot name", async (t) => {
   await t.click("#identity");
-  await t.until('document.activeElement.id === "tab-activity" && document.querySelector("#chat").inert');
+  await t.until('document.activeElement.id === "details-close" && document.querySelector("#chat").inert');
   await t.key("Escape");
   await t.until('document.activeElement.id === "identity" && document.querySelector("#details").inert');
 }, { width: 390, height: 844 });

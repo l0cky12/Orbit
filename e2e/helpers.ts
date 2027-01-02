@@ -8,9 +8,13 @@ export async function openApp(page: Page, path = "/?demo") {
   await expect(page.locator("#sidebar")).toBeVisible();
 }
 
-/** Opens a group that starts closed in the Activity tab. */
-export const expandDetails = (page: Page, group: "Routines" | "More details") =>
-  page.locator("#details summary").filter({ hasText: group }).click();
+/** Opens the page or the closed group of this name in the details pane. */
+export async function expandDetails(page: Page, group: "Routines" | "Library" | "Skills" | "Browser" | "More details") {
+  const back = page.locator("#details-back");
+  if (await back.isVisible()) await back.click();
+  if (group === "More details") await page.locator("#details summary").filter({ hasText: group }).click();
+  else await page.locator(`#tab-panel [data-tab="${group.toLowerCase()}"]`).click();
+}
 
 export async function openOnboarding(page: Page) {
   await page.goto("/?onboarding");

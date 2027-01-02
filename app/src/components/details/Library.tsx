@@ -133,17 +133,23 @@ function SampleFiles({ bot }: { bot: Bot }) {
 
 const refresh = () => void library.refresh();
 
-function WorkspaceFiles() {
+/** Every Bot works in one workspace, so each of them shows the same files. */
+export function useWorkspaceFiles() {
   const state = useStore(library, (value) => value);
   const { detailsOpen } = useLayout();
   const runs = useWorld((world) => world.runs);
   const agentd = useDesktopStatus()?.agentd.state;
   /* Skydocked follows only the runs that it sees start, so a short one shows up in the list of runs alone. */
   useEffect(() => {
-    if (!detailsOpen) return;
+    if (!isNative || !detailsOpen) return;
     library.requestRefresh();
     return onTurnEnded(library.requestRefresh);
   }, [detailsOpen, runs, agentd]);
+  return state;
+}
+
+function WorkspaceFiles() {
+  const state = useWorkspaceFiles();
   return (
     <LibraryNotice {...state} onRetry={refresh}>
       {(items) => <Results items={items} open={openWorkspaceFile} openMenu={openWorkspaceItemMenu} />}
