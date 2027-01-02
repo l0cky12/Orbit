@@ -767,7 +767,7 @@ list.addEventListener("click", (e) => { const r = e.target.closest(".row"); if (
 list.addEventListener("keydown", (e) => { if (!/^Arrow(Up|Down)$/.test(e.key) || e.altKey) return; e.preventDefault(); const all = $$(".row", list), i = all.indexOf(document.activeElement); all[(i + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus(); });
 list.addEventListener("scroll", () => { peek(); cut(); });
 list.addEventListener("contextmenu", (e) => {
-  const r = e.target.closest(".row"); if (!r) return; e.preventDefault(); const b = botOf(r.dataset.id), c = chatOf(b.id);
+  const r = e.target.closest(".row"); if (!r) return; e.preventDefault(); const b = botOf(r.dataset.id);
   menu(r, botMenu(b), "down", [e.clientX || r.getBoundingClientRect().left + 60, e.clientY || r.getBoundingClientRect().bottom]);
 });
 function openSearch() { if (S.fold) setFold(false); if (narrow()) app.classList.remove("in-chat"); S.search = ""; $("#search-box").hidden = false; $("#search-open").hidden = $("#fold").hidden = true; $("#search").value = ""; $("#search").focus(); }

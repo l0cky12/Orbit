@@ -532,7 +532,7 @@ Harbor Hall has Thursday 21 January free. I can ask them to hold it.`, 47, { sec
   var PAGES = ["about", "library", "routines", "skills"];
   var plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
   function createDetails(D) {
-    const { $: $2, $$: $$2, panel: panel2, dialog: dialog2, S: S2, icon: icon2, esc: esc2, avatar: avatar2, md: md2, cur: cur2, botOf: botOf2, fileOf: fileOf2, toast: toast2 } = D;
+    const { $: $2, panel: panel2, dialog: dialog2, S: S2, icon: icon2, esc: esc2, avatar: avatar2, md: md2, cur: cur2, botOf: botOf2, fileOf: fileOf2, toast: toast2 } = D;
     let opener = null, trail = [], lib = { kind: "all", from: "any", q: "" }, drawn = "", playing = false, watching = null;
     const libraryOf = (c) => {
       D.keep(c);
@@ -797,7 +797,7 @@ Harbor Hall has Thursday 21 January free. I can ask them to hold it.`, 47, { sec
         const c = cur2(), k = b.dataset.k;
         if (k.startsWith("skill:")) {
           const id = k.slice(6);
-          c.skills.has(id) ? c.skills.delete(id) : c.skills.add(id);
+          if (!c.skills.delete(id)) c.skills.add(id);
         } else c[k] = !c[k];
         flip(b);
       },
@@ -888,7 +888,7 @@ Harbor Hall has Thursday 21 January free. I can ask them to hold it.`, 47, { sec
     });
     return { open, close, render, moved, edit, refresh: () => {
       watching?.();
-      S2.panel && PAGES.includes(S2.panel) && render();
+      if (S2.panel && PAGES.includes(S2.panel)) render();
     } };
   }
 
@@ -2518,7 +2518,7 @@ ${a.body}`;
     const r = e.target.closest(".row");
     if (!r) return;
     e.preventDefault();
-    const b = botOf(r.dataset.id), c = chatOf(b.id);
+    const b = botOf(r.dataset.id);
     menu(r, botMenu(b), "down", [e.clientX || r.getBoundingClientRect().left + 60, e.clientY || r.getBoundingClientRect().bottom]);
   });
   function openSearch() {

@@ -9,7 +9,7 @@ const PAGES = ["about", "library", "routines", "skills"];
 const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 export function createDetails(D) {
-  const { $, $$, panel, dialog, S, icon, esc, avatar, md, cur, botOf, fileOf, toast } = D;
+  const { $, panel, dialog, S, icon, esc, avatar, md, cur, botOf, fileOf, toast } = D;
   let opener = null, trail = [], lib = { kind: "all", from: "any", q: "" }, drawn = "", playing = false, watching = null;
 
   /* Library: what was added here, then what the chat shared, then what was there before. */
@@ -154,7 +154,7 @@ export function createDetails(D) {
     close, back, to: (b) => { lib = { kind: "all", from: "any", q: "" }; to(b.dataset.k); }, file: (b) => to(`file:${b.dataset.k}`), bot: (b) => { D.select(b.dataset.k); }, pc: computer,
     more: (b) => D.menu(b, D.botMenu(botOf(cur().id)).filter((i) => i?.label !== "Edit"), "down-end"),
     edit: () => edit(botOf(cur().id)), share: () => D.copy(`https://skydocked.example/bots/${cur().id}`, "Link copied"),
-    tog: (b) => { const c = cur(), k = b.dataset.k; if (k.startsWith("skill:")) { const id = k.slice(6); c.skills.has(id) ? c.skills.delete(id) : c.skills.add(id); } else c[k] = !c[k]; flip(b); },
+    tog: (b) => { const c = cur(), k = b.dataset.k; if (k.startsWith("skill:")) { const id = k.slice(6); if (!c.skills.delete(id)) c.skills.add(id); } else c[k] = !c[k]; flip(b); },
     routine: (b) => { const r = cur().routines[b.dataset.i]; r.on = !r.on; flip(b); },
     runnow: (b) => { const c = cur(), r = c.routines[b.dataset.i]; if (r.running) return; if (D.away(c)) return toast("You’re offline. Try again when you’re back."); r.running = true; D.say(`Running ${r.name}`); render(); D.runRoutine(c, r); },
     change: (b) => { if (/^Change routine “.*”: ?$/.test(cur().draft)) cur().draft = ""; write(`Change routine “${cur().routines[b.dataset.i].name}”: `); }, newroutine: () => newRoutine(),
@@ -170,6 +170,6 @@ export function createDetails(D) {
   const flip = (b) => { b.setAttribute("aria-checked", b.getAttribute("aria-checked") !== "true"); setTimeout(render, D.still() ? 0 : 180); };
   panel.addEventListener("click", (e) => { const b = e.target.closest("[data-p]"); if (b) acts[b.dataset.p]?.(b); });
   panel.addEventListener("input", (e) => { if (e.target.dataset.k === "q") { lib.q = e.target.value; render(); } });
-  return { open, close, render, moved, edit, refresh: () => { watching?.(); S.panel && PAGES.includes(S.panel) && render(); } };
+  return { open, close, render, moved, edit, refresh: () => { watching?.(); if (S.panel && PAGES.includes(S.panel)) render(); } };
 }
 export { ITEMS };
