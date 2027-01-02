@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createContext, use, useCallback, useEffect, useMemo, useState } from 'react';
 import { connection, useClient } from '../state/app';
 import { markSeen, seen } from '../state/keep';
 import { useResource } from '../state/use-resource';
@@ -10,6 +10,15 @@ import { HomeProfile, type Looks } from './schema';
 const REFRESH_MS = 10_000;
 const NO_LOOKS: Looks = new Map();
 const NO_PREVIEWS: ReadonlyMap<string, Preview> = new Map();
+
+/** The tabs share one list, so the bar can count Bots on every tab and the phone asks for it once. */
+export const BotRowsContext = createContext<ReturnType<typeof useBotRows> | null>(null);
+
+export function useSharedBotRows() {
+  const rows = use(BotRowsContext);
+  if (!rows) throw new Error('This screen must be inside the tabs.');
+  return rows;
+}
 
 /** Each Bot and room with its look, its state and the last thing said. */
 export function useBotRows() {

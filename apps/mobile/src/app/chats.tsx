@@ -2,12 +2,9 @@ import { useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import type { Session } from '../api/schema';
 import { connection, useClient } from '../state/app';
-import { titleFrom } from '../state/chat';
-import { NEW_CHAT } from '../state/connection';
 import { useResource } from '../state/use-resource';
 import { useStore } from '../state/use-store';
 import { BackButton } from '../ui/BackButton';
-import { Button, IconButton } from '../ui/Button';
 import { Card } from '../ui/Glass';
 import { OfflineBanner } from '../ui/OfflineBanner';
 import { Chip, Row } from '../ui/Row';
@@ -36,7 +33,6 @@ export default function Chats() {
   const { byChat } = useStore(connection.unsent.store);
   const { byChat: drafts } = useStore(connection.drafts.store);
   const sessions = data?.filter(({ id }) => !botChats.has(id)).sort((one, other) => other.lastSeq - one.lastSeq);
-  const unsentNewChat = byChat[NEW_CHAT] ?? drafts[NEW_CHAT];
   const open = (id: string) => router.push({ pathname: '/chat/[id]', params: { id } });
 
   const wasOffline = useRef(false);
@@ -46,20 +42,11 @@ export default function Chats() {
   }, [reach.status, reload]);
 
   return (
-    <Screen title="Chats" lead={<BackButton fallback="/" />} resource={resource} action={<IconButton icon="square.and.pencil" label="New chat" onPress={() => open('new')} />}>
+    <Screen title="Other chats" lead={<BackButton fallback="/settings" />} resource={resource}>
       {reach.status === 'offline' && <OfflineBanner reach={reach} onRetry={connection.reconnect} />}
       {error && reach.status === 'online' ? <Trouble error={error} onRetry={() => void reload()} /> : null}
       {client.account && agents.error && !error && reach.status === 'online' ? <Trouble error={agents.error} onRetry={() => void agents.reload()} /> : null}
-      {unsentNewChat && (
-        <Card>
-          <Row icon="bubble.left" title={titleFrom(unsentNewChat.text) || 'New chat'} end={NEW_CHAT in byChat ? NOT_SENT : DRAFT} onPress={() => open('new')} />
-        </Card>
-      )}
-      {sessions?.length === 0 && !unsentNewChat && (
-        <Notice icon="bubble.left.and.bubble.right" title="No chats yet" text="Ask Skydocked something and follow along here.">
-          <Button label="New chat" icon="square.and.pencil" onPress={() => open('new')} />
-        </Notice>
-      )}
+      {sessions?.length === 0 && <Notice icon="bubble.left.and.bubble.right" title="No other chats" text="Chats that do not belong to a Bot show here." />}
       {sessions && sessions.length > 0 && (
         <Card>
           {sessions.map(({ id, title, origin, status }) => (

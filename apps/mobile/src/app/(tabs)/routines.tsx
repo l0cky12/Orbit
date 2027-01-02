@@ -1,19 +1,19 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { isUnsupported, problemText } from '../api/client';
-import type { Routine } from '../api/schema';
-import { nextRunText, scheduleText } from '../lib/when';
-import { RoutineEditor } from '../routines/RoutineEditor';
-import { useClient } from '../state/app';
-import { useResource } from '../state/use-resource';
-import { BackButton } from '../ui/BackButton';
-import { Button, IconButton } from '../ui/Button';
-import { Card } from '../ui/Glass';
-import { haptics } from '../ui/haptics';
-import { Label } from '../ui/Label';
-import { Chip, Row } from '../ui/Row';
-import { Notice, Screen, Trouble } from '../ui/Screen';
+import { isUnsupported, problemText } from '../../api/client';
+import type { Routine } from '../../api/schema';
+import { nextRunText, scheduleText } from '../../lib/when';
+import { RoutineEditor } from '../../routines/RoutineEditor';
+import { useClient } from '../../state/app';
+import { useResource } from '../../state/use-resource';
+import { BackButton } from '../../ui/BackButton';
+import { Button, IconButton } from '../../ui/Button';
+import { Card } from '../../ui/Glass';
+import { haptics } from '../../ui/haptics';
+import { Label } from '../../ui/Label';
+import { Chip, Row } from '../../ui/Row';
+import { Notice, Screen, Trouble } from '../../ui/Screen';
 
 function RoutineCard({ routine }: { routine: Routine }) {
   const router = useRouter();
@@ -69,7 +69,7 @@ export default function Routines() {
   };
 
   return (
-    <Screen title="Routines" lead={<BackButton fallback="/settings/general" />} resource={resource} action={data && !isTooOld && <IconButton icon="plus" label="New routine" onPress={() => setAdding(true)} />}>
+    <Screen title="Routines" lead={<BackButton fallback="/" />} resource={resource} action={data && !isTooOld && <IconButton icon="plus" label="New routine" onPress={() => setAdding(true)} />}>
       {isTooOld && <Notice icon="arrow.down.circle" title="Update Skydocked to use routines" text="The version on your computer does not have routines yet. Chats still work." />}
       {error && !isTooOld ? <Trouble error={error} onRetry={() => void reload()} /> : null}
       {!!error && data && <Label color="warn">Routine schedules may be stale.</Label>}

@@ -1,23 +1,23 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
-import { isUnsupported, problemText } from '../api/client';
-import type { Memory } from '../api/schema';
-import { relativeTime } from '../lib/when';
-import { CATEGORY_NAMES, categoriesIn, categoryOf, editNotice, shownMemories, type Category, type Edited } from '../memory/edit';
-import { CategoryPicker, MemoryEditor } from '../memory/MemoryEditor';
-import { readersOf, sourceOf } from '../memory/source';
-import { useClient } from '../state/app';
-import { useResource } from '../state/use-resource';
-import { BackButton } from '../ui/BackButton';
-import { Button, IconButton } from '../ui/Button';
-import { Field } from '../ui/Field';
-import { Card } from '../ui/Glass';
-import { haptics } from '../ui/haptics';
-import { Label } from '../ui/Label';
-import { Chip } from '../ui/Row';
-import { Notice, Screen, Trouble } from '../ui/Screen';
-import { space } from '../ui/theme';
+import { isUnsupported, problemText } from '../../api/client';
+import type { Memory } from '../../api/schema';
+import { relativeTime } from '../../lib/when';
+import { CATEGORY_NAMES, categoriesIn, categoryOf, editNotice, shownMemories, type Category, type Edited } from '../../memory/edit';
+import { CategoryPicker, MemoryEditor } from '../../memory/MemoryEditor';
+import { readersOf, sourceOf } from '../../memory/source';
+import { useClient } from '../../state/app';
+import { useResource } from '../../state/use-resource';
+import { BackButton } from '../../ui/BackButton';
+import { Button, IconButton } from '../../ui/Button';
+import { Field } from '../../ui/Field';
+import { Card } from '../../ui/Glass';
+import { haptics } from '../../ui/haptics';
+import { Label } from '../../ui/Label';
+import { Chip } from '../../ui/Row';
+import { Notice, Screen, Trouble } from '../../ui/Screen';
+import { space } from '../../ui/theme';
 
 function AddMemory({ onAdded }: { onAdded: () => void }) {
   const router = useRouter();
@@ -107,13 +107,13 @@ export default function MemoryTab() {
 
   if (isUnsupported(error)) {
     return (
-      <Screen title="Memory" lead={<BackButton fallback="/settings/general" />} resource={resource}>
+      <Screen title="Memory" lead={<BackButton fallback="/" />} resource={resource}>
         <Notice icon="arrow.down.circle" title="Update Skydocked to see its memory" text="The version on your computer does not have this yet. Chats still work." />
       </Screen>
     );
   }
   return (
-    <Screen title="Memory" lead={<BackButton fallback="/settings/general" />} resource={resource}>
+    <Screen title="Memory" lead={<BackButton fallback="/" />} resource={resource}>
       <AddMemory onAdded={() => { void reload(); void reloadSources(); }} />
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : null}
       {data && (data.length > 4 || query !== '') && <Field label="Search" value={query} onChangeText={setQuery} autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search" />}

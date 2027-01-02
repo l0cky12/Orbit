@@ -35,9 +35,6 @@ export default function GeneralSettings() {
       </Card>
       <Card>
         <Row icon="bell" title="Notifications" detail="Replies, routines and approvals" onPress={() => router.push('/notifications')} />
-        <Row icon="clock" title="Routines" detail="Work that your bots do on a schedule" onPress={() => router.push('/routines')} />
-        <Row icon="star" title="Memory" detail="What your bots remember" onPress={() => router.push('/memory')} />
-        <Row icon="book" title="Skills" detail="Instructions that your bots can follow" onPress={() => router.push('/skills')} />
         <Row icon="folder" title="Library" detail="Files in your workspace" onPress={() => router.push('/library')} />
         <Row icon="externaldrive" title="Backup and import" detail="Save your chats, or open saved ones" onPress={() => router.push('/backup')} />
       </Card>
