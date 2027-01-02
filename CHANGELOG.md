@@ -108,7 +108,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 #### iPhone app
 
 - The phone app builds for Android, with the same screens as on the iPhone. Voice calls need Android 13 or later and keep the audio on the phone
-- **New Bot** in the phone app, under **+**, when you are signed in to a Skydocked Home
+- A bar at the bottom of the phone app with **Settings**, **Chat** and **More**. Chat is the list of your Bots and rooms, and its number counts those that need you. Routines, Memory and Skills moved from Settings to More. With Skydocked Cloud you talk to your Bots only, so **New chat** is gone, and older chats without a Bot are in **Settings > Other chats**
+- **New Bot** in the phone app, under **New**, when you are signed in to a Skydocked Home
 - The phone app opens on a list of your Bots and rooms. Settings has seven pages: General, Providers, Voice, Account, Usage, Permissions, and Vault
 - The Vault of Skydocked Cloud in the phone app, behind a passphrase that you choose
 - **Skills** in the iPhone app, to search, read, write, edit, and delete skills

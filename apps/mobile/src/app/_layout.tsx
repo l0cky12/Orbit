@@ -25,12 +25,8 @@ export default function RootLayout() {
       <StatusBar style="auto" />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Protected guard={status === 'connected'}>
-          <Stack.Screen name="index" />
+          <Stack.Screen name="(tabs)" />
           <Stack.Screen name="chats" />
-          <Stack.Screen name="routines" />
-          <Stack.Screen name="memory" />
-          <Stack.Screen name="skills" />
-          <Stack.Screen name="settings/index" />
           <Stack.Screen name="settings/general" />
           <Stack.Screen name="settings/providers" />
           <Stack.Screen name="settings/voice" />

@@ -4,7 +4,7 @@ Connect to Skydocked Cloud or to Skydocked on your computer. You can chat, appro
 
 You do not need a Mac or a paid Apple Developer account. On Android, build the app yourself with the steps in [Build for Android](#4-build-for-android).
 
-The first screen lists your Bots and rooms. Tap a Bot to continue its chat, **+** to start a chat or a room, and the gear for Settings. Settings has seven pages: General, Providers, Voice, Account, Usage, Permissions and Vault.
+The first screen lists your Bots and rooms. Tap a Bot to continue its chat, or **New** to make a Bot or a room. When the phone connects straight to a computer, **New** starts a chat instead of a Bot. The bar at the bottom has **Settings**, **Chat** and **More**. Chat brings you back to the list, and its number counts the Bots and rooms that need you. More has Routines, Memory and Skills. Settings has seven pages: General, Providers, Voice, Account, Usage, Permissions and Vault. Chats that do not belong to a Bot are in Settings, under Other chats.
 
 ## Sign in to Skydocked Cloud
 
@@ -12,7 +12,7 @@ Skydocked Cloud keeps your chats, Bots, memory and scheduled work running on its
 
 1. On the connection screen, choose Skydocked Cloud. If the phone already uses a relay, open Settings, then Account, and tap Disconnect first.
 2. Enter your email and password. Tap Sign in.
-3. In the list of Bots, tap a Bot to continue its desktop conversation. Open Settings, then General, for Memory, Routines and Skills. When you create a routine, pick the bot that should run it.
+3. In the list of Bots, tap a Bot to continue its desktop conversation. Tap More for Routines, Memory and Skills. When you create a routine, pick the bot that should run it.
 
 The first sign-in may start a new box, which can take a few minutes. The app then says that your box is starting. Wait a little and tap Sign in again. If your plan is missing or full, the app says where to fix it, and nothing you typed is lost.
 

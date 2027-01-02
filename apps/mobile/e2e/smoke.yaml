@@ -43,10 +43,8 @@ appId: dev.l0cky12.orbit
 - takeScreenshot: 2-reply
 - tapOn: 'Back'
 
-- tapOn: 'Settings'
-- tapOn: 'General'
-- scrollUntilVisible: { element: { text: 'Routines.*' } }
-- tapOn: 'Routines.*'
+- tapOn: 'More'
+- tapOn: 'Routines'
 - tapOn: 'Run now'
 - extendedWaitUntil: { visible: 'Allow', timeout: 30000 }
 - assertVisible: 'Stop'
@@ -150,15 +148,13 @@ appId: dev.l0cky12.orbit
 - extendedWaitUntil: { visible: 'Plan the day.*', timeout: 10000 }
 - extendedWaitUntil: { notVisible: 'Friday report.*', timeout: 10000 }
 
-- tapOn: 'Back'
-- scrollUntilVisible: { element: { text: 'Memory.*' } }
-- tapOn: 'Memory.*'
+- tapOn: 'More, Routines'
+- tapOn: 'Memory'
 - extendedWaitUntil: { visible: 'Nothing saved yet', timeout: 10000 }
 - takeScreenshot: 5-memory
 
-- tapOn: 'Back'
-- scrollUntilVisible: { element: { text: 'Skills.*' } }
-- tapOn: 'Skills.*'
+- tapOn: 'More, Memory'
+- tapOn: 'Skills'
 - extendedWaitUntil: { visible: 'Weekly report.*', timeout: 10000 }
 - assertVisible: 'Meeting notes.*'
 - takeScreenshot: 6-skills
@@ -235,8 +231,7 @@ appId: dev.l0cky12.orbit
 - extendedWaitUntil: { visible: 'Release check.*', timeout: 10000 }
 - extendedWaitUntil: { notVisible: 'Make coffee.*', timeout: 10000 }
 
-- tapOn: 'Back'
-- tapOn: 'Back'
+- tapOn: 'Settings'
 - extendedWaitUntil: { visible: 'Providers', timeout: 10000 }
 - assertVisible: 'Voice'
 - assertVisible: 'Usage'
@@ -334,11 +329,10 @@ appId: dev.l0cky12.orbit
 
 - stopApp
 - launchApp
-- tapOn: { text: 'Other chats.*', retryTapIfNoChange: true }
-- extendedWaitUntil: { visible: 'hello', timeout: 30000 }
+- extendedWaitUntil: { visible: 'hello.*', timeout: 30000 }
 - takeScreenshot: 25-restored
 
-- tapOn: 'hello'
+- tapOn: 'hello.*'
 - extendedWaitUntil: { visible: 'ok', timeout: 30000 }
 - retry:
     maxRetries: 2

@@ -1,58 +1,28 @@
 import { useRouter } from 'expo-router';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { BotListRow } from '../bots/BotListRow';
-import { findRows, type BotRow } from '../bots/list';
-import { usePalette } from '../bots/palette';
-import { useBotRows } from '../bots/use-bot-rows';
-import { initialOf } from '../rooms/room';
-import { connection, useClient } from '../state/app';
-import { titleFrom } from '../state/chat';
-import { NEW_CHAT } from '../state/connection';
-import { markSeen } from '../state/keep';
-import { useStore } from '../state/use-store';
-import { choose } from '../ui/choose';
-import { haptics } from '../ui/haptics';
-import { Icon, type IconName } from '../ui/Icon';
-import { KeyboardRoom } from '../ui/KeyboardRoom';
-import { OfflineBanner } from '../ui/OfflineBanner';
-import { Trouble } from '../ui/Screen';
-import { TOUCH } from '../ui/theme';
+import { BotListRow } from '../../bots/BotListRow';
+import { findRows, type BotRow } from '../../bots/list';
+import { usePalette } from '../../bots/palette';
+import { useSharedBotRows } from '../../bots/use-bot-rows';
+import { connection, useClient } from '../../state/app';
+import { titleFrom } from '../../state/chat';
+import { NEW_CHAT } from '../../state/connection';
+import { markSeen } from '../../state/keep';
+import { useStore } from '../../state/use-store';
+import { choose } from '../../ui/choose';
+import { haptics } from '../../ui/haptics';
+import { KeyboardRoom } from '../../ui/KeyboardRoom';
+import { OfflineBanner } from '../../ui/OfflineBanner';
+import { Trouble } from '../../ui/Screen';
+import { TOUCH } from '../../ui/theme';
 
-function HeadButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
-  const { accent } = usePalette();
-  const press = () => {
-    haptics.tap();
-    onPress();
-  };
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={press} style={({ pressed }) => [styles.headButton, pressed && styles.pressed]}>
-      <Icon name={icon} size={22} color={accent} />
-    </Pressable>
-  );
-}
-
-function FootRow({ title, detail, onPress, children }: { title: string; detail: string; onPress: () => void; children: ReactNode }) {
-  const colors = usePalette();
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${title}, ${detail}`} onPress={onPress} style={({ pressed }) => [styles.foot, { borderColor: colors.line }, pressed && styles.pressed]}>
-      <View style={[styles.footMark, { backgroundColor: colors.accent }]}>{children}</View>
-      <View style={styles.fill}>
-        <Text style={[styles.footTitle, { color: colors.text }]} numberOfLines={1}>{title}</Text>
-        <Text style={[styles.footDetail, { color: colors.textSoft }]}>{detail}</Text>
-      </View>
-    </Pressable>
-  );
-}
-
-const startsOf = (email: string): string => email.split('@')[0]!.split(/[._-]+/).filter(Boolean).slice(0, 2).map(initialOf).join('') || '?';
-
-export default function Bots() {
+export default function Chat() {
   const router = useRouter();
   const client = useClient();
   const colors = usePalette();
-  const { rows, chats, error, reload, isLoaded, others, canCreateRoom } = useBotRows();
+  const { rows, chats, error, reload, isLoaded, canCreateRoom } = useSharedBotRows();
   const { reach } = useStore(connection.store);
   const { byChat: unsent } = useStore(connection.unsent.store);
   const { byChat: drafts } = useStore(connection.drafts.store);
@@ -82,14 +52,15 @@ export default function Bots() {
     opened.current = id;
     openChat(id);
   };
-  const more = [
-    ...(client.account ? [['New Bot', () => router.push('/bot/new')] as const] : []),
+  // A computer that the phone reaches directly cannot make Bots from here, so a new chat is the only way to start.
+  const starts = [
+    client.account ? (['New Bot', () => router.push('/bot/new')] as const) : (['New chat', () => openChat('new')] as const),
     ...(canCreateRoom ? [['New room', () => router.push('/room/new')] as const] : []),
   ];
   const create = () => {
-    if (more.length === 0) return openChat('new');
-    const all = [['New chat', () => openChat('new')] as const, ...more];
-    choose({ options: [...all.map(([name]) => name), 'Cancel'], onPick: (index) => all[index]![1]() });
+    haptics.tap();
+    if (starts.length === 1) return starts[0]![1]();
+    choose({ options: [...starts.map(([name]) => name), 'Cancel'], onPick: (index) => starts[index]![1]() });
   };
   const refresh = async () => {
     setRefreshing(true);
@@ -110,9 +81,10 @@ export default function Bots() {
         <KeyboardRoom>
           <SafeAreaView edges={['top']} style={styles.fill}>
             <View style={styles.head}>
-              <HeadButton icon="gearshape" label="Settings" onPress={() => router.push('/settings')} />
-              <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>Bots</Text>
-              <HeadButton icon="plus" label={more.length ? 'New' : 'New chat'} onPress={create} />
+              <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>Chat</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={starts.length === 1 ? starts[0]![0] : 'New'} onPress={create} style={({ pressed }) => [styles.headButton, pressed && styles.pressed]}>
+                <Text style={[styles.headText, { color: colors.accentText }]}>New</Text>
+              </Pressable>
             </View>
             <FlatList
               data={shown}
@@ -148,18 +120,6 @@ export default function Bots() {
                   <Text style={[styles.empty, { color: colors.textSoft }]}>Loading your bots…</Text>
                 )
               }
-              ListFooterComponent={
-                <View style={styles.feet}>
-                  {others > 0 && (
-                    <FootRow title="Other chats" detail={`${others} without a bot`} onPress={() => router.push('/chats')}>
-                      <Icon name="bubble.left" size={17} color="#FFFFFF" />
-                    </FootRow>
-                  )}
-                  <FootRow title={client.account?.email ?? 'This computer'} detail="Settings" onPress={() => router.push('/settings')}>
-                    <Text style={styles.starts}>{startsOf(client.account?.email ?? 'S')}</Text>
-                  </FootRow>
-                </View>
-              }
             />
           </SafeAreaView>
         </KeyboardRoom>
@@ -170,18 +130,13 @@ export default function Bots() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  head: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 8, gap: 4 },
-  headButton: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
+  head: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingLeft: 16, paddingRight: 4, gap: 4 },
+  headButton: { minWidth: TOUCH, minHeight: TOUCH, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  headText: { fontSize: 17, fontWeight: '600' },
   pressed: { opacity: 0.6 },
   title: { flex: 1, fontSize: 22, fontWeight: '700', letterSpacing: -0.3 },
-  list: { paddingBottom: 48, width: '100%', maxWidth: 720, alignSelf: 'center' },
+  list: { paddingBottom: 24, width: '100%', maxWidth: 720, alignSelf: 'center' },
   top: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 10, gap: 12 },
   search: { height: TOUCH, borderRadius: 12, borderCurve: 'continuous', paddingHorizontal: 14, paddingVertical: 0, fontSize: 17 },
   empty: { textAlign: 'center', marginTop: 40, fontSize: 16 },
-  feet: { marginTop: 18 },
-  foot: { marginHorizontal: 16, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  footMark: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  starts: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
-  footTitle: { fontSize: 16, fontWeight: '600' },
-  footDetail: { fontSize: 13 },
 });

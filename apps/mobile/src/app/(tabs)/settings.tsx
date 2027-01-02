@@ -1,5 +1,5 @@
 import { useRouter, type Href } from 'expo-router';
-import { BackButton } from '../../ui/BackButton';
+import { useSharedBotRows } from '../../bots/use-bot-rows';
 import { Card } from '../../ui/Glass';
 import type { IconName } from '../../ui/Icon';
 import { Row } from '../../ui/Row';
@@ -17,13 +17,19 @@ const PAGES = [
 
 export default function Settings() {
   const router = useRouter();
+  const { others } = useSharedBotRows();
   return (
-    <Screen title="Settings" lead={<BackButton fallback="/" />}>
+    <Screen title="Settings">
       <Card>
         {PAGES.map(({ title, icon, href }) => (
           <Row key={title} icon={icon} title={title} onPress={() => router.push(href)} />
         ))}
       </Card>
+      {others > 0 && (
+        <Card>
+          <Row icon="bubble.left" title="Other chats" detail={`${others} without a Bot`} onPress={() => router.push('/chats')} />
+        </Card>
+      )}
     </Screen>
   );
 }
