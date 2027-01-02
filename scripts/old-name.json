@@ -188,7 +188,7 @@
     "group": "kept for compatibility",
     "why": "Deployed workers with their headers, tokens and data.",
     "names": [
-      "\\borbit-(oauth-broker|report-worker|telemetry-worker|update-worker|updates|oauth-state)\\b",
+      "\\borbit-(oauth-broker|telemetry-worker|update-worker|updates|oauth-state)\\b",
       "\\borbit_telemetry\\b",
       "\\bX-Orbit-(Install-Id|Decision|Bucket)\\b",
       "__Host-orbit_oauth_",

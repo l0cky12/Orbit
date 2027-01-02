@@ -24,7 +24,7 @@ function quote(text: string): string[] {
 const idLine = (id: string): string => `Report id: \`${id}\``;
 export const hasReportId = (body: string, id: string): boolean => body.split(/\r?\n/).includes(idLine(id));
 
-/** `privateLink` opens the log and the email, which GitHub never gets, because this Worker cannot delete an issue. */
+/** `privateLink` opens the log and the email, which GitHub never gets, because this service cannot delete an issue. */
 export function renderIssue({ id, description, steps, email, log, diagnostics }: Report, privateLink?: string): { title: string; body: string } {
   const kept = [log && 'the log', email && 'an email address for a reply'].filter(Boolean).join(' and ');
   const body = [

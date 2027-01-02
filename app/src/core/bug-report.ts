@@ -32,9 +32,9 @@ export type Progress = "received" | "accepted" | "fixed" | "closed" | "unknown";
 /** Skydocked sends at most this much of the log, which is about 2,000 lines. */
 export const LONGEST_LOG = 256 * 1024;
 
-/** The number of a stable or a nightly build, such as `0.2.2-nightly.20261231.115`. @public infra/report-worker reads it. */
+/** The number of a stable or a nightly build, such as `0.2.2-nightly.20261231.115`. @public infra/report-service reads it. */
 export const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:-nightly\.\d{8}\.\d{1,6})?$/;
-/** The name of a system or a desktop. It has no character that Markdown reads. @public infra/report-worker reads it. */
+/** The name of a system or a desktop. It has no character that Markdown reads. @public infra/report-service reads it. */
 export const PLAIN_NAME = /^[\p{L}\p{N} .,:;()/+-]{1,80}$/u;
 export const PROVIDER = /^[a-z-]{1,40}$/;
 

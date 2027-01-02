@@ -1,7 +1,5 @@
-import { env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Env } from '../src/index';
-import { call, fakeGitHub, freshId, type GitHub, INSTALLATION_ID, newReport, send, TOKEN, useOwnHour, withId } from './harness';
+import { call, fakeGitHub, freshId, type GitHub, INSTALLATION_ID, newReport, send, TOKEN, upstash, useOwnHour, withId } from './harness';
 
 useOwnHour();
 afterEach(() => {
@@ -274,9 +272,11 @@ describe('limits', () => {
   it('allows a retry if the budget check failed before GitHub was contacted', async () => {
     const github = fakeGitHub();
     const body = newReport();
-    const unavailable = { getByName: () => ({ take: async () => { throw new Error('budget unavailable'); } }) };
-    const failed = await send(body, {}, { REPORT_BUDGET: unavailable as never });
+    upstash.refuse = (commands) => JSON.stringify(commands).includes('count:issues');
+    const failed = await send(body);
     expect(failed.status).toBe(503);
+    expect(await failed.json()).toEqual({ error: 'storage_unavailable' });
+    upstash.refuse = () => false;
     expect(github.sent).toEqual([]);
     expect((await send(body)).status).toBe(201);
     expect(github.issues).toHaveLength(1);
@@ -284,7 +284,7 @@ describe('limits', () => {
 
   it('answers 429 when one address sends too many reports', async () => {
     fakeGitHub();
-    const headers = { 'cf-connecting-ip': '203.0.113.9' };
+    const headers = { 'x-real-ip': '203.0.113.9' };
     const statuses = [];
     for (let i = 0; i < 7; i++) statuses.push((await send(withId(freshId()), headers)).status);
     expect(statuses).toEqual([201, 201, 201, 201, 201, 429, 429]);
@@ -296,7 +296,7 @@ describe('limits', () => {
   it('counts one IPv6 network once', async () => {
     fakeGitHub();
     const statuses = [];
-    for (let i = 0; i < 6; i++) statuses.push((await send(withId(freshId()), { 'cf-connecting-ip': `2001:db8:1:2:${i}::1` })).status);
+    for (let i = 0; i < 6; i++) statuses.push((await send(withId(freshId()), { 'x-real-ip': `2001:db8:1:2:${i}::1` })).status);
     expect(statuses.at(-1)).toBe(429);
   });
 
@@ -316,7 +316,8 @@ describe('limits', () => {
 
     expect((await send(filed, {}, overrides)).status).toBe(200);
     expect((await send(blocked, {}, overrides)).status).toBe(429);
-    expect((await send(blocked, {}, { GLOBAL_LIMIT_PER_HOUR: '3' })).status).toBe(201);
+    vi.setSystemTime(Date.now() + 3_600_000);
+    expect((await send(blocked, {}, overrides)).status).toBe(201);
   });
 
   it('does not spend the global budget on invalid reports', async () => {
@@ -352,7 +353,7 @@ describe('the status', () => {
 
   it('has its own limit, so that checks cannot block a report', async () => {
     fakeGitHub();
-    const headers = { 'cf-connecting-ip': '203.0.113.77' };
+    const headers = { 'x-real-ip': '203.0.113.77' };
     const body = withId(freshId());
     for (let i = 0; i < 31; i++) await ask(body.id, headers);
     expect((await ask(body.id, headers)).status).toBe(429);
@@ -391,18 +392,29 @@ describe('the log and the email', () => {
     const body = withId(freshId(), privatePart);
     await send(body);
     const token = linkIn(github.issues[0]?.body).pathname.split('/').at(-1)!;
-    const { REPORT_PRIVATE_PARTS, REPORT_RECORDS } = env as unknown as Env;
-    const part = REPORT_PRIVATE_PARTS.getByName(token);
-    const record = REPORT_RECORDS.getByName(body.id);
-    const days = (stub: typeof part | typeof record) =>
-      runInDurableObject(stub as never, async (_, state) => Math.round(((await state.storage.getAlarm())! - Date.now()) / 86_400_000));
-    expect([await days(part), await days(record)]).toEqual([90, 365]);
+    const open = async () => [(await call(`/v1/private/${token}`)).status, (await call(`/v1/reports/${body.id}`)).status];
+    const start = Date.now();
+    const after = (days: number) => vi.setSystemTime(start + days * 86_400_000);
+    after(89);
+    expect(await open()).toEqual([200, 200]);
+    after(91);
+    expect(await open()).toEqual([404, 200]);
+    after(364);
+    expect(await open()).toEqual([404, 200]);
+    after(366);
+    expect(await open()).toEqual([404, 404]);
+  });
 
-    expect(await runDurableObjectAlarm(part)).toBe(true);
-    expect((await call(`/v1/private/${token}`)).status).toBe(404);
-    expect((await call(`/v1/reports/${body.id}`)).status).toBe(200);
-    expect(await runDurableObjectAlarm(record)).toBe(true);
-    expect((await call(`/v1/reports/${body.id}`)).status).toBe(404);
+  it('files one issue when the number could not be saved', async () => {
+    const github = fakeGitHub();
+    const body = withId(freshId(), privatePart);
+    upstash.refuse = (commands) => JSON.stringify(commands).includes('KEEPTTL');
+    expect((await send(body)).status).toBe(503);
+    upstash.refuse = () => false;
+    vi.setSystemTime(Date.now() + 60_000);
+    const retry = await send(body);
+    expect([retry.status, await retry.json()]).toEqual([200, { number: 100 }]);
+    expect(issuePosts(github)).toHaveLength(1);
   });
 
   it('keep the link that the issue has when a reply was lost', async () => {
@@ -439,6 +451,8 @@ describe('private data', () => {
     github.onToken(() => new Response('PRIVATE-REPLY', { status: 403 }));
     await send(withId(freshId(), { description }));
     await send({ ...body, extra: 1 });
+    upstash.refuse = (commands) => JSON.stringify(commands).includes('PRIVATE-LOG');
+    await send(withId(freshId(), { log: 'PRIVATE-LOG' }));
     await send(withId(freshId(), { description: 'ghp_0123456789abcdefghijklmnopqrstuvwxyz' }));
 
     const logged = JSON.stringify(logs.flatMap((spy) => spy.mock.calls));

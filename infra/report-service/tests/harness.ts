@@ -1,7 +1,7 @@
-import { env as bindings } from 'cloudflare:workers';
-import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
-import { afterEach, beforeEach, onTestFinished, vi } from 'vitest';
-import worker, { type Env } from '../src/index';
+import type { webcrypto } from 'node:crypto';
+import { afterAll, afterEach, beforeEach, onTestFinished, vi } from 'vitest';
+import { handle, type Settings } from '../src/index';
+import { memoryRedis, REDIS_TOKEN, startUpstash } from './upstash';
 
 export const ID = '3f2b8c1e-7d4a-4f6b-9a51-0c2d4e6f8a10';
 export const APP_ID = '12345';
@@ -12,20 +12,22 @@ const pair = (await crypto.subtle.generateKey(
   { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
   true,
   ['sign', 'verify'],
-)) as CryptoKeyPair;
+)) as webcrypto.CryptoKeyPair;
 const pkcs8 = new Uint8Array((await crypto.subtle.exportKey('pkcs8', pair.privateKey)) as ArrayBuffer);
 export const PRIVATE_KEY = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...pkcs8))}\n-----END PRIVATE KEY-----\n`;
 
-const baseEnv = (): Env => ({
+export const upstash = await startUpstash(memoryRedis());
+afterAll(() => upstash.close());
+afterEach(() => {
+  upstash.refuse = () => false;
+});
+
+const baseSettings = (): Settings => ({
   GITHUB_APP_ID: APP_ID,
   GITHUB_APP_INSTALLATION_ID: INSTALLATION_ID,
   GITHUB_APP_PRIVATE_KEY: PRIVATE_KEY,
-  GLOBAL_LIMIT_PER_HOUR: '100',
-  RATE_LIMITER: (bindings as unknown as Env).RATE_LIMITER,
-  READ_LIMITER: (bindings as unknown as Env).READ_LIMITER,
-  REPORT_PRIVATE_PARTS: (bindings as unknown as Env).REPORT_PRIVATE_PARTS,
-  REPORT_RECORDS: (bindings as unknown as Env).REPORT_RECORDS,
-  REPORT_BUDGET: (bindings as unknown as Env).REPORT_BUDGET,
+  KV_REST_API_URL: upstash.url,
+  KV_REST_API_TOKEN: REDIS_TOKEN,
 });
 
 let clients = 0;
@@ -40,24 +42,24 @@ export const withId = (id: string, change: object = {}) => ({ ...report, ...chan
 let hours = 0;
 export function useOwnHour() {
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2031, 0, 1) + ++hours * 3_600_000 });
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2031, 0, 1) + ++hours * 7_200_000 });
   });
   afterEach(() => {
     vi.useRealTimers();
   });
 }
 
-export async function call(path: string, init: RequestInit<IncomingRequestCfProperties> = {}, overrides: Partial<Env> = {}): Promise<Response> {
+export async function call(path: string, init: RequestInit = {}, overrides: Settings = {}): Promise<Response> {
   const headers = new Headers(init.headers);
-  if (!headers.has('cf-connecting-ip')) headers.set('cf-connecting-ip', freshIp());
-  const request = new Request<unknown, IncomingRequestCfProperties>(`https://report.example.com${path}`, { ...init, headers });
-  const ctx = createExecutionContext();
-  const response = await worker.fetch(request, { ...baseEnv(), ...overrides }, ctx);
-  await waitOnExecutionContext(ctx);
+  if (!headers.has('x-real-ip')) headers.set('x-real-ip', freshIp());
+  const request = new Request(`https://report.example.com${path}`, { ...init, headers });
+  const background: Promise<unknown>[] = [];
+  const response = await handle(request, { ...baseSettings(), ...overrides }, (work) => void background.push(work));
+  for (const work of background) await work;
   return response;
 }
 
-export const send = (body: unknown, headers: Record<string, string> = {}, overrides: Partial<Env> = {}) =>
+export const send = (body: unknown, headers: Record<string, string> = {}, overrides: Settings = {}) =>
   call(
     '/v1/reports',
     { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) },
@@ -106,6 +108,8 @@ async function checkAppJwt(authorization: string): Promise<boolean> {
   return verified && alg === 'RS256' && iss === APP_ID && iat <= now && exp > now && exp - iat <= 600;
 }
 
+const realFetch = globalThis.fetch;
+
 export function fakeGitHub(): GitHub {
   const github: GitHub = { sent: [], issues: [], onIssue: () => {}, onToken: () => {}, loseRevoke: false, refuseList: false };
   let issueReply: (issue: Issue) => Reply | Promise<Reply> = () => 'create';
@@ -114,7 +118,8 @@ export function fakeGitHub(): GitHub {
   github.onToken = (handler) => void (tokenReply = handler);
 
   const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-    const request = new Request(input as RequestInfo, init);
+    if (String(input).startsWith(upstash.url)) return realFetch(input, init);
+    const request = new Request(input, init);
     const url = new URL(request.url);
     const text = await request.text();
     const authorization = request.headers.get('authorization') ?? '';

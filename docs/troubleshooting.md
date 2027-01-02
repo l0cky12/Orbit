@@ -308,4 +308,4 @@ Only the Skydocked team can read a report. The log and the email address are del
 
 Keep the text as it is, wait a minute and choose **Send report** again. Skydocked recognizes the report and does not file it twice. You can close the window and open it again while Skydocked runs. **Discard report** or quitting Skydocked clears it.
 
-A build without the [reporting service](../infra/report-worker/README.md) shows **Save report**, **Copy report** and **Open GitHub** instead. **Save report** puts the whole report in one file and sends it nowhere. **Copy report** leaves out the log, because anyone can read an issue on GitHub. If Skydocked does not open, use the [GitHub form](https://github.com/l0cky12/Skydocked/issues/new?template=bug_report.yml).
+A build without the [reporting service](../infra/report-service/README.md) shows **Save report**, **Copy report** and **Open GitHub** instead. **Save report** puts the whole report in one file and sends it nowhere. **Copy report** leaves out the log, because anyone can read an issue on GitHub. If Skydocked does not open, use the [GitHub form](https://github.com/l0cky12/Skydocked/issues/new?template=bug_report.yml).
