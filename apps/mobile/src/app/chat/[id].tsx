@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Overview, Settlement } from '../../api/schema';
@@ -17,6 +17,7 @@ import { PageSplit } from '../../pages/PageSplit';
 import { connection, useClient } from '../../state/app';
 import { selectionOf } from '../../state/chat';
 import { NEW_CHAT } from '../../state/connection';
+import { createEndFollower } from '../../state/end-follower';
 import { callsOf, chatEntries, statusOf } from '../../state/transcript';
 import { useStore } from '../../state/use-store';
 import { Button, IconButton } from '../../ui/Button';
@@ -30,7 +31,6 @@ import { space, TOUCH, useTheme } from '../../ui/theme';
 import { Toast } from '../../ui/Toast';
 import { SessionSubagents } from '../../rooms/SubagentPills';
 
-const NEAR_END = 120;
 
 export default function ChatScreen() {
   const { id, draft = '' } = useLocalSearchParams<{ id: string; draft?: string }>();
@@ -78,9 +78,9 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
   }, [chat, draft]);
   const list = useRef<FlatList>(null);
   /** `FlatList.scrollToEnd` guesses from the rows it has measured. A chat that arrives at once has none, so the list would stay at the top. */
-  const scrollToEnd = (animated: boolean) => list.current?.getNativeScrollRef()?.scrollToEnd({ animated });
-  const isNearEnd = useRef(true);
-  const isDragged = useRef(false);
+  // The size is reported before Android has drawn it, and a scroll in the same frame stops at the old end.
+  const scrollToEnd = (animated: boolean) => requestAnimationFrame(() => list.current?.getNativeScrollRef()?.scrollToEnd({ animated }));
+  const [end] = useState(createEndFollower);
 
   const { reach } = useStore(connection.store);
   const isOffline = reach.status === 'offline';
@@ -91,6 +91,11 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
   }, [isOffline, chat]);
 
   const { transcript, outgoing, phase, deciding, stopping, problem, link } = state;
+  const sending = outgoing?.turnId;
+  // What you say in a call is sent without the Send button. It runs before the list reports its new height.
+  useLayoutEffect(() => {
+    if (sending) end.follow();
+  }, [end, sending]);
   const showsProblem = problem !== null && !(isOffline && phase === 'loading');
   const selection = selectionOf(state);
   const configured = useConfigured(selection === null && !isOffline);
@@ -113,10 +118,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
   const edit = () => void chat.edit();
   const discard = () => void chat.discard();
   const openActivity = useCallback(() => setSheet('activity'), []);
-  const followEnd = useCallback(() => {
-    isNearEnd.current = true;
-  }, []);
-  const { openMenu, notice } = useMessageMenu(chat, followEnd);
+  const { openMenu, notice } = useMessageMenu(chat, end.follow);
   const top = insets.top + TOUCH + space.l;
   const [bannerHeight, setBannerHeight] = useState(0);
   const listTop = isOffline ? top + bannerHeight + space.s : top;
@@ -134,18 +136,10 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
           scrollIndicatorInsets={{ top: listTop }}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
-          onScrollBeginDrag={() => {
-            isDragged.current = true;
-          }}
-          onMomentumScrollEnd={() => {
-            isDragged.current = false;
-          }}
-          onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
-            if (isDragged.current) isNearEnd.current = contentOffset.y + layoutMeasurement.height > contentSize.height - NEAR_END;
-          }}
+          onScroll={({ nativeEvent }) => end.scrolled(nativeEvent)}
           scrollEventThrottle={64}
-          onContentSizeChange={() => isNearEnd.current && scrollToEnd(transcript.turnId !== null)}
-          onLayout={() => isNearEnd.current && scrollToEnd(false)}
+          onContentSizeChange={() => end.isFollowing() && scrollToEnd(transcript.turnId !== null)}
+          onLayout={() => end.isFollowing() && scrollToEnd(false)}
           ListEmptyComponent={
             phase === 'loading' ? (
               <ActivityIndicator color={theme.textSoft} style={styles.loading} />
@@ -193,7 +187,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
           status={status}
           canSend={(phase === 'new' || phase === 'ready') && !followUps.busy}
           onSend={(message) => {
-            isNearEnd.current = true;
+            end.follow();
             if (typed[key]?.followUpId) void followUps.enqueue(selection);
             else void chat.send(message);
           }}

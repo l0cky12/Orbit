@@ -14,6 +14,7 @@ import { SubagentPills } from '../../rooms/SubagentPills';
 import { useActions } from '../../rooms/use-actions';
 import { WaitingCardView } from '../../rooms/WaitingCards';
 import { connection, useClient } from '../../state/app';
+import { createEndFollower } from '../../state/end-follower';
 import { useResource } from '../../state/use-resource';
 import { useStore } from '../../state/use-store';
 import { Button, IconButton } from '../../ui/Button';
@@ -28,7 +29,6 @@ import { Sky } from '../../ui/Sky';
 import { space, TOUCH, useTheme } from '../../ui/theme';
 
 const REFRESH_MS = 2_000;
-const NEAR_END = 120;
 
 export default function RoomScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -48,8 +48,9 @@ function RoomView({ id }: { id: string }) {
   const { saving } = useStore(connection.drafts.store);
   const { reach } = useStore(connection.store);
   const list = useRef<FlatList>(null);
-  const isNearEnd = useRef(true);
-  const isDragged = useRef(false);
+  const [end] = useState(createEndFollower);
+  // The size is reported before Android has drawn it, and a scroll in the same frame stops at the old end.
+  const scrollToEnd = () => requestAnimationFrame(() => list.current?.scrollToEnd({ animated: false }));
   const [bannerHeight, setBannerHeight] = useState(0);
   const [choosing, setChoosing] = useState(false);
 
@@ -61,7 +62,7 @@ function RoomView({ id }: { id: string }) {
   const shownProblem = sendProblem ?? problem;
 
   const send = async () => {
-    isNearEnd.current = true;
+    end.follow();
     if (await draft.send()) await reload();
   };
   const remove = async () => {
@@ -99,18 +100,10 @@ function RoomView({ id }: { id: string }) {
           scrollIndicatorInsets={{ top: listTop }}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
-          onScrollBeginDrag={() => {
-            isDragged.current = true;
-          }}
-          onMomentumScrollEnd={() => {
-            isDragged.current = false;
-          }}
-          onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
-            if (isDragged.current) isNearEnd.current = contentOffset.y + layoutMeasurement.height > contentSize.height - NEAR_END;
-          }}
+          onScroll={({ nativeEvent }) => end.scrolled(nativeEvent)}
           scrollEventThrottle={64}
-          onContentSizeChange={() => isNearEnd.current && list.current?.scrollToEnd({ animated: false })}
-          onLayout={() => isNearEnd.current && list.current?.scrollToEnd({ animated: false })}
+          onContentSizeChange={() => end.isFollowing() && scrollToEnd()}
+          onLayout={() => end.isFollowing() && scrollToEnd()}
           ListEmptyComponent={
             room ? (
               <Notice icon="person.3" title="Nothing said yet" text={room.replyMode === 'auto' ? 'The Bots decide who should respond. Tap a name to ask that Bot directly.' : 'Send a message to the room or tap a name to ask that Bot directly.'} />
