@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
-import { Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { IS_ANDROID } from '../lib/phone';
 import { IconButton } from './Button';
+import { KeyboardRoom } from './KeyboardRoom';
 import { Label } from './Label';
 import { Sky } from './Sky';
 import { space } from './theme';
@@ -10,20 +12,23 @@ type SheetProps = { title: string; isOpen: boolean; onClose: () => void; canSwip
 
 export function Sheet({ title, isOpen, onClose, canSwipeAway = true, children }: SheetProps) {
   return (
-    <Modal visible={isOpen} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal={canSwipeAway} onRequestClose={onClose}>
+    <Modal visible={isOpen} animationType="slide" statusBarTranslucent navigationBarTranslucent presentationStyle="pageSheet" allowSwipeDismissal={canSwipeAway} onRequestClose={onClose}>
       <SafeAreaProvider>
         <Sky>
-          <View style={styles.head}>
+          <KeyboardRoom>
+          {/* A sheet on Android fills the screen, so its head starts below the status bar. */}
+          <SafeAreaView edges={IS_ANDROID ? ['top'] : []} style={styles.head}>
             <Label variant="heading" accessibilityRole="header" style={styles.title}>
               {title}
             </Label>
             <IconButton icon="xmark" label="Close" onPress={onClose} />
-          </View>
+          </SafeAreaView>
           <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
             <SafeAreaView edges={['bottom']} style={styles.list}>
               {children}
             </SafeAreaView>
           </ScrollView>
+          </KeyboardRoom>
         </Sky>
       </SafeAreaProvider>
     </Modal>

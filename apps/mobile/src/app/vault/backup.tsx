@@ -10,7 +10,7 @@ import { Screen } from '../../ui/Screen';
 import { space } from '../../ui/theme';
 import { useShare } from '../../ui/use-share';
 import { chooseText, MAX_BACKUP_MB } from '../../vault/device';
-import { backupName, MIN_PASSPHRASE, savedText } from '../../vault/entries';
+import { backupName, MIN_PASSPHRASE, passphraseHint, savedText } from '../../vault/entries';
 import { useVault } from '../../vault/use-vault';
 import { VaultField } from '../../vault/VaultField';
 
@@ -19,7 +19,7 @@ function BackupCard() {
   const { isSharing, share } = useShare();
   const [first, setFirst] = useState('');
   const [second, setSecond] = useState('');
-  const hint = first !== '' && first.length < MIN_PASSPHRASE ? `Use at least ${MIN_PASSPHRASE} characters.` : second !== '' && !first.startsWith(second) ? 'The two are not the same.' : null;
+  const hint = passphraseHint(first, second);
 
   const backUp = async () => {
     const passphrase = first;

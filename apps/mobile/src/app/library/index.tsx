@@ -24,7 +24,7 @@ export default function LibraryScreen() {
   const { data, error, reload } = resource;
   const [query, setQuery] = useState('');
   const rows = useMemo(() => findFiles(data?.files ?? [], query), [data, query]);
-  const lead = <BackButton fallback="/settings" />;
+  const lead = <BackButton fallback="/settings/general" />;
 
   if (isUnsupported(error)) {
     return (

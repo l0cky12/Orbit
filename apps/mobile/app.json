@@ -4,7 +4,7 @@
     "slug": "orbit",
     "version": "0.1.0",
     "scheme": ["skydocked", "orbit"],
-    "platforms": ["ios"],
+    "platforms": ["ios", "android"],
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -24,6 +24,15 @@
             "fd7a:115c:a1e0::/48": { "NSExceptionAllowsInsecureHTTPLoads": true }
           }
         }
+      }
+    },
+    "android": {
+      "package": "dev.l0cky12.skydocked",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/android-foreground.png",
+        "monochromeImage": "./assets/android-monochrome.png",
+        "backgroundColor": "#1b1638"
       }
     },
     "plugins": [

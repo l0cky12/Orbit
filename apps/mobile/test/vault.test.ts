@@ -3,6 +3,7 @@ import { DaemonClient, isUnsupported } from '../src/api/client';
 import { vaultCalls, type Entry, type ImportRow } from '../src/vault/api';
 import { chooseText, MAX_IMPORT_MB } from '../src/vault/device';
 import { addressText, backupName, bodyOf, canSave, codeText, detailOf, draftOf, findEntries, importSummary, isChanged, isComplete, newDraft, savedText, typed, usedText, type Draft } from '../src/vault/entries';
+import { createHomeVault, VaultLocked } from '../src/vault/home';
 import { fakeFetch, json, randomBytes } from './helpers';
 
 const pickFile = vi.hoisted(() => vi.fn());
@@ -142,4 +143,37 @@ test.for<[string, { size: number; text: () => Promise<string> }, unknown]>([
   pickFile.mockResolvedValue({ result: { name: 'x.env', delete: remove, ...file } });
   expect(await chooseText(MAX_IMPORT_MB).catch(() => null)).toEqual(expected);
   expect(remove).toHaveBeenCalledOnce();
+});
+
+/** Answers like a Home whose Vault has the passphrase "right passphrase". */
+function homeVault() {
+  let open: string | null = null;
+  let count = 0;
+  const { fetch, sent } = fakeFetch(({ body }) => {
+    const { input } = body as { input: { action: string; passphrase?: string; session?: string } };
+    if (input.action === 'status') return json({ initialized: true });
+    if (input.action === 'unlock') return input.passphrase === 'right passphrase' ? json({ session: (open = `s${++count}`) }) : json({ error: 'locked' }, 403);
+    if (input.session !== open) return json({ error: 'locked' }, 403);
+    if (input.action === 'lock') open = null;
+    return json(input.action === 'list' ? { entries: [login], presets: [] } : {});
+  });
+  const account = { id: 'one', email: 'one@example.com' };
+  const vault = createHomeVault(new DaemonClient({ url: 'https://home.example.com', token: 'secret', account, fetch, randomBytes }), 'phone');
+  return { vault, sent, expire: () => void (open = null) };
+}
+const failure = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => error);
+
+test('a Home Vault opens with its passphrase and closes again', async () => {
+  const { vault, sent, expire } = homeVault();
+  expect(await failure(vault.calls.list())).toMatchObject({ isNew: false });
+  expect(await failure(vault.unlock('wrong passphrase'))).toMatchObject({ message: 'That passphrase did not open the Vault.' });
+  await vault.unlock('right passphrase');
+  expect((await vault.calls.list()).entries).toEqual([login]);
+  await vault.calls.change('l', { title: 'x' });
+  expect(sent.at(-1)?.body).toEqual({ client: 'phone', input: { action: 'update', session: 's1', id: 'l', change: { title: 'x' } } });
+  expire();
+  expect(await failure(vault.calls.remove('l'))).toBeInstanceOf(VaultLocked);
+  await vault.unlock('right passphrase');
+  await vault.lock();
+  expect(await failure(vault.calls.list())).toBeInstanceOf(VaultLocked);
 });

@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActionSheetIOS, ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Overview, Settlement } from '../../api/schema';
 import { ActivitySheet } from '../../chat/ActivitySheet';
@@ -20,6 +20,7 @@ import { NEW_CHAT } from '../../state/connection';
 import { callsOf, chatEntries, statusOf } from '../../state/transcript';
 import { useStore } from '../../state/use-store';
 import { Button, IconButton } from '../../ui/Button';
+import { choose } from '../../ui/choose';
 import { Glass } from '../../ui/Glass';
 import { Label } from '../../ui/Label';
 import { OfflineBanner } from '../../ui/OfflineBanner';
@@ -98,13 +99,13 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
   const stop = useCallback(() => {
     const active = chat.store.get().transcript.active ?? [];
     if (active.length < 2) return void chat.stop();
-    ActionSheetIOS.showActionSheetWithOptions({
+    choose({
       title: 'Which request should I stop?',
       options: [...active.map(item => item.text.slice(0, 80)), 'Cancel'],
-      cancelButtonIndex: active.length,
-    }, index => {
-      const item = active[index];
-      if (item) void chat.stop(item.turnId);
+      onPick: index => {
+        const item = active[index];
+        if (item) void chat.stop(item.turnId);
+      },
     });
   }, [chat]);
   const decide = useCallback((callId: string, decision: 'approve' | 'deny') => void chat.decide(callId, decision), [chat]);

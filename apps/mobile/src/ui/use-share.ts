@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { Alert } from 'react-native';
 import { DaemonError } from '../api/client';
 import { haptics } from './haptics';
+import { PHONE } from '../lib/phone';
 
 export type SharedFile = { name: string; content: string | AsyncIterable<Uint8Array> };
 
@@ -45,7 +46,7 @@ export function useShare() {
     } catch (failure) {
       if (!navigation.isFocused()) return;
       haptics.bad();
-      Alert.alert('Could not share it', failure instanceof DaemonError ? failure.message : 'The file could not be saved on this iPhone. Check its free space and try again.');
+      Alert.alert('Could not share it', failure instanceof DaemonError ? failure.message : `The file could not be saved on this ${PHONE}. Check its free space and try again.`);
     } finally {
       setSharing(false);
     }

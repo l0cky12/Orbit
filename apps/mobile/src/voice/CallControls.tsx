@@ -10,8 +10,11 @@ import { Label } from '../ui/Label';
 import { radius, space, TOUCH, useTheme } from '../ui/theme';
 import { createCall, type CallAudio } from './call';
 import { speech } from './speech';
+import { PHONE } from '../lib/phone';
 
 const audio = requireOptionalNativeModule<CallAudio>('LocalCall');
+/** False where the native call module is missing, as on Android. */
+export const canCall = audio !== null && speech !== null;
 const idle = createStore({ active: false, status: '', notice: null as string | null });
 
 export function useLocalCall(chat: Chat) {
@@ -30,7 +33,7 @@ export function CallButton({ start, disabled }: { start: (test: boolean) => void
   const theme = useTheme();
   const choose = () => Alert.alert(
     'Start a voice call?',
-    'Audio stays on this iPhone. A call automatically sends recognized text to this chat and its selected model. Replies play aloud. The local test sends nothing.',
+    `Audio stays on this ${PHONE}. A call automatically sends recognized text to this chat and its selected model. Replies play aloud. The local test sends nothing.`,
     [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Local audio test', onPress: () => start(true) },

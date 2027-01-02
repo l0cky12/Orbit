@@ -5,15 +5,16 @@ import { Glass } from './Glass';
 import { Icon } from './Icon';
 import { Label } from './Label';
 import { radius, space, useTheme } from './theme';
+import { PHONE } from '../lib/phone';
 
 const SAYS = {
   home: {
     title: 'Cannot reach Skydocked Cloud',
-    text: 'Check your internet connection. What you type is kept on this iPhone until it can be sent.',
+    text: `Check your internet connection. What you type is kept on this ${PHONE} until it can be sent.`,
   },
   unreachable: {
     title: 'Cannot reach your computer',
-    text: 'Check that Tailscale is on, on this iPhone and on the computer, that the computer is awake, and that the Skydocked relay runs on it.',
+    text: `Check that Tailscale is on, on this ${PHONE} and on the computer, that the computer is awake, and that the Skydocked relay runs on it.`,
   },
   stopped: {
     title: 'Skydocked is not running',
