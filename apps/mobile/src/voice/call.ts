@@ -85,7 +85,7 @@ export function createCall(audio: CallAudio, permission: () => Promise<boolean>,
       };
       const matchesReply = (text: string) => !!text && (' ' + capturedReply + ' ').includes(' ' + text + ' ');
       const interrupt = () => {
-        if (!heard || !playing || interrupted || matchesReply(partial)) return;
+        if (!heard || !partial || !playing || interrupted || matchesReply(partial)) return;
         interrupted = true;
         void audio.interrupt().catch(fail);
       };
