@@ -144,7 +144,7 @@ const GROUPS: readonly Group[] = [
     page: "general", path: ["Diagnostics"], when: desktop, words: "troubleshooting support",
     rows: [
       { label: "Debug mode", note: "Keeps a more detailed log on this computer, up to 25 MB. Your messages, names and files are left out.", words: "logging verbose" },
-      { label: "Report a bug", note: "Describe what went wrong and save it in one file with the recent log.", words: "issue feedback problem" },
+      { label: "Report a problem", note: "Describe what went wrong and send it to the Skydocked team.", words: "issue feedback problem" },
       { label: "For a bug report", note: "Keys, tokens and messages are left out. Read the text before you share it.", words: "copy redacted diagnostics" },
       { label: "Send crash and health reports", note: "Off until you turn it on. This version saves your choice but sends nothing yet.", words: "telemetry analytics privacy" },
     ],

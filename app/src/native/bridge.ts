@@ -5,7 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { BoxConnection, BoxHost, BoxNetwork, Detection, NewHost, Placement, ReviewedTarget } from "../core/boxes/types";
 import type { BrowserRequest, BrowserSetup, BrowserView, SiteLogin, SiteLogins } from "../core/browser/types";
-import type { BugReport, IssueState, Submission } from "../core/bug-report";
+import type { BugReport, Progress, ReportDetails, Submission } from "../core/bug-report";
 import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
@@ -472,7 +472,9 @@ export const shell = {
 
   bugReportingEnabled: () => invoke<boolean>("bug_reporting_enabled"),
   submitBugReport: (report: BugReport) => invoke<Submission>("submit_bug_report", { report }),
-  bugReportStatus: (number: number) => invoke<IssueState>("bug_report_status", { number }),
+  bugReportStatus: (id: string) => invoke<Progress>("bug_report_status", { id }),
+  reportFacts: () => invoke<ReportDetails>("report_facts"),
+  checkSandbox: () => invoke<boolean>("check_sandbox"),
   collectDiagnostics: () => invoke<string>("collect_diagnostics"),
   problemReport: () => invoke<string>("problem_report"),
   debugLogging: () => invoke<boolean>("debug_logging"),

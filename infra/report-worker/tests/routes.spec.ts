@@ -8,7 +8,7 @@ afterEach(() => {
 });
 
 describe('routes', () => {
-  it.each(['/', '/v1', '/v1/reports/', '/v1/reports/extra', '/v2/reports', '/V1/reports', '/v1/telemetry', '/constructor', '/__proto__'])(
+  it.each(['/', '/v1', '/v2/reports', '/V1/reports', '/v1/telemetry', '/constructor', '/__proto__'])(
     'answers 404 for %s',
     async (path) => {
       const response = await call(path, { method: 'POST' });
@@ -22,6 +22,8 @@ describe('routes', () => {
     ['PUT', '/v1/reports', 'POST'],
     ['OPTIONS', '/v1/reports', 'POST'],
     ['POST', '/health', 'GET'],
+    ['DELETE', '/v1/reports/3f2b8c1e-7d4a-4f6b-9a51-0c2d4e6f8a10', 'GET'],
+    ['POST', '/v1/private/0', 'GET'],
   ])('refuses %s on %s', async (method, path, allowed) => {
     const response = await call(path, { method });
     expect(response.status).toBe(405);

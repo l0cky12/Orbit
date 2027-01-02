@@ -1,17 +1,25 @@
 export interface ReportDetails {
-  readonly version?: string;
-  readonly node?: string;
-  readonly platform?: "linux" | "darwin" | "win32";
-  readonly arch?: "x64" | "arm64" | "arm" | "ia32";
-  readonly daemon?: "running" | "stopped" | "unknown";
-  readonly config?: "readable" | "missing" | "invalid";
-  readonly sandbox?: boolean;
-  readonly errors?: number;
+  readonly version?: string | undefined;
+  readonly package?: "appimage" | "arch" | "deb" | "windows" | "other" | undefined;
+  readonly platform?: "linux" | "darwin" | "win32" | undefined;
+  /** The name and version of the operating system. */
+  readonly system?: string | undefined;
+  readonly desktop?: string | undefined;
+  readonly session?: "wayland" | "x11" | undefined;
+  readonly home?: boolean | undefined;
+  /** The kind of the default model service, such as `claude-cli`. It is `built-in` when the settings name none. */
+  readonly provider?: string | undefined;
+  readonly daemon?: "running" | "stopped" | "unknown" | undefined;
+  readonly config?: "readable" | "missing" | "invalid" | undefined;
+  readonly sandbox?: "works" | "fails" | undefined;
 }
 
 export interface BugReport {
   readonly id: string;
   readonly description: string;
+  readonly steps?: string;
+  readonly email?: string;
+  readonly log?: string;
   readonly diagnostics?: ReportDetails;
 }
 
@@ -19,7 +27,18 @@ export type Submission =
   | { status: "sent"; number: number }
   | { status: "invalid" | "sensitive" | "throttled" | "uncertain" | "unavailable" | "offline" };
 
-export type IssueState = "open" | "closed" | "unknown";
+export type Progress = "received" | "accepted" | "fixed" | "closed" | "unknown";
+
+/** Skydocked sends at most this much of the log, which is about 2,000 lines. */
+export const LONGEST_LOG = 256 * 1024;
+
+/** The number of a stable or a nightly build, such as `0.2.2-nightly.20261231.115`. @public infra/report-worker reads it. */
+export const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:-nightly\.\d{8}\.\d{1,6})?$/;
+/** The name of a system or a desktop. It has no character that Markdown reads. @public infra/report-worker reads it. */
+export const PLAIN_NAME = /^[\p{L}\p{N} .,:;()/+-]{1,80}$/u;
+export const PROVIDER = /^[a-z-]{1,40}$/;
+
+export const isEmail = (text: string): boolean => text.length <= 254 && /^[^\s@<>()",;:\\]+@[^\s@<>()",;:\\]+\.[^\s@<>()",;:\\]+$/.test(text);
 
 const BIDI = new Set([0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069]);
 const isHidden = (char: string): boolean => {
@@ -77,18 +96,46 @@ function isOpaqueToken(word: string): boolean {
 
 export const looksPrivate = (text: string): boolean => PRIVATE_TEXT.some((pattern) => pattern.test(text)) || hasCredentialValue(text) || text.split(/\s+/).some(isOpaqueToken);
 
-export function describeDetails(details: ReportDetails) {
+const PACKAGES = { appimage: "AppImage", arch: "Arch package", deb: ".deb package", windows: "Windows installer", other: "other package" };
+const SESSIONS = { wayland: "Wayland", x11: "X11" };
+
+/** One line for each fact. The preview in the app and the issue both use them, so the user reads what the maintainers read. */
+export function describeDetails(details: ReportDetails): string[] {
+  const { version, system, platform, desktop, session, home, provider, daemon, config, sandbox } = details;
+  const local = (value: string | undefined) => value ?? "not available";
+  const screen = [desktop, session && SESSIONS[session]].filter(Boolean).join(", ");
   return [
-    details.version && `Skydocked ${details.version}`,
-    [details.platform, details.arch].filter(Boolean).join(" "),
-    details.node && `Node.js ${details.node}`,
-    details.daemon && `Daemon ${details.daemon}`,
-    details.config && `Config ${details.config}`,
-    details.sandbox !== undefined && `Sandbox ${details.sandbox ? "available" : "unavailable"}`,
-    details.errors !== undefined && `Recent errors: ${details.errors}`,
-  ].filter(Boolean).join(" · ");
+    `Skydocked: ${version ?? "unknown version"}${details.package ? `, ${PACKAGES[details.package]}` : ""}`,
+    `System: ${system ?? platform ?? "unknown"}`,
+    ...(screen ? [`Desktop: ${screen}`] : []),
+    ...(home === undefined ? [] : [`Uses Skydocked Home: ${home ? "yes" : "no"}`]),
+    `Default model service: ${local(provider)}`,
+    `Service: ${local(daemon)}`,
+    `Settings: ${local(config)}`,
+    `Sandbox: ${local(sandbox)}`,
+  ];
 }
 
-/** The words of the user come first, because they say where to look in the log. */
-export const reportHead = (description: string): string =>
-  `Skydocked problem report\n\nWhat went wrong\n${description.trim() || "(not described)"}\n\n`;
+/** Keeps the facts at the top of a log and its newest lines. */
+export function trimLog(log: string, limit = LONGEST_LOG): string {
+  const size = (text: string) => new TextEncoder().encode(text).length;
+  if (size(log) <= limit) return log;
+  const head = /^[\s\S]*?^Log.*\n/m.exec(log)?.[0] ?? "";
+  const note = "(older lines left out)\n";
+  let room = limit - size(head + note);
+  const lines = log.slice(head.length).split("\n");
+  let from = lines.length;
+  while (from > 0 && (room -= size(lines[from - 1]!) + 1) >= 0) from--;
+  return head + note + lines.slice(from).join("\n");
+}
+
+/** The whole report as text. The words of the user come first, because they say where to look in the log. */
+export const reportText = ({ description, steps, email, log, diagnostics }: BugReport): string =>
+  [
+    "Skydocked problem report",
+    `What went wrong\n${description || "(not described yet)"}`,
+    steps && `Steps\n${steps}`,
+    email && `Reply to\n${email}`,
+    diagnostics && `Facts\n${describeDetails(diagnostics).join("\n")}`,
+    log?.trimEnd(),
+  ].filter(Boolean).join("\n\n") + "\n";

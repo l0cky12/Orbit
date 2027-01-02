@@ -50,6 +50,8 @@ const OVERVIEW_WITHIN: Duration = Duration::from_secs(45);
 /// The answer to a key change lists the models of the provider, which agentd waits up to 15 seconds for.
 const KEY_CHANGE_WITHIN: Duration = Duration::from_secs(20);
 const DIAGNOSTICS_WITHIN: Duration = Duration::from_secs(15);
+/// The first sandbox on Windows waits for the virus scanner, for up to 30 seconds.
+const SANDBOX_WITHIN: Duration = Duration::from_secs(45);
 
 const FOLDER: &str = if crate::NIGHTLY { ".agentd-nightly" } else { ".agentd" };
 
@@ -242,7 +244,7 @@ impl Launch {
     /// Runs agentd once more, only to print its redacted report, so this also works while the daemon cannot start.
     /// An error never quotes what that agentd wrote, because only a finished report is redacted.
     pub async fn diagnostics(&self, home: &Path, log: Option<&Path>) -> Result<String, ApiError> {
-        let report = self.ask("diagnostics", home, log).await?;
+        let report = self.ask("diagnostics", home, log, DIAGNOSTICS_WITHIN).await?;
         serde_json::from_str::<Map<String, Value>>(&report)
             .map(|_| report)
             .map_err(|_| ApiError::Refused("agentd gave no report".to_owned()))
@@ -250,15 +252,24 @@ impl Launch {
 
     /// The text of a problem report: facts about this computer and the log.
     pub async fn problem_report(&self, home: &Path, logs: &Path) -> Result<String, ApiError> {
-        self.ask("report", home, Some(logs)).await
+        self.ask("report", home, Some(logs), DIAGNOSTICS_WITHIN).await
     }
 
-    async fn ask(&self, what: &str, home: &Path, path: Option<&Path>) -> Result<String, ApiError> {
+    /// Starts a command in the sandbox, as agentd does when it starts. The program can be there and still fail.
+    pub async fn sandbox_works(&self, home: &Path) -> Result<bool, ApiError> {
+        match self.ask("sandbox", home, None, SANDBOX_WITHIN).await?.trim() {
+            "works" => Ok(true),
+            "fails" => Ok(false),
+            _ => Err(ApiError::Refused("agentd gave no answer about its sandbox".to_owned())),
+        }
+    }
+
+    async fn ask(&self, what: &str, home: &Path, path: Option<&Path>, within: Duration) -> Result<String, ApiError> {
         let mut command = tokio::process::Command::new(&self.program);
         #[cfg(windows)]
         command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
         command.args(&self.script).arg(what).args(path).env("AGENTD_HOME", home).stdin(Stdio::null()).kill_on_drop(true);
-        let output = timeout(DIAGNOSTICS_WITHIN, command.output())
+        let output = timeout(within, command.output())
             .await
             .map_err(|_| ApiError::Unreachable("agentd took too long".to_owned()))?
             .map_err(|error| ApiError::Unreachable(format!("cannot run {}: {error}", self.program.display())))?;

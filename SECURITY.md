@@ -4,9 +4,7 @@
 
 Do not report a vulnerability in a public issue or a pull request.
 
-1. Open the [Security tab](https://github.com/l0cky12/grok-bot-clone/security) of this repository, and choose **Report a vulnerability**. Only you and the maintainers can read that report.
-
-2. If the button is not there, [open an issue](https://github.com/l0cky12/grok-bot-clone/issues/new?template=security.md) that says only that you want to report a security problem in private. Do not write what the problem is. A maintainer then opens a private channel.
+[Write a private report](https://github.com/l0cky12/Skydocked-site/security/advisories/new) in the repository of the Skydocked website. You need a GitHub account. Only you and the maintainers can read the report.
 
 Include these points in the private report:
 

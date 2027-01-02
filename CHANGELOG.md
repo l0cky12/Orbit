@@ -14,7 +14,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - A managed Skydocked Home can create computers on Proxmox VE, TrueNAS, vCenter, Hyper-V, VirtualBox and Docker in your own network, also while your desktop is off. A computer there runs `agentctl home network run` and decides which hosts Home may reach
 - **Set up browser** downloads Google Chrome for the Bots on Linux and keeps it up to date, so web pages and Google Meet work without a browser of your own
 - A log that says which step of a request, call, meeting, reminder or routine failed and why. It stays on this computer, survives a restart, takes up to 25 MB for 30 days, and leaves out messages, names, links and files. **Debug mode** in **Settings > General** keeps more details
-- **Save report** in **Report a bug**, which puts your description, facts about the computer and the log in one file that you can read first
+- **Report a problem**, which sends your description, facts about the computer and the recent log to the Skydocked team in private. You need no GitHub account, you can read everything first, and **My reports** shows how far each report is
 - Skydocked as a native Linux app, with several Bots, a details pane, search, and dark and light themes ([#11], [#13])
 - Nine accent colors as swatches in the settings, and a **Compact** chat density next to the usual **Cozy** one
 - Hands-free Computer Use keeps working while you move your mouse, waits while you click or type, and ends by itself when the task is done

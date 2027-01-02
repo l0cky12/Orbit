@@ -16,13 +16,18 @@ GLOBAL_LIMIT_PER_HOUR = "100"
 name = "REPORT_RECORDS"
 class_name = "ReportRecord"
 
+# The log and the reply email of a report, which delete themselves after 90 days.
+[[durable_objects.bindings]]
+name = "REPORT_PRIVATE_PARTS"
+class_name = "ReportPrivatePart"
+
 [[durable_objects.bindings]]
 name = "REPORT_BUDGET"
 class_name = "ReportBudget"
 
 [[migrations]]
 tag = "v1"
-new_sqlite_classes = ["ReportRecord", "ReportBudget"]
+new_sqlite_classes = ["ReportRecord", "ReportBudget", "ReportPrivatePart"]
 
 [[ratelimits]]
 name = "RATE_LIMITER"
@@ -30,6 +35,15 @@ namespace_id = "7303"
 
   [ratelimits.simple]
   limit = 5
+  period = 60
+
+# Status checks and the private part have a limit of their own, so they cannot block a new report.
+[[ratelimits]]
+name = "READ_LIMITER"
+namespace_id = "7304"
+
+  [ratelimits.simple]
+  limit = 30
   period = 60
 
 # Invocation logs record details of each request, so they must stay off.

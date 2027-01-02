@@ -22,6 +22,8 @@ const baseEnv = (): Env => ({
   GITHUB_APP_PRIVATE_KEY: PRIVATE_KEY,
   GLOBAL_LIMIT_PER_HOUR: '100',
   RATE_LIMITER: (bindings as unknown as Env).RATE_LIMITER,
+  READ_LIMITER: (bindings as unknown as Env).READ_LIMITER,
+  REPORT_PRIVATE_PARTS: (bindings as unknown as Env).REPORT_PRIVATE_PARTS,
   REPORT_RECORDS: (bindings as unknown as Env).REPORT_RECORDS,
   REPORT_BUDGET: (bindings as unknown as Env).REPORT_BUDGET,
 });
@@ -75,6 +77,9 @@ export interface Issue {
   number: number;
   title: string;
   body: string;
+  state?: string;
+  state_reason?: string;
+  labels?: { name: string }[];
 }
 
 type Reply = 'create' | 'lose' | Response;
@@ -85,6 +90,8 @@ export interface GitHub {
   onIssue: (handler: (issue: Issue) => Reply | Promise<Reply>) => void;
   onToken: (handler: () => Response) => void;
   loseRevoke: boolean;
+  /** GitHub answers 500 to a list. */
+  refuseList: boolean;
 }
 
 const b64urlBytes = (text: string) => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (char) => char.charCodeAt(0));
@@ -100,7 +107,7 @@ async function checkAppJwt(authorization: string): Promise<boolean> {
 }
 
 export function fakeGitHub(): GitHub {
-  const github: GitHub = { sent: [], issues: [], onIssue: () => {}, onToken: () => {}, loseRevoke: false };
+  const github: GitHub = { sent: [], issues: [], onIssue: () => {}, onToken: () => {}, loseRevoke: false, refuseList: false };
   let issueReply: (issue: Issue) => Reply | Promise<Reply> = () => 'create';
   let tokenReply: () => Response = () => Response.json({ token: TOKEN, permissions: { issues: 'write' } }, { status: 201 });
   github.onIssue = (handler) => void (issueReply = handler);
@@ -113,8 +120,12 @@ export function fakeGitHub(): GitHub {
     const authorization = request.headers.get('authorization') ?? '';
     github.sent.push({ method: request.method, path: url.pathname + url.search, authorization, body: text ? JSON.parse(text) : null, headers: request.headers, redirect: request.redirect });
     if (url.origin !== 'https://api.github.com') throw new Error(`unexpected host ${url.origin}`);
-    if (request.method === 'GET' && url.pathname === '/search/issues') {
-      return Response.json({ items: github.issues });
+    const signedIn = authorization === `Bearer ${TOKEN}`;
+    if (request.method === 'GET') {
+      if (!signedIn) return new Response('{"message":"Not Found"}', { status: 404 });
+      if (url.pathname === '/repos/l0cky12/Skydocked-reports/issues') return github.refuseList ? new Response(null, { status: 500 }) : Response.json(github.issues);
+      const one = github.issues.find(({ number }) => url.pathname === `/repos/l0cky12/Skydocked-reports/issues/${number}`);
+      return one ? Response.json({ state: 'open', labels: [], ...one }) : new Response(null, { status: 404 });
     }
 
     if (request.method === 'POST' && url.pathname === `/app/installations/${INSTALLATION_ID}/access_tokens`) {
@@ -124,7 +135,7 @@ export function fakeGitHub(): GitHub {
       if (github.loseRevoke) throw new TypeError('network lost');
       return new Response(null, { status: 204 });
     }
-    if (request.method === 'POST' && url.pathname === '/repos/l0cky12/Skydocked/issues') {
+    if (request.method === 'POST' && url.pathname === '/repos/l0cky12/Skydocked-reports/issues') {
       if (authorization !== `Bearer ${TOKEN}`) return new Response(null, { status: 401 });
       const issue = { number: 100 + github.issues.length, title: JSON.parse(text).title, body: JSON.parse(text).body };
       const reply = await issueReply(issue);

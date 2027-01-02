@@ -2,7 +2,7 @@
   "name": "orbit-report-worker",
   "version": "0.1.0",
   "private": true,
-  "description": "Cloudflare Worker that relays public bug reports from signed-out Skydocked users to GitHub issues through a GitHub App",
+  "description": "Cloudflare Worker that files problem reports from Skydocked users in a private GitHub repository through a GitHub App",
   "type": "module",
   "engines": {
     "node": ">=22.19"

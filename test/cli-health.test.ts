@@ -1,8 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { DaemonStatus, DoctorReport } from '../src/cli-health.js';
-import { allowOtherReaders, finished, type Home, makeHome, runCli, Session, spawnDaemon, startCli } from './helpers.js';
+import { allowOtherReaders, finished, type Home, makeHome, root, runCli, Session, spawnDaemon, startCli } from './helpers.js';
 import { installStubs } from './stubs.js';
 
 const SECRET = 'doctor-test-secret-value-1234';
@@ -161,6 +162,15 @@ describe.skipIf(WINDOWS)('the bubblewrap check of agentctl doctor', () => {
     mkdirSync(home.workspace);
     expect(await sandboxLines(home, env)).toBe('PASS  bwrap     bubblewrap 1.2.3');
     expect(readdirSync(home.workspace)).toEqual([]);
+  });
+
+  it('tells a problem report whether a sandbox starts, not only whether the program is there', async ({ expect }) => {
+    const home = makeHome();
+    const ask = (env: Record<string, string>) =>
+      execFileSync(process.execPath, [join(root, 'dist/run.js'), 'sandbox'], { env: { ...env, AGENTD_HOME: home.path, HOME: home.path }, encoding: 'utf8' });
+    expect(ask(fakeBwrap(home, 'working'))).toBe('works\n');
+    expect(ask(fakeBwrap(home, 'blocked', 'setting up uid map'))).toBe('fails\n');
+    expect(ask(fakeBwrap(home, 'missing'))).toBe('fails\n');
   });
 
   it('says that bubblewrap is not installed', async ({ expect }) => {

@@ -6,7 +6,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const diagnostics = { version: '1.2.3', node: '24.22.1', platform: 'linux', arch: 'x64', daemon: 'running', config: 'readable', sandbox: true, errors: 3 };
+const diagnostics = { version: '0.2.2-nightly.20261231.115', package: 'deb', platform: 'linux', system: 'Debian GNU/Linux 13 (trixie)', desktop: 'ubuntu:GNOME', session: 'x11', home: true, provider: 'claude-cli', daemon: 'running', config: 'readable', sandbox: 'works' };
 
 describe('valid reports', () => {
   it.each<[string, object]>([
@@ -16,8 +16,8 @@ describe('valid reports', () => {
     ['a description with surrounding space', { description: '  \n spaced \t\r\n' }],
     ['a description of 4000 characters', { description: 'a'.repeat(4000) }],
     ['a description with emoji and a joiner', { description: 'crash 👩‍💻 日本語 ñ' }],
-    ['the lowest and highest error counts', { diagnostics: { errors: 100 } }],
-    ['each platform', { diagnostics: { platform: 'darwin', arch: 'arm64', daemon: 'stopped', config: 'missing', sandbox: false, errors: 0 } }],
+    ['the longest log', { log: '"'.repeat(256 * 1024), steps: 'a'.repeat(4000), email: 'a@example.com' }],
+    ['each platform', { diagnostics: { platform: 'darwin', daemon: 'stopped', config: 'missing', sandbox: 'fails', provider: 'built-in' } }],
   ])('files %s', async (_name, change) => {
     const github = fakeGitHub();
     const response = await send({ ...withId(freshId()), ...change });
@@ -60,22 +60,25 @@ describe('rejected reports', () => {
     ['a control character', { ...report, description: 'a\u0000b' }, 'invalid_description'],
     ['an escape sequence', { ...report, description: 'a\u001b[31mred' }, 'invalid_description'],
     ['a bidirectional override', { ...report, description: 'a\u202Eb' }, 'invalid_description'],
-    ['an unknown field', { ...report, email: 'alice@example.com' }, 'unknown_field'],
+    ['an unknown field', { ...report, phone: '555' }, 'unknown_field'],
     ['a __proto__ field', JSON.stringify(report).replace('{', '{"__proto__":{"a":1},'), 'unknown_field'],
     ['diagnostics that is not an object', { ...report, diagnostics: [] }, 'invalid_diagnostics'],
     ['an unknown diagnostics field', check({ hostname: 'alice-laptop' }), 'unknown_field'],
     ['a version with a v', check({ version: 'v1.2.3' }), 'invalid_diagnostics'],
     ['a version with a label', check({ version: '1.2.3-alice' }), 'invalid_diagnostics'],
-    ['a version with two parts', check({ node: '24.22' }), 'invalid_diagnostics'],
-    ['a node version with a v', check({ node: 'v24.22.1' }), 'invalid_diagnostics'],
+    ['a version with two parts', check({ version: '24.22' }), 'invalid_diagnostics'],
+    ['an unknown package', check({ package: 'snap' }), 'invalid_diagnostics'],
     ['an unknown platform', check({ platform: 'alice-laptop' }), 'invalid_diagnostics'],
-    ['an unknown arch', check({ arch: 'x86_64' }), 'invalid_diagnostics'],
+    ['a system name with markup', check({ system: '[x](https://evil.example)' }), 'invalid_diagnostics'],
+    ['a desktop name with a line break', check({ desktop: 'GNOME\n/close' }), 'invalid_diagnostics'],
+    ['a provider that is not a kind', check({ provider: 'https://my-server' }), 'invalid_diagnostics'],
     ['an unknown daemon state', check({ daemon: 'crashed' }), 'invalid_diagnostics'],
     ['an unknown config state', check({ config: 'secret' }), 'invalid_diagnostics'],
-    ['a sandbox flag that is text', check({ sandbox: 'true' }), 'invalid_diagnostics'],
-    ['101 errors', check({ errors: 101 }), 'invalid_diagnostics'],
-    ['negative errors', check({ errors: -1 }), 'invalid_diagnostics'],
-    ['a fraction of errors', check({ errors: 1.5 }), 'invalid_diagnostics'],
+    ['a sandbox state that is a flag', check({ sandbox: true }), 'invalid_diagnostics'],
+    ['an email without a domain', { ...report, email: 'alice' }, 'invalid_email'],
+    ['an email with a line break', { ...report, email: 'a@b.co\nx' }, 'invalid_email'],
+    ['empty steps', { ...report, steps: ' ' }, 'invalid_steps'],
+    ['a log that is too long', { ...report, log: 'a'.repeat(256 * 1024 + 1) }, 'invalid_log'],
     ['an array', [report], 'invalid_report'],
     ['null', null, 'invalid_report'],
   ])('answers 400 for %s', async (_name, body, error) => {
@@ -88,8 +91,8 @@ describe('rejected reports', () => {
 
   it.each<[string, () => Promise<Response>, string]>([
     ['text that is not JSON', () => send('{"id":'), 'invalid_json'],
-    ['a body over 16 KiB', () => send(JSON.stringify({ ...withId(freshId()), description: 'a'.repeat(17_000) })), 'report_too_large'],
-    ['a body over 16 KiB without a length', () => call('/v1/reports', { method: 'POST', headers: { 'content-type': 'application/json' }, body: new Blob(['a'.repeat(17_000)]).stream(), duplex: 'half' } as never), 'report_too_large'],
+    ['a body over 600 KiB', () => send(JSON.stringify({ ...withId(freshId()), description: 'a'.repeat(620_000) })), 'report_too_large'],
+    ['a body over 600 KiB without a length', () => call('/v1/reports', { method: 'POST', headers: { 'content-type': 'application/json' }, body: new Blob(['a'.repeat(620_000)]).stream(), duplex: 'half' } as never), 'report_too_large'],
     ['another content type', () => send(JSON.stringify(report), { 'content-type': 'text/plain' }), 'unsupported_media_type'],
     ['no content type', () => call('/v1/reports', { method: 'POST', body: JSON.stringify(report) }), 'unsupported_media_type'],
   ])('answers 400 for %s', async (_name, run, error) => {
@@ -131,6 +134,7 @@ describe('suspected secrets', () => {
     const response = await send({ ...withId(freshId()), description });
     expect(response.status).toBe(422);
     expect(await response.json()).toEqual({ error: 'suspected_secret' });
+    expect((await send({ ...withId(freshId()), steps: description })).status).toBe(422);
     expect(github.sent).toEqual([]);
   });
 
