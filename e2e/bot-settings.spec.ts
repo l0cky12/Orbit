@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expandDetails, openApp } from "./helpers";
+import { openApp } from "./helpers";
 
-const gearOf = (page: Page) => page.getByRole("button", { name: "Manage Bot", exact: true });
+const gearOf = (page: Page) => page.getByRole("button", { name: "Edit Bot", exact: true });
 const settingsOf = (page: Page) => page.getByRole("dialog", { name: "Manage Marlow" });
 const ruleTexts = (page: Page) => settingsOf(page).locator("[data-rule]").evaluateAll((fields) => fields.map((field) => (field as HTMLTextAreaElement).value));
 
@@ -107,7 +107,7 @@ test("the Apps menu stays on the screen when its list arrives late", async ({ pa
   const connect = page.getByRole("button", { name: "Connect an app" });
   await expect(connect).toBeFocused();
   answer();
-  await expect(page.getByRole("switch")).toHaveCount(13);
+  await expect(page.locator('[role="switch"]:not(#details *)')).toHaveCount(13);
   await expect(connect).toBeInViewport({ ratio: 1 });
 });
 
@@ -193,9 +193,8 @@ test("the name, profile and look save as they change", async ({ page }) => {
   await expect(page.locator('#sidebar [data-bot="marlow"] .avatar').first()).toHaveAttribute("style", /--bot-red/);
   await settings.getByRole("button", { name: "Back to chat" }).click();
   await expect(settings).toHaveCount(0);
-  await expandDetails(page, "More details");
-  await expect(page.locator("p.about")).toHaveText("Paints signs.");
-  await page.locator("p.about").click();
+  await expect(page.locator("#about")).toHaveText("Paints signs.");
+  await page.locator("#about").click();
   await expect(page.getByRole("textbox", { name: "Profile" })).toBeFocused();
 });
 
@@ -252,7 +251,7 @@ test("the other settings open from the page and Google Meet is not one of them",
   await settings.locator('[data-setting="references"]').click();
   await page.getByRole("menuitem", { name: "Open the Library" }).click();
   await expect(settings).toHaveCount(0);
-  await expect(page.locator("#tab-library")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#details-title")).toHaveText("Library");
 });
 
 test("deleting the Bot asks first and then closes the page", async ({ page }) => {

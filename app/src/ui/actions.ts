@@ -19,7 +19,7 @@ import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
 import { currentChoice, findModel, hasNoProvider, needsProviders, NO_PROVIDER } from "./models";
 import { params } from "./params";
-import { changingChat, chatChange, core, currentBot, openingBot, detailsOpen, home, isNarrow, isRail, itemsOf, pendingClarification, patchReply, restoreMessage, startView, view, type ChatChange } from "./session";
+import { changingChat, chatChange, core, currentBot, openingBot, detailsOpen, forgetNotes, home, isNarrow, isRail, itemsOf, pendingClarification, patchReply, restoreMessage, startView, view, type ChatChange } from "./session";
 import { dropSpoken, prepareCleanup, prepareSpoken, tidySpoken } from "./spoken";
 import { freshChat, NO_CALL, type View } from "./state";
 import { Visits } from "./visits";
@@ -132,6 +132,8 @@ export function deleteBot(botId: string) {
     const { [botId]: _draft, ...drafts } = view.get().drafts;
     const { [botId]: _reports, ...desktopReports } = view.get().desktopReports ?? {};
     view.set({ desktopReports });
+    forgetNotes([botId]);
+    view.set({ mutedBots: view.get().mutedBots?.filter((id) => id !== botId) ?? [] });
     const { [botId]: _attempt, ...followUpAttempts } = view.get().followUpAttempts ?? {};
     if (!home) dropPending(botId);
     const { [botId]: _setup, ...routineSetups } = view.get().routineSetups ?? {};
@@ -147,7 +149,7 @@ export function startOver() {
     cancelDictation();
     team.set({ drafts: new Map(), outgoing: [] });
     libraryViews.clear();
-    view.set({ ...startView, ...freshChat, routineSetups: {}, replyTargets: {}, followUpAttempts: {}, desktopReports: {} });
+    view.set({ ...startView, ...freshChat, routineSetups: {}, replyTargets: {}, followUpAttempts: {}, desktopReports: {}, chatNotes: {}, startedRuns: [], mutedBots: [] });
     dropPending();
     core.open(startView.selected);
     interview.clear();
@@ -269,6 +271,10 @@ export function toggleSidebar() {
   if (!isRail()) view.set({ compact: !compact });
   else if (drawer === "sidebar") closePanes();
   else view.set({ drawer: "sidebar" });
+}
+export function toggleNotifications(botId: string) {
+  const { mutedBots = [] } = view.get();
+  view.set({ mutedBots: mutedBots.includes(botId) ? mutedBots.filter((id) => id !== botId) : [...mutedBots, botId] });
 }
 export const closePanes = () => view.set({ drawer: null });
 

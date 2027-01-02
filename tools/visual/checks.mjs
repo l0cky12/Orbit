@@ -47,7 +47,13 @@ function helpers(tab, url) {
     act: (name) => t.mark(`[...document.querySelectorAll('[data-action="${name}"]:not(:disabled)')].find((el) => el.checkVisibility())`),
     see: (selector, text) => until(`[...document.querySelectorAll(${JSON.stringify(selector)})].some((el) => el.checkVisibility() && el.innerText.includes(${JSON.stringify(text)}))`),
     gone: (selector) => until(`![...document.querySelectorAll(${JSON.stringify(selector)})].some((el) => el.checkVisibility() && !el.matches(".is-closing"))`),
+    /** Opens the page or the group of the details pane that holds the control. */
     async reveal(selector) {
+      const routines = '#tab-panel [data-tab="routines"]';
+      if (!(await tab.evaluate(`Boolean(document.querySelector(${JSON.stringify(selector)}))`))) {
+        if (await tab.evaluate('Boolean(document.querySelector("#details-back"))')) await t.click("#details-back");
+        if (!(await tab.evaluate(`Boolean(document.querySelector(${JSON.stringify(selector)}))`)) && await tab.evaluate(`Boolean(document.querySelector(${JSON.stringify(routines)}))`)) await t.click(routines);
+      }
       const closed = `document.querySelector(${JSON.stringify(selector)})?.closest("details:not([open])")`;
       if (await tab.evaluate(`Boolean(${closed})`)) await t.mark(`${closed}.querySelector("summary")`);
     },

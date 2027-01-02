@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { params } from "../ui/params";
 import { useView, view } from "../ui/session";
 import { cssVars } from "./Avatar";
 
@@ -22,7 +21,7 @@ export function usePaneWidths() {
   const details = useView((v) => v.prefs.detailsWidth);
   return {
     sidebar: { side: "sidebar", saved: sidebar, initial: 228, min: 200, max: Math.min(460, half - reserve.sidebar) },
-    details: { side: "details", saved: details, initial: params.layout === "wide" ? 320 : 300, min: 280, max: Math.min(520, half - reserve.details) },
+    details: { side: "details", saved: details, initial: 340, min: 280, max: Math.min(520, half - reserve.details) },
   } as const;
 }
 

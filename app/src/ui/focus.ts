@@ -36,7 +36,7 @@ export function moveInList(event: KeyboardEvent) {
 const REGIONS = [
   { region: "#sidebar", starts: ["[aria-current]", "[data-bot]"] },
   { region: "#chat", starts: ["#composer-input"] },
-  { region: "#details", starts: ['[role="tab"][aria-selected="true"]'] },
+  { region: "#details", starts: ["#details-back", "#details-close"] },
 ] as const;
 
 const FOCUSABLE = 'button:not(:disabled), input, textarea, [href], [tabindex]:not([tabindex="-1"])';

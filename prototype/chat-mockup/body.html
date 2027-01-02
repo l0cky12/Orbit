@@ -19,10 +19,10 @@
     <main id="main">
       <header id="head">
         <button class="ib" id="back" aria-label="Show all chats"><i data-icon="chevronLeft"></i></button>
-        <button id="identity"></button>
+        <button id="identity" aria-controls="panel" aria-expanded="false"></button>
         <div class="head-right">
           <button class="ib" id="find-open" aria-label="Find in this chat" data-tip="Find in chat"><i data-icon="search"></i></button>
-          <button class="ib" id="files-open" aria-label="Files in this chat" data-tip="Files"><i data-icon="page"></i></button>
+          <button class="ib" id="files-open" aria-label="Library" data-tip="Library"><i data-icon="folder"></i></button>
         </div>
         <div id="find" role="search" hidden><i data-icon="search"></i><input id="find-input" type="text" placeholder="Find in this chat" aria-label="Find in this chat" autocomplete="off"><span id="find-count" role="status"></span><button class="ib sm" id="find-up" aria-label="Previous match"><i data-icon="chevronUp"></i></button><button class="ib sm" id="find-down" aria-label="Next match"><i data-icon="chevronDown"></i></button><button class="ib sm" id="find-close" aria-label="Close find"><i data-icon="close"></i></button></div>
       </header>

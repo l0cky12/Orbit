@@ -230,7 +230,7 @@ export function Pending({ bot }: { bot: Bot }) {
   if (!waiting.length) {
     if (bot.tasks.length) return null;
     const status = world.status[bot.id];
-    if (!status) return <p className="idle">No active tasks</p>;
+    if (!status) return null;
     const chat = world.conversations[bot.id];
     const tool = chat?.phase === "ready" && chat.items.findLast((item) => item.kind === "tool" && item.state === "running");
     const title = tool && tool.kind === "tool" ? tool.title : status.label;
@@ -246,7 +246,7 @@ export function Pending({ bot }: { bot: Bot }) {
   return (
     <ul className="log panel-card pending">
       {waiting.map((entry) => (
-        <Row key={JSON.stringify([entry.source, entry.id])} bot={bot} entry={entry} brief onFocusLost={() => document.getElementById("tab-activity")?.focus()} />
+        <Row key={JSON.stringify([entry.source, entry.id])} bot={bot} entry={entry} brief onFocusLost={() => document.getElementById("details-close")?.focus()} />
       ))}
     </ul>
   );

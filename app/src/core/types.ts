@@ -171,6 +171,8 @@ export interface EventItem extends ItemBase<"event"> {
   readonly callId?: string;
   /** The Bot still works on something from this call. */
   readonly working?: boolean;
+  /** The routine, and the run of it, that the line opens. */
+  readonly routine?: { readonly id: string; readonly runId?: string };
 }
 
 export interface TextItem extends ItemBase<"text"> {

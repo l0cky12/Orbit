@@ -322,7 +322,7 @@ test("Ctrl+F closes the details drawer and puts the focus in find", async ({ pag
   const find = page.locator("#find-input");
   for (const query of ["one", "two"]) {
     await page.locator("#identity").click();
-    await expect(page.locator("#tab-activity")).toBeFocused();
+    await expect(page.locator("#details-close")).toBeFocused();
     await page.keyboard.press("Control+f");
     await expect(find).toBeFocused();
     await expect(page.locator("#chat")).toHaveJSProperty("inert", false);

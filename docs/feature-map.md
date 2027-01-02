@@ -132,7 +132,7 @@ See [local-first desktop parity](local-first.md), [remote deployment parity](hom
 | Bots do not share sign-ins | `browser_open` | `npx vitest run test/browser.test.ts -t "keeps the sign-in of a Bot from other Bots, and shares one Chromium"` |
 | Sign in with a saved login, which the Bot never sees | `browser_sign_in` | `npx vitest run test/browser-person.test.ts -t "fill in the page after approval, and the password reaches only the site"` |
 | Take a picture of the page | `browser_screenshot` | `npx vitest run test/browser-person.test.ts -t "reaches the model as a picture, without asking the user"` |
-| Download a browser for the Bots, without a restart, and recover from a failed download | Browser tab or **+** > **Google Meet**, `GET /v1/browser/setup`, `POST /v1/browser/setup` | `npm run verify:browser`, `npx vitest run test/managed-chrome.test.ts` |
+| Download a browser for the Bots, without a restart, and recover from a failed download | **Bot details** > **Browser** or **+** > **Google Meet**, `GET /v1/browser/setup`, `POST /v1/browser/setup` | `npm run verify:browser`, `npx vitest run test/managed-chrome.test.ts` |
 | Keep that browser up to date, and keep the old version if the new one does not start | `agentd`, once a day | `npx vitest run test/managed-chrome.test.ts -t "updates to a newer version"` |
 | The browser runs only while it is used | `browser.idleMs` | `npx vitest run test/browser.test.ts -t "starts with the first page, stops when idle, and stops with agentd"` |
 | Tools of MCP servers | `mcpServers` | `npm run verify:live -- stop` |
@@ -361,6 +361,8 @@ See [local-first desktop parity](local-first.md), [remote deployment parity](hom
 | Change, pause or resume a routine | `PATCH /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "does not run while paused, and plans from now when resumed"` |
 | Delete a routine and stop its active run | `DELETE /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "stops the active run and its commands when the routine is deleted"` |
 | Run a routine now | `POST /v1/routines/:id/run` | `npm run verify:live -- routines` |
+| Run a routine in the background and show only its result in the chat | **Bot details** > **Routines** > **Run now** | `node --test app/test/routine-results.test.mjs`, `npm --prefix e2e test -- bot-details.spec.ts` |
+| Change, pause or delete a routine with a message | **Bot details** > **Routines** > **Change**, then the message box | `node --test app/test/routine-change.test.mjs`, `npm --prefix e2e test -- bot-details.spec.ts` |
 | List the runs of a routine with their outcomes | `GET /v1/routines/:id/runs` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "records why a run failed"` |
 | List the 100 newest runs per routine for up to 16 routines at once | `GET /v1/routine-runs` | `npx vitest run test/routines.test.ts -t "batches the newest 100 runs per routine and distinguishes empty from deleted"` |
 | Restore a desktop routine’s Bot so it can use that Bot’s packs | `POST /v1/routine-owners` | `npx vitest run test/skill-packs.test.ts -t "restores a desktop routine owner"` |
@@ -659,9 +661,12 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Feature | Reached through | Check |
 |---|---|---|
 | Open and close the pane | Header button, Ctrl Alt B | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "the details pane closes and opens from the header"` |
-| Filter, search and clear the Library | Library tab | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "the library filters by type, searches and clears"` |
-| Search, preview, save and delete workspace files | Library tab in the desktop app | `node tools/visual/saving.mjs "the desktop Library lists, previews, saves and deletes workspace files" "the desktop Library shows the files that a turn left behind"` |
-| Remove and reorder Library items | Library tab | `node tools/visual/saving.mjs "an item removed from the Library stays removed" "the order of the Library survives a reload"` |
+| Open the computer, files, routines, skills and browser of a Bot | Details pane | `npm --prefix e2e test -- bot-details.spec.ts` |
+| Turn off the notifications of one Bot | Details pane > **Notifications** | `node --test app/test/notifications.test.mjs`, `npm --prefix e2e test -- bot-details.spec.ts` |
+| Give a skill to a Bot, or take it away | **Bot details** > **Skills** | `npm --prefix e2e test -- bot-details.spec.ts` |
+| Filter, search and clear the Library | **Bot details** > **Library** | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "the library filters by type, searches and clears"` |
+| Search, preview, save and delete workspace files | **Bot details** > **Library** in the desktop app | `node tools/visual/saving.mjs "the desktop Library lists, previews, saves and deletes workspace files" "the desktop Library shows the files that a turn left behind"` |
+| Remove and reorder Library items | **Bot details** > **Library** | `node tools/visual/saving.mjs "an item removed from the Library stays removed" "the order of the Library survives a reload"` |
 | Add, edit and switch off routines | Routines tab | `node tools/visual/saving.mjs "routines that are added, edited and switched off survive a reload"` |
 | Choose when a routine runs, and see its next runs | New or edit routine | `node tools/visual/saving.mjs "the schedule builder shows the next runs, and a routine opens on its own schedule"` |
 | List, create, edit, pause and delete routines | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "deleting a routine during a run removes the run and what it saved"` |
@@ -673,8 +678,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See when and how each run started, how it ended and what it said, newest first, with older runs on request | Routines window | `node tools/visual/saving.mjs "the run history shows when and how each run started, how it ended and what it said, newest first"` |
 | See why Run now did not start a run, and that a paused routine waits | Routines window | `node tools/visual/saving.mjs "Run now says so when a run is still going, and a paused routine says it waits"` |
 | Filter, search and clear the Activity log | Details pane | `node tools/visual/saving.mjs "the Activity log filters by kind and by approval outcome" "the Activity log is searched and cleared, and a found tool opens its steps" "the Activity log keeps the keyboard when the opened entry leaves the list" "the Activity log of a Bot that did nothing says so and has no filters" "the Activity log says when it cannot read activity" "a filter on the desktop reads older runs before it says that nothing matches"` |
-| Watch the browser of a Bot | Browser tab in the desktop app, `GET /v1/browser/bots/:bot/stream` | `npm run verify:live -- browser`, `node tools/visual/saving.mjs "the Browser tab says what is missing, and opens an address when no page is open" "a larger view of the page works like the small one and closes" "nothing follows the browser of a Bot that nobody looks at"` |
-| Click, type, scroll and go back in the page of a Bot | Browser tab in the desktop app, `POST /v1/browser/bots/:bot/actions` | `node tools/visual/saving.mjs "the user clicks, types, scrolls and goes back in the page of a Bot" "Shift+Tab leaves the page of a Bot, and an action that fails says why"` |
+| Watch the browser of a Bot | **Bot details** > **Browser** in the desktop app, `GET /v1/browser/bots/:bot/stream` | `npm run verify:live -- browser`, `node tools/visual/saving.mjs "the Browser tab says what is missing, and opens an address when no page is open" "a larger view of the page works like the small one and closes" "nothing follows the browser of a Bot that nobody looks at"` |
+| Click, type, scroll and go back in the page of a Bot | **Bot details** > **Browser** in the desktop app, `POST /v1/browser/bots/:bot/actions` | `node tools/visual/saving.mjs "the user clicks, types, scrolls and goes back in the page of a Bot" "Shift+Tab leaves the page of a Bot, and an action that fails says why"` |
 | Choose the voice and speed of a Bot, and hear samples | Details pane, or **Change voice** in a call | `node tools/visual/saving.mjs "a sample plays without a choice, one at a time" "voice models install, cancel, retry and are removed"`, `node --test app/test/bot-voices.test.mjs` |
 
 ### Window and settings

@@ -9,6 +9,7 @@ import { createStore, useStore } from "../lib/store";
 import { cancelDictation, focusComposer, reopenBot, selectBot } from "../ui/actions";
 import { hangUp } from "../ui/call";
 import { closeDialog, closeOverlays, toast, topDialog } from "../ui/overlay-state";
+import { watchRunResults } from "../ui/routine-results";
 import { core, currentBot, home, mode, native, onNews, view } from "../ui/session";
 import { isNative, shell, troubleOf, type Desktop, type DesktopStatus } from "./bridge";
 import type { News } from "./core";
@@ -164,6 +165,7 @@ function showProviderSettings() {
 
 export async function runMainWindow(started = Promise.resolve()) {
   syncDesktop();
+  watchRunResults();
   if (mode.kind === "local") {
     watchRoster(desktop);
     watchAppSettings(desktop);
@@ -194,8 +196,8 @@ export async function runMainWindow(started = Promise.resolve()) {
   let failed = false;
   onNews((news) => {
     const { kind, bot, text, run } = news;
-    const { notify, sound } = view.get().prefs;
-    if (!notify || (document.hasFocus() && onScreen(news))) return;
+    const { mutedBots, prefs: { notify, sound } } = view.get();
+    if (!notify || mutedBots?.includes(bot.id) || (document.hasFocus() && onScreen(news))) return;
     const generation = kind === "finished" && run?.routine.changeAlerts ? run.alertGeneration : undefined;
     const resultKey = run && generation ? movedKey(() => localStorage, `orbit-routine-alert-${run.routine.id}`, `skydocked-routine-alert-${run.routine.id}`) : undefined;
     if (resultKey && generation) {

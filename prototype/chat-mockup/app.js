@@ -1,6 +1,8 @@
 import icons from "./icons.json";
 import shapes from "./shapes.json";
 import { ANSWERS, B, BOTS, DICTATION, EMAIL, EXTRA, FILES, MIN, MODELS, MORE_NAMES, PLAIN, SEED, SKILLS, STARTERS, TONES, now } from "./data.js";
+import { createDetails, ITEMS } from "./details.js";
+import { runOf, changeOf, BOT_SKILLS, CHANGES, ROUTINES } from "./details-data.js";
 
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const root = document.documentElement, app = $("#app"), side = $("#side"), list = $("#list"), log = $("#log"), scroller = $("#scroll"), composer = $("#composer"), shelf = $("#shelf"), input = $("#input"), panel = $("#panel"), pop = $("#pop"), suggest = $("#suggest"), dialog = $("#dialog"), tip = $("#tip");
@@ -22,7 +24,7 @@ const botOf = (id) => bots.find((b) => b.id === id) ?? BOTS.find((b) => b.id ===
 const shownBots = () => bots.filter((b) => !b.hidden);
 const chatOf = (id) => chats.get(id);
 const cur = () => chatOf(S.sel);
-const newChat = (bot, msgs = []) => ({ id: bot.id, msgs: msgs.map((m) => ({ id: uid(), ...m })), draft: "", chips: [], skill: null, reply: null, editing: null, queue: [], after: [], ask: null, asks: [], sending: [], run: null, unread: false, model: "opus", level: "Medium", notify: true, careful: true, top: null });
+const newChat = (bot, msgs = []) => ({ id: bot.id, msgs: msgs.map((m) => ({ id: uid(), ...m })), draft: "", chips: [], skill: null, reply: null, editing: null, queue: [], after: [], ask: null, asks: [], sending: [], run: null, unread: false, model: "opus", level: "Medium", notify: true, careful: true, top: null, added: [], kept: new Map(), removed: new Set(), awake: ["pip", "marlow", "quill", "tally", "juno"].includes(bot.id), routines: (ROUTINES[bot.id] ?? []).map((x) => ({ ran: runOf(x, -1).text, ...x })), start: new Set(BOT_SKILLS[bot.id] ?? ["summary"]), skills: new Set(BOT_SKILLS[bot.id] ?? ["summary"]) });
 
 function begin() {
   for (const c of chats.values()) stopTimers(c);
@@ -48,13 +50,14 @@ function seed(id) {
   if (["pip", "atlas", "echo", "iris", "nix"].includes(id)) c.unread = true;
 }
 
+const DARK = "#2b2b2b"; // the one color that turns light in the dark theme
 function avatar(bot, state, size) {
   if (bot.group) return `<span class="av pair"${size ? ` style="--size:${size}px"` : ""} aria-hidden="true">${bot.group.slice(0, 2).map((id) => avatar(botOf(id), state === "work" || state === "talk" ? state : "idle")).join("")}</span>`;
-  const { d, e } = shapes[bot.shape], seed = [...bot.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7) / 997, pip = bot.id === "pip";
+  const { d, e } = shapes[bot.shape], seed = [...bot.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7) / 997, pip = bot.tone === DARK;
   const eye = (x) => `<g class="eye"><ellipse cx="${x}" cy="0" rx="6.3" ry="10" fill="${pip ? "#fff" : "#1a1816"}"/><circle cx="${x + 2}" cy="-4.5" r="2.2" fill="${pip ? "#1a1816" : "#ffffffeb"}"/></g>`;
   return `<span class="av" ${pip ? "data-pip" : ""} data-state="${state ?? "idle"}" aria-hidden="true" style="${size ? `--size:${size}px;` : ""}--phase:${-Math.round(seed * 9000)}ms;--pace:${(5.2 + seed * 3.4).toFixed(2)}s"><svg viewBox="0 0 100 100"><g class="body"><g class="shell"><path d="${d}" style="fill:${pip ? "var(--pip)" : bot.tone}"/><path d="${d}" fill="url(#sheen)"/></g><g transform="translate(${e[0]} ${e[1]})"><g class="eyes">${eye(-12)}${eye(12)}</g><path class="lids" d="M-19 -1q7 8 14 0M5 -1q7 8 14 0"/></g></g></svg></span>`;
 }
-const moodOf = (bot, c) => (c.run && !away(c) ? (c.run.text ? "talk" : "work") : bot.resting ? "rest" : "idle");
+const moodOf = (bot, c) => (c.run && !waits(c) ? (c.run.text ? "talk" : "work") : bot.resting ? "rest" : "idle");
 
 function inline(text, m) {
   const keep = [];
@@ -122,7 +125,7 @@ function poster(i, blue) {
   return `<svg viewBox="0 0 150 200" role="img" aria-label="Poster ${i + 1}"><rect width="150" height="200" fill="${inks[0]}"/>${art}<text x="16" y="164" fill="${inks[2]}" font-family="Skydocked Sans,sans-serif" font-weight="800" font-size="15">Come and see</text><text x="16" y="180" fill="${inks[1]}" font-family="Skydocked Sans,sans-serif" font-weight="500" font-size="8">21 January, 6 pm, Harbor Hall</text></svg>`;
 }
 
-const statusOf = (bot, c) => (c.ask ? ["ask", "Asks you"] : c.run ? ["", away(c) ? "Waiting" : "Working"] : c.id !== S.sel && (c.draft.trim() || c.chips.length) ? ["", "Draft"] : null);
+const statusOf = (bot, c) => (c.ask ? ["ask", "Asks you"] : c.run ? ["", waits(c) ? "Waiting" : "Working"] : c.id !== S.sel && (c.draft.trim() || c.chips.length) ? ["", "Draft"] : null);
 function renderList() {
   const q = S.search?.trim().toLowerCase(), plain = (s) => s.replace(/^(#{1,3} |- |\d+\. |> ?|```.*)/, "").replace(/\s?\[\[\d+\]\]|\*\*|`/g, "");
   let shown = shownBots().map((b) => ({ b }));
@@ -178,8 +181,9 @@ function cut(glide) {
 function select(id, keep) {
   if (!chatOf(id)) return;
   const old = cur();
-  if (old && S.sel !== id) { old.top = near() ? null : scroller.scrollTop; closeFind(); if (S.panel) S.panel = null; }
-  S.sel = id; botOf(id).hidden = false;
+  if (old && S.sel !== id) { old.top = near() ? null : scroller.scrollTop; closeFind(); }
+  const other = S.sel !== id;
+  S.sel = id; botOf(id).hidden = false; if (other) details.moved();
   cur().unread = false;
   hidePop(); hideSuggest(); if (dictation) endDictation(false);
   renderList(); cut(true); renderChat();
@@ -188,7 +192,8 @@ function select(id, keep) {
 
 const act = (name, ic, label, extra = "") => `<button class="ib" data-act="${name}" aria-label="${label}" data-tip="${label}" ${extra}>${icon(ic)}</button>`;
 const fileCard = (f, key) => `<button class="file" data-act="file" data-file="${esc(key)}"><span class="ic">${f.img ? `<img src="${f.img}" alt="">` : icon("page")}</span><span><b>${esc(f.name)}</b><small>${esc(f.kind)}, ${esc(f.size)}</small></span><span>Open</span></button>`;
-const fileOf = (key) => FILES[key] ?? uploads.get(key);
+const posterFile = (n) => ({ name: `Poster ${n + 1}.png`, kind: "Picture", size: "1.2 MB", from: "juno", day: "Today", art: () => poster(n) });
+const fileOf = (key) => FILES[key] ?? ITEMS[key] ?? uploads.get(key) ?? (/^poster\d$/.test(key) ? posterFile(+key[6]) : undefined);
 const uploads = new Map();
 const quoteOf = (c, id) => { const m = c.msgs.find((x) => x.id === id); return m ? (m.text || m.files?.map((k) => fileOf(k).name).join(", ") || m.skill || "").replace(/\[\[\d+\]\]|[*`#|>]/g, "").replace(/\s+/g, " ").slice(0, 120) : "A deleted message"; };
 function stepsHtml(steps) { return `<ol class="steps">${steps.map(([ic, t]) => `<li>${icon(ic)}<span>${esc(t)}</span></li>`).join("")}</ol>`; }
@@ -204,7 +209,7 @@ function messageHtml(c, m, i) {
   const by = botOf(m.by ?? c.id), group = !!bot.group || by.id !== bot.id;
   return `<article class="m bot${group ? " group" : ""}${cls}" data-id="${m.id}" aria-label="${esc(by.name)}, ${timeOf(m.t)}">
     ${group ? `${avatar(by)}<div class="by">${esc(by.name)}</div>` : ""}
-    ${m.steps ? `<button class="did" data-act="steps" aria-expanded="${!!m.open}">${m.stopped ? "Stopped" : "Worked"} ${m.stopped ? "after" : "for"} ${lasted(m.secs ?? 1)}${icon("chevronRight")}</button>${m.open ? stepsHtml(m.steps) : ""}` : ""}
+    ${m.routine ? `<div class="by-routine">${icon("again")}<span>${esc(m.routine)}</span></div>` : ""}${m.steps ? `<button class="did" data-act="steps" aria-expanded="${!!m.open}">${m.stopped ? "Stopped" : "Worked"} ${m.stopped ? "after" : "for"} ${lasted(m.secs ?? 1)}${icon("chevronRight")}</button>${m.open ? stepsHtml(m.steps) : ""}` : ""}
     <div class="md">${md(m.text, m)}</div>
     ${m.posters ? `<div class="pics">${[0, 1, 2].map((n) => `<button data-act="poster" data-n="${n}" aria-label="Open poster ${n + 1}">${poster(n, m.blue?.includes(n))}</button>`).join("")}</div>` : ""}
     ${(m.files ?? []).map((k) => fileCard(fileOf(k), k)).join("")}${react}
@@ -213,19 +218,21 @@ function messageHtml(c, m, i) {
 }
 function liveHtml(c) {
   const r = c.run, by = botOf(r.by), group = !!botOf(c.id).group || r.by !== c.id;
-  if (r.text) return `<article class="m bot${group ? " group" : ""}" id="live">${group ? `${avatar(by, "talk")}<div class="by">${esc(by.name)}</div>` : ""}<div class="md">${md(settle(r.text), r.plan)}</div>${away(c) ? `<p class="held">${doing(r)}</p>` : ""}</article>`;
-  return `<div class="m bot" id="live"><button class="did" data-act="livesteps" aria-expanded="${!!r.open}" ${r.at ? "" : "hidden"}>${r.at} ${r.at === 1 ? "step" : "steps"} done${icon("chevronRight")}</button>${r.open && r.at ? stepsHtml(r.plan.steps.slice(0, r.at)) : ""}<div class="live">${avatar(by, away(c) ? "idle" : "work")}<span class="what">${esc(doing(r))}</span><time>${clock(r)}</time></div></div>`;
+  if (r.text) return `<article class="m bot${group ? " group" : ""}" id="live">${group ? `${avatar(by, "talk")}<div class="by">${esc(by.name)}</div>` : ""}<div class="md">${md(settle(r.text), r.plan)}</div>${waits(c) ? `<p class="held">${doing(r)}</p>` : ""}</article>`;
+  return `<div class="m bot" id="live"><button class="did" data-act="livesteps" aria-expanded="${!!r.open}" ${r.at ? "" : "hidden"}>${r.at} ${r.at === 1 ? "step" : "steps"} done${icon("chevronRight")}</button>${r.open && r.at ? stepsHtml(r.plan.steps.slice(0, r.at)) : ""}<div class="live">${avatar(by, waits(c) ? "idle" : "work")}<span class="what">${esc(doing(r))}</span><time>${clock(r)}</time></div></div>`;
 }
 const NOW = { Searched: "Searching", Read: "Reading", Compared: "Comparing", Wrote: "Writing", Found: "Finding", Changed: "Changing", Ran: "Running", Cut: "Cutting", Sketched: "Sketching", Kept: "Keeping", Went: "Going", Checked: "Checking", Looked: "Looking", Made: "Making", Sent: "Sending", Put: "Putting" };
-const doing = (r) => { if (away(cur())) return "Waiting until you’re back online"; const t = r.plan.steps?.[r.at]?.[1]; return t ? t.replace(/^\w+/, (w) => NOW[w] ?? w) : "Thinking"; };
+const doing = (r) => { if (cur().mine) return "Waiting while you’re in control"; if (away(cur())) return "Waiting until you’re back online"; const t = r.plan.steps?.[r.at]?.[1]; return t ? t.replace(/^\w+/, (w) => NOW[w] ?? w) : "Thinking"; };
 const clock = (r) => { const s = Math.floor((Date.now() - r.t0) / 1000); return s < 3 ? "" : s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
 let pinned = true; // true while the newest message is in view, so a growing message box keeps it there
 const near = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 70;
 // The scroll event comes late, so compare with the last position it reported before trusting `pinned`.
 let seen = 0; const held = () => pinned && (near() || scroller.scrollTop >= seen - 1);
 const toEnd = (smooth) => { pinned = true; scroller.scrollTo({ top: scroller.scrollHeight, behavior: smooth && !still() ? "smooth" : "instant" }); };
+// The library keeps every file a chat shared, also after the message is gone.
+const keep = (c) => { for (const m of c.msgs) for (const k of m.files ?? []) if (!c.kept.has(k)) c.kept.set(k, m.kind === "bot" ? m.by ?? c.id : "you"); };
 function renderLog(stick = near()) {
-  const c = cur(), bot = botOf(c.id), f = document.activeElement, fid = f?.closest?.("#log .m")?.dataset.id, fact = f?.dataset?.act;
+  const c = cur(); keep(c); const bot = botOf(c.id), f = document.activeElement, fid = f?.closest?.("#log .m")?.dataset.id, fact = f?.dataset?.act;
   if (!c.msgs.length && !c.run) {
     const starters = STARTERS[c.id] ?? STARTERS.any;
     log.innerHTML = `<div class="empty">${avatar(bot, moodOf(bot, c))}<h1>${esc(bot.group ? bot.name : `What can ${bot.name} do for you?`)}</h1><p>${esc(bot.about)}</p><div class="next">${starters.map((s) => `<button data-act="next">${esc(s)}</button>`).join("")}</div></div>`;
@@ -240,14 +247,14 @@ function jump() { $("#jump").hidden = near(); $("#jump span").textContent = cur(
 
 function renderChat() {
   const c = cur(), bot = botOf(c.id);
-  $("#identity").innerHTML = `${avatar(bot, moodOf(bot, c) === "rest" ? "rest" : "idle")}<span class="n">${esc(bot.name)}</span>`;
+  $("#identity").innerHTML = `${avatar(bot, moodOf(bot, c) === "rest" ? "rest" : "idle")}<span class="n">${esc(bot.name)}</span>${icon("chevronRight")}`;
   $("#identity").setAttribute("aria-label", `About ${bot.name}`);
   input.value = c.draft; input.setAttribute("aria-label", `Message ${bot.name}`);
   renderShelf(); renderBox(); renderPanel(); renderLog(false);
   if (c.top == null) toEnd(); else { pinned = false; scroller.scrollTop = c.top; }
   jump(); document.title = `${bot.name} · Skydocked`;
 }
-function redraw(c) { const stick = held(); renderList(); if (c.id === S.sel) { renderLog(stick); renderShelf(); renderBox(); if (S.panel && !S.panel.startsWith("file:") && filesOf(c).join() !== panelFiles) { const inside = panel.contains(document.activeElement); renderPanel(); if (inside) $("#panel-close").focus(); } if (stick) toEnd(); } }
+function redraw(c) { const stick = held(); renderList(); if (c.id === S.sel) { renderLog(stick); renderShelf(); renderBox(); details.refresh(); if (stick) toEnd(); } }
 
 function renderShelf() {
   const c = cur(), parts = [], f = document.activeElement, keep = f?.closest?.("#shelf") && f.name ? [f.name, f.selectionStart] : null, down = $(".mail", shelf)?.scrollTop ?? 0;
@@ -293,6 +300,8 @@ function edge() {
 function planFor(c, job) {
   const text = job.text ?? "";
   if (job.plan) return job.plan;
+  const change = CHANGES.test(text) && changeOf(c.routines, text);
+  if (change) return { text: change.text, done: () => changeRoutine(c, change) };
   const asked = `${job.skill ?? ""} ${text}`.trim(), sum = /summar/i.test(asked), own = !!job.files?.length;
   const files = (own ? job.files : c.msgs.findLast((m) => m.files?.length)?.files ?? []).map(fileOf);
   if (files.length && (own ? sum || /compare/i.test(asked) : /^(summari[sz]e (it|them|this|that|the files?)|compare (it|them) with the brief)[.!]*$/i.test(asked))) return aboutFiles(files, !sum);
@@ -335,6 +344,7 @@ function speakers(c, text, to) {
   return named.length ? named : to ? [to] : bot.group ? [c.msgs.findLast((m) => bot.group.includes(m.by))?.by ?? bot.group[0]] : [bot.id];
 }
 const away = (c) => S.offline && ((c.run?.model ?? c.model) !== "local" || !!c.run?.plan.net); // putting something live needs a connection, whatever the model
+const waits = (c) => c.mine || away(c); // a bot also waits while you control its computer
 function stopReply(c) { clearTimeout(c.run?.timer); clearInterval(c.run?.tick); }
 function stopTimers(c) { stopReply(c); for (const x of c.sending) clearTimeout(x.timer); }
 // One bot talks at a time. Anything else that must be said follows right after.
@@ -342,8 +352,8 @@ function start(c, job, cut) {
   if (c.run) return void c.after.push(job);
   const by = job.by ?? speakers(c, job.text, job.to ?? c.msgs.find((m) => m.id === job.reply)?.by), plan = planFor(c, job);
   const r = (c.run = { by: by[0], rest: by.slice(1), job, plan, model: c.model, at: cut ? plan.steps?.length ?? 0 : 0, text: cut?.cut ?? "", t0: Date.now() - (cut ? cut.secs * 1000 : job.hold ? 42000 : 0) });
-  r.tick = setInterval(() => { if (away(c)) return (r.t0 += 1000); const t = c.id === S.sel && $("#live time"); if (t) t.textContent = clock(r); }, 1000);
-  const wait = (run, ms) => (r.timer = setTimeout(() => (away(c) ? wait(run, 400) : run()), ms));
+  r.tick = setInterval(() => { if (waits(c)) return (r.t0 += 1000); const t = c.id === S.sel && $("#live time"); if (t) t.textContent = clock(r); }, 1000);
+  const wait = (run, ms) => (r.timer = setTimeout(() => (waits(c) ? wait(run, 400) : run()), ms));
   const steps = plan.steps ?? [], each = (1000 + Math.random() * 500) * (job.slow ?? 1);
   const work = () => {
     if (r.at >= steps.length) return stream();
@@ -365,14 +375,33 @@ function start(c, job, cut) {
   };
   if (cut) wait(stream, 300); else if (steps.length) work(); else wait(stream, 900);
 }
+const unseen = (c) => c.id !== S.sel || (narrow() && !app.classList.contains("in-chat"));
+function changeRoutine(c, { r, set, drop }) {
+  if (set) return Object.assign(r, set);
+  const i = c.routines.indexOf(drop); if (i < 0) return;
+  c.routines.splice(i, 1); toast(`${drop.name} deleted`, "Undo", () => { c.routines.splice(i, 0, drop); redraw(c); });
+}
+/* A routine runs beside the chat. Only its result shows up there, once the bot has finished what it was saying. */
+function runRoutine(c, r) {
+  setTimeout(() => {
+    if (chatOf(c.id) !== c || !c.routines.includes(r)) return (r.running = false); // started over, or deleted
+    if (c.run || waits(c)) return runRoutine(c, r);
+    r.running = false; r.ran = `Today, ${timeOf(Date.now())}`; r.did ??= "Sent you the result.";
+    c.msgs.push({ id: uid(), kind: "bot", by: c.id, routine: r.name, text: r.result ?? `I finished this routine: “${r.task}”\n\nThis is a sample result.`, t: Date.now(), fresh: true });
+    const text = `${r.name} is done`, away = unseen(c), covered = S.panel && app.clientWidth <= 900;
+    if (away) c.unread = true;
+    if (away ? c.notify : covered) toast(text, "Open", () => { if (away) select(c.id); else closePanel(); toEnd(); }); else if (!away) say(text);
+    redraw(c);
+  }, c.run || waits(c) ? 1000 : 3500);
+}
 function finish(c) {
   const r = c.run, p = r.plan;
   clearInterval(r.tick); clearTimeout(r.timer);
   c.msgs.push({ id: uid(), kind: "bot", by: r.by, text: p.text, t: Date.now(), secs: Math.max(1, Math.round((Date.now() - r.t0) / 1000)), steps: p.steps, sources: p.sources, files: p.files, posters: p.posters, blue: p.blue, next: p.next, job: r.job });
-  c.run = null;
+  c.run = null; p.done?.();
   if (p.ask) askYou(c, { ...p.ask(), by: r.by });
   const bot = botOf(r.by);
-  if (c.id !== S.sel || (narrow() && !app.classList.contains("in-chat"))) {
+  if (unseen(c)) {
     c.unread = true;
     if (c.notify) toast(c.ask ? `${bot.name} needs your answer` : `${bot.name} replied`, "Open", () => select(c.id));
   } else say(c.ask ? `${bot.name} needs your answer: ${c.ask.title}` : `${bot.name} replied`);
@@ -381,7 +410,7 @@ function finish(c) {
   redraw(c);
 }
 // A message waits while you are offline or the bot is busy. One that answers a question may go out while the question is open.
-const stuck = (c, job) => away(c) || (S.offline && c.ask && c.ask.type !== "question" && YES.test(job.text ?? ""));
+const stuck = (c, job) => waits(c) || (S.offline && c.ask && c.ask.type !== "question" && YES.test(job.text ?? ""));
 function next(c) {
   if (c.run) return;
   if (c.after.length) return start(c, c.after.shift());
@@ -414,6 +443,7 @@ function send(text, to) {
   if (text != null) endEdit(cur()); // a suggestion is a new message, never the edited one
   const c = cur(), job = text != null ? { text, to } : { text: c.draft.trim(), skill: c.skill, files: [...c.chips], reply: c.reply };
   if (!job.text && !job.skill && !job.files?.length) return;
+  for (const k of job.files ?? []) c.removed.delete(k); // a file you send again is back in the library
   if (text == null) { c.draft = ""; c.chips = []; c.skill = null; c.reply = null; input.value = ""; }
   hideSuggest();
   hideToast(true);
@@ -422,13 +452,13 @@ function send(text, to) {
     if (at >= 0) {
       undoSend(c); const old = { msgs: c.msgs, ask: c.ask, asks: c.asks, after: c.after }, busy = paused(c);
       stopTimers(c); c.run = c.ask = null; c.after = []; c.asks = []; c.msgs = old.msgs.slice(0, at);
-      if (away(c)) c.queue.push(job); else deliver(c, job);
+      if (waits(c)) c.queue.push(job); else deliver(c, job);
       redraw(c); toEnd();
       return toast("Message replaced", "Undo", () => { stopReply(c); c.run = null; Object.assign(c, old); c.queue = c.queue.filter((q) => q !== job); if (busy) start(c, busy); redraw(c); }, true);
     }
   }
-  if (stuck(c, job) || c.run) { job.answers = !!c.ask; c.queue.push(job); say("Your message is waiting"); }
-  else if (c.ask) answer(c, job); else deliver(c, job);
+  if (stuck(c, job) || c.run) { job.answers = !!c.ask && !CHANGES.test(job.text ?? ""); c.queue.push(job); say("Your message is waiting"); }
+  else if (c.ask && !CHANGES.test(job.text ?? "")) answer(c, job); else deliver(c, job);
   redraw(c); toEnd(true);
 }
 const YES = /^(yes|yep|yeah|ok|okay|sure|go ahead|do it|send it|send|allow it|allow|looks good|put it live)([,.! ]+(please|go ahead|do it|send it|thanks|thank you|put it live|looks good|allow it))*[,.! ]*$/i;
@@ -475,7 +505,7 @@ function refuse(c) {
 let popFrom = null;
 function showPop(from, html, where = "up", at) {
   const same = popFrom === from && !pop.hidden; hidePop(); if (same && !at) return;
-  popFrom = from; pop.innerHTML = html; pop.hidden = false; from?.setAttribute?.("aria-expanded", "true"); hideTip();
+  popFrom = from; (from?.closest?.("dialog") ?? document.body).append(pop); pop.innerHTML = html; pop.hidden = false; from?.setAttribute?.("aria-expanded", "true"); hideTip();
   const b = at ? { left: at[0], right: at[0], top: at[1], bottom: at[1] } : from.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
   let x = where === "up-end" || where === "down-end" ? b.right - w : b.left, y = where.startsWith("up") ? b.top - h - 8 : b.bottom + 6;
   if (y < 8) y = Math.min(b.bottom + 6, innerHeight - h - 8); if (y + h > innerHeight - 8) y = Math.max(8, b.top - h - 8);
@@ -527,7 +557,7 @@ const A = {
   react: (m, el) => { const all = ["👍", "❤️", "😂", "🎉", "👀"]; popActs = all.map((e) => () => { m.react = m.react === e ? null : e; renderLog(); }); showPop(el, `<div class="menu"><div class="emo" role="group" aria-label="Reactions">${all.map((e, i) => `<button data-mi="${i}" aria-label="React with ${e}">${e}</button>`).join("")}</div></div>`); },
   unreact: (m) => { m.react = null; renderLog(); },
   again: (m) => { const c = cur(); if (away(c)) return toast("You’re offline. Try again when you’re back."); if (c.run) return toast("Wait for the reply, or stop it first"); undoSend(c); const i = c.msgs.indexOf(m), old = c.msgs, ask = c.ask; const before = [...old.slice(0, i)].reverse().find((x) => x.kind === "user"); c.msgs = old.slice(0, i); c.ask = null; start(c, m.job ?? { text: before?.text ?? "", by: [m.by ?? speakers(c, "")[0]], plan: { steps: m.steps, text: m.text, sources: m.sources, files: m.files, posters: m.posters, next: m.next, ask: ask ? () => ask : undefined } }); redraw(c); toast("Trying again", "Undo", () => { stopReply(c); c.run = null; c.msgs = old; c.ask = ask; redraw(c); }, true); },
-  resend: (m) => { const c = cur(), job = { text: m.text, files: m.files, skill: m.skill, reply: m.reply }; c.msgs.splice(c.msgs.indexOf(m), 1); if (away(c) || c.run) c.queue.push(job); else deliver(c, job); redraw(c); toEnd(); },
+  resend: (m) => { const c = cur(), job = { text: m.text, files: m.files, skill: m.skill, reply: m.reply }; c.msgs.splice(c.msgs.indexOf(m), 1); if (waits(c) || c.run) c.queue.push(job); else deliver(c, job); redraw(c); toEnd(); },
   more: (m, el) => { const c = cur(); menu(el, [
     m.kind === "bot" && { icon: speaking === m.id ? "stop" : "speaker", label: speaking === m.id ? "Stop reading" : "Read aloud", run: () => speak(m) },
     m.kind === "user" && { icon: "reply", label: "Reply to this", run: () => A.reply(m) },
@@ -536,7 +566,7 @@ const A = {
   ].filter(Boolean), "up"); },
   next: (m, el) => { const c = cur(); if (!m?.cut) return send(el.textContent, m?.by); resume(c, m); redraw(c); toEnd(true); },
   source: (m, el) => { const plan = m ?? cur().run?.plan, n = +el.dataset.n; showPop(el, `<div class="menu card" role="dialog" aria-label="Sources" tabindex="-1">${plan.sources.map((s, i) => `<div class="s${i === n ? " on" : ""}"><b>${esc(s.title)}</b><small>${esc(s.site)}</small><p>${esc(s.text)}</p></div>`).join("")}</div>`, "down"); },
-  file: (_, el) => openPanel(`file:${el.dataset.file}`),
+  file: (_, el) => details.open(`file:${el.dataset.file}`),
   poster: (m, el) => viewPoster(+el.dataset.n, m.blue),
   sendmail: () => { sendMail(cur()); if (!cur().ask) { input.focus(); toEnd(true); } },
   undosend: (_, el) => { undoSend(cur(), el.closest("[data-id]").dataset.id); redraw(cur()); toEnd(); },
@@ -581,7 +611,7 @@ function lookUp() {
   const before = input.value.slice(0, input.selectionStart), m = before.match(/(^|\s)([@/])([\w-]*)$/);
   if (!m) return hideSuggest();
   const q = m[3].toLowerCase(); token = { from: before.length - m[3].length - 1, to: before.length };
-  options = m[2] === "@" ? shownBots().filter((b) => !b.group && b.id !== S.sel && b.name.toLowerCase().startsWith(q)).map((b) => ({ av: avatar(b), label: b.name, note: b.role, insert: `@${b.name} ` })) : SKILLS.filter((s) => s.name.toLowerCase().includes(q)).map((s) => ({ av: icon("star"), label: s.name, note: s.note, skill: s.name }));
+  options = m[2] === "@" ? shownBots().filter((b) => !b.group && b.id !== S.sel && b.name.toLowerCase().startsWith(q)).map((b) => ({ av: avatar(b), label: b.name, note: b.role, insert: `@${b.name} ` })) : SKILLS.filter((s) => cur().skills.has(s.id) && s.name.toLowerCase().includes(q)).map((s) => ({ av: icon("star"), label: s.name, note: s.note, skill: s.name }));
   on = 0; if (!options.length) return hideSuggest(); drawSuggest();
 }
 function drawSuggest() {
@@ -611,16 +641,20 @@ $("#go").addEventListener("click", () => { const c = cur(); if (c.run && !hasTex
 $("#box").addEventListener("pointerdown", (e) => { if (e.target.id === "box" || e.target.id === "tools" || e.target.className === "grow") { e.preventDefault(); input.focus(); } });
 
 const sizeOf = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
-function addFiles(files) {
-  const c = cur();
+/* Reads the files and gives back their keys. `c.chips` or the library then holds them. */
+function readFiles(files) {
+  const c = cur(), keys = [];
   for (const f of files) {
     if (f.size > 25 * 1048576) { toast(`${f.name} is larger than 25 MB`); continue; }
-    const key = uid(), item = { name: f.name || "Pasted image.png", kind: f.type.startsWith("image/") ? "Image" : /pdf/.test(f.type) ? "PDF" : "File", size: sizeOf(f.size) }; uploads.set(key, item); c.chips.push(key);
-    if (item.kind === "Image" || /^text|json|csv/.test(f.type)) { const r = new FileReader(); r.onload = () => { if (item.kind === "Image") item.img = r.result; else item.raw = r.result.slice(0, 20000); if (c.id === S.sel) renderBox(); }; if (item.kind === "Image") r.readAsDataURL(f); else r.readAsText(f); }
+    const key = uid(), item = { name: f.name || "Pasted image.png", kind: f.type.startsWith("image/") ? "Image" : f.type.startsWith("video/") ? "Video" : /pdf/.test(f.type) ? "PDF" : "File", size: sizeOf(f.size) }; uploads.set(key, item); keys.push(key);
+    if (item.kind === "Image" || /^text|json|csv/.test(f.type)) { const r = new FileReader(); r.onload = () => { if (item.kind === "Image") item.img = r.result; else item.raw = r.result.slice(0, 20000); if (c.id === S.sel) { renderBox(); details.render(); } }; if (item.kind === "Image") r.readAsDataURL(f); else r.readAsText(f); }
   }
-  renderBox(); input.focus();
+  return keys;
 }
-$("#file").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
+function addFiles(files) { cur().chips.push(...readFiles(files)); renderBox(); input.focus(); }
+let picked = null; // set while the library asks for files
+$("#file").addEventListener("change", (e) => { if (picked) picked(readFiles(e.target.files)); else addFiles(e.target.files); picked = null; e.target.value = ""; });
+$("#file").addEventListener("cancel", () => { picked = null; });
 input.addEventListener("paste", (e) => {
   const files = [...e.clipboardData.files], text = e.clipboardData.getData("text");
   if (files.length) { e.preventDefault(); return addFiles(files); }
@@ -692,33 +726,19 @@ $("#find-open").onclick = () => (S.find ? closeFind(true) : openFind()); $("#fin
 $("#find-input").oninput = (e) => { S.find.q = e.target.value; S.find.at = 0; markFound(); };
 $("#find-input").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); } };
 
-let panelFrom = null;
-function openPanel(what) { panelFrom = document.activeElement; S.panel = S.panel === what ? null : what; renderPanel(); if (S.panel) $("#panel-close")?.focus({ preventScroll: true }); }
-function closePanel() { S.panel = null; renderPanel(); (panelFrom?.isConnected ? panelFrom : input).focus({ preventScroll: true }); }
-const filesOf = (c) => [...new Set(c.msgs.flatMap((m) => m.files ?? []))].reverse();
-let panelFiles = "";
-function renderPanel() {
-  panel.hidden = !S.panel; if (!S.panel) return;
-  const c = cur(), bot = botOf(c.id), key = S.panel.startsWith("file:") && S.panel.slice(5), files = filesOf(c), head = (title, back, extra = "") => `<header>${back ? `<button class="ib" data-p="files" aria-label="All files">${icon("chevronLeft")}</button>` : ""}<h2>${esc(title)}</h2>${extra}<button class="ib" id="panel-close" data-p="close" aria-label="Close">${icon("close")}</button></header>`;
-  panelFiles = files.join();
-  const fileList = files.map((k) => fileCard(fileOf(k), k)).join("") || `<p class="note" style="margin-top:0">Files that you and ${esc(bot.name)} share show up here.</p>`;
-  panel.setAttribute("aria-label", key ? "File" : S.panel === "files" ? "Files" : `About ${bot.name}`);
-  if (key) { const f = fileOf(key); panel.innerHTML = head(f.name, true, `<button class="ib" data-p="copyfile" aria-label="Copy the text" data-tip="Copy text">${icon("copy")}</button><button class="ib" data-p="usefile" aria-label="Ask for a change" data-tip="Ask for a change">${icon("edit")}</button>`) + `<div class="in">${f.img ? `<img class="full" src="${f.img}" alt="${esc(f.name)}">` : f.md ? `<div class="md">${md(f.md)}</div>` : f.raw ? `<div class="md"><p style="white-space:pre-wrap">${esc(f.raw)}</p></div>` : '<p class="note">The mock-up can’t show this kind of file.</p>'}</div>`; return; }
-  if (S.panel === "files") { panel.innerHTML = head("Files") + `<div class="in">${fileList}</div>`; return; }
-  const tog = (k, label, v) => `<button class="tog" role="switch" aria-checked="${v}" data-p="tog" data-k="${k}"><span>${label}</span><i></i></button>`;
-  panel.innerHTML = head("About") + `<div class="in"><div class="who2">${avatar(bot, moodOf(bot, c))}<b>${esc(bot.name)}</b><p>${esc(bot.role)}</p></div><p style="margin:16px 0 8px">${esc(bot.about)}</p>${bot.group ? `<h3>In this chat</h3>${bot.group.map((id) => `<button class="mi" data-p="go" data-id="${id}" style="margin-left:-11px;width:calc(100% + 22px)">${avatar(botOf(id))}<span class="l">${esc(botOf(id).name)}<small>${esc(botOf(id).role)}</small></span></button>`).join("")}` : ""}<h3>Settings for this chat</h3>${tog("notify", "Tell me when it replies", c.notify)}${tog("careful", "Ask me before it sends or publishes", c.careful)}<h3>Files</h3>${fileList}<h3>More</h3><div class="btns" style="margin:0"><button class="pill" data-p="rename">Rename</button><button class="pill" data-p="clear">Clear this chat</button></div></div>`;
-}
-panel.addEventListener("click", (e) => {
-  const f = e.target.closest("[data-act=file]"); if (f) { S.panel = `file:${f.dataset.file}`; renderPanel(); return $("#panel-close").focus(); }
-  const b = e.target.closest("[data-p]"), c = cur(); if (!b) return;
-  const key = S.panel.slice(5);
-  ({ close: closePanel, files: () => { S.panel = "files"; renderPanel(); $("#panel-close").focus(); }, go: () => select(b.dataset.id), rename: () => nameDialog(botOf(c.id)), clear: () => clearChat(c),
-    tog: () => { const k = b.dataset.k; c[k] = !c[k]; b.setAttribute("aria-checked", c[k]); },
-    copyfile: () => { const x = fileOf(key); copy(x.md ?? x.raw ?? x.name); }, usefile: () => { if (!c.chips.includes(key)) c.chips.push(key); if (narrow()) S.panel = null; renderPanel(); renderBox(); input.focus(); } })[b.dataset.p]?.();
-});
-$("#identity").onclick = () => openPanel("about"); $("#files-open").onclick = () => openPanel("files");
-function clearChat(c) { undoSend(c); endEdit(c); const old = { msgs: c.msgs, ask: c.ask, asks: c.asks, queue: c.queue, after: c.after, reply: c.reply }, busy = paused(c); stopReply(c); c.reply = null; c.run = c.ask = null; c.msgs = []; c.queue = []; c.after = []; c.asks = []; S.panel = null; renderPanel(); redraw(c); toast("Chat cleared", "Undo", () => { stopReply(c); c.run = null; Object.assign(c, old); if (busy) start(c, busy); redraw(c); }, true); }
+/* The bot details panel lives in details.js. */
+const details = createDetails({ SHAPES: Object.keys(shapes), DARK, runRoutine, say: (t) => say(t), $, $$, app, panel, dialog, input, S, SKILLS, icon, esc, avatar, moodOf, md, cur, botOf, fileOf, keep, timeOf, away, still, narrow, toast, copy, menu, send, select, named: (run) => named(run), openDialog, renderList, renderChat, renderBox, next: (c) => { next(c); redraw(c); }, botMenu: (b) => botMenu(b), pick: (run) => { picked = run; $("#file").click(); } });
+const renderPanel = () => details.render(), closePanel = () => details.close();
+$("#identity").onclick = () => details.open("about"); $("#files-open").onclick = () => details.open("library");
+function clearChat(c) { keep(c); undoSend(c); endEdit(c); const old = { msgs: c.msgs, ask: c.ask, asks: c.asks, queue: c.queue, after: c.after, reply: c.reply }, busy = paused(c); stopReply(c); c.reply = null; c.run = c.ask = null; c.msgs = []; c.queue = []; c.after = []; c.asks = []; redraw(c); toast("Chat cleared", "Undo", () => { stopReply(c); c.run = null; Object.assign(c, old); if (busy) start(c, busy); redraw(c); }, true); }
 
+function botMenu(b) {
+  const c = chatOf(b.id);
+  return [{ icon: "pin", label: b.top ? "Unpin" : "Pin to the top", run: () => { b.top = !b.top; bots.sort((x, y) => !!y.top - !!x.top); renderList(); } }, { icon: "bell", label: c.unread ? "Mark as read" : "Mark as unread", run: () => { c.unread = !c.unread; renderList(); } }, { icon: "edit", label: "Edit", run: () => details.edit(b) }, null, { icon: "trash", label: "Clear this chat", run: () => clearChat(c) }, { icon: "eyeOff", label: "Hide from the list", off: shownBots().length < 2, run: () => { b.hidden = true; if (S.sel === b.id) select(shownBots()[0].id, true); else renderList(); toast(`${b.name} is hidden`, "Undo", () => { b.hidden = false; renderList(); }); } }];
+}
+/* A menu of the open dialog sits inside it, above it. Escape closes the menu first. */
+dialog.addEventListener("cancel", (e) => { if (!pop.hidden) { e.preventDefault(); hidePop(true); } });
+dialog.addEventListener("close", () => { hidePop(); document.body.append(pop); });
 function openDialog(html, cls = "") { dialog.className = cls; dialog.innerHTML = html; dialog.showModal(); }
 dialog.addEventListener("click", (e) => { if (e.target === dialog || e.target.closest("[data-x]")) dialog.close(); });
 function viewPoster(n, blue) {
@@ -726,7 +746,6 @@ function viewPoster(n, blue) {
   const openDialogBody = (h) => { if (dialog.open) dialog.innerHTML = h; else openDialog(h, "view"); }; draw();
   dialog.onkeydown = (e) => { if (e.key === "ArrowRight") $("#nx")?.click(); if (e.key === "ArrowLeft") $("#pv")?.click(); };
 }
-function nameDialog(bot) { openDialog(`<form method="dialog"><h2>Rename ${esc(bot.name)}</h2><input class="f" id="nm" aria-label="Name" maxlength="24" required value="${esc(bot.name)}"><div class="btns"><button type="button" class="pill" data-x>Cancel</button><button class="pill main">Save</button></div></form>`); $("#nm").select(); named((name) => { bot.name = name; renderList(); renderChat(); }); }
 // A name of only spaces is no name.
 const named = (run) => { $('form', dialog).onsubmit = (e) => { const name = $('#nm').value.trim(); if (!name) { e.preventDefault(); $('#nm').value = ''; return $('#nm').reportValidity(); } run(name); }; };
 function newBot() {
@@ -748,8 +767,8 @@ list.addEventListener("click", (e) => { const r = e.target.closest(".row"); if (
 list.addEventListener("keydown", (e) => { if (!/^Arrow(Up|Down)$/.test(e.key) || e.altKey) return; e.preventDefault(); const all = $$(".row", list), i = all.indexOf(document.activeElement); all[(i + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus(); });
 list.addEventListener("scroll", () => { peek(); cut(); });
 list.addEventListener("contextmenu", (e) => {
-  const r = e.target.closest(".row"); if (!r) return; e.preventDefault(); const b = botOf(r.dataset.id), c = chatOf(b.id);
-  menu(r, [{ icon: "pin", label: b.top ? "Unpin" : "Pin to the top", run: () => { b.top = !b.top; bots.sort((x, y) => !!y.top - !!x.top); renderList(); } }, { icon: "bell", label: c.unread ? "Mark as read" : "Mark as unread", run: () => { c.unread = !c.unread; renderList(); } }, { icon: "edit", label: "Rename", run: () => nameDialog(b) }, null, { icon: "trash", label: "Clear this chat", run: () => clearChat(c) }, { icon: "eyeOff", label: "Hide from the list", off: shownBots().length < 2, run: () => { b.hidden = true; if (S.sel === b.id) select(shownBots()[0].id, true); else renderList(); toast(`${b.name} is hidden`, "Undo", () => { b.hidden = false; renderList(); }); } }], "down", [e.clientX || r.getBoundingClientRect().left + 60, e.clientY || r.getBoundingClientRect().bottom]);
+  const r = e.target.closest(".row"); if (!r) return; e.preventDefault(); const b = botOf(r.dataset.id);
+  menu(r, botMenu(b), "down", [e.clientX || r.getBoundingClientRect().left + 60, e.clientY || r.getBoundingClientRect().bottom]);
 });
 function openSearch() { if (S.fold) setFold(false); if (narrow()) app.classList.remove("in-chat"); S.search = ""; $("#search-box").hidden = false; $("#search-open").hidden = $("#fold").hidden = true; $("#search").value = ""; $("#search").focus(); }
 function closeSearch(back) { S.search = null; $("#search-box").hidden = true; $("#search-open").hidden = $("#fold").hidden = false; renderList(); if (back) $("#search-open").focus(); }

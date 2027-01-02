@@ -35,6 +35,7 @@ import { onQuickKeyDown, quickLayout, runQuickChat } from "./native/quick-chat";
 import { keepCallsReady } from "./ui/call-line";
 import { onKeyDown, stopOnEscape } from "./ui/keyboard";
 import { params } from "./ui/params";
+import { watchRunResults } from "./ui/routine-results";
 import { mode, start } from "./ui/session";
 
 const page = document.documentElement;
@@ -63,7 +64,7 @@ else if (mode.kind !== "error") {
     void started.then(watchTemplates);
     void started.then(keepCallsReady);
     void started.then(runUpdates);
-  }
+  } else watchRunResults();
 }
 
 function Root() {

@@ -16,6 +16,7 @@ They share one global object, `Skydocked`.
 
 `prototype/chat-mockup/` is a proposal for a new chat design that matches the sidebar. The app does not use it yet.
 Open `skydocked-chat.html` from that folder in a browser. After a change, run `node prototype/chat-mockup/build.mjs` to build it again.
+`details.js` is the panel that opens from the name of a bot. `details-data.js` holds its example files, routines and computers.
 
 ### State and rendering
 

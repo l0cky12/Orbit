@@ -109,7 +109,7 @@ function useDetailsFocus(open: boolean, narrow: boolean) {
     const here = document.activeElement;
     if (open) {
       opener.current = here instanceof HTMLElement && here !== document.body && !here.closest("#details") ? here : null;
-      if (narrow) document.querySelector<HTMLElement>('#details [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+      if (narrow) document.querySelector<HTMLElement>("#details-back, #details-close")?.focus({ preventScroll: true });
       return;
     }
     if (!here?.closest("#details")) return;

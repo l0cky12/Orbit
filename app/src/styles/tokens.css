@@ -8,7 +8,7 @@
 :root {
   --sidebar-width: 228px;
   --sidebar-width-compact: 68px;
-  --details-width: 300px;
+  --details-width: 340px;
   --divider-width: 1px;
   --pane-gutter: 16px;
   --chat-column: 768px;
@@ -293,7 +293,6 @@
 }
 
 :root[data-layout="wide"] {
-  --details-width: 320px;
   --chat-column: 960px;
   --identity-height: 40px;
   --section-gap: 19.5px;

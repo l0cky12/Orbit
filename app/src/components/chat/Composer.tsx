@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { cancelDesktopMode, decision, desktopChat, leaveDesktopChat, offerDesktop, stopDesktop } from "../../ui/desktop-chat";
 import type { Bot } from "../../core/types";
 import { QUESTIONS } from "../../core/interview";
@@ -7,11 +7,13 @@ import { cx } from "../../lib/cx";
 import { useStore } from "../../lib/store";
 import { heightOf } from "../../core/voice/loudness";
 import { dictationLevels } from "../../native/dictation";
+import { troubleOf } from "../../native/bridge";
 import {
   cancelDictation, finishDictation, focusComposer, startDictation, startVoiceChat, writeMessage,
 } from "../../ui/actions";
 import { useQuestion } from "../../ui/interview";
 import { hasOpenQuestion, useItems, useView, view } from "../../ui/session";
+import { cancelChange, changeInDraft, submitChange } from "../routines/change-in-chat";
 import { cancelSetup, submitRoutine } from "../routines/RoutineSetup";
 import { Icon } from "../Icon";
 import { useMeetingMenu } from "../meetings/Meetings";
@@ -45,6 +47,9 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
   const wordWrap = useView((v) => v.prefs.wordWrap);
   const files = usePending(bot.id);
   const setup = useView(v => v.routineSetups?.[bot.id]);
+  const change = changeInDraft(bot, draft);
+  const [refused, setRefused] = useState({ draft: "", problem: "" });
+  const problem = refused.draft === draft ? refused.problem : "";
   const armed = useStore(desktopChat, state => state.armed === bot.id);
   useEffect(() => () => leaveDesktopChat(bot.id), [bot.id]);
   useEffect(() => { if (setup) cancelDesktopMode(bot.id); }, [setup, bot.id]);
@@ -52,7 +57,7 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
   const showSend = mode === "idle" && (alwaysShowSend || draft.trim().length > 0 || files.length > 0);
   const canSend = !followUps.isRetry || !followUps.busy;
   useFileDrop(bot.id);
-  useLayoutEffect(fitComposer, [bot.id, draft, wordWrap, files.length, mode, Boolean(setup), armed, followUps.queue, Boolean(followUps.problem)]);
+  useLayoutEffect(fitComposer, [bot.id, draft, wordWrap, files.length, mode, Boolean(setup), Boolean(change), problem, armed, followUps.queue, Boolean(followUps.problem)]);
   useLayoutEffect(keepEndAboveFiles, [files.length > 0]);
 
   const onSubmit = (event: FormEvent) => {
@@ -65,8 +70,12 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
       if (!setup) offerDesktop(bot, draft);
       return;
     }
+    if (change) {
+      void submitChange(bot, draft, change).catch(troubleOf).then((found) => setRefused({ draft, problem: found }));
+      return;
+    }
     if (followUps.isRetry) void followUps.change("enqueue");
-    else if (setup && !setup.request) submitRoutine(bot, setup, draft);
+    else if (setup && !setup.request) submitRoutine(bot.id, setup, draft);
     else {
       if (setup?.saved && draft.trim()) cancelSetup(bot.id);
       if (!setup?.request && offerDesktop(bot, draft)) return;
@@ -77,9 +86,14 @@ export function Composer({ bot, mode, alwaysShowSend = false }: { bot: Bot; mode
     <>
       {mode === "dictate" && <DictationStatus />}
       {setup && !setup.request && <div className="setup-mode">
-        {setup.edit ? "Edit routine" : "Create routine"}
+        Create routine
         <button type="button" onClick={() => cancelSetup(bot.id)}>Cancel</button>
       </div>}
+      {change?.routine && !armed && <div className="setup-mode">
+        Change routine
+        <button type="button" data-action="cancel-change" onClick={() => cancelChange(bot.id, change.want)}>Cancel</button>
+      </div>}
+      {problem && <small className="chat-follow-up-problem" role="alert">{problem}</small>}
       {armed && <div className="setup-mode" role="status">
         <span>Computer Use · Full desktop</span>
         <button type="button" onClick={() => { cancelDesktopMode(bot.id); focusComposer(); }}>Cancel</button>
