@@ -8,7 +8,7 @@
     "node": ">=22.19"
   },
   "scripts": {
-    "build": "esbuild src/vercel.ts --bundle --platform=node --target=node24 --format=esm --outfile=dist/api/index.mjs && cp vercel.json dist/",
+    "build": "esbuild src/vercel.ts --bundle --platform=node --target=node24 --format=esm --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\" --outfile=dist/api/index.mjs && cp vercel.json dist/ && node dist/api/index.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
