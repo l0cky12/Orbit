@@ -12,7 +12,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 #### Desktop app
 
 - A managed Skydocked Home can create computers on Proxmox VE, TrueNAS, vCenter, Hyper-V, VirtualBox and Docker in your own network, also while your desktop is off. A computer there runs `agentctl home network run` and decides which hosts Home may reach
-- **Set up browser** downloads Google Chrome for the Bots on Linux and keeps it up to date, so web pages and Google Meet work without a browser of your own
+- **Set up browser** downloads Google Chrome for the Bots on Linux and keeps it up to date, so web pages work without a browser of your own
 - A log that says which step of a request, call, meeting, reminder or routine failed and why. It stays on this computer, survives a restart, takes up to 25 MB for 30 days, and leaves out messages, names, links and files. **Debug mode** in **Settings > General** keeps more details
 - **Report a problem**, which sends your description, facts about the computer and the recent log to the Skydocked team in private. You need no GitHub account, you can read everything first, and **My reports** shows how far each report is
 - Skydocked as a native Linux app, with several Bots, a details pane, search, and dark and light themes ([#11], [#13])
@@ -53,7 +53,9 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Settings > Vault** for API keys, website logins with 2FA codes, contacts, and payment cards for your Bots. A card always asks before a command or a file gets a value from it, and Bots do not see the user name of a login. It tests keys, imports `.env` files and exports of 1Password, Bitwarden, and Chrome, and makes an encrypted backup. The iPhone app has it too
 - Gmail, Google Calendar, Sheets, Docs, and Sites in **Connect apps**, with several accounts for each and one sign-in for each account
 - Google sign-in works in a Skydocked that you build yourself, also with `makepkg`. The build downloads the Google client and says so when it cannot.
-- [Google Meet](docs/google-meet.md) in a local Bot’s chat. Paste a link and ask the Bot to join. It takes notes from the captions, answers in the Meet chat when someone says or types its name, and posts its notes in your chat after the call. It works in the background without a browser window, and leaves when everyone else has left
+- [A report of your call](docs/google-meet.md). Write `join the meeting` with a Google Meet link in a Bot’s chat. Skydocked opens the call in your browser, records it without a click, and puts a report into the chat when the call ends, with decisions, open questions, next steps and the minutes for each topic. `mute`, `stop recording` and `what did I miss?` work as messages. Without a link, it takes the call from your calendar. Skydocked writes the words down with a speech model on your computer and saves no audio. On Linux
+- Calls that stay on your computer, for one call, from the middle of a call, or for all of them. You get the transcript, and no model gets a word
+- **Settings > Meetings** with every recorded call, to read or delete, and the Google profiles that Bots signed in with before
 - Slack in **Connect apps**, with several workspaces over Socket Mode or the Events API. A message, a mention, or a reaction can start a routine, and a routine can post its reply to a channel that you allow. Everything else that a Bot posts waits for your approval
 - Group rooms start in **Auto**. The Bots decide who should answer each message. Use `@` to ask one or more Bots directly in any mode, and send the next message without waiting
 - Choose **Who replies** on desktop or mobile. **Everyone** lets each Bot answer separately. **Speaker** lets one Bot combine the others’ answers. You can also type "only Pip respond to me" or "everyone respond"

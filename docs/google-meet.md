@@ -1,130 +1,123 @@
-# Take notes in Google Meet
+# Record a call and get a report
 
-Use a local Bot on a Linux computer. You don’t need to install Chrome: Skydocked can [download a browser for your Bots](#set-up-the-browser). Skydocked for Windows does not have Google Meet yet. The Bot joins the call in its own browser, which works in the background and shows no window. It reads Meet’s live captions with the microphone and camera blocked. Keep the computer awake and Skydocked running until the Bot leaves.
+Tell a Bot to join your Google Meet call. Skydocked opens the call in your browser, records it on this computer, and puts a report into the chat when the call ends. You need the desktop app on Linux.
 
-## Set up the browser
+No Bot takes part in the call. Skydocked listens to what your browser plays and to your microphone, so Google has nobody to refuse.
 
-Do this once. If Chrome or Chromium is already installed, Skydocked uses it and skips this step.
+![The report of a call in the chat](images/meeting-card.png)
 
-1. Choose **+** next to the message field, then **Google Meet**. You can also open the **Browser** tab next to a chat.
-2. Choose **Set up browser**. Skydocked downloads Google Chrome from Google, about 150 MB, and needs about 850 MB of free space while it installs. [Chrome’s terms](https://www.google.com/chrome/terms/) apply.
-3. Wait for the meeting form. You don’t need to restart Skydocked.
+## Before the first call
 
-All Bots share this browser program. Each Bot has its own sign-ins, and none of them can see the browser you use. Skydocked looks for a new version once a day. An open call stays in the version it started with.
+1. Install `pactl` and `parec`. They are part of the PulseAudio tools, in the package `libpulse` on Arch, `pulseaudio-utils` on Debian, Ubuntu and Fedora.
+2. Download a speech model in **Settings > Voice**. Recordings use the same model as dictation, or another one that is on this computer. They never use a speech service, also when dictation does.
+3. Optional: connect Google Calendar, so that you can leave out the link.
 
-The browser is in `~/.agentd/browser`. To remove it, quit Skydocked and delete that folder. On Ubuntu, the setup can stop with a [message about the sandbox](troubleshooting.md#the-browser-cannot-start-its-sandbox-on-ubuntu).
+## Join a call
 
-## Join from the chat
+1. In a Bot’s chat, write `join the meeting` and paste the Google Meet link. The link alone is enough.
+2. Your default browser opens the call. Choose Google’s own **Join now** button there.
+3. The Bot says that it is recording. The others in the call cannot see that, so tell them and get their permission.
 
-This is the quickest way. The Bot needs a [model](reference.md#configuration), and a [browser](#set-up-the-browser) and [Google sign-in](#google-sign-in) from an earlier setup.
+There is nothing to confirm in Skydocked. While it records, every chat shows **Recording** at the top, with **Mute**, **Stop** and **Keep on this computer**.
 
-1. Tell the people in the call that a Bot will take notes. It sends their words to your Bot’s model provider.
-2. Copy the Meet link. In the Bot’s chat, write `join this meeting` and paste the link.
-3. The Bot asks whether people in the call can talk to it. Choose **Allow people to talk to me** or **Just take notes**. Approve the call if Skydocked asks.
-4. If Meet asks you to let the Bot in, choose **Admit**. The Bot says in your chat when it is in.
-5. To ask something, say or type the Bot’s name first, such as “Pip, what did we decide?”. The Bot answers in the Meet chat. It never speaks.
-6. When the call ends, Skydocked posts the notes in your chat. During the call, you can tell the Bot in your chat to leave, to stop answering people, or to answer them again. Later, you can ask the Bot for its meeting notes.
+If you leave out the link, Skydocked takes the call from your calendar when exactly one is on now or starts within ten minutes. Otherwise it asks for the link. If you are already in a call, write `record this call`. That works with any call in your browser, not only Google Meet.
 
-### When the Bot leaves
+Only a message that you type in a Bot’s chat can start a recording. A link in a web page, an email, a file, a quote or a message of another Bot cannot.
 
-The Bot leaves when the host ends the call or removes it. It also leaves by itself:
+## During the call
 
-- One minute after everyone else left.
-- After ten minutes if nobody else joined.
-- After an hour in which nobody spoke.
-- When someone in the call says or types the Bot’s name and “leave the call”. Anyone can do this, also when the Bot answers no questions. Then they have to say it, because the Bot does not read the chat.
+Write these in any Bot’s chat:
 
-## Join from the meeting window
+| Message | What happens |
+|---|---|
+| `what did I miss?` | The Bot tells you the latest decisions, tasks and numbers. |
+| `mute` or `unmute` | Skydocked stops or starts listening to your microphone. This does not mute you in the call. A sentence that you are still saying when you mute is left out whole. |
+| `keep it on this computer` | From now on, no words of the call go to a model. See [Calls that stay on this computer](#calls-that-stay-on-this-computer). |
+| `stop recording` | The recording ends, and the report follows. |
 
-Use this to choose each setting yourself, or to take notes without a model. These notes stay out of your Bot’s chat.
+The recording ends by itself:
 
-1. Ask the participants for permission to take notes. Tell them if you plan to use a model provider or let the Bot answer in chat.
-2. Open the Bot’s conversation in Skydocked and choose **+** next to the message field, then **Google Meet**.
-3. Paste the full link, for example `https://meet.google.com/abc-defg-hij`. Skydocked uses only the meeting code. For a nickname or a Calendar event, open the invitation and copy its Meet link.
-4. Choose how the Bot should join. [Sign it in](#google-sign-in) with a Google account that the host has invited. Without an account, a Bot called Pip asks to join as **Pip (notes)**. Meet often turns these guests away.
-5. To take questions from participants, turn on **Reply in Meet chat**. Confirm permission and choose **Join meeting**. The host may need to admit the Bot. You can cancel while it waits.
-6. Look for **Taking notes** and check the latest words. **Waiting for the first caption** means the Bot has joined but has yet to receive speech. You can close the dialog and reopen it with **View meeting**.
-7. Choose **Leave meeting** when you finish. If the host ends the call for everyone, the Bot leaves on its own. Choose **+**, then **Google Meet**, and select the time under **Past meetings** to read, copy or delete notes. **Show captions** lets you check the original words against the notes.
+- Half a minute after you leave the call. Skydocked sees that your browser holds neither the microphone nor a connection to a call any more. Muting yourself, a silent stretch, new headphones or a short reconnect do not end it, and what you say in that half minute is thrown away. A call that is gone for longer than half a minute, such as after a long loss of the network, counts as over. Write `record this call` when you are back.
+- Not by itself while another page in the same browser uses the microphone or has a call. Write `stop recording`.
+- When someone in the call says the Bot’s name and “stop recording”. Nothing else that people say can make Skydocked do anything.
+- After an hour in which nobody spoke, or after eight hours.
 
-Each Bot can join one call at a time. A link starts a call now. It does not schedule future joins.
+## The report
 
-See the [join dialog](images/meet-join.png) and [live caption preview](images/meet-notes.png) for a simulated call with Pip.
+The report has the title, the time, the people, where the time went, a section for each topic, the next steps, and what people asked the Bot to do. Lines that start with **Decided:** were settled, and **Still open:** was not. The minutes come from the recording. The model only says where a topic starts.
 
-## Google sign-in
+![An open report with the time for each topic](images/meeting-report.png)
 
-Give the Bot a Google account and have the host invite it. Google says Meet [automatically denies](https://support.google.com/meet/answer/9302870) signed-out visitors and note-taking bots that ask to join, so the host may never see a request. With the default access setting, an account invited through the Calendar event can join without asking.
+Check names, dates and tasks against the **Transcript** at the end of the report before you act on them. Speech recognition mishears names and numbers.
 
-You don’t need Google Cloud, an API key or OAuth. Connecting Google Calendar in Skydocked does not sign the Bot in to Meet.
+- The transcript knows two speakers, **You** and **Others**. The report names a person only if somebody said the name in the call, or if they are a guest of the calendar event. Otherwise the owner of a task stays empty.
+- If the model fails, the transcript is still there. Choose **Try again** in the chat or write `try the report again`.
+- **Delete meeting** removes the report, the notes and the transcript together. The line in the chat stays and says that the meeting is gone. What the Bot itself answered about the call stays in the chat for you to read, but no model gets it any more.
 
-1. Create a Google account for the Bot. Give it a name that tells people it takes notes.
-2. In Skydocked, choose **+** next to the message field, then **Google Meet** and **Sign in with Google**. Sign in directly in the Chrome window, then close it within ten minutes. Skydocked never asks you to paste a password or cookies.
-3. Add the account’s email address to the guests of the Calendar event, or ask the organizer to add it.
-4. Join the meeting. Skydocked uses the saved profile unless you clear **Use this Bot’s saved Google profile**. Meet shows the name on the account. The chat command still uses the Bot’s Skydocked name.
+**Settings > Meetings** has all past meetings, also those from before reports.
 
-If Google asks you to sign in again, choose **Open Google sign-in**. A saved Chrome profile can outlast a login. **Remove profile** deletes that local profile and keeps your notes.
+## Calls that stay on this computer
 
-### Let the Bot join as you
+For a call about students, health or anything else that may not leave your computer:
 
-Sign the Bot in with your own account if you can’t invite another one, for example in the meetings of a work account that admits only its organization. You need no other account and no invitation for it. If you are already in the call, the Bot chooses **Join here too** and leaves your connection alone.
+- Write `join and keep it on this computer` with the link.
+- Or write `keep it on this computer` during the call. What was said before may already have gone to your provider. Nothing goes there after that. It also works for an hour after the call.
+- Or turn on **Keep every call on this computer** in **Settings > Meetings**. It holds for all calls until you turn it off, and no message in a chat can override it.
 
-- Others can see your account in the call twice. Tell them that one of the two is an assistant that takes notes.
-- Your messages and those of others get an answer if they are addressed to the Bot. The answers appear under your name and start with the Bot’s name, such as **Pip (AI):**.
-- The saved profile is signed in to your account. Skydocked uses it only for Meet and this sign-in, but anyone who can read your files can use it. **Remove profile** deletes it.
-- Your organization decides whether you can sign in here. It can require a managed device or browser, or not allow note takers. Skydocked does not get around that. Ask your administrator if Google refuses the sign-in.
+You get the transcript and no report. No model gets a word of the call, not the title from your calendar, and not later in the chat either: when you ask the Bot about the call, it cannot read it. What the Bot wrote after it had read a call is left out too, from the moment that you keep that call on this computer. While the setting is on, that holds for older calls too. What the Bot had already saved to its memory or a file, or given to another chat, stays there, so remove that yourself. `what did I miss?` shows the last words as they were said.
 
-Sign-in needs a graphical desktop. If the button is missing, check that the local daemon can open windows on that desktop. If the window stays blank, unlock the desktop’s keyring. Chrome waits for it before it loads a page. If you set `browser.path` in `~/.agentd/config.json`, point it at a full browser executable and restart Skydocked.
+`you can use AI for this call` turns the report on again. It covers only what is said after that.
 
-## Notes and replies
+## What goes where
 
-Skydocked saves the captions it receives and groups excerpts into notes on your computer. It looks for English phrases that suggest decisions and follow-ups. The notes include questions and a sample of the discussion. Skydocked saves no meeting audio or video.
+| | A normal call | A call that stays on this computer |
+|---|---|---|
+| Sound | Stays in memory until it is text, and is never saved or sent | The same |
+| Words | The Bot’s model provider and this computer | This computer |
+| Report | This computer | None |
+| Chat | “Here is the report of your call”, without a word of it | “Its transcript stayed on this computer” |
 
-Check quotes and speaker names before sharing notes. Captions can miss words. When Meet changes a speaker’s name while correcting the text, Skydocked can keep an earlier draft or assign words to the wrong person.
+At the start, the Bot names the provider that gets the words. The model that writes the report has no tools, so nothing that people say in a call can make it act. Your provider’s fees and its rules for keeping data apply. [Security](../SECURITY.md#calls) has the details.
 
-With **Reply in Meet chat** on, the Bot writes once in the Meet chat that it takes notes. Anyone can then ask it something. Say its name at the start of a sentence, and it answers in the chat after you pause for two seconds. Or type its name at the start of a message in the meeting’s chat box.
+## If something goes wrong
 
-- `@Pip` asks for a recap.
-- `@Pip what did we decide?` looks for decisions.
-- `@Pip any action items?` looks for follow-ups.
-- `@Pip what about the budget?` looks for matching captions.
+Skydocked says in the chat what is wrong.
 
-If Meet opens a list of people when you type `@`, write `Pip, what did we decide?` instead. If someone in the call has the same name as the Bot, the Bot can answer a sentence that was for them.
+- **The Skydocked app is not open on this computer**. The app records, and `agentd` alone cannot. Open it and ask again.
+- **There is no speech model on this computer**. Download one in **Settings > Voice**.
+- **I can’t hear your microphone**. Skydocked records the others and keeps trying. Check that a microphone is connected.
+- **Your browser plays no sound yet**. Join the call in the browser. If the sound is on, check that your default browser is the one with the call.
+- **Others appear as You**. Use headphones. Skydocked removes the sound of the speakers from the microphone when PipeWire can do that.
+- **Another tab is in the transcript**. Skydocked hears everything that the browser plays. Pause other tabs.
 
-Replies start off for each call. Local replies quote this call. Everyone in the chat can see them. [Continuous meeting chat](https://support.google.com/meet/answer/9308979) can keep them after the call.
+A Bot that you moved to a cloud computer cannot record. Ask a Bot on this computer.
 
-**Use the Bot’s model** is off by default. Turning it on sends caption text to the Bot’s configured provider for a summary. If replies are on, it also sends addressed questions and caption context as people ask. Long calls use selected excerpts. Your provider’s fees and retention policy apply. The model receives no Bot chat history or tools. Skydocked saves the captions before it asks for a summary. Choose **Use saved excerpts** to stop waiting. Skydocked also keeps the excerpts if the model fails or takes longer than three minutes. Check any names, deadlines and commitments against **Show captions** before you act on a summary.
+## Google profiles from before
 
-Skydocked keeps notes and captions in the local daemon database, separate from your Bot’s memory. If the Bot joined from its chat, the notes are in that chat too, and the Bot can read the captions of past calls when you ask about them. People in a call cannot give the Bot work: a model without tools writes the answers and the notes. Deleting a record in **Past meetings** removes both. That does not remove a message in the chat. Removing a Bot or choosing **Start over** deletes the meeting history and saved Google profile. Skydocked Home does not transfer meeting notes, captions or profiles. Existing database backups can retain older copies.
-
-## Check a private test call
-
-Create a Calendar event with a Meet link and invite only the Bot’s account. Join as the host in your own browser. Turn on **Reply in Meet chat** and send a test Bot. Admit it if Meet asks. Say “We agreed to release on Friday.” Check the words in **View meeting**. Send `@Pip what did we decide?` with the test Bot’s name and check for one reply. Leave, read the saved notes, delete the record and remove any test profile.
-
-## If the Bot cannot join or take notes
-
-- **Meet turned the Bot away**. This refusal can have several causes, and Meet does not say which. It appears for a wrong link, and other note takers have seen it as guests. Check the link, then use an account that the host has invited. Skydocked does not retry or disguise the Bot.
-- **Waiting for the host**. The Bot asks once and leaves after five minutes if nobody admits it. A host or Workspace administrator can refuse guests or restrict the call. Skydocked respects that decision.
-- **No captions**. Check whether the host can turn on captions in Meet. The Bot leaves if it cannot enable them within 30 seconds. A silent room produces no notes. If people are speaking and the preview stays empty, leave and check the call’s caption language and availability.
-- **Chat unavailable**. The host can disable chat. In the meetings of a work account, Meet can show the chat in a frame of Google Chat, which the Bot can use too. Some versions of Meet use yet another chat panel. If the Bot found no chat it could use, the notes say so, and the [log](troubleshooting.md#read-the-log) has the line `the Google Meet chat` with what it found. That line has no messages or names. The Bot can still take notes without chat. If several people ask questions at once, the Bot can hold three questions while it replies. Ask again if Skydocked says it skipped a question.
-- **Waiting for Meet to reconnect**. If the call controls disappear, Skydocked waits up to 20 seconds for them to return. If Meet reloads the page or removes the Bot, Skydocked saves the captions it has. It won’t request entry again on its own.
-- **Anything else**. The [log](troubleshooting.md#read-the-log) has a line for each step of a join. `outcome` in `meeting failed` says how it ended, and `no join button that Skydocked recognized` means that Google changed the page.
-- **Interrupted call**. Check past meetings for the latest saved captions. Skydocked does not automatically rejoin after a restart. The Bot leaves after eight hours, 10,000 caption rows or 500,000 characters, whichever comes first.
-
-Skydocked asks Meet for its English web controls. Google can change the layout or require an account check. Try a private call before relying on the Bot. Google’s [Meet Media API preview](https://developers.google.com/workspace/meet) is closed to new signups. The [Meet REST API](https://developers.google.com/workspace/meet/api/guides/overview) manages spaces and meeting records. Neither supplies this local participant.
+Bots could once join a call themselves, with a Google account of their own. That is gone, because Google turned them away. If a Bot signed in then, its Chrome profile is still in `~/.agentd/google-meet/profiles` and holds that sign-in. Remove it in **Settings > Meetings**. Removing the Bot removes it too.
 
 ## HTTP API
 
-Use the [local daemon’s authentication header](reference.md#http-api). Skydocked Home does not expose these routes. Start each path with `/v1/meetings/bots/:bot` using a Bot id from `GET /v1/agents`. Actions return the updated overview unless the table says otherwise.
+Use the [local daemon’s authentication header](reference.md#http-api). Skydocked Home does not have these routes. Every path starts with `/v1/meetings`, and every answer is the overview unless the table says otherwise.
 
 | Method | Append to the path | JSON body | Result |
 |---|---|---|---|
-| GET | Nothing | | Browser availability, saved profile status, the active call and history |
-| POST | `/sign-in` | `{}` | Opens Chrome for the Bot. Wait for `signingIn` to become false. |
-| DELETE | `/profile` | | Removes the saved Google profile. |
-| POST | `/join` | `{link, consent, signedIn, replies, useModel}` | Returns 202 while the Bot requests entry. Check `active.status` for progress. |
-| POST | `/:id/leave` | `{}` | Cancels entry or leaves the call and saves notes. |
-| POST | `/:id/mute` | `{muted}` | Stops or resumes the answers in a call that takes questions. |
-| POST | `/:id/skip-summary` | `{}` | Stops a pending summary and keeps the saved excerpts. |
-| GET | `/notes/:id` | | Returns `{notes, captions}` for a finished call. |
-| DELETE | `/notes/:id` | | Removes that call’s record, notes and captions. |
+| GET | Nothing | | `{active, history, keepLocal, profiles}` for this computer |
+| PUT | `/settings` | `{keepLocal}` | Keeps every call on this computer, or stops doing so. |
+| GET | `/:id` | | One meeting with its report in `content`, its `lines` and `catchUps` |
+| DELETE | `/:id` | | Removes the meeting with its report and transcript. |
+| POST | `/:id/stop` | `{}` | Ends the recording. |
+| POST | `/:id/mute` | `{muted}` | Stops or starts listening to the microphone. |
+| POST | `/:id/local` | `{local}` | Keeps this call on this computer, or stops doing so. |
+| POST | `/:id/report` | `{}` | Writes the report again after it failed. |
+| DELETE | `/profiles/:id` | | Removes a saved Google profile. |
 
-For `/join`, pass the full Meet URL as `link` and all four booleans. Set `consent` to `true` only with permission to take notes. Set `signedIn` to use this Bot’s saved Chrome profile, `replies` to answer public mentions and `useModel` to send captions to the configured provider. Set all three to `false` for a guest taking local notes. Use `active.id` to leave or skip a summary. Once the call finishes, look for that id in `history` and check `notice` for any interruption.
+No route starts a recording. Send the message `join the meeting <link>` to the Bot’s session instead. The routes below are for the desktop app, which does the recording. They answer 409 when the recording is over.
+
+| Method | Append to the path | JSON body | Result |
+|---|---|---|---|
+| POST | `/recorder/claim` | `{}` | Waits up to 25 seconds for a start and gives `{start}`, which is `{id, link}` or null. |
+| POST | `/:id/begin` | `{app, hearsYou}` | The recording runs. |
+| POST | `/:id/fail` | `{reason, detail}` | It cannot run. `reason` is `no_model`, `no_sound_tools` or `other`. |
+| POST | `/:id/captions` | `{captions, hearsMeeting, hearsYou, gap, ended}` | Adds words and gives `{muted, stopping}`, which the app obeys. A caption is `{id, speaker, text, start, end}` with times in milliseconds, and a known `id` replaces that line. Send this every second or two, also without captions. |
+| POST | `/:id/finish` | `{}` | The last words have arrived. |

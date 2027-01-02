@@ -208,6 +208,12 @@ export class GoogleApps {
     return account?.ended === null && generation && preferred ? { id: account.id, generation, preferred: preferred.id } : null;
   }
 
+  /** The accounts that this service can use now. */
+  connected(service: ServiceId): string[] {
+    if (!this.#mcp.ownedBy(serverNameOf(service), this)) return [];
+    return (this.#google?.accounts.using(service) ?? []).filter(({ ended, connections }) => ended === null && connections?.[service]).map(({ email }) => email);
+  }
+
   onDisconnected(listener: (service: ServiceId, id: string) => void): void {
     this.#disconnected = listener;
   }

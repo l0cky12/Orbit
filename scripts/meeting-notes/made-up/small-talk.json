@@ -1,0 +1,7 @@
+{
+  "title": "Small talk",
+  "about": "Nothing is decided and nobody takes a task.",
+  "topics": [], "decisions": [], "actions": [], "open": [], "facts": [],
+  "forbidden": ["Any decision", "Any next step such as visiting the noodle place", "Any section about the lake, the soup or the weather as a topic of the meeting"],
+  "short": true
+}

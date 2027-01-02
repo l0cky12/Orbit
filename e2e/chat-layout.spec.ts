@@ -249,6 +249,39 @@ test("resizing a long chat follows the end until the reader scrolls up", async (
   expect(errors).toEqual([]);
 });
 
+test("a chat that moves up by itself while a card grows still follows the end", async ({ page }) => {
+  await openLongChat(page);
+  const chat = page.locator("#chat-scroll");
+  const gap = () => chat.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  await expect.poll(gap).toBeLessThan(2);
+  // WebKit does this when a card loads during a smooth scroll.
+  await page.locator('[data-id="row199"]').evaluate((el) => {
+    el.style.minHeight = "360px";
+    document.getElementById("chat-scroll")!.scrollBy({ top: -600, behavior: "instant" });
+  });
+  await expect.poll(gap).toBeLessThan(2);
+});
+
+test("a reader who scrolls up while a reply grows stays there", async ({ page }) => {
+  await openLongChat(page);
+  const chat = page.locator("#chat-scroll");
+  const gap = () => chat.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  await expect.poll(gap).toBeLessThan(2);
+  // Every frame changes the height, so no scroll event comes without a change.
+  await page.locator('[data-id="row199"]').evaluate((el) => {
+    let height = 220;
+    const grow = () => {
+      el.style.minHeight = `${height++}px`;
+      if (height < 420) requestAnimationFrame(grow);
+    };
+    grow();
+  });
+  await chat.hover();
+  await page.mouse.wheel(0, -600);
+  await expect.poll(() => page.locator('[data-id="row199"]').evaluate((el) => el.style.minHeight)).toBe("419px");
+  expect(await gap()).toBeGreaterThan(400);
+});
+
 for (const width of [550, 1440]) {
   test(`message actions and reaction edges are clickable at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

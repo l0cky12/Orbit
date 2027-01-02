@@ -31,6 +31,10 @@ use std::{fs, os::unix::fs::PermissionsExt, process::Output};
 mod call;
 mod dictation;
 pub use call::CallEvent;
+#[cfg(unix)]
+mod meeting;
+#[cfg(unix)]
+pub use meeting::{NewRecording, Surroundings};
 pub mod downloads;
 #[cfg_attr(windows, path = "voice/windows.rs")]
 pub mod microphones;
@@ -123,8 +127,12 @@ pub struct Voice {
     session: Arc<Mutex<Option<Session>>>,
     standby: call::Standby,
     /// Tells speech from other sounds during a call.
-    ear: fn() -> call::Ear,
+    pub ear: fn() -> call::Ear,
     idle: Mutex<Option<Idle>>,
+    #[cfg(unix)]
+    pub surroundings: Surroundings,
+    #[cfg(unix)]
+    meeting: meeting::Slot,
 }
 
 impl Voice {
@@ -142,6 +150,10 @@ impl Voice {
             standby: Arc::default(),
             ear: call::hear_speech,
             idle: Mutex::default(),
+            #[cfg(unix)]
+            surroundings: Surroundings::default(),
+            #[cfg(unix)]
+            meeting: Mutex::default(),
         }
     }
 

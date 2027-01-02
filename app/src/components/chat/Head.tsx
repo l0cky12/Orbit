@@ -6,7 +6,7 @@ import { useLayout, useStatus } from "../../ui/session";
 import { Avatar } from "../Avatar";
 import { openShare } from "../dialogs/share";
 import { Icon } from "../Icon";
-import { MeetingButton } from "../meetings/Meetings";
+import { RecordingBar } from "../recordings/RecordingBar";
 
 function JumpToLatest() {
   const [visible, setVisible] = useState(false);
@@ -53,7 +53,6 @@ export function Head({ bot, inert }: { bot: Bot; inert: boolean }) {
       >
         <Icon name="columns" size={18} />
       </button>
-      <MeetingButton bot={bot} />
       <JumpToLatest />
       <button
         className="identity avatar-host"
@@ -77,6 +76,7 @@ export function Head({ bot, inert }: { bot: Bot; inert: boolean }) {
           <Icon name="share" size={18} />
         </button>
       </div>
+      <RecordingBar />
     </header>
   );
 }

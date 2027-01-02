@@ -75,7 +75,7 @@ See [local-first desktop parity](local-first.md), [remote deployment parity](hom
 | List calls that wait | `agentctl approvals`, `GET /v1/approvals` | `npm run verify:live -- approvals` |
 | Approve a call | `agentctl approve`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Check for conflicts and confirm a Google Calendar event or time change | `POST /v1/sessions/:id/calendar/:callId` | `npx vitest run test/google.test.ts -t "can keep an overlap once"` |
-| Set private reminders from chat or Meet notes, track completion and prepare for an event | `POST /v1/sessions/:id/reminders`, `POST /v1/reminders/claim` | `npx vitest run test/reminders.test.ts`, `node --test app/test/reminders.test.mjs` |
+| Set private reminders from chat or the report of a call, track completion and prepare for an event | `POST /v1/sessions/:id/reminders`, `POST /v1/reminders/claim` | `npx vitest run test/reminders.test.ts`, `node --test app/test/reminders.test.mjs` |
 | An event without guests is saved without a question when the time is free | `mcp__orbit-calendar__create_event` | `npx vitest run test/google.test.ts -t "is saved without a question when the time is free"` |
 | Auto-review judges a routine by its saved instructions | `POST /v1/routines` | `npx vitest run test/unattended-approvals.test.ts -t "shows the reviewer the saved prompt of a routine"` |
 | Auto-review stops payments and checks deletion, sharing and publishing even with a broad rule | `GET /v1/approvals` | `npx vitest run test/unattended-approvals.test.ts -t "checks the actual effect even for an apparently safe tool"` |
@@ -132,7 +132,7 @@ See [local-first desktop parity](local-first.md), [remote deployment parity](hom
 | Bots do not share sign-ins | `browser_open` | `npx vitest run test/browser.test.ts -t "keeps the sign-in of a Bot from other Bots, and shares one Chromium"` |
 | Sign in with a saved login, which the Bot never sees | `browser_sign_in` | `npx vitest run test/browser-person.test.ts -t "fill in the page after approval, and the password reaches only the site"` |
 | Take a picture of the page | `browser_screenshot` | `npx vitest run test/browser-person.test.ts -t "reaches the model as a picture, without asking the user"` |
-| Download a browser for the Bots, without a restart, and recover from a failed download | **Bot details** > **Browser** or **+** > **Google Meet**, `GET /v1/browser/setup`, `POST /v1/browser/setup` | `npm run verify:browser`, `npx vitest run test/managed-chrome.test.ts` |
+| Download a browser for the Bots, without a restart, and recover from a failed download | **Bot details** > **Browser**, `GET /v1/browser/setup`, `POST /v1/browser/setup` | `npm run verify:browser`, `npx vitest run test/managed-chrome.test.ts` |
 | Keep that browser up to date, and keep the old version if the new one does not start | `agentd`, once a day | `npx vitest run test/managed-chrome.test.ts -t "updates to a newer version"` |
 | The browser runs only while it is used | `browser.idleMs` | `npx vitest run test/browser.test.ts -t "starts with the first page, stops when idle, and stops with agentd"` |
 | Tools of MCP servers | `mcpServers` | `npm run verify:live -- stop` |
@@ -201,18 +201,23 @@ See [local-first desktop parity](local-first.md), [remote deployment parity](hom
 | Slack tokens stay in the keychain | `keychain/`, Secret Service | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "keeps tokens only in the keychain, and out of files, answers and logs"` |
 | Keys and tokens stay private | `secrets.json` | `npx vitest run test/connectors.test.ts -t "keeps every key and token out of responses, events and logs, and in a file that only the owner can read"` |
 
-### Google Meet
+### Calls
 
 | Feature | Reached through | Check |
 |---|---|---|
-| Check Chrome and open or remove the Bot’s Google profile | `GET /v1/meetings/bots/:bot`, `POST /v1/meetings/bots/:bot/sign-in`, `DELETE /v1/meetings/bots/:bot/profile` | `npx vitest run test/meetings.test.ts` |
-| Join from the Bot’s chat, answer when someone says its name, and post the notes there | `join_meeting`, `read_meeting_notes` | `npx vitest run test/meetings.test.ts -t "from the chat of the Bot"` |
-| Stop the answers during a call, or send the Bot away from inside it | `control_meeting`, `POST /v1/meetings/bots/:bot/:id/mute` | `npx vitest run test/meetings.test.ts -t "while it is muted"` |
-| Leave when everyone else left, nobody came or nobody spoke | Automatic | `npx vitest run test/meetings.test.ts -t "leaves when it is alone"` |
-| Take part in a call without a browser window | Automatic | `npx vitest run test/meet-browser.test.ts -t "without a window"` |
-| Request entry, read live captions, answer mentions and leave | `POST /v1/meetings/bots/:bot/join`, `POST /v1/meetings/bots/:bot/:id/leave` | `npx vitest run test/meet-browser.test.ts`, `npx vitest run test/meetings.test.ts` |
-| Stop a pending summary and keep the saved excerpts | `POST /v1/meetings/bots/:bot/:id/skip-summary` | `npx vitest run test/meet-notes.test.ts`, `npx vitest run test/meetings.test.ts` |
-| Read or delete this Bot’s saved notes and captions | `GET /v1/meetings/bots/:bot/notes/:id`, `DELETE /v1/meetings/bots/:bot/notes/:id` | `npx vitest run test/meetings.test.ts` |
+| Record a call by asking, with no click in Skydocked, and get the report in that chat | Bot chat, `POST /v1/sessions/:id/messages`, `POST /v1/meetings/recorder/claim` | `npx vitest run test/recordings.test.ts -t "from a typed link to a report"` |
+| Only the user’s own typed words start a recording | `src/meet/commands.ts`, `join_meeting` | `npx vitest run test/meeting-commands.test.ts`, `npx vitest run test/recordings.test.ts -t "does not let a page"` |
+| Take the call from the calendar when the message has no link | Bot chat | `npx vitest run test/meeting-calendar.test.ts` |
+| Obey a rule that never allows recording | `join_meeting`, **Settings > Permissions** | `npx vitest run test/recordings.test.ts -t "never allow"` |
+| Say in the chat why a recording did not start | Bot chat, `POST /v1/meetings/:id/fail` | `npx vitest run test/recordings.test.ts -t "says that the app is closed"` |
+| Mute, stop and catch up with messages or in the header | Bot chat, **Recording**, `POST /v1/meetings/:id/mute`, `POST /v1/meetings/:id/stop`, `control_meeting` | `npx vitest run test/recordings.test.ts -t "mutes, catches up and stops"` |
+| Keep a call on this computer, away from every model | Bot chat, **Recording**, **Settings > Meetings**, `POST /v1/meetings/:id/local`, `PUT /v1/meetings/settings` | `npx vitest run test/recordings.test.ts -t "stays on this computer"` |
+| Hear the browser and the microphone, and end with the call | Desktop app, `POST /v1/meetings/:id/begin`, `POST /v1/meetings/:id/captions`, `POST /v1/meetings/:id/finish` | `cargo test --test recording` in src-tauri |
+| Minutes, owners and lost notes are checked by code | `src/meet/report.ts` | `npx vitest run test/meeting-report.test.ts` |
+| Try a failed report again | Chat card, `POST /v1/meetings/:id/report` | `npx vitest run test/recordings.test.ts -t "tries again on request"` |
+| Read or delete a recorded call | Chat card, **Settings > Meetings**, `read_meeting_notes`, `GET /v1/meetings`, `GET /v1/meetings/:id`, `DELETE /v1/meetings/:id` | `npx vitest run test/recordings.test.ts -t "goes with its meeting"` |
+| Remove a Google profile from when Bots joined calls | **Settings > Meetings**, `DELETE /v1/meetings/profiles/:id` | `npx vitest run test/recordings.test.ts -t "lists and removes the Google profiles"` |
+| Score the notes against test meetings | `scripts/meeting-notes/evaluate.mjs` | `node scripts/meeting-notes/ami.mjs` |
 
 ### Boxes
 
@@ -547,7 +552,7 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 ## App
 
 In a browser the app shows simulated replies and does not talk to the daemon.
-The `agentd` option lets the Connectors, BYO Cloud and Google Meet controls talk to the daemon. The approved prototype is not listed, because the app replaced it.
+The `agentd` option lets the Connectors, BYO Cloud and meeting controls talk to the daemon. The approved prototype is not listed, because the app replaced it.
 
 The Playwright suite in `e2e/` has one spec for each area of the app it checks in the browser.
 Run it with `npm run test:e2e:install && npm run test:e2e`.
@@ -576,7 +581,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Feature | Reached through | Check |
 |---|---|---|
 | The app opens | `app/dist/index.html` | `npm run verify:live -- app` |
-| [Send a local Bot to Google Meet](google-meet.md) and read its notes | Bot chat, **+** > **Google Meet**, or **View meeting** during a call | `npm --prefix e2e test -- meetings.spec.ts` |
+| [Read the report of a call](google-meet.md), and control a recording | Chat card, Recording, Settings > Meetings | `npm --prefix e2e test -- meetings.spec.ts` |
 | Tab from the message field to the visible voice or Send button | Composer, Ctrl I, Tab and Shift Tab | `npm --prefix e2e test -- a11y.spec.ts`, `npm --prefix e2e test -- keyboard.spec.ts` |
 | Send a message and get an answer | Composer, Enter | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "Enter sends, Shift Enter does not, and the Bot thinks then answers"` |
 | Unsent messages are kept for each Bot | Composer | `node tools/visual/saving.mjs "every Bot keeps its own unsent message"` |

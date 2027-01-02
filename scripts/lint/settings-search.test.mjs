@@ -24,6 +24,7 @@ const NOT_SETTINGS = new Set([
   "dialogs/memory.tsx: Don't save passwords, keys or card numbers", 'dialogs/memory.tsx: Keep the chosen fact',
   'dialogs/permissions.tsx: Tailscale',
   'dialogs/settings.tsx: Updates',
+  'recordings/MeetingsPage.tsx: No meetings yet', 'recordings/MeetingsPage.tsx: Saved Google profiles',
   'dialogs/site-logins.tsx: No logins saved', 'dialogs/site-logins.tsx: Website logins need the desktop app',
   'dialogs/updates.tsx: Check for updates', 'dialogs/updates.tsx: Checking for updates…', 'dialogs/updates.tsx: Skydocked is up to date',
   'dialogs/updates.tsx: Look for a newer update', 'dialogs/updates.tsx: Verifying and restarting…', 'dialogs/updates.tsx: Revision',

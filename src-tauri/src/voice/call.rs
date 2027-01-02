@@ -16,7 +16,7 @@ use super::{
 };
 
 mod silero;
-mod speech;
+pub(super) mod speech;
 use speech::{Detection, Detector, FRAME_BYTES};
 pub(super) use speech::{Ear, silero as hear_speech};
 

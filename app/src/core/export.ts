@@ -142,6 +142,8 @@ function itemMarkdown(
         `**${by(item.from)} shared images:**`,
         item.items.map(({ name, pending }) => `- ${escaped(name)}${pending ? " (not ready yet)" : ""}`).join("\n"),
       );
+    case "meeting":
+      return blocks(`**${bot}:**`, escaped(item.text));
     default:
       return item satisfies never;
   }

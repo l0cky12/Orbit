@@ -5,7 +5,9 @@ import {
   focusedDescriptor,
   openApp,
   openOnboarding,
+  openSettingsPage,
   parseRgb,
+  sendChat,
   tabUntil,
 } from "./helpers";
 
@@ -171,6 +173,32 @@ test.describe("Skydocked accessibility", () => {
       await obsidian.click();
       await expect(obsidian).not.toBeChecked();
       await scan("obsidian-off");
+    });
+  }
+
+  for (const theme of ["dark", "light"]) {
+    test(`finds no axe violations on meetings in ${theme} mode`, async ({ page }) => {
+      const scan = async (name: string, inside: string) => {
+        const { violations } = await new AxeBuilder({ page }).include(inside).withTags(AXE_TAGS).analyze();
+        expect(violations.map(({ id, nodes }) => [id, nodes.map(({ target }) => target)]), `${name} ${theme}`).toEqual([]);
+      };
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await openApp(page, `/?demo&bot=juno&theme=${theme}`);
+      await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+      await scan("cards", "#messages");
+      await page.getByRole("button", { name: /Tidepool 2\.0 launch plan/ }).click();
+      await page.locator("#meeting-panel").getByText("Transcript", { exact: true }).click();
+      await scan("report", "#meeting-panel");
+      await page.setViewportSize({ width: 390, height: 780 });
+      await scan("narrow report", "#meeting-panel");
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.keyboard.press("Escape");
+      await sendChat(page, "join the meeting https://meet.google.com/abc-defg-hij");
+      await expect(page.getByRole("region", { name: "Recording" })).toBeVisible();
+      await scan("recording", ".recording");
+      await openSettingsPage(page, "meetings");
+      await expect(page.getByRole("button", { name: "Open Harbor map review" })).toBeVisible();
+      await scan("settings", ".meetings-page");
     });
   }
 

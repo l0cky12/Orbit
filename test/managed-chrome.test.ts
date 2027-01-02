@@ -6,7 +6,8 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
+import { findChromium } from '../src/browser/chromium.js';
 import { ManagedChrome, releaseIn, type BrowserSetup } from '../src/browser/managed-chrome.js';
 import { createLogger } from '../src/logger.js';
 import { PIP } from './browsing.js';
@@ -218,4 +219,20 @@ describe('the list of Chrome releases', () => {
     for (const file of ['https://example.com/a.deb', '/etc/a.deb', 'pool/../../a.deb', 'pool/a.exe']) expect(() => releaseIn(entry(file))).toThrow('no longer lists');
     expect(() => releaseIn('<html>')).toThrow('no longer lists');
   });
+});
+
+it('prefers a full Chrome for a window, and honors a configured path', ({ expect }) => {
+  const folder = makeHome().path;
+  const suffix = process.platform === 'win32' ? '.exe' : '';
+  const desktop = join(folder, 'google-chrome' + suffix);
+  const headless = join(folder, 'chrome-headless-shell' + suffix);
+  for (const file of [desktop, headless]) writeFileSync(file, '', { mode: 0o700 });
+  vi.stubEnv('PATH', folder);
+  try {
+    expect(findChromium(undefined, true)).toBe(desktop);
+    expect(findChromium(undefined)).toBe(headless);
+    expect(findChromium(headless, true)).toBe(headless);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

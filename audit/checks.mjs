@@ -19,7 +19,7 @@ import {Queues} from '../packages/cloud-control-plane/src/queue.ts';
 import {sseReader} from '../apps/mobile/src/api/sse.ts';
 import {decide} from '../infra/update-worker/src/decide.ts';
 import {Chart} from '../src/pages/blocks.ts';
-import {MeetingNotes} from '../src/meet/notes.ts';
+import {Transcript} from '../src/meet/transcript.ts';
 import {breakdown,summarizeGroups,usageWeek} from '../app/src/core/usage.ts';
 import {alertFor} from '../src/notifications/alerts.ts';
 import {cut} from '../src/output.ts';
@@ -250,10 +250,10 @@ for(const [i,label] of ['chat','cron'].entries())for(const status of ['ok','erro
   const alert=alertFor(event,()=>[{...made,origin:{kind:label}},turn,{kind:'tool_result',turnId:'t',status},{kind:'assistant_message',turnId:'t',content:[{type:'text',text:'Nothing to report.'}]},event]);
   eq(alert===null,i===1&&status==='ok');
 }
-const notes=new MeetingNotes(secrets);
-notes.add([{id:1,text:'first',speaker:'s'},{id:1,text:'correct',speaker:'s'}]);
-eq(notes.count,1);assert.ok(notes.transcript().endsWith('correct'));
-notes.add([{id:2,text:'x'.repeat(500000),speaker:'s'}]);eq(notes.count,1);eq(notes.full,true);
+const heard=new Transcript(secrets);
+for(const text of ['first','correct'])heard.add({id:1,text,speaker:'You',start:0,end:1},true);
+eq(heard.count,1);eq(heard.lines()[0].text,'correct');
+heard.add({id:2,text:'x'.repeat(1000000),speaker:'You',start:1,end:2},true);eq(heard.count,1);eq(heard.isFull,true);
 let tested=0;
 for(const a of [0,1,2,60,61])for(const b of [0,1,2,60,61])for(const c of [0,1,8,9]){
   const passed=Chart.safeParse({type:'line',title:'T',labels:Array(a).fill('X'),series:Array(c).fill({name:'N',values:Array(b).fill(0)})}).success;

@@ -256,10 +256,11 @@ const SHORT_BYTES = 600;
 /**
  * The newest exchanges in the other requests of a chat, for one account of one provider. Only what the chat shows: no calls, no results, no thinking.
  * A session drops out from the first turn that this account could not see, or that holds a file or the words of someone else, because later answers can repeat it.
+ * It also drops out when it used a tool that `canLoseWords`, because the user can take those words back and a copy elsewhere would stay.
  * `isBrief` leaves room in the small context of a local model.
  * A stand-in reads only what the account that it stands in for could read, so its answer can go to that account later.
  */
-export function recentDialogue(events: AgentEvent[], provider: string, account: string, { isBrief = false } = {}): Exchange[] {
+export function recentDialogue(events: AgentEvent[], provider: string, account: string, { isBrief = false, canLoseWords = undefined as ((tool: string) => boolean) | undefined } = {}): Exchange[] {
   type Open = Exchange & { turnId: string; reader: { provider: string; account?: string | undefined }; hasStandIn?: true; tools: Map<string, string> };
   const sessions = new Map<string, { selection: Selection | undefined; outside: boolean; turn?: Open }>();
   const found = new Set<Open>();
@@ -301,7 +302,8 @@ export function recentDialogue(events: AgentEvent[], provider: string, account: 
       if (event.stopReason === 'end_turn' && !event.content.some(isToolUse)) turn.answer = event.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('').trim();
       if (turn.request) found.add(turn);
     } else if (event.kind === 'tool_call') {
-      turn.tools.set(event.callId, event.tool);
+      if (canLoseWords?.(event.tool)) drop();
+      else turn.tools.set(event.callId, event.tool);
     } else if (event.kind === 'tool_result') {
       if (bringsOutsideText(turn.tools.get(event.callId) ?? '', event.status)) session.outside = turn.outside = true;
     } else if (event.kind === 'turn_ended') {

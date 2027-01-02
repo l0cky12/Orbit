@@ -4,7 +4,7 @@ use super::{super::sound::BYTES_PER_SECOND, silero::Silero};
 
 /// One chunk of Silero.
 const FRAME_MS: usize = 32;
-pub(super) const FRAME_BYTES: usize = BYTES_PER_SECOND as usize * FRAME_MS / 1000;
+pub(in crate::voice) const FRAME_BYTES: usize = BYTES_PER_SECOND as usize * FRAME_MS / 1000;
 const ONSET_FRAMES: usize = 2;
 /// Silero is sure of a word only after its first sounds, so the recording begins well before that.
 const PREROLL_FRAMES: usize = 320 / FRAME_MS;
@@ -25,7 +25,7 @@ const KEEPS_SPEECH: f32 = 0.35;
 const QUIET: f64 = 120.0;
 const MAX_UTTERANCE_BYTES: usize = 24 * BYTES_PER_SECOND as usize;
 
-pub(super) type Frame = [u8; FRAME_BYTES];
+pub(in crate::voice) type Frame = [u8; FRAME_BYTES];
 
 /// How likely it is that a frame holds speech, from 0 to 1.
 pub(in crate::voice) type Ear = Box<dyn FnMut(&Frame) -> f32 + Send>;
@@ -38,7 +38,7 @@ pub(in crate::voice) fn silero() -> Ear {
     })
 }
 
-pub(super) enum Detection {
+pub(in crate::voice) enum Detection {
     Started,
     /// A pause that may be the end. Then `Resumed` or `Ended` follows.
     Paused(Vec<u8>),
@@ -77,17 +77,28 @@ enum Phase {
     Speaking(Speaking),
 }
 
-pub(super) struct Detector {
+pub(in crate::voice) struct Detector {
     phase: Phase,
     ear: Ear,
 }
 
 impl Detector {
-    pub(super) fn new(ear: Ear) -> Self {
+    pub(in crate::voice) fn new(ear: Ear) -> Self {
         Self { phase: Phase::Waiting(Waiting::default()), ear }
     }
 
-    pub(super) fn frame(&mut self, frame: &Frame) -> Option<Detection> {
+    /// The words of a sentence that a stop cut off.
+    #[cfg(unix)]
+    pub(in crate::voice) fn finish(self) -> Option<Detection> {
+        match self.phase {
+            Phase::Speaking(speaking) if speaking.open.is_none() && speaking.voiced >= MIN_VOICED_FRAMES => {
+                Some(Detection::Ended { sound: Some(speaking.sound()), goes_on: speaking.goes_on })
+            }
+            _ => None,
+        }
+    }
+
+    pub(in crate::voice) fn frame(&mut self, frame: &Frame) -> Option<Detection> {
         let speech = (self.ear)(frame);
         let needed = match self.phase {
             Phase::Speaking(Speaking { open: None, .. }) => KEEPS_SPEECH,

@@ -5,6 +5,10 @@ import { fitComposer } from "./fit-composer";
 
 export const SCROLLER_ID = "chat-scroll";
 const NEAR_END = 40;
+/** A wheel or a key can move the chat for a moment after its event. */
+const SCROLLS_FOR_MS = 500;
+const USER_SCROLLS = ["wheel", "touchmove", "keydown"] as const;
+const SCROLL_KEYS = new Set(["ArrowUp", "PageUp", "Home", " "]);
 
 export const scroller = () => document.getElementById(SCROLLER_ID);
 
@@ -79,17 +83,23 @@ export function useScrolling({ botId, items, ready, status, dockKey, rememberPos
   useEffect(() => {
     const el = scroller();
     if (!el) return;
-    let top = el.scrollTop;
+    let { scrollTop: top, scrollHeight: height } = el;
+    let scrolledAt = -Infinity;
+    const onUser = (event: Event) => {
+      if (event.type !== "keydown" || SCROLL_KEYS.has((event as KeyboardEvent).key)) scrolledAt = performance.now();
+    };
     const onScroll = () => {
       const isNear = isNearEnd(el);
       // On its way down to a new message the end is still far off. Only a scroll up leaves the end.
-      if (isNear || el.scrollTop < top) pinned = isNear;
+      // WebKit also moves a chat up when a card in it changes its height. The user did not do that.
+      const isUser = el.scrollHeight === height || performance.now() - scrolledAt < SCROLLS_FOR_MS;
+      if (isNear || (el.scrollTop < top && isUser)) pinned = isNear;
       const chat = last.current;
       if (rememberPosition && chat?.ready) {
         if (isNear) positions.current.delete(chat.botId);
         else if (!pinned) positions.current.set(chat.botId, el.scrollTop);
       }
-      top = el.scrollTop;
+      ({ scrollTop: top, scrollHeight: height } = el);
     };
     let frame: number | undefined;
     const resized = new ResizeObserver(() => {
@@ -102,11 +112,13 @@ export function useScrolling({ botId, items, ready, status, dockKey, rememberPos
       });
     });
     el.addEventListener("scroll", onScroll, { passive: true });
+    for (const type of USER_SCROLLS) el.addEventListener(type, onUser, { passive: true });
     resized.observe(el);
     const messages = el.querySelector(".chat-column");
     if (messages) resized.observe(messages);
     return () => {
       el.removeEventListener("scroll", onScroll);
+      for (const type of USER_SCROLLS) el.removeEventListener(type, onUser);
       resized.disconnect();
       if (frame !== undefined) cancelAnimationFrame(frame);
     };

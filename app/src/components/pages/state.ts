@@ -7,22 +7,32 @@ import { closeArtifact } from "../chat/ArtifactPanel";
 
 interface Viewer {
   readonly id: string | null;
+  /** The report of a meeting opens in the same place as a Page, and closes it. */
+  readonly shows: "page" | "meeting";
   /** Null follows the newest version. */
   readonly version: number | null;
   /** Grows when something other than an edit in this chat changed the Page. */
   readonly changes: number;
 }
 
-const CLOSED: Viewer = { id: null, version: null, changes: 0 };
+const CLOSED: Viewer = { id: null, shows: "page", version: null, changes: 0 };
 const viewer = createStore<Viewer>(CLOSED);
 
 export function openPage(id: string) {
   closeArtifact();
-  viewer.set({ id, version: null });
+  viewer.set({ id, shows: "page", version: null });
+}
+export function openMeeting(id: string) {
+  closeArtifact();
+  viewer.set({ id, shows: "meeting", version: null });
 }
 export const onPageViewerChanged = viewer.subscribe;
 export const pageIsOpen = () => viewer.get().id !== null;
 export const closePage = () => viewer.set(CLOSED);
+export function closeMeeting(id: string) {
+  const { id: open, shows } = viewer.get();
+  if (shows === "meeting" && open === id) closePage();
+}
 export const showVersion = (version: number | null) => viewer.set({ version });
 export const reloadPage = () => viewer.set({ changes: viewer.get().changes + 1 });
 export const useViewer = () => useStore(viewer, (state) => state);

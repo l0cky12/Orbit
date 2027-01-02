@@ -27,7 +27,7 @@ use crate::{
     home::{Profile, ProfileBot},
     library::{FilePreview, LibraryFiles, VideoThumbnail, downloads_folder},
     link_preview::PreviewAnswer,
-    meetings::Action as MeetingAction,
+    meetings::RecordingAction,
     memories::{Memory, NewMemory},
     multi_agent::Action as TeamAction,
     notify::Notice,
@@ -78,6 +78,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         assign_box,
         attach_box_host,
         back_up_vault,
+        begin_recording,
         box_overview,
         box_placement,
         browser_setup,
@@ -101,6 +102,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         cached_update,
         check_for_update,
         check_sandbox,
+        claim_recording,
         clean_transcript,
         cloud_view,
         collect_diagnostics,
@@ -148,6 +150,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_browser,
         follow_routines,
         follow_run,
+        recordings,
         unfollow,
         forget_bot,
         generate_avatar,
@@ -193,7 +196,6 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         login_status,
         looking_at,
         make_memory_private,
-        meeting,
         multi_agent,
         mute_voice_call,
         prepare_voice_call,
@@ -635,7 +637,7 @@ client_commands! {
     delete_library_file(path: String) -> Answer => delete_library_file(&path);
     stop_run(session_id: String, turn_id: String) -> Answer => stop_run(&session_id, &turn_id);
     decide_run(session_id: String, call_id: String, allow: bool) -> Answer => decide_run(&session_id, &call_id, decision(allow));
-    meeting(bot_id: String, action: MeetingAction) -> Answer<Value> => meeting(&bot_id, action);
+    recordings(action: RecordingAction) -> Answer<Value> => recordings(action);
     multi_agent(action: TeamAction) -> Answer<Value> => multi_agent(action);
     open_session(bot_id: String, bot_name: String) -> Answer => open_session(&bot_id, &bot_name);
 }
@@ -1343,6 +1345,49 @@ async fn start_voice_call(
     };
     current.voice.start_call(id, engine, &microphones, send, show).await.map_err(ApiError::Refused)
 }
+
+/// Recording a call works on Linux only.
+#[cfg(unix)]
+mod meeting_recording {
+    use super::*;
+    use crate::voice::NewRecording;
+
+    #[tauri::command]
+    pub async fn claim_recording(current: Current) -> Answer<Value> {
+        current.client.claim_recording().await
+    }
+
+    #[tauri::command]
+    pub async fn begin_recording(
+        current: Current,
+        id: String,
+        link: Option<String>,
+        engine: Option<Engine>,
+        microphones: Vec<String>,
+    ) -> Answer {
+        current.voice.begin_recording(NewRecording { id, link, engine, microphones }).await.map_err(ApiError::Refused)
+    }
+}
+
+#[cfg(windows)]
+mod meeting_recording {
+    use super::*;
+
+    fn unavailable<T>() -> Answer<T> {
+        Err(ApiError::Refused("Skydocked records meetings on Linux only.".into()))
+    }
+
+    #[tauri::command]
+    pub async fn claim_recording() -> Answer<Value> {
+        unavailable()
+    }
+
+    #[tauri::command]
+    pub async fn begin_recording() -> Answer {
+        unavailable()
+    }
+}
+use meeting_recording::*;
 
 client_commands! {
     open_voice_call(call: NewCall) -> Answer<String> => open_voice_call(&call);

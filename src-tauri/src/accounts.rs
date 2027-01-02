@@ -82,6 +82,8 @@ impl Opened {
 
     async fn finish(&self) {
         self.voice.stop();
+        #[cfg(unix)]
+        self.voice.end_recording();
         self.voice.downloads.cancel();
         self.follows.stop_all();
         self.sign_ins.stop_all().await;

@@ -27,6 +27,8 @@ use super::programs::Group;
 const LONGEST_RECORDING: u64 = 6 * 60 * BYTES_PER_SECOND as u64;
 const LEVEL_BYTES: usize = BYTES_PER_SECOND as usize / 20;
 const FIRST_SOUND_WITHIN: Duration = Duration::from_secs(5);
+#[cfg(unix)]
+const PATIENCE: Duration = Duration::from_secs(24 * 60 * 60);
 const RECORDER_CLOSES_WITHIN: Duration = Duration::from_secs(5);
 const LISTS_WITHIN: Duration = Duration::from_secs(3);
 
@@ -95,18 +97,18 @@ impl Recorder {
     }
 }
 
-async fn output_of(program: &Path, arguments: &[&str]) -> Answer<String> {
+pub(super) async fn output_of(program: &Path, arguments: &[&str]) -> Answer<String> {
     let mut command = child(program);
     let output = timeout(LISTS_WITHIN, command.args(arguments).stdin(Stdio::null()).output()).await;
     let output = output.map_err(|_| "it did not answer")?.map_err(plain)?;
     if output.status.success() { Ok(String::from_utf8_lossy(&output.stdout).into_owned()) } else { Err(complaint(&output)) }
 }
 
-fn items(json: &str) -> Answer<Vec<Value>> {
+pub(super) fn items(json: &str) -> Answer<Vec<Value>> {
     serde_json::from_str(json).map_err(|error| format!("its answer cannot be read: {error}"))
 }
 
-fn text<'a>(value: &'a Value, path: &str) -> Option<&'a str> {
+pub(super) fn text<'a>(value: &'a Value, path: &str) -> Option<&'a str> {
     value.pointer(path)?.as_str().filter(|text| !text.is_empty())
 }
 
@@ -313,6 +315,17 @@ impl Input {
 
     pub(super) fn echo_cancelled(&self) -> bool {
         self.echo.is_some()
+    }
+
+    /// Sound of a program or of the speakers. Nothing arrives while they are idle, so this waits for as long as it takes.
+    #[cfg(unix)]
+    pub(super) async fn follow(program: &Path, target: &str) -> Answer<Self> {
+        Self::open(program, &RECORDERS[0].arguments.iter().copied().chain([target]).map(str::to_owned).collect::<Vec<_>>(), PATIENCE).await
+    }
+
+    #[cfg(unix)]
+    pub(super) async fn read_when_playing(&mut self, bytes: &mut [u8]) -> Option<usize> {
+        (&mut self.first).chain(&mut self.stdout).read(bytes).await.ok().filter(|count| *count > 0)
     }
 
     pub(super) async fn read(&mut self, bytes: &mut [u8]) -> Answer<usize> {

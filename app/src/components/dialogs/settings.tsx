@@ -8,6 +8,8 @@ import { BoxesPage, BYO_CLOUD } from "../boxes/BoxesPage";
 import { CloudPage } from "../cloud-subscription/CloudPage";
 import { Icon } from "../Icon";
 import { openOnboarding } from "../onboarding/Onboarding";
+import { hasRecordings } from "../recordings/client";
+import { MeetingsPage } from "../recordings/MeetingsPage";
 import { RoutineSuggestionSettings } from "../routines/suggestions/Settings";
 import { SkillsPage } from "../skills/SkillsPage";
 import { VaultPage } from "../vault/VaultPage";
@@ -27,7 +29,7 @@ import { Updates } from "./updates";
 import { Usage } from "./usage";
 import { Voice } from "./voice-settings";
 
-export type SettingsPage = "general" | "providers" | "voice" | "account" | "usage" | "memory" | "skills" | "boxes" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "voice" | "meetings" | "account" | "usage" | "memory" | "skills" | "boxes" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -166,6 +168,7 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "general", label: "General", icon: "gear", Content: General },
   { id: "providers", label: "Providers", title: "", icon: "globe", Content: Providers },
   { id: "voice", label: "Voice", icon: "mic", Content: Voice },
+  ...(hasRecordings ? [{ id: "meetings", label: "Meetings", icon: "calendar", Content: MeetingsPage } as const] : []),
   { id: "account", label: "Account", title: "", icon: "person", Content: Account },
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
   { id: "memory", label: "Memory", icon: "star", Content: Memory },

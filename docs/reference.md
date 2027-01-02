@@ -12,14 +12,14 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `provider-keys.enc` | The API keys of model and speech providers, encrypted. The key is in the Secret Service, or in `keychain/`. |
 | `secrets.json` | The Google client and your connectors. You can add API keys here, and the daemon encrypts them when it starts. Optional. Must have mode `0600`. |
 | `google-accounts.json`, `google-accounts-<client hash>.json` | Google accounts, their services, and each service’s default account. The packaged Google client has a separate file and keychain entries. Tokens stay in the keychain. |
-| `google-meet/` | Chrome profiles for [Google Meet](google-meet.md). Each Bot has its own saved profile. Guest profiles last for one call. |
+| `google-meet/` | Chrome profiles with a Google sign-in, from when Bots could join calls. Nothing uses them any more. [Remove them](google-meet.md#google-profiles-from-before) in **Settings > Meetings**. |
 | `vault-in-use` | A marker for older forms. Skydocked removes it after moving those forms into `vault.enc`. |
 | `slack-workspaces.json` | The Slack workspaces and their delivery channels, without any token. The daemon writes it. |
 | `slack.sqlite` | The Slack triggers, the events that matched them in the last seven days, the keys of the events from the last two days, and the replies that still have to be posted. |
 | `keychain/` | The [logins for websites](#logins-for-websites), the refresh tokens of Google accounts, Slack tokens, webhook secrets, and the encryption keys of the Vault and `provider-keys.enc` in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
-| `agentd.sqlite` | Events, memories, meeting notes and captions, the shared dictionary, cron jobs, routines, the runs of both, trigger events, your choices about [provider skills](#skills-from-your-providers), with their categories and summaries, and [downloaded skill packs](#skill-packs-and-bot-templates). |
+| `agentd.sqlite` | Events, memories, transcripts and reports of [recorded calls](google-meet.md), the shared dictionary, cron jobs, routines, the runs of both, trigger events, your choices about [provider skills](#skills-from-your-providers), with their categories and summaries, and [downloaded skill packs](#skill-packs-and-bot-templates). |
 | `call-words.sqlite` | What was said in voice calls that have no saved report yet. A backup leaves it out. |
 | `agentd.sqlite.v<version>-<time>.bak` | A copy of the database from before an upgrade. The daemon keeps the three newest. See [how to restore one](troubleshooting.md#restore-the-database-from-a-backup). |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
@@ -313,9 +313,9 @@ In the Access column, `safe` describes the tool’s default classification. Auto
 | `mcp__orbit-slack__list_channels`, `read_messages`, `search_messages`, `post_message` | auto-review | `workspace` and the fields of the tool. The daemon offers them when a workspace is connected. |
 | `write_page`, `edit_page`, `read_page`, `list_pages` | safe | See [Pages](pages.md#tools) |
 | `draft_external_message` | safe | `gmail` or `slack`. It makes a card and never sends. See [Draft & Send cards](#draft--send-cards). |
-| `join_meeting` | auto-review | `link` of a Google Meet call and `replies`, which lets people in the call talk to the Bot. On Linux only. See [Google Meet](google-meet.md#join-from-the-chat). |
-| `control_meeting` | safe | `action`, which is `leave`, `mute` or `unmute` |
-| `read_meeting_notes` | safe | Optional `id` of a past call |
+| `join_meeting` | safe, and only in answer to a message that the user typed | `keepLocal`. It opens and [records](google-meet.md#join-a-call) the call that the user linked in that message, or the one on their calendar. It takes no link, so a page or a file cannot name one. A rule that never allows it holds. On Linux only. |
+| `control_meeting` | safe, and only in answer to a message that the user typed | `action`, which is `stop`, `mute`, `unmute` or `keep_local` |
+| `read_meeting_notes` | safe | Optional `id` of a past call. It refuses a call that [stays on this computer](google-meet.md#calls-that-stay-on-this-computer). |
 | `mcp__<server>__<tool>` | auto-review | Set by the server or connector |
 
 A memory category is `user_profile`, `world`, `behavior`, or `workstream`. A new fact without a category gets `world`.
@@ -330,7 +330,7 @@ If a signal ends the program, the exit code is 128 plus the signal number.
 On Windows, the program runs in an AppContainer. It sees the workspace as the drive `W:`, Windows, most programs in `Program Files`, and an empty `TEMP`. A program that is installed for one user only, such as in `AppData`, can fail. `run_command` refuses a batch file, because `cmd.exe` would read its arguments again. Run `cmd.exe` with `/d /c` instead.
 The daemon does not offer `run_command` when the sandbox cannot start.
 
-The browser tools open pages in a Chromium without a window. The daemon offers them when it finds a Chromium at start, and always on a 64-bit x86 Linux desktop, where the user can [set up a browser](google-meet.md#set-up-the-browser) at any time. Without a downloaded browser, it looks on `PATH` for `chrome-headless-shell`, `chromium`, `chromium-browser`, `google-chrome-stable`, and `google-chrome`, in that order.
+The browser tools open pages in a Chromium without a window. The daemon offers them when it finds a Chromium at start, and always on a 64-bit x86 Linux desktop, where the user can [set up a browser](install.md#set-up-a-browser-for-your-bots) at any time. Without a downloaded browser, it looks on `PATH` for `chrome-headless-shell`, `chromium`, `chromium-browser`, `google-chrome-stable`, and `google-chrome`, in that order.
 Each chat has one page, and up to three more that the page itself opens. The tools use the newest one, and one more page closes the oldest. `browser_open` closes all but the newest and loads the address there. A page comes back as text, with each control written as `[button 12 "Pay now"]`. `browser_click` and `browser_type` take the number and the label from there.
 At most six chats have a page open at once. A seventh closes the page that was used longest ago, or is refused while all six are in use.
 `browser_sign_in` fills in the login that you saved for the site, and presses Enter in the last field. The password goes only into a password field. The Bot does not see what was filled in, but a site can show the user name elsewhere after the sign-in.
@@ -525,7 +525,7 @@ A schedule is a cron expression with five fields, or six fields when the first o
 
 ## HTTP API
 
-The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`, except `GET /identity`, `GET /oauth/callback`, `GET /share/:token`, and `POST /slack/events`. See the separate request tables for [Pages](pages.md#http-api) and [Google Meet](google-meet.md#http-api).
+The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`, except `GET /identity`, `GET /oauth/callback`, `GET /share/:token`, and `POST /slack/events`. See the separate request tables for [Pages](pages.md#http-api) and [recorded calls](google-meet.md#http-api).
 Bodies and replies are JSON, except where the table says otherwise. An error reply is `{"error": "<message>"}`. A body can have up to 1 MiB, and one with a screenshot about 5 MB.
 
 | Request | Body | Reply |

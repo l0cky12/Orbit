@@ -16,7 +16,6 @@ import { hasOpenQuestion, useItems, useView, view } from "../../ui/session";
 import { cancelChange, changeInDraft, submitChange } from "../routines/change-in-chat";
 import { cancelSetup, submitRoutine } from "../routines/RoutineSetup";
 import { Icon } from "../Icon";
-import { useMeetingMenu } from "../meetings/Meetings";
 import { PickerTrigger } from "../models/PickerTrigger";
 import { keepEndAboveFiles, onPasteFiles, sendWithFiles, useFileDrop, usePending } from "./attachments";
 import { PendingFiles } from "./AttachmentViews";
@@ -141,7 +140,6 @@ function DesktopDecision({ botId }: { botId: string }) {
 function Writing({ armed, bot, draft, spelling, wordWrap, dictating, canSend }: {
   armed: boolean; dictating: boolean; bot: Bot; draft: string; spelling: boolean; wordWrap: boolean; canSend: boolean;
 }) {
-  const openMeetings = useMeetingMenu(bot);
   const items = useItems(bot.id);
   const asked = hasOpenQuestion(items);
   const question = useQuestion(bot.id);
@@ -163,7 +161,7 @@ function Writing({ armed, bot, draft, spelling, wordWrap, dictating, canSend }: 
         data-action="composer-menu"
         aria-label="Attach"
         aria-haspopup="menu"
-        onClick={({ currentTarget }) => openComposerMenu(currentTarget, bot.id, openMeetings)}
+        onClick={({ currentTarget }) => openComposerMenu(currentTarget, bot.id)}
       >
         <Icon name="plus" size={20} />
       </button>

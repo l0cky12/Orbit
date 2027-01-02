@@ -26,6 +26,8 @@ const icon: Parse<IconName> = (input, path = "value") => {
   return name;
 };
 export const suggestions = list(object<Suggestion>({ icon, label: text }, {}));
+/** Older sample Bots saved this one. It opened a form that is gone, and a click would now send it as a message. */
+const savedSuggestions: Parse<readonly Suggestion[]> = (input, path) => suggestions(input, path).filter(({ label }) => label !== "Add to meeting");
 const color = oneOf(COLORS);
 const scene = oneOf(["coast", "berth", "dawn", "chart", "plan"]);
 const sender = oneOf(["bot", "user"]);
@@ -55,7 +57,7 @@ const savedBot = object<SavedBot>(
       event: eventSchedule, prompt: text, updatedAt: text, restrictedRead: flag, changeAlerts: flag, comparisonValue: text, nextRunAt: text,
     })),
     tasks: list(object<Task>({ title: text, step: text, progress: number }, {})),
-    suggestions,
+    suggestions: savedSuggestions,
     voice: savedVoice,
   },
   {
@@ -108,6 +110,7 @@ export const item = byKind<Item>({
     { id, kind: oneOf(["images"]), from: sender, items: list(object<Picture>({ name: text, scene }, { pending: flag })) },
     {},
   ),
+  meeting: object({ id, kind: oneOf(["meeting"]), meeting: text, text }, { catchUp: number }),
 });
 
 const libraryItem = object<LibraryItem>(

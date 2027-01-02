@@ -5,19 +5,14 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, it, onTestFinished, vi } from 'vitest';
-import { untilAborted } from '../src/abort.js';
-import type { Chromium } from '../src/browser/chromium.js';
 import type { Override } from '../src/daemon.js';
 import { GoogleApps, GoogleRequestFailed } from '../src/google/apps.js';
 import { createLogger } from '../src/logger.js';
-import { launchForMeet, type MeetBrowser } from '../src/meet/browser.js';
-import { openTab } from '../src/meet/tab.js';
 import { Reminders } from '../src/reminders/reminders.js';
 import { Sources } from '../src/reminders/sources.js';
 import { Secrets } from '../src/secrets.js';
 import { Pollers } from '../src/triggers/pollers.js';
 import { Triggers } from '../src/triggers/triggers.js';
-import { program } from './browsing.js';
 import { Cast, enlist } from './cast.js';
 import { makeClockRig } from './clock-rig.js';
 import { makeHome, Session, spawnDaemon, startInProcess, until, type Home } from './helpers.js';
@@ -88,19 +83,6 @@ function check(log: string, home: string, ...clues: RegExp[]) {
   }
 }
 
-const MEETING = { link: 'https://meet.google.com/abc-defg-hij', consent: true, useModel: false, replies: true, signedIn: false };
-async function join1(home: Home, override: Override) {
-  const { daemon, api } = await startInProcess(home, new Cast(() => SAID), override);
-  await enlist(api, 'Zebulon');
-  await api.call('POST', '/v1/meetings/bots/bot-zebulon/join', MEETING);
-  // One case moves the clock, which `until` reads.
-  for (let tries = 0; (await api.call<{ active: unknown }>('GET', '/v1/meetings/bots/bot-zebulon')).active; tries++) {
-    if (tries > 200) throw new Error('the meeting did not end');
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  await daemon.stop();
-}
-
 const closedPort = async () => {
   const server = createServer().listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -117,41 +99,30 @@ const talk = async (home: Home, override: Override = {}, text = SAID) => {
 };
 
 describe.skipIf(WINDOWS)('the log names the cause of', () => {
-  it('a browser that cannot start its sandbox', async () => {
+  it('a call that the desktop app could not record', async () => {
     const home = makeLoggedHome();
-    const chrome = inHome(home, 'chrome');
-    writeFileSync(chrome, `#!/bin/sh\necho "[1:1:FATAL:zygote_host_impl_linux.cc(128)] No usable sandbox! ${SAID}" >&2\nexit 133\n`, { mode: 0o755 });
-    writeFileSync(inHome(home, 'config.json'), JSON.stringify({ ...JSON.parse(readFileSync(inHome(home, 'config.json'), 'utf8')), browser: { path: chrome } }));
-    await join1(home, {});
-    check(await logOf('case-01', home.path), home.path, /meeting failed .*step="opening the browser"/, /[Cc]hromium stopped.*sandbox/, /browser\/chromium\.[jt]s:\d+/);
+    const { daemon, api } = await startInProcess(home, new Cast(() => SAID));
+    const { Zebulon } = await enlist(api, 'Zebulon');
+    await Zebulon!.post('join the meeting https://meet.google.com/abc-defg-hij');
+    const { start } = await api.call<{ start: { id: string } }>('POST', '/v1/meetings/recorder/claim', {});
+    await api.call('POST', `/v1/meetings/${start.id}/fail`, { reason: 'other', detail: `parec could not connect: Connection refused. ${SAID}` });
+    await daemon.stop();
+    check(await logOf('case-01', home.path), home.path, /meeting .*step=claimed/, /meeting failed .*outcome=other/, /[Cc]onnection refused/);
   });
 
-  it.skipIf(!program)('a Google Meet lobby that Google changed', async () => {
+  it('a call whose report the model could not write', async () => {
     const home = makeLoggedHome();
-    let offset = 0;
-    const { now } = Date;
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + offset);
-    onTestFinished(() => clock.mockRestore());
-    const lobby = `<h1>Ready to join, ${SAID}?</h1><button>Proceed as visitor</button><button aria-label="Zebulon Quillfeather">Z</button>`;
-    const meetBrowser: MeetBrowser = {
-      available: true, canSignIn: false, hasProfile: () => false, disconnect() {}, signIn: async () => {},
-      async open(_bot, asked, signal) {
-        const browser = await launchForMeet({ program: program!, args: [], home: home.path, logger: createLogger((value) => value), isAllowed: () => false }, join(home.path, 'guest'), false);
-        browser.onEvent(({ method, params, sessionId }) => {
-          if (method === 'Fetch.requestPaused') void browser.send('Fetch.fulfillRequest', { requestId: (params as { requestId: string }).requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/html' }], body: Buffer.from(lobby).toString('base64') }, sessionId);
-        });
-        const served: Chromium = { ...browser, async send<T>(method: string, params?: Record<string, unknown>, session?: string) {
-          const result = await browser.send<T>(method, params, session);
-          if (method === 'Target.attachToTarget') await browser.send('Fetch.enable', { patterns: [{ resourceType: 'Document' }] }, (result as { sessionId: string }).sessionId);
-          return result;
-        } };
-        const tab = await untilAborted(signal, openTab(served, asked, signal));
-        setTimeout(() => (offset = 61_000), 2_500);
-        return tab;
-      },
-    };
-    await join1(home, { meetBrowser });
-    check(await logOf('case-02', home.path), home.path, /meeting failed .*step=opening/, /outcome="join timeout"/, /controls=2/, /no name field and no join button that Skydocked recognized/, /hasNameField=false hasJoinButton=false/);
+    const { daemon, api } = await startInProcess(home, new Cast(() => SAID));
+    const { Zebulon } = await enlist(api, 'Zebulon');
+    await Zebulon!.post('join the meeting https://meet.google.com/abc-defg-hij');
+    const { start } = await api.call<{ start: { id: string } }>('POST', '/v1/meetings/recorder/claim', {});
+    const post = (step: string, body: object) => api.call('POST', `/v1/meetings/${start.id}/${step}`, body);
+    await post('begin', { app: 'Browser', hearsYou: true });
+    await post('captions', { captions: [{ id: 1, speaker: 'Others', text: SAID, start: 0, end: 900 }], hearsMeeting: true, hearsYou: true, gap: true, ended: true });
+    await post('finish', {});
+    await until('the report to fail', async () => (await api.call<{ report: string }>('GET', `/v1/meetings/${start.id}`)).report === 'failed');
+    await daemon.stop();
+    check(await logOf('case-02', home.path), home.path, /meeting .*step=recording/, /could not write the report of a call/);
   });
 
   // Fixed in 57f9dc7c: the poller hid that Google had ended the sign-in.

@@ -152,25 +152,42 @@ pub async fn open_google_sign_in(address: &str) -> std::io::Result<()> {
         return Err(std::io::Error::other("invalid browser address"));
     }
     #[cfg(not(windows))]
-    {
-        let mut child = tokio::process::Command::new("xdg-open")
-            .arg(url.as_str())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
-        match tokio::time::timeout(std::time::Duration::from_millis(500), child.wait()).await {
-            Ok(status) => status?.success().then_some(()).ok_or_else(|| std::io::Error::other("xdg-open failed")),
-            Err(_) => {
-                tokio::spawn(async move {
-                    let _ = child.wait().await;
-                });
-                Ok(())
-            }
-        }
-    }
+    return open_with("xdg-open".as_ref(), &url).await;
     #[cfg(windows)]
     open_in_browser(&url)
+}
+
+/// Opens a call that agentd found in a message, so no click stands behind it. Nothing but a Google Meet call may open.
+#[cfg(not(windows))]
+pub async fn open_meeting(opener: &std::path::Path, address: &str) -> std::io::Result<()> {
+    let url = Url::parse(address).ok().filter(is_meeting).ok_or_else(|| std::io::Error::other("it is not a Google Meet link"))?;
+    open_with(opener.as_os_str(), &url).await
+}
+
+#[cfg(not(windows))]
+pub fn is_meeting(url: &Url) -> bool {
+    let code: Vec<_> = url.path().trim_matches('/').split('-').collect();
+    route(Request::NewWindow, url) == Route::Browser
+        && url.scheme() == "https"
+        && url.host_str() == Some("meet.google.com")
+        && url.port().is_none()
+        && code.iter().map(|part| part.len()).eq([3, 4, 3])
+        && code.concat().bytes().all(|letter| letter.is_ascii_alphabetic())
+}
+
+#[cfg(not(windows))]
+async fn open_with(opener: &std::ffi::OsStr, url: &Url) -> std::io::Result<()> {
+    let mut child =
+        tokio::process::Command::new(opener).arg(url.as_str()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    match tokio::time::timeout(std::time::Duration::from_millis(500), child.wait()).await {
+        Ok(status) => status?.success().then_some(()).ok_or_else(|| std::io::Error::other("xdg-open failed")),
+        Err(_) => {
+            tokio::spawn(async move {
+                let _ = child.wait().await;
+            });
+            Ok(())
+        }
+    }
 }
 
 pub fn open_web_page(url: &Url) {

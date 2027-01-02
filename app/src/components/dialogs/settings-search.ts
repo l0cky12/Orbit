@@ -51,6 +51,7 @@ const PAGE_WORDS: Readonly<Record<SettingsPage, string>> = {
   general: "preferences options",
   providers: "api key model account sign in login subscription claude anthropic openai chatgpt codex gemini google grok opencode openrouter ollama local agent",
   voice: "speech dictation talk audio",
+  meetings: "google meet calls recording transcript notes report",
   account: "profile email sign in login",
   usage: "tokens cost spending quota",
   memory: "remember facts knowledge",
@@ -204,6 +205,12 @@ const GROUPS: readonly Group[] = [
       { label: "Call privacy", words: "private transcript recording" },
     ],
   },
+
+  {
+    page: "meetings", path: [], words: "google meet calls recording",
+    rows: [{ label: "Keep every call on this computer", note: "You get a transcript and no report. Nothing that is said in a call goes to your Bot’s provider.", words: "local private offline" }],
+  },
+  { page: "meetings", path: ["Past meetings"], words: "history transcripts reports notes delete" },
 
   { page: "account", path: ["Skydocked Cloud"], when: local, words: "plan billing subscription payment upgrade boxes sign in sign out password" },
   {

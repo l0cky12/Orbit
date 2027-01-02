@@ -23,7 +23,7 @@ const picks = [
 ];
 
 test("a skill is found by a part of its name or its slug, in any letter case", () => {
-  assert.deepEqual(rows(find("EETING", { skills: picks })), [["Skills", "Meeting notes", "Use for a transcript."]]);
+  assert.deepEqual(rows(find("EETING N", { skills: picks })), [["Skills", "Meeting notes", "Use for a transcript."]]);
   assert.deepEqual(rows(find("  meeting-n ", { skills: picks })), [["Skills", "Meeting notes", "Use for a transcript."]]);
   assert.deepEqual(rows(find("status", { skills: picks })), [["Skills", "Weekly report", "Use for the Friday summary."]]);
 });

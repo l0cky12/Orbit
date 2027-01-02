@@ -119,17 +119,15 @@ Desktop voice calls work without Skydocked Home. For a fully local call, use a l
 
 For hosted speech, [check the provider options and costs](prototypes/orbit-voice/providers.md). Recognition sends audio, playback sends reply text, and the Bot's model receives the conversation. [Compare voice samples and desktop measurements](prototypes/orbit-voice/README.md).
 
-## Send a Bot to Google Meet
+## Get a report of a call
 
-Open a local Bot’s chat, choose **+** > **Google Meet** and paste a Google Meet link. Get permission to take notes before you join. Sign the Bot in with a Google account that the host has invited, because Meet often turns away guest note takers. Keep Skydocked running and your computer awake.
+In a Bot’s chat, write `join the meeting` and paste a Google Meet link. Skydocked opens the call in your browser and records it on your Linux computer, with no form and nothing to confirm. When the call ends, a report appears in the chat: the decisions, the open questions, the next steps with owners and dates, and where the time went. Skydocked writes the words down with a speech model on your computer and keeps no audio.
 
-The Bot groups Meet captions into notes on your computer. To ask questions in the call, turn on **Reply in Meet chat** before joining. Try `@Pip what did we decide?` with your Bot’s name. **View meeting** shows recent captions and lets you leave. Choose **+** > **Google Meet** to read, copy or delete saved notes and captions.
-
-[Google Meet setup](docs/google-meet.md) covers Chrome, signing in, what stays on your computer and how to test a call.
+Tell the others first, because they cannot see that you record. Write `join and keep it on this computer` for a call whose words may not go to a model provider. You then get the transcript and no report. See [Record a call and get a report](docs/google-meet.md).
 
 ## Get a reminder in the original chat
 
-In the main desktop window, open a private message’s menu and choose **Remind me**. Edit the words and choose a local time. You can also select a line under **Remind me about a note** in saved Meet notes. Deleting the notes removes their reminders.
+In the main desktop window, open a private message’s menu and choose **Remind me**. Edit the words and choose a local time. You can also choose **Remind me** next to a next step in the report of a call. Deleting the meeting removes its reminders.
 
 - Choose **Ask if I heard back** for a private check-in, or **Track until done** to say what will count as done. Mark it done yourself or choose **Still waiting**. For a Google task, choose **Watch a Google task** to check its due date and completion automatically.
 - Choose **Prepare for an event** to bring back that message or note before an appointment. Enter the time yourself or pick a timed Google Calendar occurrence in the next 90 days. Only you see the reminder.

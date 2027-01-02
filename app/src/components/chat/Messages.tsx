@@ -25,6 +25,7 @@ import { PageCard } from "../pages/PageCard";
 import { closePage } from "../pages/state";
 import { openMessageMenu, openReactMenu, replyTo } from "./menus";
 import { VaultFormCard } from "../cards/vault-form/VaultFormCard";
+import { CatchUpCard, MeetingCard } from "../recordings/MeetingCard";
 import { useComments } from "../reminders/Reminders";
 import { CallLine } from "./CallLine";
 import { AccessCard } from "./AccessCard";
@@ -49,6 +50,7 @@ function sideOf(item: Item): "center" | "user" | "bot" {
     case "tool":
     case "approval":
     case "draft":
+    case "meeting":
       return "bot";
     default:
       return item satisfies never;
@@ -108,10 +110,15 @@ export const Messages = memo(function Messages({ botId, items, after }: {
     setPrevCount(items.length);
   }
   // Filter before computing gaps, but keep the full evidence for link previews.
-  const shown = useMemo(() => items.filter((item) => {
-    if (item.kind === "tool") return hasChatCard(item) || item.shared || messageReceipt(item);
-    return item.kind !== "approval" || hasChatCard(item);
-  }), [items]);
+  const shown = useMemo(() => {
+    // agentd reports on a call again after a retry. The newest card says all of it.
+    const reports = new Map(items.flatMap((item) => (item.kind === "meeting" && item.catchUp === undefined ? [[item.meeting, item.id] as const] : [])));
+    return items.filter((item) => {
+      if (item.kind === "meeting") return item.catchUp !== undefined || reports.get(item.meeting) === item.id;
+      if (item.kind === "tool") return hasChatCard(item) || item.shared || messageReceipt(item);
+      return item.kind !== "approval" || hasChatCard(item);
+    });
+  }, [items]);
   const list = useMemo(() => (build.simulated && !quiet ? [SIMULATED, ...shown] : shown), [shown, quiet]);
   const drawn = useDrawn(list.length);
   const start = Math.max(0, list.length - drawn);
@@ -263,6 +270,8 @@ export function Content({ item, botId }: { item: Said; botId: string }) {
       return <FileCards item={item} />;
     case "images":
       return <ImageRow item={item} />;
+    case "meeting":
+      return item.catchUp === undefined ? <MeetingCard id={item.meeting} botId={botId} /> : <CatchUpCard id={item.meeting} catchUp={item.catchUp} />;
     default:
       return item satisfies never;
   }

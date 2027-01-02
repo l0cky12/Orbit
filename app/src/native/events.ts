@@ -155,7 +155,11 @@ const ENDED = { completed: "Worker finished", failed: "Worker failed", stopped: 
 function turnText({ seq, text, from, turnId }: Extract<AgentEvent, { kind: "turn_started" }>): Item {
   if (from?.kind === "teammate") return { id: `t${seq}`, kind: "text", from: "bot", author: from.id, md: text };
   if (from?.kind === "subagent") return { id: `ev${seq}`, kind: "event", icon: "bot", lead: `${ENDED[from.status]}:`, detail: from.title };
-  if (from?.kind === "meeting") return { id: `t${seq}`, kind: "text", from: "bot", md: text };
+  if (from?.kind === "meeting") {
+    const { meeting, catchUp } = from;
+    if (!meeting) return { id: `t${seq}`, kind: "text", from: "bot", md: text };
+    return { id: `t${seq}`, kind: "meeting", meeting, text, ...(catchUp !== undefined && { catchUp }) };
+  }
   return userMessage(seq, text, turnId);
 }
 

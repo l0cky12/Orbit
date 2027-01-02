@@ -60,8 +60,6 @@
   box-shadow: none;
   font-size: 14px;
 }
-.bot-chat .chat-head .meet-open { position: static; margin-left: 4px; }
-.bot-chat .chat-head:has(.meet-open) .identity { max-width: calc(100% - 380px); }
 .bot-chat .identity-status { flex: none; width: 6px; height: 6px; background: var(--chat-signal); border-radius: 50%; }
 .bot-chat .chat-tools { order: 2; display: flex; gap: 3px; margin-left: auto; }
 .bot-chat .chat-tools button, .bot-chat .jump-latest, .bot-chat .menu-button {
@@ -143,10 +141,8 @@
 
 @container chat (width < 600px) {
   .bot-chat .chat-head { height: 56px; gap: 4px; width: calc(100% - 16px); }
-  .bot-chat .chat-head .identity, .bot-chat .chat-head:has(.meet-open) .identity { position: static; transform: none; max-width: 100%; min-width: 0; padding-inline: 6px; gap: 5px; }
+  .bot-chat .chat-head .identity { position: static; transform: none; max-width: 100%; min-width: 0; padding-inline: 6px; gap: 5px; }
   .bot-chat .identity-more { display: none; }
-  .bot-chat .chat-head .meet-open { position: static; flex: none; width: 36px; padding: 0; }
-  .bot-chat .meet-open span { display: none; }
   .bot-chat .chat-column { padding-top: 18px; --reply-space: 31px; --reply-size: 24px; }
   .bot-chat .from-bot[data-kind="text"]:has(.code, .table-wrap) { padding-left: 0; }
   .bot-chat .msg:has(.code, .table-wrap) .reply-avatar { display: none; }

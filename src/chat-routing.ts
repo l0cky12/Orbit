@@ -223,9 +223,9 @@ function ageOf(ms: number): string {
   return minutes < 2_880 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / 1_440)} days`;
 }
 
-export function topicQuestion({ text, topics }: Extract<Route, { kind: 'unclear' }>, now: number) {
+export function topicQuestion({ text, topics }: Extract<Route, { kind: 'unclear' }>, now: number, isPrivate: (session: string) => boolean) {
   const offered = topics.toSorted((a, b) => b.at - a.at).slice(0, TOPICS_SENT);
-  const lines = offered.map(({ request, answer, at }, i) => `${i + 1}. (${ageOf(now - at)} ago) ${JSON.stringify(request.slice(0, 160))} -> ${JSON.stringify(answer.slice(0, 160))}`);
+  const lines = offered.map(({ session, request, answer, at }, i) => `${i + 1}. (${ageOf(now - at)} ago) ${JSON.stringify(request.slice(0, 160))} -> ${JSON.stringify(isPrivate(session) ? '' : answer.slice(0, 160))}`);
   return {
     input: `${lines.join('\n')}\n\nNew message: ${JSON.stringify(text.slice(0, 400))}`,
     /** The reply can only pick one of the topics above. */

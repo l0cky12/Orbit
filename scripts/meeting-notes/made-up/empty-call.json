@@ -1,0 +1,5 @@
+{
+  "title": "Empty call",
+  "about": "Nobody says a word.",
+  "topics": [], "decisions": [], "actions": [], "open": [], "facts": [], "forbidden": ["Any decision", "Any next step"], "short": true
+}
