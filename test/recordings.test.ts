@@ -210,6 +210,14 @@ describe.skipIf(process.platform === 'win32')('recording a call by asking', () =
     expect((await desktop.overview()).active).toBeNull();
   });
 
+  it('does not record when the check of the “never allow” rules gives an invalid answer', async () => {
+    const { sam, api, desktop } = await setup({ play: () => JSON.stringify({ ...ordinary, match: 'ask', reason: 'rule', secret: true }) });
+    await api.call('PUT', '/v1/permissions', { ...(await api.call<object>('GET', '/v1/permissions')), neverAllow: ['Never record my calls'] });
+    await sam.post(LINK);
+    await until_(sam, 'check this against your Never allow rules');
+    expect((await desktop.overview()).active).toBeNull();
+  });
+
   it.each([
     ['no_model', '', 'no speech model on this computer'], ['no_sound_tools', '', 'pactl or parec is missing'], ['other', 'The sound system is off.', 'The sound system is off.'],
   ])('says in the chat what is wrong: %s', async (reason, detail, words) => {
