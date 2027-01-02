@@ -41,6 +41,8 @@ test('local test speaks without sending, rejects echo, and stops on sustained sp
   expect(audio.interrupt).not.toHaveBeenCalled();
   expect(audio.speak).toHaveBeenCalledOnce();
   [0.05, 0.06, 0.07, 0.05].forEach(x => level(x));
+  expect(audio.interrupt).not.toHaveBeenCalled();
+  say('Please', false);
   expect(audio.interrupt).toHaveBeenCalledOnce();
   say('Please stop');
   expect(audio.speak).toHaveBeenCalledTimes(2);
@@ -140,6 +142,21 @@ test('a recognizer restart without a final discards previous voice activity', as
   level(0.06, false);
   say('Noise');
   expect(sendSpoken).not.toHaveBeenCalled();
+  call.end();
+});
+
+test('a loud impact without words does not cut off playback or send a turn', async () => {
+  const { call, level, say, audio, noSpeech, sendSpoken } = fixture();
+  await call.start();
+  [0.45, 0.25, 0.12, 0.08, 0.04, 0.01].forEach(x => level(x));
+  say('...', false);
+  noSpeech();
+  expect(audio.interrupt).not.toHaveBeenCalled();
+  expect(sendSpoken).not.toHaveBeenCalled();
+  for (let i = 0; i < 3; i++) level(0.06);
+  say('Stop');
+  expect(audio.interrupt).toHaveBeenCalledOnce();
+  expect(sendSpoken).toHaveBeenCalledWith('Stop');
   call.end();
 });
 
