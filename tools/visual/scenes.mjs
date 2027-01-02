@@ -1,6 +1,7 @@
 const WINDOW = { width: 1536, height: 912, scale: 1 };
 
 const click = (selector) => (tab) => tab.click(selector);
+const openDetails = (page) => click(`#details [data-action="set-tab"][data-tab="${page}"]`);
 const expandMoreDetails = async (tab) => {
   await tab.evaluate(`(() => {
     const summary = [...document.querySelectorAll("#details summary")].find((el) => el.textContent.includes("More details"));
@@ -27,12 +28,12 @@ export const scenes = [
   ...screen("chat", "Main chat with the sidebar and details"),
   ...screen("approval", "Approval card", { bot: "sprocket", ready: `document.querySelector('[aria-label="Approval request"], .card')` }),
   ...screen("question", "Open question card", { bot: "tally", ready: `document.querySelector('.question[data-state="open"], .question')` }),
-  ...screen("library", "Library tab", { bot: "quill", open: click("#tab-library"), ready: `document.querySelector("#library-search")` }),
+  ...screen("library", "Library tab", { bot: "quill", open: openDetails("library"), ready: `document.querySelector("#library-search")` }),
   ...screen("pages", "Library Pages filter", {
     bot: "pip",
     ready: `document.querySelector("#library-search")`,
     async open(tab) {
-      await tab.click("#tab-library");
+      await openDetails("library")(tab);
       await tab.click('[data-filter="pages"]');
     },
   }),
@@ -40,7 +41,7 @@ export const scenes = [
     ready: `document.querySelector('[data-action="open-computer"]')`,
     open: expandMoreDetails,
   }),
-  ...screen("browser", "Browser tab", { open: click("#tab-browser"), ready: `document.querySelector("#tab-browser[aria-selected='true']")` }),
+  ...screen("browser", "Browser tab", { open: openDetails("browser"), ready: `document.querySelector("#tab-panel[data-tab='browser']")` }),
   ...screen("settings", "Settings", {
     ready: `document.querySelector('dialog[open] .settings-nav')`,
     open: (tab) => tab.evaluate(`Skydocked.openSettings("general")`),
