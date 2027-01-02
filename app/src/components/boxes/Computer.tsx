@@ -3,7 +3,7 @@ import type { Bot } from "../../core/types";
 import { Icon } from "../Icon";
 import { NameField } from "./HostForms";
 import { BoxIcon, Machine } from "./Machine";
-import { freeName, isLocal, platformOf, runsAs } from "./placement";
+import { freeName, isLocal, platformOf, runsAs, type ComputerRequest } from "./placement";
 import { change } from "./state";
 import { Fact, Heading, Option, Step, Tip, type Flow } from "./Steps";
 import { canCreate } from "./words";
@@ -25,17 +25,19 @@ export function BotPicker({ bots, value, onPick, optional = false }: {
 export function useComputerDraft(flow: Flow, initial: string, suggested = "") {
   const hosts = flow.data.hosts.filter(canCreate);
   const [selected, select] = useState(initial);
+  const [review, setReview] = useState<ComputerRequest>();
   const host = hosts.find(({ name }) => name === selected) ?? hosts[0];
   const [name, setName] = useState(() => {
     const plain = suggested.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 28).replace(/^-|-$/g, "");
     return freeName(plain || "workspace", flow.data.hosts.flatMap(({ boxes }) => boxes.map((box) => box.name)));
   });
-  const [review, setReview] = useState(false);
-  const prepare = (form: FormData) => {
+
+  const prepare = (form: FormData, bot: Bot | undefined, isPrivate: boolean) => {
+    if (!host) throw new Error("Choose an available host.");
     const value = String(form.get("name")).trim();
-    if (host?.boxes.some((box) => box.name === value)) throw new Error("This host already has a computer with that name.");
+    if (host.boxes.some((box) => box.name === value)) throw new Error("This host already has a computer with that name.");
     setName(value);
-    setReview(true);
+    setReview({ host, name: value, bot: bot && { id: bot.id, name: bot.name }, isPrivate });
   };
   const local = hosts.filter(isLocal);
   const fields = host ? (
@@ -43,7 +45,7 @@ export function useComputerDraft(flow: Flow, initial: string, suggested = "") {
       <NameField placeholder="workspace" defaultValue={name} />
       <label className="field"><span>Host</span>
         <select name="host" value={isLocal(host) ? "" : host.name} onChange={(event) => select(event.target.value || local[0]!.name)}>
-          {local.length > 0 && <option value="">This PC</option>}
+          {local.length > 0 && <option value="">{flow.data.machine}</option>}
           {hosts.filter((item) => !isLocal(item)).map((item) => <option key={item.name}>{item.name}</option>)}
         </select>
       </label>
@@ -56,19 +58,23 @@ export function useComputerDraft(flow: Flow, initial: string, suggested = "") {
       </label>
     </div>
   ) : <Tip>None of your hosts can create a computer now. Add a host, or check the ones you have.</Tip>;
-  return { host, fields, prepare, name, review, back: () => setReview(false) };
+  return { host, fields, prepare, review, back: () => setReview(undefined) };
 }
 
-export function ReviewComputer({ flow, draft, bot, isPrivate }: {
-  flow: Flow; draft: ReturnType<typeof useComputerDraft>; bot: Bot | undefined; isPrivate: boolean;
+export function ReviewComputer({ flow, request, back }: {
+  flow: Flow; request: ComputerRequest; back: () => void;
 }) {
-  const { name, host, back } = draft;
-  const place = host && flow.data.placeOf(host.name);
-  if (!host) return <Tip>This host is unavailable.</Tip>;
+  const { name, host, bot, isPrivate } = request;
+  const place = flow.data.placeOf(host.name);
+  if (!flow.data.canProvision(request)) return (
+    <Step flow={{ ...flow, back }} backLabel="Back" submit={back} confirm="Review choices">
+      <Heading title="Computer settings changed" note="The host, computer name or bot is no longer available as selected. Review your choices before creating this computer." />
+    </Step>
+  );
   const docker = platformOf(host) === "docker";
   const create = async () => {
     await change((boxes) => boxes.provision(host.name, name, bot?.id ?? null, isPrivate));
-    flow.home(`Setup of ${name} started.${bot ? ` ${bot.name} works there from now on.` : ""}`, host.name);
+    flow.home(`Setup of ${name} started.${bot ? ` ${bot.name} can use it once setup finishes.` : ""}`, host.name);
   };
   return (
     <Step flow={{ ...flow, back }} backLabel="Back" submit={create} confirm={docker ? "Create container" : "Create VM"}
@@ -89,7 +95,7 @@ export function ReviewComputer({ flow, draft, bot, isPrivate }: {
         {docker && "This container shares the Docker host kernel. "}
         {docker && host.status.state === "ready" && !host.status.hasImage && "Docker downloads the desktop image first, so this can take a few minutes. "}
         {bot && `${bot.name} keeps its conversations. Its files and browser sign-ins stay where they are now. `}
-        {isLocal(host) ? "This PC must stay awake." : "The host must stay online."}
+        {isLocal(host) ? `${flow.data.machine} must stay online.` : "The host must stay online."}
       </Tip>
     </Step>
   );
@@ -101,9 +107,9 @@ export function NewComputer({ flow, host }: { flow: Flow; host: string }) {
   const [id, setBot] = useState("");
   const bots = flow.data.bots.filter((bot) => !isPrivate || !flow.data.reserved(bot.id));
   const bot = bots.find((item) => item.id === id) ?? (isPrivate ? bots[0] : undefined);
-  if (draft.review) return <ReviewComputer flow={flow} draft={draft} bot={bot} isPrivate={isPrivate} />;
+  if (draft.review) return <ReviewComputer flow={flow} request={draft.review} back={draft.back} />;
   return (
-    <Step flow={flow} submit={draft.prepare} confirm="Review computer" disabled={!draft.host || (isPrivate && !bot)}>
+    <Step flow={flow} submit={(form) => draft.prepare(form, bot, isPrivate)} confirm="Review computer" disabled={!draft.host || (isPrivate && !bot)}>
       <Heading title="New computer" note="Skydocked creates the computer and sets up its desktop." />
       {draft.fields}
       <div className="box-group">

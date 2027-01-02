@@ -41,7 +41,7 @@ async function withPage(run) {
 function fixture(template, size, native) {
   const bot = template.value.world.bots[0];
   const bots = Array.from({ length: 16 }, (_, n) => ({
-    ...bot, id: `bench-${n}`, name: `Synthetic bot ${n}`, pinned: false, primary: !n,
+    ...bot, id: `bench-${n}`, name: `Synthetic bot ${n}`, pinned: !n,
     preview: "", unread: false, hidden: false, resting: false, routines: [], tasks: [], suggestions: [],
   }));
   const messages = (id, i, count) => Array.from({ length: count }, (_, n) => ({

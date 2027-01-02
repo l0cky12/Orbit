@@ -1,7 +1,7 @@
 import { forgetPlace } from "./arrange";
 import { flushSync } from "react-dom";
 import { dropPending } from "../core/attachments/pending";
-import { defaultBot } from "../core/default-bot";
+import { firstBot, isLastBot } from "../core/first-bot";
 import type { ExportFile } from "../core/export";
 import { skillIn } from "../core/skills/pick";
 import type { BotDraft, Routine, Send } from "../core/types";
@@ -19,7 +19,7 @@ import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
 import { currentChoice, findModel, hasNoProvider, needsProviders, NO_PROVIDER } from "./models";
 import { params } from "./params";
-import { changingChat, chatChange, core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, pendingClarification, patchReply, restoreMessage, startView, view, type ChatChange } from "./session";
+import { changingChat, chatChange, core, currentBot, openingBot, detailsOpen, forgetNotes, home, isNarrow, isRail, itemsOf, pendingClarification, patchReply, restoreMessage, startView, view, type ChatChange } from "./session";
 import { dropSpoken, prepareCleanup, prepareSpoken, tidySpoken } from "./spoken";
 import { freshChat, NO_CALL, type View } from "./state";
 import { Visits } from "./visits";
@@ -59,10 +59,10 @@ function showBot(botId: string) {
   core.open(botId);
 }
 
-/** Nobody has seen the chat yet, so the Bot stays unread. */
-export function returnToDefaultBot() {
+/** Shows the chat as a new launch would. Nobody has seen it yet, so the Bot stays unread. */
+export function reopenBot() {
   const current = currentBot();
-  const bot = defaultBot(core.snapshot().bots);
+  const bot = openingBot(core.snapshot().bots);
   if (!bot) return;
   if (current && current.id !== bot.id) visits.leave(current.id);
   showBot(bot.id);
@@ -122,15 +122,18 @@ export function deleteBot(botId: string) {
   if (home && core.snapshot().bots.find((bot) => bot.id === botId)?.routines.length) {
     return toast("Remove this bot's routines before deleting it.");
   }
+  if (isLastBot(core.snapshot().bots, botId)) return toast("Skydocked needs at least one Bot. Create or unarchive another one first.");
   const before = core.snapshot().bots;
   const remove = () => core.deleteBot(botId);
   return changeChats({ botId }, () => home?.knows(botId) ? home.removeBot(botId, remove) : remove(), () => {
     forgetPlace(botId, before);
-    const next = defaultBot(core.snapshot().bots);
+    const next = firstBot(core.snapshot().bots);
     if (next && view.get().selected === botId) selectBot(next.id);
     const { [botId]: _draft, ...drafts } = view.get().drafts;
     const { [botId]: _reports, ...desktopReports } = view.get().desktopReports ?? {};
     view.set({ desktopReports });
+    forgetNotes([botId]);
+    view.set({ mutedBots: view.get().mutedBots?.filter((id) => id !== botId) ?? [] });
     const { [botId]: _attempt, ...followUpAttempts } = view.get().followUpAttempts ?? {};
     if (!home) dropPending(botId);
     const { [botId]: _setup, ...routineSetups } = view.get().routineSetups ?? {};
@@ -146,7 +149,7 @@ export function startOver() {
     cancelDictation();
     team.set({ drafts: new Map(), outgoing: [] });
     libraryViews.clear();
-    view.set({ ...startView, ...freshChat, routineSetups: {}, replyTargets: {}, followUpAttempts: {}, desktopReports: {} });
+    view.set({ ...startView, ...freshChat, routineSetups: {}, replyTargets: {}, followUpAttempts: {}, desktopReports: {}, chatNotes: {}, startedRuns: [], mutedBots: [] });
     dropPending();
     core.open(startView.selected);
     interview.clear();
@@ -268,6 +271,10 @@ export function toggleSidebar() {
   if (!isRail()) view.set({ compact: !compact });
   else if (drawer === "sidebar") closePanes();
   else view.set({ drawer: "sidebar" });
+}
+export function toggleNotifications(botId: string) {
+  const { mutedBots = [] } = view.get();
+  view.set({ mutedBots: mutedBots.includes(botId) ? mutedBots.filter((id) => id !== botId) : [...mutedBots, botId] });
 }
 export const closePanes = () => view.set({ drawer: null });
 

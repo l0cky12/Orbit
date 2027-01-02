@@ -7,7 +7,7 @@ import { eventSchedule } from "./triggers/parse";
 import { VOICE_SOURCES } from "./voice/voices";
 import {
   COLORS, OUTCOMES, SHAPES,
-  type App, type Bot, type Computer, type FileRef, type Item, type LibraryItem, type Picture, type NoteItem, QuestionItem, type Routine,
+  type App, type Bot, type Computer, type EventItem, type FileRef, type Item, type LibraryItem, type Picture, type NoteItem, QuestionItem, type Routine,
   type RoutineRun, type Step, type Suggestion, type Task, type TeammateMessage, type Voice,
 } from "./types";
 
@@ -46,7 +46,11 @@ const savedVoice: Parse<Voice> = (input, path) => {
   return source && id ? { ...voice, source, id } : voice;
 };
 
-const savedBot = object<Bot>(
+/** Older versions, also on another device of the same account, mark one Bot as `primary`. It was always at the top. */
+interface SavedBot extends Bot {
+  readonly primary?: boolean;
+}
+const savedBot = object<SavedBot>(
   {
     id: text, name: text, shape: oneOf(SHAPES), color, preview: text, about: text, language: text, computer,
     routines: list(object<Omit<Routine, "health">>({ id: text, title: text, when: text, on: flag }, {
@@ -63,8 +67,9 @@ const savedBot = object<Bot>(
   },
 );
 export const parseBot: Parse<Bot> = (input, path) => {
-  const parsed = savedBot(input, path);
-  return parsed.hidden ? { ...parsed, pinned: false } : parsed;
+  const { primary, ...bot } = savedBot(input, path);
+  if (bot.hidden) return { ...bot, pinned: false };
+  return primary ? { ...bot, pinned: true } : bot;
 };
 
 const id = text;
@@ -73,7 +78,7 @@ const teammateMessage = object<TeammateMessage>({ to: text, priority: flag }, {}
 export const item = byKind<Item>({
   time: object({ id, kind: oneOf(["time"]), label: text }, { at: number }),
   note: object<Omit<NoteItem, "failure">>({ id, kind: oneOf(["note"]), label: text }, {}),
-  event: object({ id, kind: oneOf(["event"]), icon, lead: text }, { detail: text, callId: text, working: flag }),
+  event: object<Omit<EventItem, "routine">>({ id, kind: oneOf(["event"]), icon, lead: text }, { detail: text, callId: text, working: flag }),
   text: object({ id, kind: oneOf(["text"]), from: sender, md: text }, { reaction: text, replyTo: text, author: text, turnId: text, replyable: flag, clarification: object({ prompt: text, labels: list(text) }, {}) }),
   question: object<Omit<QuestionItem, "card">>(
     { id, kind: oneOf(["question"]), title: text, options: list(text), state: oneOf(["open", "answered", "skipped"]) },

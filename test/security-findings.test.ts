@@ -96,25 +96,26 @@ describe('closed findings', () => {
     expect(result?.output).not.toContain('reached the host');
   });
 
-  it('L1: a secret in the arguments of a command is not on the command line of the processes that start it', async ({ expect }) => {
-    const home = makeHome({}, { FAKE: FAKE_SECRET });
+  it('the launcher keeps command arguments off its own command line', async ({ expect }) => {
+    const home = makeHome();
+    const argument = 'nonsensitive-argument-0123456789';
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
     const { program, args } = scripted({ sh: 'touch started; until [ -e go ]; do sleep 0.05; done; echo "$0"', js: "fs.writeFileSync('started', ''); setInterval(() => { if (fs.existsSync('go')) { console.log(process.argv[1]); process.exit(); } }, 50);" });
-    await session.send(call('run_command', { program, args: [...args, '{{secret:FAKE}}'] }));
+    await session.send(call('run_command', { program, args: [...args, argument] }));
     const finished = session.approveAll();
     await until('the command to start', () => home.read('started') !== null);
     if (WINDOWS) {
       expect(await processesNaming('orbit-storage.exe sandbox')).not.toEqual([]);
-      expect(await processesNaming(FAKE_SECRET)).toHaveLength(1);
+      expect(await processesNaming(argument)).toHaveLength(1);
     } else {
       const launchers = commandProcesses(home);
       expect(launchers.map(({ argv }) => basename(argv[0] ?? ''))).toContain('bwrap');
-      expect(JSON.stringify(launchers)).not.toContain(FAKE_SECRET);
+      expect(JSON.stringify(launchers)).not.toContain(argument);
     }
     writeFileSync(home.file('go'), '');
     await finished;
-    expect(await session.results()).toEqual([{ status: 'ok', output: 'exit code 0\nstdout:\n[redacted:FAKE]\n\nstderr:\n' }]);
+    expect(await session.results()).toEqual([{ status: 'ok', output: `exit code 0\nstdout:\n${argument}\n\nstderr:\n` }]);
   });
 
   it('M1: a package that a sandboxed command plants in the workspace does not run outside the sandbox', async ({ expect }) => {
@@ -205,19 +206,14 @@ describe('closed findings', () => {
   });
 });
 
-/* Each test passes while its finding in docs/security-audit.md is open, so none of them runs in CI. */
-describe.runIf(process.env.SECURITY_REPRO)('open findings', () => {
-  it('L1: a program that gets a secret as an argument still shows it in the process list', async ({ expect }) => {
-    const home = makeHome({}, { FAKE: FAKE_SECRET });
-    const { api } = await startInProcess(home);
-    const session = await Session.create(api);
-    await session.send(call('run_command', { program: 'sh', args: ['-c', 'sleep 5; true', '{{secret:FAKE}}'] }));
-    const [pending] = (await session.view()).approvals;
-    await session.decide(pending?.callId ?? '', 'approve');
-    const [pid] = await until('the command to start', async () => {
-      const found = await processesNaming(FAKE_SECRET);
-      return found.length > 0 && found;
-    });
-    expect(statSync(`/proc/${pid}/cmdline`).mode & 0o004).toBe(0o004);
-  });
+it('denies a Vault argument before starting a command', async ({ expect }) => {
+  const home = makeHome({}, { FAKE: FAKE_SECRET });
+  const { api } = await startInProcess(home);
+  const session = await Session.create(api);
+  const { program, args } = scripted({ sh: 'touch started', js: "fs.writeFileSync('started', '');" });
+  await session.send(call('run_command', { program, args: [...args, '{{secret:FAKE}}'] }));
+  await session.approveAll();
+  expect(await session.results()).toMatchObject([{ status: 'denied' }]);
+  expect((await session.events()).some(({ kind }) => kind === 'tool_started')).toBe(false);
+  expect(home.read('started')).toBeNull();
 });

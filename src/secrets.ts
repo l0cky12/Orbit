@@ -2,7 +2,6 @@ const PLACEHOLDER = /\{\{secret:([A-Za-z0-9_]+)\}\}/g;
 export const MIN_SECRET_LENGTH = 8;
 const HEAD_LENGTH = 32;
 const FORMS_PER_PATTERN = 16;
-const SHORTEST_CLEANED = 4;
 const MAX_OLD_HIDDEN = 10;
 export const OLD_HIDDEN_MS = 2 * 60_000;
 const BREAK = String.raw`(?:\s|\\+[nr])*`;
@@ -18,16 +17,13 @@ type Form = { name: string; text: string; wraps: boolean; borders: number[] };
 type Span = { start: number; end: number; name: string };
 type FormGroup = { forms: Form[]; heads: RegExp };
 
-export type LiveSecret = { value: string; isSecret: boolean };
 /** Named values that change while the daemon runs. */
 export interface LiveSecrets {
   /** Rejects while the values cannot be read. */
   ready(): Promise<void>;
   names(): string[];
-  read(name: string): LiveSecret | null;
-  used(names: string[], by: string): void;
+  apiKeyForMcp(name: string): string | null;
 }
-export type Filled<T> = { input: T; names: string[]; clean(output: string): string };
 
 function base64Cores(bytes: Buffer, encoding: 'base64' | 'base64url'): string[] {
   return [0, 1, 2].map((offset) => {
@@ -147,7 +143,7 @@ export class Secrets {
     this.hide(redactOnly);
   }
 
-  /** Lets tools use these values by name. A value that must also stay out of the chat needs `hide`. */
+  /** Makes named values available to configured MCP servers. A value that must also stay out of the chat needs `hide`. */
   offer(values: Record<string, string>): void {
     for (const [name, value] of Object.entries(values)) this.#values.set(name, value);
   }
@@ -220,39 +216,27 @@ export class Secrets {
 
   ready = async (): Promise<void> => this.#live?.ready();
 
-  used = (names: string[], by: string): void => this.#live?.used(names, by);
-
   mentionedIn(value: unknown): string[] {
     return [...new Set([...JSON.stringify(value ?? null).matchAll(PLACEHOLDER)].map((match) => match[1] ?? ''))];
   }
 
-  inject<T>(value: T): T {
-    return this.fill(value).input;
+  /** Only local, owner-configured MCP servers may receive keys through their environment. */
+  mcpEnvironment(env: Record<string, string>): Record<string, string> {
+    const resolve = (text: string) => text.replace(PLACEHOLDER, (_, name: string) => {
+      const key = this.#live?.apiKeyForMcp(name) ?? this.#values.get(name);
+      if (key === undefined) throw new Error(`unknown secret ${name}`);
+      return key;
+    });
+    return Object.fromEntries(Object.entries(env).map(([key, text]) => [key, resolve(text)]));
   }
 
-  /** `clean` also takes out the values that are too short to look for everywhere, such as a 2FA code. */
-  fill<T>(value: T): Filled<T> {
-    const filled = new Map<string, LiveSecret>();
-    const input = mapStrings(value, (text) =>
-      text.replace(PLACEHOLDER, (_, name: string) => {
-        const saved = this.#values.get(name);
-        const secret = filled.get(name) ?? this.#live?.read(name) ?? (saved === undefined ? null : { value: saved, isSecret: true });
-        if (secret === null) throw new Error(`unknown secret ${name}`);
-        filled.set(name, secret);
-        return secret.value;
-      }),
-    );
-    const short = [...filled].filter(([, { value: text, isSecret }]) => isSecret && text.length >= SHORTEST_CLEANED).sort(([, a], [, b]) => b.value.length - a.value.length);
-    const clean = (output: string) => short.reduce((text, [name, secret]) => text.replaceAll(secret.value, `[redacted:${name}]`), output);
-    return { input, names: [...filled.keys()], clean };
-  }
-
-  redact = (text: string): string => replaceSpans(text, this.#spansIn(text));
+  redact = (text: string): string => (this.#groups.length === 0 ? text : replaceSpans(text, this.#spansIn(text)));
 
   redactDeep = <T>(value: T): T => mapStrings(value, this.redact);
 
   /** Only for freshly parsed events. Unchanged branches belong to this read. */
   redactStoredEvents<T>(value: T): T {
+    if (this.#groups.length === 0) return value;
     const seen = new Map<string, string>();
     return redactStored(value, (text) => {
       if (text.length > 2048) return this.redact(text);
@@ -265,6 +249,7 @@ export class Secrets {
   }
 
   redactCut(text: string): { clean: string; unfinished: string } {
+    if (this.#groups.length === 0) return { clean: text, unfinished: '' };
     const tail = Math.max(0, text.length - this.longestForm);
     const unfinished = this.#forms.reduce((first, form) => Math.min(first, scan(text, tail, form).unfinished), text.length);
     const spans = this.#spansIn(text);
@@ -272,7 +257,12 @@ export class Secrets {
     return { clean: replaceSpans(text.slice(0, cut), spans.filter(({ end }) => end <= cut)), unfinished: text.slice(cut) };
   }
 
-  #canHoldSecret = (text: string): boolean => hasClue(text, this.#clues, this.#anyClue) || hasClue(text.replace(BREAKS, ''), this.#clues, this.#anyClue);
+  #canHoldSecret = (text: string): boolean => {
+    if (this.#clues.size === 0 || text.length < MIN_SECRET_LENGTH) return false;
+    if (hasClue(text, this.#clues, this.#anyClue)) return true;
+    const compact = text.replace(BREAKS, '');
+    return compact.length !== text.length && compact.length >= MIN_SECRET_LENGTH && hasClue(compact, this.#clues, this.#anyClue);
+  };
 
   #spansIn(text: string): Span[] {
     if (!this.#canHoldSecret(text)) return [];

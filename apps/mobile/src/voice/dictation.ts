@@ -1,4 +1,5 @@
 import { createStore, type Store } from '../state/store';
+import { PHONE } from '../lib/phone';
 
 export type RecognizerEvent =
   | { kind: 'level'; level: number }
@@ -31,9 +32,9 @@ export const BARS = 28;
 export const notices = {
   denied: 'Skydocked cannot use the microphone. Allow Microphone and Speech Recognition for Skydocked in Settings. You can still type.',
   silent: 'Skydocked did not hear anything. Try again.',
-  offline: 'Speech recognition needs the internet on this iPhone. Connect and try again.',
+  offline: `Speech recognition needs the internet on this ${PHONE}. Connect and try again.`,
   busy: 'The microphone is in use. Try again in a moment.',
-  language: 'Speech recognition does not support the language of this iPhone.',
+  language: `Speech recognition does not support the language of this ${PHONE}.`,
   unavailable: 'Speech recognition is not available right now. You can still type.',
 };
 

@@ -51,7 +51,7 @@ const approvals = {
     const path = (name) => join(agent.home, 'workspace', name);
     const id = await agent.cli('new', 'approvals');
     await step('writing a file waits for approval', async () => {
-      assert.match(await agent.cli('send', id, call('write_file', { path: 'kept.txt', content: 'milk\n' })), /\[needs approval\] I could not verify this action/);
+      assert.match(await agent.cli('send', id, call('write_file', { path: 'kept.txt', content: 'milk\n' })), /\[needs approval\] writes a file\. I could not verify this action/);
       assert.equal((await agent.session(id)).status, 'waiting_approval');
       assert.equal(existsSync(path('kept.txt')), false);
     });
@@ -364,7 +364,7 @@ const browser = {
       assert.equal(existsSync(profile), false);
     });
     await step('opening a page waits for approval when the review is unclear', async () => {
-      assert.match(await agent.cli('send', id, call('browser_open', { url: agent.url })), /\[needs approval\] I could not verify this action/);
+      assert.match(await agent.cli('send', id, call('browser_open', { url: agent.url })), /\[needs approval\] opens a web page, and the site receives everything in the address\. I could not verify this action/);
       assert.equal(existsSync(profile), false);
     });
     await step('the browser starts, and cannot reach agentd on this computer', async () => {

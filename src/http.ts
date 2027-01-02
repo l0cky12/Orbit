@@ -18,7 +18,7 @@ import { LoginSite, SaveLogin, type SiteLogins } from './browser/logins.js';
 import { PersonAction } from './browser/person.js';
 import { discover } from './boxes/discovery.js';
 import type { BoxHosts } from './boxes/hosts.js';
-import { BotKey, BoxError, BoxName, BoxSpec, NewHost, Provision, Target, type BoxProblem } from './boxes/types.js';
+import { BotKey, BoxError, BoxName, BoxSpec, NewHost, Provision, ReviewedTarget, type BoxProblem } from './boxes/types.js';
 import { cardsIn, InvalidAnswer, Settlement } from './cards/question/card.js';
 import { settleCard } from './cards/question/settle.js';
 import type { AgentInstallRefusal } from './acp/agents.js';
@@ -30,7 +30,7 @@ import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
 import { CalendarOptions } from './google/calendar.js';
 import { GOOGLE_CALLBACK_PATH, GoogleDefault, GoogleNickname, StartGoogleLogin, type GoogleApps } from './google/apps.js';
-import { ServiceId } from './google/services.js';
+import { serverNameOf, ServiceId } from './google/services.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
 import { homeRouteFor } from './home-route.js';
 import type { LinkPreviews } from './link-preview.js';
@@ -45,8 +45,8 @@ import { saveSettled } from './memories/sharing.js';
 import { Observation, propose } from './computer-use.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
 import { AppChange, Permissions } from './permissions.js';
-import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
-import { NewAgent } from './acp/catalog.js';
+import { AppToolChange, allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
+import { AgentAction, NewAgent } from './acp/catalog.js';
 import { AccountAction } from './provider-accounts.js';
 import { SetUpLocalAi, type LocalAiRefusal } from './local-ai/setup.js';
 import { findCliTool, type Providers } from './providers.js';
@@ -94,7 +94,7 @@ const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).defaul
 const SubmitCode = z.strictObject({ code: z.string().regex(/^[\x21-\x7e]{1,4000}$/, 'must be one line without spaces') });
 const SaveKey = z.strictObject({ value: ApiKeyValue });
 const SaveCloudToken = z.strictObject({ value: CloudToken });
-const ChooseBox = z.strictObject({ target: Target.nullable() });
+const ChooseBox = z.strictObject({ target: ReviewedTarget.nullable() });
 const Attempt = z.strictObject({ attempt: z.string().min(1).max(100).optional() });
 const StartConnectorLogin = Attempt.extend({ callbackPort: CallbackPort.optional() });
 const FinishLogin = z.strictObject({ callbackUrl: z.url({ protocol: /^https?$/ }).max(8_000) });
@@ -202,6 +202,7 @@ type Request = {
   url: URL;
   origin: string;
   viaHome: boolean;
+  homeDevice: string;
   signal: AbortSignal;
   body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>>;
   bytes: (maxBytes: number) => Promise<Buffer>;
@@ -317,6 +318,7 @@ const LOCAL_AI_REFUSALS: Record<LocalAiRefusal, [number, string]> = {
 const INSTALL_REFUSALS: Record<AgentInstallRefusal, [number, string]> = {
   running: [409, 'an installation of this provider is already running'],
   in_use: [409, 'This agent is running. Try again when it is done.'],
+  disabled: [409, 'Enable the agent before installing it.'],
   removing: [409, 'This agent is being removed.'],
   stopping: [503, 'agentd is stopping'],
 };
@@ -410,7 +412,8 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
     if (!(await tools.specs()).some((spec) => spec.name === name)) throw new HttpError(404, `there is no tool named ${name}`);
     return name;
   };
-  const limitsView = async () => {
+  const limitsView = async (remote = false) => {
+    if (remote) return { since: usageWeekOf(new Date()).start, limits: usageLimits.list(), model: usageLimits.model, models: [], problem: null };
     const local = await providers.localModels().then((models) => ({ models, problem: null }), (error: unknown) => ({ models: [], problem: errorMessage(error) }));
     return { since: usageWeekOf(new Date()).start, limits: usageLimits.list(), model: usageLimits.model, ...local };
   };
@@ -543,10 +546,25 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
     ],
     ['GET', '/v1/permissions', () => ok(permissionsView())],
     ['PUT', '/v1/permissions', async (request) => {
-      const update = await request.body(z.union([AppChange, Permissions.extend({
+      const update = await request.body(z.union([AppChange, AppToolChange, Permissions.extend({
         inheritedReviewer: Permissions.shape.reviewer,
         certs: z.array(z.string()).max(64), routeActive: z.boolean().optional(), cloud: z.boolean().optional(),
       })]));
+      if ('actions' in update) {
+        const server = update.actions[0]!.name.split('__')[1]!;
+        const offered = new Set((await tools.appSpecs(server)).map(tool => tool.name));
+        for (const { name, previous, readOnly } of update.actions) {
+          const tool = tools.find(name);
+          if (!offered.has(name) || !tool?.hints || tool.readOnly !== readOnly || tools.ruleFor(name, tool) !== previous)
+            throw new HttpError(409, 'The available actions or permissions changed. Reopen this app and try again.');
+          const group = `mcp__${server}:${readOnly ? 'reads' : 'writes'}`;
+          if (settings.current.groups[group] === 'deny' && update.rule === 'allow')
+            throw new HttpError(409, 'This group is blocked in Settings.');
+        }
+        policy.setMany(update.actions, update.rule);
+        engine.closeDeniedApprovals();
+        return ok(permissionsView());
+      }
       if ('blocked' in update) {
         settings.changeApps(update);
         engine.closeDeniedApprovals();
@@ -571,15 +589,16 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
       return ok(permissionsView());
     }],
     ['GET', '/v1/usage', (request) => ok({ calls: usage.calls(UsageWindow.parse(Object.fromEntries(request.url.searchParams))) })],
-    ['GET', '/v1/usage-limits', async () => ok(await limitsView())],
+    ['GET', '/v1/usage-limits', async ({ viaHome }) => ok(await limitsView(viaHome))],
     ['PUT', '/v1/usage-limits', async (request) => {
       const change = await request.body(ChangeLimit);
+      if (request.viaHome && !('kind' in change)) throw new HttpError(403, 'Choose the fallback model on the Home server.');
       if ('kind' in change) usageLimits.set(change);
       else {
         if (change.model !== null && !(await orBadGateway(() => providers.localModels())).includes(change.model)) throw new HttpError(400, `Ollama on this computer has no model ${change.model} that can use tools.`);
         usageLimits.model = change.model;
       }
-      return ok(await limitsView());
+      return ok(await limitsView(request.viaHome));
     }],
     ['GET', '/v1/tools', async () => ok({ tools: await toolRules(tools, policy) })],
     [
@@ -597,10 +616,11 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
       },
     ],
     ['DELETE', '/v1/tools/:name/rule', (request) => ok({ removed: policy.set(ToolName.parse(param(request, 'name')), null) })],
-    ['GET', '/v1/providers', async ({ url }) => {
+    ['GET', '/v1/providers', async ({ url, viaHome }) => {
       const found = await providers.overview({ configuredOnly: url.searchParams.get('configured') === '1' });
       // An agent writes a part of its own entry.
-      const overview = { ...found, agents: secrets.redactDeep(found.agents) };
+      const visible = viaHome ? found.agents.map(({ configuration: _, ...agent }) => agent) : found.agents;
+      const overview = { ...found, agents: secrets.redactDeep(visible) };
       if (!privateHomeCli) return ok(isPrivateHome ? { ...overview, privateHomeCli } : overview);
       const cli = overview.cli.flatMap((item) => {
         const method = remoteMethod(item.provider);
@@ -621,6 +641,8 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
         const isAgent = providers.agents.has(provider);
         if (home && isAgent && !(isPrivateHome && privateHomeCli)) throw new HttpError(404, 'Coding agents are unavailable in this Home.');
         const action = await request.body(AccountAction);
+        if (home && action.action === 'check') throw new HttpError(403, 'Check this account on the computer running the provider.');
+        if (home && action.action === 'add' && action.endpoint) throw new HttpError(403, 'Add a custom endpoint on this computer.');
         if (home && isAgent && 'method' in action && action.method && action.method !== 'device') throw new HttpError(403, 'This sign-in only works on the computer that runs the agent. Use an API key.');
         if (remote && 'method' in action && action.method !== remoteMethod(provider)) {
           throw new HttpError(403, 'Choose a sign-in method supported by this server.');
@@ -631,15 +653,24 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
     [
       'POST', '/v1/providers/agents',
       async (request) => {
+        if (request.viaHome) throw new HttpError(403, 'Custom agent configuration is local only.');
         const input = await request.body(NewAgent);
         return ok({ provider: await orRefuse(Promise.resolve().then(() => providers.agents.add(input))) }, 201);
+      },
+    ],
+    [
+      'POST', '/v1/providers/agents/:provider',
+      async (request) => {
+        const agent = agentKind(request);
+        if (request.viaHome || !agent) throw new HttpError(404, 'there is no such local agent');
+        return ok(await orRefuse(providers.agents.manage(agent, await request.body(AgentAction))));
       },
     ],
     [
       'DELETE', '/v1/providers/agents/:provider',
       async (request) => {
         const agent = agentKind(request);
-        if (!agent) throw new HttpError(404, 'there is no such agent');
+        if (request.viaHome || !agent) throw new HttpError(404, 'there is no such agent');
         await orRefuse(providers.agents.removeCustom(agent));
         return ok({ removed: true });
       },
@@ -816,14 +847,25 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
     ['POST', '/v1/google/login/cancel', async (request) => ok(google.cancelLogin((await request.body(Attempt)).attempt))],
     ['PUT', '/v1/google/accounts/:account/nickname', async (request) => ok(await google.rename(param(request, 'account'), (await request.body(GoogleNickname)).nickname))],
     ['PUT', '/v1/google/:service/default', async (request) => ok(google.setDefault(googleService(request), (await request.body(GoogleDefault)).account))],
-    ['DELETE', '/v1/google/:service', async (request) => ok(await google.uninstall(googleService(request)))],
-    ['DELETE', '/v1/google/:service/accounts/:account', async (request) => removed(await google.remove(googleService(request), param(request, 'account')), 'account')],
+    ['DELETE', '/v1/google/:service', async (request) => {
+      const service = googleService(request);
+      const result = await google.uninstall(service);
+      policy.clearAppAllows(serverNameOf(service));
+      return ok(result);
+    }],
+    ['DELETE', '/v1/google/:service/accounts/:account', async (request) => {
+      const service = googleService(request);
+      const result = removed(await google.remove(service, param(request, 'account')), 'account');
+      if (!google.overview().services.find(item => item.id === service)?.accounts.length) policy.clearAppAllows(serverNameOf(service));
+      return result;
+    }],
     ['GET', '/v1/boxes', async () => ok({ hosts: await boxHosts.overview() })],
     ['POST', '/v1/boxes/hosts', async (request) => ok({ host: await boxHosts.attach(await request.body(NewHost)) }, 201)],
     ['POST', '/v1/boxes/hosts/check', async (request) => {
       return ok({ certificate: await boxHosts.check(await request.body(NewHost)) });
     }],
-    ['GET', '/v1/boxes/discovery', async () => ok({ detected: await discover(boxHosts.home) })],
+    ['GET', '/v1/boxes/discovery', async () => ok({ detected: boxHosts.network ? [] : await discover(boxHosts.home) })],
+    ['GET', '/v1/boxes/network', () => ok({ network: boxHosts.network ? { connected: boxHosts.network.isConnected, sshKey: boxHosts.network.publicKey() } : null })],
     ['GET', '/v1/boxes/placement', () => ok({ placement: boxHosts.placement() })],
     ['PUT', '/v1/boxes/placement/default', async (request) => {
       await boxHosts.setDefault((await request.body(ChooseBox)).target);
@@ -836,12 +878,15 @@ function routes({ tasks, placeOf, home, isPrivateHome, privateHomeCli = false, c
     ['POST', '/v1/boxes/placement/bots/:bot/screen', async (request) => ok({ connection: await boxHosts.screen(BotKey.parse(param(request, 'bot'))) })],
     ['POST', '/v1/boxes/hosts/:host/provision', async (request) => ok({ box: await boxHosts.provision(param(request, 'host'), await request.body(Provision)) }, 202)],
     ['DELETE', '/v1/boxes/hosts/:host', async (request) => removed(await boxHosts.detach(param(request, 'host')), 'host')],
-    ['POST', '/v1/boxes/hosts/:host/boxes', async (request) => ok({ box: await boxProvider(request).createBox(await request.body(BoxSpec)) }, 201)],
+    ['POST', '/v1/boxes/hosts/:host/boxes', async (request) => ok({ box: await boxHosts.createBox(param(request, 'host'), await request.body(BoxSpec)) }, 201)],
     ['GET', '/v1/boxes/hosts/:host/boxes/:box', async (request) => ok({ box: await boxProvider(request).status(boxName(request)) })],
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/start', async (request) => ok({ box: await boxProvider(request).startBox(boxName(request)) })],
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/stop', async (request) => ok({ box: await boxProvider(request).stopBox(boxName(request)) })],
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/connect', async (request) => ok({ connection: await boxProvider(request).connectUrl(boxName(request)) })],
-    ['DELETE', '/v1/boxes/hosts/:host/boxes/:box', (request) => removedAfter(boxHosts.destroy({ host: param(request, 'host'), box: boxName(request) }))],
+    ['DELETE', '/v1/boxes/hosts/:host/boxes/:box', (request) => {
+      throw new HttpError(409, `Update Skydocked and select ${boxName(request)} again before deleting it.`);
+    }],
+    ['DELETE', '/v1/boxes/hosts/:host/boxes/:box/instances/:instance', (request) => removedAfter(boxHosts.destroy({ host: param(request, 'host'), box: boxName(request) }, param(request, 'instance')))],
     ['GET', '/v1/cron', () => ok({ jobs: cron.list() })],
     [
       'POST',
@@ -1457,7 +1502,7 @@ export function createApi(deps: ApiDeps): Server {
       response.on('close', () => gone.abort());
       const body: Request['body'] = async (schema, maxBytes = MAX_BODY_BYTES) => schema.parse(await readBody(incoming, maxBytes));
       const bytes = (maxBytes: number) => readBytes(incoming, maxBytes);
-      const reply = await run({ canStoreText, params, url, origin: `http://127.0.0.1:${incoming.socket.localPort}`, viaHome: incoming.headers[VIA_HOME] !== undefined, signal: gone.signal, body, bytes });
+      const reply = await run({ canStoreText, params, url, origin: `http://127.0.0.1:${incoming.socket.localPort}`, viaHome: incoming.headers[VIA_HOME] !== undefined, homeDevice: String(incoming.headers[VIA_HOME] ?? ''), signal: gone.signal, body, bytes });
       return 'content' in reply ? sendFile(response, reply.content) : send(response, reply);
     }
     throw new HttpError(404, 'there is no such endpoint');

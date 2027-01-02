@@ -7,32 +7,33 @@ import { copyText } from "../../ui/actions";
 import { canStep, moveTo, sectionNames, sectionOf, step, stepSection, UNGROUPED } from "../../ui/arrange";
 import { build } from "../../ui/build";
 import { openMenu, toast, type Anchor, type MenuEntry } from "../../ui/overlay-state";
-import { botComputers, core, mode, view } from "../../ui/session";
+import { botComputers, core, mode, preferences, view } from "../../ui/session";
 import { bringBack } from "../../native/app-settings";
 import { THEMES, type Theme } from "../../ui/state";
 import { openUpdates } from "../dialogs/updates";
 import { openAbout } from "../dialogs/about";
-import { confirmDelete } from "../dialogs/bot-dialogs";
+import { openApps } from "../dialogs/apps";
+import { confirmDelete, openCreateBot } from "../dialogs/bot-dialogs";
 import { HOME, openSettings } from "../dialogs/settings";
 import { openShare } from "../dialogs/share";
 import { openShortcuts } from "../dialogs/shortcuts";
 import { askDeleteRoom, askRoomTitle, openJoinRoom, openMakeRoom, openNewRoom, openRoomBots, whoRepliesEntry } from "../multi-agent/RoomDialogs";
+import { isLastBot } from "../../core/first-bot";
 import type { RoomSummary } from "../multi-agent/client";
 import { roomsWork, team } from "../multi-agent/state";
 import { askNewSection, askSectionName, confirmDeleteSection } from "./section-dialogs";
 
 const botEntry = ({ id }: Bot): Entry => ({ kind: "bot", id });
 
-function sectionEntry(entry: Entry, disabled = false): MenuEntry {
+function sectionEntry(entry: Entry): MenuEntry {
   const askNew = () => askNewSection(entry);
   const names = sectionNames();
-  if (!names.length) return { label: "Move to new section", icon: "folderPlus", disabled, run: askNew };
+  if (!names.length) return { label: "Move to new section", icon: "folderPlus", run: askNew };
   const current = sectionOf(entry);
   const move = (section: string) => () => moveTo(entry, { section, before: null });
   return {
     label: "Move to section",
     icon: "folderPlus",
-    disabled,
     sub: [
       ...names.map((name) => ({ label: name, checked: current === name, run: move(name) })),
       { label: UNGROUPED, checked: current === "", run: move("") },
@@ -64,16 +65,15 @@ function download(botId: string, format: ExportFormat) {
 }
 
 export function openBotMenu(anchor: Anchor, bot: Bot) {
-  const primary = bot.primary === true;
+  const isLast = isLastBot(core.snapshot().bots, bot.id);
   const place = botComputers.get().places[bot.id];
   const loading = core.snapshot().conversations[bot.id]?.phase !== "ready";
   const update = (patch: BotPatch) => () => core.updateBot({ botId: bot.id, patch });
   openMenu(
     anchor,
     [
-      { label: "Make default bot", icon: "star", disabled: primary, run: () => core.setDefaultBot(bot.id) },
-      { label: bot.pinned ? "Unpin" : "Pin", icon: "pin", disabled: primary, run: update(bot.pinned ? { pinned: false } : { pinned: true, hidden: false }) },
-      sectionEntry(botEntry(bot), primary),
+      { label: bot.pinned ? "Unpin" : "Pin", icon: "pin", run: update(bot.pinned ? { pinned: false } : { pinned: true, hidden: false }) },
+      sectionEntry(botEntry(bot)),
       ...stepEntries(botEntry(bot)),
       ...roomEntries(bot),
       ...(place ? [{ label: `Bring back from ${place.box}`, icon: "terminal" as const, run: () => void bringBack(bot.id) }] : []),
@@ -85,8 +85,8 @@ export function openBotMenu(anchor: Anchor, bot: Bot) {
       "-",
       bot.hidden
         ? { label: "Unarchive", icon: "columns", run: update({ hidden: false }) }
-        : { label: "Archive", icon: "eyeOff", disabled: primary, run: update({ hidden: true, pinned: false }) },
-      { label: "Delete", icon: "trash", danger: true, disabled: primary, run: () => confirmDelete(bot.id) },
+        : { label: "Archive", icon: "eyeOff", disabled: isLast, run: update({ hidden: true, pinned: false }) },
+      { label: "Delete", icon: "trash", danger: true, disabled: isLast, run: () => confirmDelete(bot.id) },
     ],
     { width: 199 },
   );
@@ -96,6 +96,10 @@ const createEntries = (): MenuEntry[] => [
   ...(roomsWork() ? [{ label: "Create room", icon: "people" as const, disabled: core.snapshot().bots.length < 2, run: openNewRoom }] : []),
   { label: "Create section", icon: "folderPlus", run: () => askNewSection() },
 ];
+
+/** The plus button. A Bot has one chat, so there is no new chat here. */
+export const openCreateMenu = (anchor: Anchor) =>
+  openMenu(anchor, [{ label: "Create Bot", icon: "person", run: () => openCreateBot() }, ...createEntries()], { side: "above", width: 199 });
 
 /** Without a name, this is the menu of the empty space and of Ungrouped, which nobody can rename or delete. */
 export function openSectionMenu(anchor: Anchor, section = "") {
@@ -136,7 +140,7 @@ export function openRoomMenu(anchor: Anchor, room: RoomSummary) {
 
 const THEME_LABELS = { system: "Follow system", light: "Light", dark: "Dark" } satisfies Record<Theme, string>;
 
-export function openAccountMenu(anchor: Anchor) {
+export function openAccountMenu(anchor: Anchor, updateReady = false) {
   const { theme: current } = view.get();
   const themeEntry = (theme: Theme) => ({
     label: THEME_LABELS[theme],
@@ -146,9 +150,10 @@ export function openAccountMenu(anchor: Anchor) {
   openMenu(
     anchor,
     [
-      { label: "Updates", icon: "update", run: build.simulated ? () => toast("Updates arrive with the packaged app") : openUpdates },
+      { label: updateReady ? "Update ready" : "Updates", icon: "update", run: build.simulated ? () => toast("Updates arrive with the packaged app") : openUpdates },
       { label: "Invite teammates", icon: "people", run: openShare },
       "-",
+      { label: "Apps", icon: "apps", run: openApps },
       { label: "Settings", icon: "gear", run: () => openSettings() },
       {
         label: "More",
@@ -161,7 +166,7 @@ export function openAccountMenu(anchor: Anchor) {
       "-",
       { label: "Theme", icon: "moon", sub: THEMES.map(themeEntry) },
       build.desktopSettings
-        ? { label: mode.kind === "home" ? "Skydocked Home settings" : "Sign in to Skydocked Home", icon: "globe", run: () => openSettings("account", HOME) }
+        ? { label: mode.kind === "home" || preferences.status.get().account ? "Skydocked Home settings" : "Sign in to Skydocked Home", icon: "globe", run: () => openSettings("account", HOME) }
         : { label: "Sign out", icon: "close", run: () => toast("There is no account to sign out of. This profile is fictional.") },
     ],
     { side: "above", width: 212 },

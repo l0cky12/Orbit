@@ -1,6 +1,7 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { Bot, Item, NoteItem, TextItem } from "../../core/types";
 import { cx } from "../../lib/cx";
+import { useBodyAttr } from "../../lib/body-attr";
 import { describeTool } from "../../native/events";
 import { toggleSidebar } from "../../ui/actions";
 import { announce } from "../../ui/overlay-state";
@@ -31,6 +32,7 @@ function Face({ id, size }: { id: string; size: string }) {
 
 function Speaker({ room }: { room: RoomView }) {
   const speaker = room.members.find(({ id }) => id === room.speakerId);
+  useBodyAttr("data-room-speaker", Boolean(speaker));
   if (!speaker) return null;
   return (
     <div className="room-speaker" role="status">

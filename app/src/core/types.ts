@@ -111,7 +111,6 @@ export interface Bot extends Look {
   /** The model for the Bot's messages when the chat bar has no choice. Without it agentd uses its configured model. */
   readonly selection?: Selection | undefined;
   readonly section?: string;
-  readonly primary?: boolean;
   readonly shared?: boolean;
   readonly resting?: boolean;
   readonly unread?: boolean;
@@ -172,6 +171,8 @@ export interface EventItem extends ItemBase<"event"> {
   readonly callId?: string;
   /** The Bot still works on something from this call. */
   readonly working?: boolean;
+  /** The routine, and the run of it, that the line opens. */
+  readonly routine?: { readonly id: string; readonly runId?: string };
 }
 
 export interface TextItem extends ItemBase<"text"> {
@@ -318,6 +319,8 @@ export type Mood = "idle" | "thinking" | "working" | "speaking" | "sleeping";
 export interface Status {
   readonly state: Mood;
   readonly label: string;
+  /** A request of this Bot waits for the approval of the user, also while another one runs. */
+  readonly waiting?: true;
 }
 
 export type Conversation =
@@ -381,8 +384,6 @@ export interface Core {
 
   createBot(look: BotDraft): string;
   updateBot(change: { botId: string; patch: BotPatch }): void;
-  /** The Bot that was the default becomes an ordinary one. */
-  setDefaultBot(botId: string): void;
   /** Gives these Bots their sections and this order. The other Bots stay where they are, and a pinned Bot stays pinned. */
   arrangeBots(order: readonly { readonly id: string; readonly section: string }[]): void;
   deleteBot(botId: string): void | Promise<void>;

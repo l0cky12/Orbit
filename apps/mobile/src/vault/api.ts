@@ -2,8 +2,8 @@ import { z } from 'zod';
 import type { DaemonClient } from '../api/client';
 
 /** The computer can ask its user to unlock the keyring first. */
-const UNLOCK_MS = 75_000;
-const LONG_MS = 180_000;
+export const UNLOCK_MS = 75_000;
+export const LONG_MS = 180_000;
 
 const Address = z.object({ street: z.string(), street2: z.string(), city: z.string(), region: z.string(), postalCode: z.string(), country: z.string() });
 export type Address = z.infer<typeof Address>;
@@ -20,19 +20,19 @@ export type Category = Entry['category'];
 
 const Preset = z.object({ id: z.string(), label: z.string(), keyName: z.string(), keysPage: z.string() });
 export type Preset = z.infer<typeof Preset>;
-const Listing = z.object({ entries: z.array(Entry), presets: z.array(Preset) });
+export const Listing = z.object({ entries: z.array(Entry), presets: z.array(Preset) });
 export type Listing = z.infer<typeof Listing>;
 
-const KeyTest = z.object({ result: z.enum(['works', 'refused', 'unknown']), message: z.string() });
+export const KeyTest = z.object({ result: z.enum(['works', 'refused', 'unknown']), message: z.string() });
 export type KeyTest = z.infer<typeof KeyTest>;
-const Code = z.object({ code: z.string(), secondsLeft: z.number(), period: z.number() });
+export const Code = z.object({ code: z.string(), secondsLeft: z.number(), period: z.number() });
 export type Code = z.infer<typeof Code>;
 
 const ImportRow = z.object({ index: z.number(), title: z.string(), detail: z.string(), status: z.enum(['new', 'changed', 'duplicate', 'skipped']), note: z.string(), isSuggested: z.boolean() });
 export type ImportRow = z.infer<typeof ImportRow>;
-const Preview = z.object({ source: z.enum(['env', '1password', 'bitwarden', 'chrome']), rows: z.array(ImportRow) });
+export const Preview = z.object({ source: z.enum(['env', '1password', 'bitwarden', 'chrome']), rows: z.array(ImportRow) });
 export type Preview = z.infer<typeof Preview>;
-const Saved = z.object({ added: z.number(), updated: z.number(), unchanged: z.number() });
+export const Saved = z.object({ added: z.number(), updated: z.number(), unchanged: z.number() });
 export type Saved = z.infer<typeof Saved>;
 
 const at = (id: string) => `/v1/vault/entries/${encodeURIComponent(id)}`;

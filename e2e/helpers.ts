@@ -8,9 +8,13 @@ export async function openApp(page: Page, path = "/?demo") {
   await expect(page.locator("#sidebar")).toBeVisible();
 }
 
-/** Opens a group that starts closed in the Activity tab. */
-export const expandDetails = (page: Page, group: "Routines" | "More details") =>
-  page.locator("#details summary").filter({ hasText: group }).click();
+/** Opens the page or the closed group of this name in the details pane. */
+export async function expandDetails(page: Page, group: "Routines" | "Library" | "Skills" | "Browser" | "More details") {
+  const back = page.locator("#details-back");
+  if (await back.isVisible()) await back.click();
+  if (group === "More details") await page.locator("#details summary").filter({ hasText: group }).click();
+  else await page.locator(`#tab-panel [data-tab="${group.toLowerCase()}"]`).click();
+}
 
 export async function openOnboarding(page: Page) {
   await page.goto("/?onboarding");
@@ -68,11 +72,12 @@ export async function tabUntil(page: Page, predicate: () => Promise<boolean>, li
 export async function focusedDescriptor(page: Page) {
   return page.evaluate(() => {
     const el = document.activeElement;
-    if (!(el instanceof HTMLElement)) return { tag: "", position: -1, focusVisible: false, label: "", outline: "" };
+    if (!(el instanceof HTMLElement)) return { tag: "", identity: "", focusVisible: false, label: "", outline: "" };
     const style = getComputedStyle(el);
     return {
       tag: el.tagName,
-      position: [...document.querySelectorAll("*")].indexOf(el),
+      // Loading status rows can move a control within the document during a Tab sequence.
+      identity: el.dataset.focusTestId ??= crypto.randomUUID(),
       focusVisible: el.matches(":focus-visible"),
       id: el.id,
       action: el.getAttribute("data-action"),

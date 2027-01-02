@@ -1,3 +1,4 @@
+import { ordinary } from './review-fixture.js';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -823,7 +824,7 @@ describe('checking and confirming a Calendar change', () => {
 
   describe('an event of the user alone, in Auto-review', () => {
     async function add(input: object, items: object[] = []) {
-      const { google, api } = await start({}, JSON.stringify({ match: 'none', risk: 'ordinary', reason: 'unknown' }));
+      const { google, api } = await start({}, JSON.stringify(ordinary));
       await connect(api, 'calendar');
       google.answers[`GET ${path}`] = { ...page, items };
       google.answers[`POST ${path}`] = { id: 'created' };

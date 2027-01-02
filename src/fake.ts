@@ -7,12 +7,21 @@ const RECALL_LINE = /^recall (.+)$/m;
 
 const textOf = (message: Message) => message.content.map((block) => ('text' in block && typeof block.text === 'string' ? block.text : '')).join('\n');
 
+// Scripted fixtures have no language model. Simulate a positive review of routine built-in calls.
+export function scriptedReview(request: ModelRequest) {
+  if (!request.system.startsWith('Review one Skydocked action.') || request.allowTools) return;
+  if (!request.scriptedRoutine) return;
+  return JSON.stringify({ requested: true, reversible: true, impact: 'ordinary', audience: 'self', authority: 'none', ruleIndex: null,
+    summary: 'Run the scripted step.', match: 'none', risk: 'ordinary', reason: 'unknown' });
+}
+
 export class FakeProvider implements Provider {
   readonly requests: ModelRequest[] = [];
 
   async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
     signal.throwIfAborted();
-    this.requests.push(structuredClone(request));
+    const review = scriptedReview(request);
+    if (!review) this.requests.push(structuredClone(request));
     const wire = JSON.stringify(request);
     const reply = (content: AssistantBlock[], stopReason: 'tool_use' | 'end_turn'): ModelReply => ({
       content,
@@ -22,7 +31,7 @@ export class FakeProvider implements Provider {
       model: 'fake',
     });
     if (request.system === ROUTING_SYSTEM) return reply([{ type: 'text', text: '{"responders":[1]}' }], 'end_turn');
-    if (!request.allowTools) return reply([{ type: 'text', text: request.messages.map(textOf).join('\n').slice(0, 2_000) }], 'end_turn');
+    if (!request.allowTools) return reply([{ type: 'text', text: review ?? request.messages.map(textOf).join('\n').slice(0, 2_000) }], 'end_turn');
 
     const start = request.messages.findLastIndex((message) => message.role === 'user' && textOf(message) !== '');
     const turn = request.messages.slice(Math.max(start, 0));

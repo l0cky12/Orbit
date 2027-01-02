@@ -87,7 +87,7 @@ const routinesFlow = {
       await tab.open(page);
       await becomes('Skydocked.messages().length > 0');
       await tab.click('#sidebar [data-bot="pip"]');
-      await tab.click('#details .disclose:has([data-key="routines"]) > summary');
+      await tab.click('#tab-panel [data-tab="routines"]');
       await tab.click('[data-action="open-routines"]');
       await becomes('document.querySelectorAll(".dialog-routines [data-page]").length === Skydocked.current().routines.length');
       await shoot('1-routines-list');
@@ -146,7 +146,7 @@ const routinesFlow = {
       await tab.open(page);
       await becomes('Skydocked.messages().length > 0');
       await tab.click('#sidebar [data-bot="pip"]');
-      await tab.click('#details .disclose:has([data-key="routines"]) > summary');
+      await tab.click('#tab-panel [data-tab="routines"]');
       await tab.click('[data-action="open-routines"]');
       await tab.click('.dialog-routines [data-page]:nth-last-of-type(2)');
       await outcomes(['stopped', 'completed', 'completed']);
@@ -195,7 +195,7 @@ const triggersFlow = {
       await tab.open(page);
       await becomes('Skydocked.messages().length > 0');
       await tab.click('#sidebar [data-bot="pip"]');
-      await tab.click('#details .disclose:has([data-key="routines"]) > summary');
+      await tab.click('#tab-panel [data-tab="routines"]');
       await tab.click('[data-action="open-routines"]');
       await becomes('document.querySelectorAll(".dialog-routines [data-page]").length === Skydocked.current().routines.length');
       await newEventRoutine('Deploy alerts');

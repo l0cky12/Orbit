@@ -13,6 +13,7 @@ const EDGE = 0.25;
 const START_PX = 5;
 const SCROLL_ZONE = 44;
 const SCROLL_STEP = 9;
+const LINE_INSET = 12;
 
 type Target =
   | { readonly kind: "on"; readonly entry: Entry; readonly el: Element }
@@ -32,8 +33,8 @@ const inside = ({ left, right, top, bottom }: DOMRect, x: number, y: number) => 
 /** What a drop at this point does, or null when it does nothing. */
 function targetAt(dragged: Entry, x: number, y: number): Target | null {
   const roster = document.getElementById("roster");
-  const scroller = roster?.parentElement;
-  if (!roster || !scroller || !inside(scroller.getBoundingClientRect(), x, y)) return null;
+  const scroller = roster?.closest(".sidebar-scroll");
+  if (!roster || !scroller || x > roster.getBoundingClientRect().right || !inside(scroller.getBoundingClientRect(), x, y)) return null;
   const joins = dragged.kind === "bot" && roomsWork();
   for (const el of document.querySelectorAll("#pinned [data-bot]")) {
     const entry = entryOf(el);
@@ -41,16 +42,14 @@ function targetAt(dragged: Entry, x: number, y: number): Target | null {
   }
 
   const bot = dragged.kind === "bot" ? core.snapshot().bots.find(({ id }) => id === dragged.id) : undefined;
-  const isFixed = bot?.primary === true;
   const staysPinned = bot !== undefined && isPinned(bot);
   const groups = groupsNow();
   const headOf = (section: string) => roster.querySelector(`[data-section="${CSS.escape(section)}"]`);
   const into = (section: string): Target | null => {
     const el = headOf(section);
-    return el && !isFixed && !(staysPinned && sectionOf(dragged) === section) ? { kind: "section", el, spot: { section, before: groups.find(({ name }) => name === section)?.entries[0] ?? null } } : null;
+    return el && !(staysPinned && sectionOf(dragged) === section) ? { kind: "section", el, spot: { section, before: groups.find(({ name }) => name === section)?.entries[0] ?? null } } : null;
   };
   const between = (spot: Spot, line: number): Target | null => {
-    if (isFixed) return null;
     if (staysPinned) return into(spot.section);
     const entries = groups.find(({ name }) => name === spot.section)?.entries ?? [];
     const at = entries.findIndex((each) => sameEntry(each, dragged));
@@ -95,7 +94,7 @@ function ghostOf(card: HTMLElement, dragged: Entry) {
   const ghost = document.createElement("div");
   ghost.className = "drag-ghost";
   ghost.setAttribute("aria-hidden", "true");
-  const face = card.querySelector(".row-face, .pin-face .avatar")?.cloneNode(true);
+  const face = card.querySelector(".row-place")?.cloneNode(true);
   const name = document.createElement("span");
   name.textContent = nameOf(dragged);
   ghost.append(...(face ? [face] : []), name);
@@ -109,9 +108,7 @@ function showTarget(line: HTMLElement, target: Target | null) {
   const roster = document.getElementById("roster");
   if (target?.kind !== "between" || !roster) return;
   const { left, right } = roster.getBoundingClientRect();
-  const style = getComputedStyle(roster);
-  const [start, end] = [left + Number.parseFloat(style.paddingLeft), right - Number.parseFloat(style.paddingRight)];
-  Object.assign(line.style, { left: `${start}px`, width: `${end - start}px`, top: `${target.line}px` });
+  Object.assign(line.style, { left: `${left + LINE_INSET}px`, width: `${right - left - 2 * LINE_INSET}px`, top: `${target.line}px` });
 }
 
 /** Follows one press on a card. It becomes a drag once the pointer has moved, and until then it is a click. */

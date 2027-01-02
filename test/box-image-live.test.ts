@@ -58,6 +58,10 @@ describe.skipIf(image === undefined)('the box image, started the way Fly.io star
     expect(tools).toContainEqual(expect.objectContaining({ name: 'run_command', available: true }));
   });
 
+  it('has the Tailscale program, which the user of the box can run', () => {
+    expect(asSkydocked('sh', '-c', '/opt/orbit/dist/orbit-tailnet --help 2>&1')).toContain('the folder that holds the state of this account');
+  });
+
   it('keeps the files of the user when it stops and starts, and nothing else', async () => {
     asSkydocked('sh', '-c', 'echo kept > /workspace/note && echo kept > /home/orbit/note && echo lost > /tmp/note');
     docker('rm', '--force', '--volumes', name);

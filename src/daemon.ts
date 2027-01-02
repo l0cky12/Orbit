@@ -1,3 +1,4 @@
+import { ruleTool } from './app-settings/rule.js';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -14,7 +15,8 @@ import { Browser } from './browser/browser.js';
 import { removeChromiumProfile } from './browser/chromium.js';
 import { SiteLogins } from './browser/logins.js';
 import { ManagedChrome } from './browser/managed-chrome.js';
-import { startHomeRoute } from './home-route.js';
+import { startHomeRoute, startNetworkRoute } from './home-route.js';
+import { PrivateNetwork } from './boxes/private-network.js';
 import { isBrowsable, startPublicProxy } from './browser/proxy.js';
 import { browserTools } from './browser/tools.js';
 import { BotComputers } from './boxes/bot-computers.js';
@@ -41,13 +43,16 @@ import { EventLog } from './events.js';
 import { GoogleApps } from './google/apps.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient, GOOGLE_URLS, type GoogleUrls } from './google/oauth.js';
 import { SLACK_SETTINGS, SlackApps, type SlackSettings } from './connectors/slack/apps.js';
+import { SLACK_SERVER } from './connectors/slack/tools.js';
 import { addSlackRoutes } from './connectors/slack/routes.js';
 import { bindAccount } from './home/account.js';
 import { hostedOf, OWNS_FILE_KEY } from './hosted-providers.js';
 import { startHomeGateway } from './home/gateway.js';
+import { addHomeVault } from './home/vault.js';
 import { Moves } from './home/move.js';
 import { addImportRoutes } from './home/snapshot.js';
 import { addProfileRoutes, HomeProfile } from './home/profile.js';
+import { addSyncRoutes } from './home/sync.js';
 import { addRoutes, createApi, HttpError, listen, ok } from './http.js';
 import { sharedKeychain, type Keychain, type KeychainKind } from './keychain.js';
 import { Library } from './library.js';
@@ -216,7 +221,9 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const pulledSkills = new PulledSkillStore(skillAccess, skillProviders, secrets, config.outputLimitBytes, logger);
   void pulledSkills.pull();
   const callsOf = (id: string) => fold(log.read(id)).turn?.calls ?? [];
+  const policy = new ToolPolicy(config.home);
   const mcp = new McpServers({
+    onListing: (name, tools) => policy.clearAppAllows(name, tools),
     config,
     secrets,
     log: logger,
@@ -227,6 +234,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const connectors = new Connectors({
     config,
     store: connectorStore,
+    forgetGrants: name => policy.clearAppAllows(name),
     mcp,
     secrets,
     log: logger,
@@ -258,7 +266,6 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const readsVault = vaultStore.migrate(Object.keys(injectable)).catch((error: unknown) => logger.error('secrets.json was not moved to the Vault', describeError(error))).then(vaultStore.ready);
   readsVault.catch((error: unknown) => logger.error('no Bot can answer until the Vault opens', describeError(error)));
   const workspace = new Workspace(config.workspace);
-  const policy = new ToolPolicy(config.home);
   const pages = { pages: new PageStore(db, secrets), renderer: new PageRenderer(secrets), findRelay: () => relayUrl(token) };
   let activeGitHub: GitHubApi | undefined;
   const github = () => {
@@ -269,6 +276,13 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const availableSkills = new AvailableSkills(skills, pulledSkills, packs, skillAccess);
   const homeRoute = override.managedAccountId ? startHomeRoute(config.home) : undefined;
   if (homeRoute) releases.push(() => homeRoute.close());
+  const networkRoute = homeRoute && startNetworkRoute();
+  const network = networkRoute && new PrivateNetwork(config.home, networkRoute);
+  if (network) {
+    releases.push(() => networkRoute.close(), () => network.close());
+    // Home also works without its hosts, so a missing ssh must not keep it from starting.
+    await network.open().catch((error: unknown) => logger.error('Home cannot use hosts on the network of its owner', describeError(error)));
+  }
   const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills });
   const tools = new ToolRegistry([...builtIn, memorySourceTool({ memory, log }), ...commandTools({ config, workspace, secrets, isLocal: false }), webSearch(secrets, config.outputLimitBytes, homeRoute?.dial), openInBrowser(secrets, process.platform === 'win32' && !homeRoute), weather(secrets, config.outputLimitBytes, homeRoute?.dial), askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const stopping = new AbortController();
@@ -316,7 +330,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   reloadBrowserTrust = () => {
     void browser.reloadTrust().catch((error: unknown) => logger.error('browser trust could not reload', describeError(error)));
   };
-  const siteLogins = new SiteLogins(openVault, secrets);
+  const siteLogins = new SiteLogins(openVault, secrets, vaultStore.requireUnlocked);
   chrome.onInstalled(() => browser.recheck());
   chrome.keepUpdated();
   tools.add(browserTools({ browser: hasTools ? browser : null, logins: siteLogins, attachments, config, secrets }));
@@ -329,7 +343,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
     },
   });
   const followUps = new ChatFollowUps(db, accountId ?? 'local', secrets);
-  const boxHosts = new BoxHosts({ home: config.home, source: { image: config.byoBoxImage, repository: config.boxSource }, secrets, openKeychain: openVault, hasBot: (id) => !!team.roster.get(id) });
+  const boxHosts = new BoxHosts({ home: config.home, source: { image: config.byoBoxImage, repository: config.boxSource }, secrets, openKeychain: openVault, hasBot: (id) => !!team.roster.get(id), network });
   releases.push(() => boxHosts.close());
   const botComputers = new BotComputers({ hosts: boxHosts, workspace, attachments, logins: siteLogins });
   const usage = new UsageHistory(db, secrets);
@@ -346,7 +360,7 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   const team = new Orchestrator({ saveBot: (design) => profile.createBot(design), cards: () => cards(), db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes, onBotCleared: (bot) => { reminders.forget(bot); recordings?.forget(bot); moved?.forget(bot); }, isOnCall: (sessionId) => voiceCalls.isLive(sessionId) });
   // Skydocked Home has no single desktop that owns these settings.
   const appSettings = accountId ? null : new AppSettings({ db, bots: team.roster, secrets });
-  if (appSettings) tools.add(appSettingsTools(appSettings));
+  if (appSettings) tools.add([...appSettingsTools(appSettings), ruleTool(policy.permissions)]);
   if (recordings) {
     const botOf = (sessionId: string) => {
       const agent = team.roster.ofSession(sessionId);
@@ -419,18 +433,21 @@ async function start(config: Config, override: Override, releases: Cleanup[]): P
   addNotificationRoutes(server, notifications);
   addMemoryRoutes(server, { memory, links: new SourceLinks(db, (id) => team.roster.list().find((bot) => bot.sessionId === id)?.id ?? null) });
   addMarketRoutes(server, packs, (id) => !!team.roster.get(id));
-  addSlackRoutes(server, slack);
+  addSlackRoutes(server, slack, () => policy.clearAppAllows(SLACK_SERVER));
   addVoiceCallRoutes(server, { calls: voiceCalls, selection: providers.selection });
   if (isOpenBox()) addRoutes(server, botToolRoutes({ tools: [...builtIn, ...await localCommands], browsers: botBrowsers, workspace, config, secrets }));
   // The app asks this before it restarts for an update.
   addRoutes(server, [['GET', '/v1/working', () => ok({ working: engine.isWorking || voiceCalls.hasLiveCall || recordings?.isWorking === true })]]);
   addVaultRoutes(server, vaultStore);
+  if (accountId) addHomeVault(server, { home: config.home, accountId, logger, fetch: override.vaultFetch });
   addPageRoutes(server, pages);
   const calls = new Calls(loopback);
   addCallRoutes(server, { calls, log, token, logger });
   if (recordings) addRecordingRoutes(server, recordings);
   addProfileRoutes(server, profile, keys);
+  if (accountId) addSyncRoutes(server, db, accountId);
   homeRoute?.attach(server, token);
+  networkRoute?.attach(server, token);
   // An open keyring answers at once, so the first requests find the keys. A locked one must not hold back the start.
   await Promise.race([opensKeys, sleep(KEYS_WAIT_MS, undefined, { ref: false })]);
   const url = await listen(server, config.port);

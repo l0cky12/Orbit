@@ -264,7 +264,7 @@ it('runs several reads of one reply in order, and goes on after one that fails',
   const complete = provider.complete.bind(provider);
   provider.complete = async (request, signal) => {
     const reply = await complete(request, signal);
-    if (provider.scenes.length > 1) return reply;
+    if (!request.allowTools || provider.scenes.length > 1) return reply;
     const paths = ['a.txt', 'missing.txt', 'b.txt'];
     return { ...reply, stopReason: 'tool_use', content: paths.map((path) => ({ type: 'tool_use', id: path, name: 'read_file', input: { path } })) };
   };

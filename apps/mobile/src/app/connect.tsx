@@ -9,9 +9,10 @@ import { Card } from '../ui/Glass';
 import { Label } from '../ui/Label';
 import { Screen } from '../ui/Screen';
 import { space } from '../ui/theme';
+import { IS_ANDROID, PHONE } from '../lib/phone';
 
 const STEPS = [
-  'Turn on Tailscale on this iPhone and on the computer that runs Skydocked.',
+  `Turn on Tailscale on this ${PHONE} and on the computer that runs Skydocked.`,
   'On the computer, start the Skydocked relay. It prints the address to type here.',
   'Copy the token from the file ~/.agentd/token on the computer.',
 ];
@@ -19,7 +20,7 @@ const STEPS = [
 const MODES = [{ value: 'relay', label: 'Relay' }, { value: 'home', label: 'Skydocked Cloud' }] as const;
 
 export default function Connect() {
-  const [mode, setMode] = useState<'relay' | 'home'>(suppliedCloudAddress ? 'home' : 'relay');
+  const [mode, setMode] = useState<'relay' | 'home'>(suppliedCloudAddress || IS_ANDROID ? 'home' : 'relay');
   const [busy, setBusy] = useState(false);
   const { ended } = useStore(connection.store);
   return (
@@ -34,7 +35,7 @@ export default function Connect() {
       </View>
       {ended && mode === 'home' && (
         <Label color="warn" accessibilityRole="alert">
-          Your Skydocked Cloud session ended. Sign in again to carry on. Messages and drafts you did not send are still on this iPhone for this account.
+          Your Skydocked Cloud session ended. Sign in again to carry on. Messages and drafts you did not send are still on this {PHONE} for this account.
         </Label>
       )}
       <Choices options={MODES} chosen={[mode]} onPick={setMode} disabled={busy} />

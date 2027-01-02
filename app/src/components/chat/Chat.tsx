@@ -1,6 +1,8 @@
 import type { MouseEvent } from "react";
 import type { Bot, Item } from "../../core/types";
 import { firstLine } from "../../core/text";
+import { useBodyAttr } from "../../lib/body-attr";
+import { cx } from "../../lib/cx";
 import { paths, type IconName } from "../../lib/icon-paths";
 import type { ShownOffer } from "../../native/routine-suggestions";
 import { copyText } from "../../ui/actions";
@@ -78,6 +80,7 @@ export function Transcript({ bot, items, offer, inert, showEmpty }: { bot: Bot; 
 }
 
 function BotChat({ bot }: { bot: Bot }) {
+  useBodyAttr("data-bot-chat", true);
   const fill = useFill(bot);
   const { narrow, detailsOpen } = useLayout();
   const accent = useView((v) => v.prefs.accent);
@@ -99,7 +102,7 @@ function BotChat({ bot }: { bot: Bot }) {
   useReading();
 
   return (
-    <main className="chat bot-chat" id="chat" inert={narrow && detailsOpen} data-accent={accent} style={fill}>
+    <main className={cx("chat bot-chat", mode === "dictate" && "is-dictating")} id="chat" inert={narrow && detailsOpen} data-accent={accent} style={fill}>
       <Head bot={bot} inert={isStage} />
       <Find matches={matches} />
       <Transcript bot={bot} items={items} offer={offer} inert={isStage} showEmpty={!setup.noProvider && !setup.question && !bot.routines.length} />

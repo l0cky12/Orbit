@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot } from 'test-renderer';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import Chats from '../src/app/(tabs)/index';
+import Chats from '../src/app/chats';
 import { ConnectForm } from '../src/connect/ConnectForm';
 import { Icon } from '../src/ui/Icon';
 import { Screen } from '../src/ui/Screen';
@@ -26,7 +26,7 @@ vi.mock('../src/state/app', () => ({
   connection: { drafts: {}, unsent: {} },
 }));
 vi.mock('../src/state/use-store', () => ({ useStore: () => ({ reach: { status: 'online' }, byChat: {} }) }));
-vi.mock('../src/rooms/RoomsCard', () => ({ RoomsCard: 'RoomsCard' }));
+vi.mock('../src/ui/BackButton', () => ({ BackButton: 'BackButton' }));
 vi.mock('../src/ui/OfflineBanner', () => ({ OfflineBanner: 'OfflineBanner' }));
 vi.mock('../src/ui/Button', () => ({ Button: 'Button', IconButton: 'IconButton' }));
 vi.mock('../src/ui/Glass', () => ({ Card: 'Card' }));

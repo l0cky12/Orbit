@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expandDetails, openApp } from "./helpers";
+import { openApp } from "./helpers";
 
-const gearOf = (page: Page) => page.getByRole("button", { name: "Manage Bot", exact: true });
+const gearOf = (page: Page) => page.getByRole("button", { name: "Edit Bot", exact: true });
 const settingsOf = (page: Page) => page.getByRole("dialog", { name: "Manage Marlow" });
 const ruleTexts = (page: Page) => settingsOf(page).locator("[data-rule]").evaluateAll((fields) => fields.map((field) => (field as HTMLTextAreaElement).value));
 
@@ -107,7 +107,7 @@ test("the Apps menu stays on the screen when its list arrives late", async ({ pa
   const connect = page.getByRole("button", { name: "Connect an app" });
   await expect(connect).toBeFocused();
   answer();
-  await expect(page.getByRole("switch")).toHaveCount(13);
+  await expect(page.locator('[role="switch"]:not(#details *)')).toHaveCount(13);
   await expect(connect).toBeInViewport({ ratio: 1 });
 });
 
@@ -193,9 +193,8 @@ test("the name, profile and look save as they change", async ({ page }) => {
   await expect(page.locator('#sidebar [data-bot="marlow"] .avatar').first()).toHaveAttribute("style", /--bot-red/);
   await settings.getByRole("button", { name: "Back to chat" }).click();
   await expect(settings).toHaveCount(0);
-  await expandDetails(page, "More details");
-  await expect(page.locator("p.about")).toHaveText("Paints signs.");
-  await page.locator("p.about").click();
+  await expect(page.locator("#about")).toHaveText("Paints signs.");
+  await page.locator("#about").click();
   await expect(page.getByRole("textbox", { name: "Profile" })).toBeFocused();
 });
 
@@ -203,21 +202,37 @@ test("the model decides whether the Bot has a reasoning level", async ({ page })
   const settings = await openSettings(page);
   const model = settings.locator('[data-setting="model"]');
   const reasoning = settings.locator('[data-setting="reasoning"]');
-  await expect(model).toContainText("Default model");
-  await expect(reasoning).toBeDisabled();
+  // Without a model of its own, the Bot shows the one that its chat uses.
+  const answering = (await page.locator('.composer [data-action="model-picker"]').innerText()).split("\n")[0]!;
+  await expect(model).toContainText(answering);
   await model.click();
-  await page.locator('[data-model]:not([data-model=""])').first().click();
+  const choices = page.locator("[data-model]");
+  await expect(page.locator('[data-model][aria-pressed="true"]')).toContainText(answering);
+  await expect(page.getByRole("dialog", { name: "Model" })).not.toContainText("Default model");
+  const other = page.locator('[data-model][aria-pressed="false"]').first();
+  const name = await other.locator("b").innerText();
+  expect(await choices.count()).toBeGreaterThan(1);
+  await other.click();
   await expect(model).toBeFocused();
-  await expect(model).not.toContainText("Default model");
+  await expect(model).toContainText(name);
   await reasoning.click();
   await page.getByRole("menuitemradio", { name: "High", exact: true }).click();
   await expect(reasoning).toContainText("High");
   await page.reload();
   await gearOf(page).click();
   await expect(reasoning).toContainText("High");
-  await model.click();
-  await page.locator('[data-model=""]').click();
-  await expect(reasoning).toBeDisabled();
+  await expect(model).toContainText(name);
+});
+
+test("a reasoning level keeps the model that already answers", async ({ page }) => {
+  const settings = await openSettings(page);
+  const model = settings.locator('[data-setting="model"]');
+  const before = await model.innerText();
+  await expect(settings.locator('[data-setting="reasoning"]')).toContainText("Medium"); // What the chat uses.
+  await settings.locator('[data-setting="reasoning"]').click();
+  await page.getByRole("menuitemradio", { name: "High", exact: true }).click();
+  await expect(settings.locator('[data-setting="reasoning"]')).toContainText("High");
+  expect(await model.innerText()).toBe(before);
 });
 
 test("the other settings open from the page and Google Meet is not one of them", async ({ page }) => {
@@ -236,7 +251,7 @@ test("the other settings open from the page and Google Meet is not one of them",
   await settings.locator('[data-setting="references"]').click();
   await page.getByRole("menuitem", { name: "Open the Library" }).click();
   await expect(settings).toHaveCount(0);
-  await expect(page.locator("#tab-library")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#details-title")).toHaveText("Library");
 });
 
 test("deleting the Bot asks first and then closes the page", async ({ page }) => {

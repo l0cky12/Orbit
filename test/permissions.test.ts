@@ -1,3 +1,4 @@
+import { ordinary } from './review-fixture.js';
 import { enlist, gate } from './cast.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,7 +14,7 @@ import { call, makeHome, Session, startInProcess } from './helpers.js';
 const tool = defineTool({ name: 'example', access: 'needs_approval', description: '', schema: z.unknown(), run: async () => ({ status: 'ok', output: '' }) });
 const action = { name: 'write_file', tool, rule: null, secret: false, input: {} };
 
-const ordinary = { match: 'none', risk: 'ordinary', reason: 'unknown' } as const;
+
 
 it('applies the permission table to every combination of rules, mode, origin, secret and risk', ({ expect }) => {
   // Columns are ordinary, risky and explicitly authorized secret. Each row is written independently of decide.
@@ -35,11 +36,11 @@ it('applies the permission table to every combination of rules, mode, origin, se
     const expected = { none, never, block: 'deny deny deny', ask: 'ask ask ask' };
     for (const match of ['none', 'never', 'block', 'ask'] as const) {
       const risks = ['ordinary', 'risky', 'authorized_secret'] as const;
-      const actual = risks.map(risk => decide(settings, request, { match, risk, reason: 'unknown' }));
+      const actual = risks.map(risk => decide(settings, request, { ...ordinary, match, risk, authority: match === 'never' ? 'exact' : 'none', ruleIndex: 0 }));
       expect(actual.join(' ')).toBe(expected[match]);
       for (const risk of risks) {
-        expect(decide(settings, { ...request, rule: 'deny' }, { match, risk, reason: 'unknown' })).toBe('deny');
-        expect(decide(settings, { ...request, name: 'request_secret_form' }, { match, risk, reason: 'unknown' })).toBe(match === 'block' ? 'deny' : 'ask');
+        expect(decide(settings, { ...request, rule: 'deny' }, { ...ordinary, match, risk, authority: match === 'never' ? 'exact' : 'none', ruleIndex: 0 })).toBe('deny');
+        expect(decide(settings, { ...request, name: 'request_secret_form' }, { ...ordinary, match, risk, authority: match === 'never' ? 'exact' : 'none', ruleIndex: 0 })).toBe(match === 'block' ? 'deny' : 'ask');
       }
     }
   }
@@ -73,16 +74,31 @@ it('reviews legacy connector grants and keeps denials scoped to reads or writes'
   }
 });
 
+it('limits explicit app grants to ordinary chat calls and preserves stronger checks', ({ expect }) => {
+  const grant = { ...action, name: 'mcp__mail__send', rule: 'allow' as const };
+  expect(decide(defaults, grant)).toBe('allow');
+  expect(decide(defaults, { ...grant, outside: true })).toBe('ask');
+  expect(decide(defaults, { ...grant, secret: true })).toBe('review');
+  expect(decide(defaults, { ...grant, scheduled: true })).toBe('review');
+  expect(decide(defaults, { ...grant, name: 'write_file' })).toBe('review');
+  expect(decide({ ...defaults, groups: { 'mcp__mail:writes': 'deny' } }, grant)).toBe('deny');
+  const settings = { ...defaults, askFirst: ['Ask before sending'], neverAllow: ['Block payroll'] };
+  expect(decide(settings, grant)).toBe('review');
+  expect(decide(settings, grant, 'unclear')).toBe('ask');
+  expect(decide(settings, grant, { match: 'block', risk: 'ordinary', reason: 'rule' })).toBe('deny');
+  expect(decide(settings, grant, { match: 'ask', risk: 'ordinary', reason: 'rule' })).toBe('ask');
+});
+
 it('checks plain English rules even for safe defaults', ({ expect }) => {
   const safe = { ...action, tool: { ...tool, access: 'safe' as const } };
-  expect(decide(defaults, safe)).toBeNull();
+  expect(decide(defaults, safe)).toBe('review');
   const positive = { ...defaults, neverAsk: ['Draft notes'] };
-  expect(decide(positive, safe)).toBeNull();
+  expect(decide(positive, safe)).toBe('review');
   expect(decide(positive, action)).toBe('review');
   expect(decide({ ...positive, mode: 'run' }, action)).toBe('allow');
   expect(decide({ ...positive, neverAsk: ['Draft notes. Never allow changes to receipts.'] }, safe)).toBe('review');
   expect(decide(defaults, { ...safe, name: 'mcp__mail__read' })).toBe('review');
-  expect(decide(defaults, { ...action, name: 'run_command', input: { program: 'ls' } })).toBe('allow');
+  expect(decide(defaults, { ...action, name: 'run_command', input: { program: 'ls' } })).toBe('review');
   expect(decide(defaults, { ...action, name: 'run_command_with_network' })).toBe('review');
   for (const mode of ['auto', 'run'] as const) {
     for (const rules of [{ askFirst: ['Ask about work'] }, { neverAllow: ['Block work'] }, { neverAsk: ['Never allow work'] }]) {
@@ -103,14 +119,14 @@ it('reviews an address before a Bot opens it, because the site receives all of i
   const { api } = await startInProcess(makeHome({ browser: { path: process.execPath } }), { complete: async (request, signal) => {
     const reply = await fake.complete(request, signal);
     if (request.allowTools) return reply;
-    return { ...reply, content: [{ type: 'text', text: JSON.stringify({ match: 'none', risk: 'risky', reason: 'share' }) }] };
+    return { ...reply, content: [{ type: 'text', text: JSON.stringify({ ...ordinary, risk: 'risky', reason: 'share' }) }] };
   } });
   expect((await api.call<{ tools: { name: string; default: string }[] }>('GET', '/v1/tools')).tools.find(({ name }) => name === 'browser_open')).toMatchObject({ default: 'ask' });
   const chat = await Session.create(api);
   await api.call('POST', `/v1/sessions/${chat.id}/messages?concurrent=1`, { turnId: 'leak', text: call('browser_open', open.input) });
   await chat.settled();
   const events = await chat.events();
-  expect(events.find(event => event.kind === 'waiting_approval')).toMatchObject({ reason: 'This shares information.' });
+  expect(events.find(event => event.kind === 'waiting_approval')).toMatchObject({ reason: 'Update the workspace. This shares information.' });
   expect(events.some(event => event.kind === 'tool_started')).toBe(false);
 });
 
@@ -203,7 +219,7 @@ it.for([
     if (request.allowTools) return reply;
     ready.open();
     await release.opened;
-    return { ...reply, content: [{ type: 'text', text: JSON.stringify({ ...ordinary, match, reason: 'pay' }) }] };
+    return { ...reply, content: [{ type: 'text', text: JSON.stringify({ ...ordinary, match, reason: 'unknown' }) }] };
   } });
   const initial = await api.call<Permissions>('GET', '/v1/permissions');
   const settings = { ...initial, neverAllow: ['Block payroll'], askFirst: ['Ask before editing budgets'] };
@@ -224,7 +240,7 @@ it.for([
   expect(events.some(event => event.kind === 'waiting_approval')).toBe(result === 'ask' || result === 'changed');
   expect(events.some(event => event.kind === 'tool_result' && event.status === 'denied')).toBe(result === 'block');
   if (result === 'block') expect(events.find(event => event.kind === 'tool_result')).toMatchObject({ output: expect.stringContaining('blocks this action') });
-  if (result === 'changed') expect(events.find(event => event.kind === 'waiting_approval')).toMatchObject({ reason: 'I could not verify this action.' });
+  if (result === 'changed') expect(events.find(event => event.kind === 'waiting_approval')).toMatchObject({ reason: expect.stringContaining('I could not verify this action.') });
   expect(home.read(path)).toBe(result === 'run' ? 'ok' : null);
 });
 
@@ -325,7 +341,7 @@ it('keeps approval requirements across connector prefixes and tool naming conven
         const request = { ...action, name };
         expect(decide(defaults, request, ordinary), name).toBe(verb === 'list' ? 'allow' : 'ask');
         expect(decide(defaults, { ...request, rule: 'deny' }, ordinary), name).toBe('deny');
-        expect(decide(defaults, { ...request, tool: { ...tool, readOnly: true } }, ordinary), name).toBe('allow');
+        expect(decide(defaults, { ...request, tool: { ...tool, readOnly: true } }, ordinary), name).toBe(verb === 'list' ? 'allow' : 'ask');
       }
     }
   }

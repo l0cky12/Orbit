@@ -1,4 +1,4 @@
-import { isDeepStrictEqual } from 'node:util';
+import type { Statement } from 'better-sqlite3';
 import { ASK_QUESTION, type SettledCard } from './cards/question/card.js';
 import type { AppForm } from './cards/vault-form/app-forms.js';
 import type { Db } from './db.js';
@@ -146,8 +146,18 @@ export class EventLog {
   readonly #secrets: Secrets;
   readonly #viewRows;
   readonly #restrictedRun;
+  readonly #insertEvent;
+  readonly #nextSeq;
+  readonly #sessionRows;
+  readonly #hasSessionStmt;
+  #readChatStmt: Statement<[string, string, number, number], Row> | undefined;
+  #chatTaskStmt: Statement<[string], Omit<ChatTask, 'call'> & { call: number }> | undefined;
+  readonly #readAllStmt;
+  readonly #readTurnStartStmt;
+  readonly #readEventStmt;
   readonly #words: CallWords | undefined;
   readonly #listeners = new Set<(sessionId: string) => void>();
+  readonly #sessionCache = new Map<string, { events: AgentEvent[]; lastSeq: number; redaction: object }>();
 
   // A draft is a replaceable snapshot, never part of history or a wake-up for durable log consumers.
   readonly #drafts = new Map<symbol, { root: string; turnId: string; text: string }>();
@@ -212,16 +222,24 @@ export class EventLog {
         SELECT MAX(seq) FROM events WHERE session_id = @id AND seq > 0 AND kind = 'turn_ended'
       )
       ORDER BY seq`);
+    this.#insertEvent = db.prepare<[string, string, string, string]>('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)');
+    this.#nextSeq = db.prepare<[], number | null>('SELECT max(seq) FROM events').pluck();
+    this.#sessionRows = db.prepare<[string, number, number], Row>(
+      'SELECT seq, session_id, body, created_at FROM events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?',
+    );
+    this.#hasSessionStmt = db.prepare<[string], number>('SELECT 1 FROM events WHERE session_id = ? AND seq > 0 LIMIT 1');
+    this.#readAllStmt = db.prepare<[number, number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE seq > ? ORDER BY seq LIMIT ?');
+    this.#readTurnStartStmt = db.prepare<[string], Row>("SELECT seq, session_id, body, created_at FROM events WHERE kind = 'turn_started' AND json_extract(body, '$.turnId') = ?");
+    this.#readEventStmt = db.prepare<[number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE seq = ?');
   }
 
   append(sessionId: string, bodies: EventBody[]): void {
-    const insert = this.#db.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)');
     this.transaction(() => {
       const isCall = this.#words?.isCall(sessionId) === true;
       for (const body of bodies) {
         const whole = this.#secrets.redactDeep(body);
         const kept = isCall ? withoutWords(whole) : whole;
-        const { lastInsertRowid } = insert.run(sessionId, body.kind, JSON.stringify(kept), new Date().toISOString());
+        const { lastInsertRowid } = this.#insertEvent.run(sessionId, body.kind, JSON.stringify(kept), new Date().toISOString());
         if (kept !== whole) this.#words?.put(lastInsertRowid, sessionId, JSON.stringify(whole));
       }
     });
@@ -232,7 +250,7 @@ export class EventLog {
 
   /** The place that the next event gets, if no other one comes first. */
   next(): number {
-    return (this.#db.prepare<[], number | null>('SELECT max(seq) FROM events').pluck().get() ?? 0) + 1;
+    return (this.#nextSeq.get() ?? 0) + 1;
   }
 
   transaction<T>(work: () => T): T {
@@ -306,12 +324,40 @@ export class EventLog {
   }
 
   read(sessionId: string, after = 0, limit = -1): AgentEvent[] {
-    return this.#load(this.#rows(sessionId, after, limit));
+    if (after !== 0 || limit !== -1 || this.#db.inTransaction || this.#words?.isCall(sessionId)) {
+      return this.#load(this.#rows(sessionId, after, limit));
+    }
+    const redaction = this.#secrets.redactionVersion;
+    const cached = this.#sessionCache.get(sessionId);
+    if (cached && cached.redaction === redaction) {
+      const deltaRows = this.#sessionRows.all(sessionId, cached.lastSeq, -1);
+      if (deltaRows.length === 0) return cached.events.slice();
+      const outcome = { masked: false };
+      const delta = this.#load(deltaRows, outcome);
+      if (!outcome.masked) {
+        for (const event of delta) deepFreeze(event);
+        cached.events.push(...delta);
+        cached.lastSeq = delta[delta.length - 1]!.seq;
+        return cached.events.slice();
+      }
+      this.#sessionCache.delete(sessionId);
+    }
+    const outcome = { masked: false };
+    const events = this.#load(this.#rows(sessionId, 0, -1), outcome);
+    if (!outcome.masked && events.length > 0) {
+      if (this.#sessionCache.size >= 16) {
+        const oldest = this.#sessionCache.keys().next().value;
+        if (oldest !== undefined) this.#sessionCache.delete(oldest);
+      }
+      for (const event of events) deepFreeze(event);
+      this.#sessionCache.set(sessionId, { events: events.slice(), lastSeq: events[events.length - 1]!.seq, redaction });
+    }
+    return events;
   }
 
   /** The start of a turn, in whichever session it ran. */
   readTurnStart(turnId: string): AgentEvent[] {
-    return this.#load(this.#db.prepare<[string], Row>("SELECT seq, session_id, body, created_at FROM events WHERE kind = 'turn_started' AND json_extract(body, '$.turnId') = ?").all(turnId));
+    return this.#load(this.#readTurnStartStmt.all(turnId));
   }
 
   /**
@@ -340,9 +386,7 @@ export class EventLog {
 
   /** The only read that sees what was said in a call. */
   #rows(sessionId: string, after = 0, limit = -1): Row[] {
-    const rows = this.#db
-      .prepare<[string, number, number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?')
-      .all(sessionId, after, limit);
+    const rows = this.#sessionRows.all(sessionId, after, limit);
     if (!this.#words?.isCall(sessionId)) return rows;
     const words = this.#words.of(sessionId);
     return rows.map((row) => ({ ...row, body: words.get(row.seq) ?? row.body }));
@@ -374,7 +418,7 @@ export class EventLog {
   }
 
   readEvent(seq: number): AgentEvent[] {
-    return this.#load(this.#db.prepare<[number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE seq = ?').all(seq));
+    return this.#load(this.#readEventStmt.all(seq));
   }
 
   /** Whether a command or an app that a Bot used names this file, so it could have written it. */
@@ -392,18 +436,20 @@ export class EventLog {
 
   /** Engine replay always uses read(), scoped to a single session. */
   readChat(root: string, after = 0, limit = -1): AgentEvent[] {
-    const rows = this.#db.prepare<[string,string,number,number], Row>(`
+    const readChat = (this.#readChatStmt ??= this.#db.prepare<[string, string, number, number], Row>(`
       SELECT seq,session_id,body,created_at FROM events
       WHERE session_id IN (SELECT ? UNION ALL SELECT session_id FROM chat_tasks WHERE parent=?)
         AND seq>? AND (kind!='session_created' OR json_extract(body,'$.origin.kind') IS NOT 'task') AND ${SHOWN_IN_CHAT}
-      ORDER BY seq LIMIT ?`).all(root,root,after,limit);
-    const task = this.#db.prepare<[string], Omit<ChatTask, 'call'> & { call: number }>(
-      'SELECT session_id AS id,parent,original,bot,call FROM chat_tasks WHERE session_id=?');
+      ORDER BY seq LIMIT ?`));
+    const chatTask = (this.#chatTaskStmt ??= this.#db.prepare<[string], Omit<ChatTask, 'call'> & { call: number }>(
+      'SELECT session_id AS id,parent,original,bot,call FROM chat_tasks WHERE session_id=?',
+    ));
+    const rows = readChat.all(root, root, after, limit);
     const owners = new Map<string, AgentEvent['task']>();
     return this.#load(rows).map(event => {
       if (event.sessionId === root) return withoutReport(event);
       if (!owners.has(event.sessionId)) {
-        const found = task.get(event.sessionId);
+        const found = chatTask.get(event.sessionId);
         if (found) {
           const { call, ...about } = found;
           owners.set(event.sessionId, { ...about, ...(call && { call: true as const }) });
@@ -415,9 +461,7 @@ export class EventLog {
   }
 
   readAll(after: number, limit: number): AgentEvent[] {
-    return this.#load(
-      this.#db.prepare<[number, number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE seq > ? ORDER BY seq LIMIT ?').all(after, limit),
-    ).map(withoutReport);
+    return this.#load(this.#readAllStmt.all(after, limit)).map(withoutReport);
   }
 
   *approvalEvents(): Generator<AgentEvent> {
@@ -463,7 +507,7 @@ export class EventLog {
   #load(rows: Row[], outcome?: { masked: boolean }): AgentEvent[] {
     const stored = rows.map(toEvent);
     const clean = this.#secrets.redactStoredEvents(stored);
-    const events = isDeepStrictEqual(clean, stored) ? stored : clean.map(withoutThinking);
+    const events = clean === stored ? stored : clean.map(withoutThinking);
     if (outcome) outcome.masked = events !== stored;
     return events.map((event) => this.#withRestriction(event));
   }
@@ -495,7 +539,7 @@ export class EventLog {
   }
 
   hasSession(sessionId: string): boolean {
-    return this.#db.prepare('SELECT 1 FROM events WHERE session_id = ? AND seq > 0 LIMIT 1').get(sessionId) !== undefined;
+    return this.#hasSessionStmt.get(sessionId) !== undefined;
   }
 
   subscribe(listener: (sessionId: string) => void): () => void {

@@ -25,7 +25,11 @@ class Hypervisor implements VmDriver {
     await this.creating;
     this.vms.set(id, { state: 'running', userData });
   };
-  status = async (id: string) => this.vms.get(id)?.state ?? 'missing';
+  unreachable = 0;
+  status = async (id: string) => {
+    if (this.unreachable > 0 && this.unreachable--) throw new BoxError('host_unreachable', 'no connector yet');
+    return this.vms.get(id)?.state ?? 'missing';
+  };
   start = async (id: string) => this.#set(id, 'running');
   stop = async (id: string) => this.#set(id, 'stopped');
   destroy = async (id: string) => void this.vms.delete(id);
@@ -74,8 +78,8 @@ describe('a host of virtual machines', () => {
 
   it('makes a VM, sets it up with keys of its own, and runs one box in it', async () => {
     const { engine, hypervisor, home, provider } = await start();
-    expect(await provider.provision('research', 'bot-ada')).toEqual({ name: 'research', state: 'starting', privateBot: 'bot-ada', detail: 'Creating the VM' });
-    expect(await settled(provider, 'research')).toEqual({ name: 'research', state: 'running', privateBot: 'bot-ada' });
+    expect(await provider.provision('research', 'bot-ada')).toEqual({ name: 'research', instanceId: expect.any(String), state: 'starting', privateBot: 'bot-ada', detail: 'Creating the VM' });
+    expect(await settled(provider, 'research')).toEqual({ name: 'research', instanceId: expect.any(String), state: 'running', privateBot: 'bot-ada' });
     const [id, { userData }] = only(hypervisor.vms);
     const publicKey = readFileSync(join(home, 'box-keys', id, 'user.pub'), 'utf8').trim();
     expect(userData).toContain(publicKey);
@@ -97,8 +101,19 @@ describe('a host of virtual machines', () => {
     await until('the VM to start', async () => (await provider.status('research')).detail === 'The VM is starting');
     provider.close();
     hypervisor.hasAddress = true;
+    hypervisor.unreachable = 2;
     expect(await settled(open(), 'research')).toMatchObject({ state: 'running' });
     expect(hypervisor.vms.size).toBe(1);
+  });
+
+  it('starts a desktop that was made just before the connection broke', async () => {
+    const { engine, provider } = await start();
+    engine.losing.add('POST /containers/create?name=');
+    await provider.provision('research');
+    await until('the container', () => [...engine.containers.values()].some(({ name }) => name));
+    engine.losing.clear();
+    expect(await settled(provider, 'research')).toMatchObject({ state: 'running' });
+    expect(engine.containers.size).toBe(1);
   });
 
   it('deletes the VM that was still being made when the user deleted the computer', async () => {

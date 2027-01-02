@@ -12,7 +12,7 @@ const asleep = { state: "asleep" } as const;
 
 const bots: readonly Bot[] = [
   {
-    id: "pip", name: "Pip", shape: "pebble", color: "white", primary: true,
+    id: "pip", name: "Pip", shape: "pebble", color: "white", pinned: true,
     preview: "The 2 PM moved to 3. I shifted your focus block.",
     about: "Runs the morning brief, keeps the calendar honest, and hands work to the other Bots.",
     routines: [

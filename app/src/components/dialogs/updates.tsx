@@ -13,7 +13,7 @@ import { Fact, PickRow, Row, Section, ToggleRow, type Choice } from "./setting-r
 import "./updates.css";
 
 const windows = import.meta.env.VITE_WINDOWS_CHANNEL;
-const staged = Boolean(build.revision || windows);
+export const staged = Boolean(build.revision || windows);
 const updates = createUpdates({
   service: shell,
   staged,

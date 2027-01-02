@@ -1,3 +1,4 @@
+import { scriptedReview } from '../src/fake.js';
 import type { ApiClient } from '../src/client.js';
 import type { AgentEvent } from '../src/events.js';
 import type { Message, ModelListener, ModelReply, ModelRequest, Provider } from '../src/provider.js';
@@ -26,8 +27,9 @@ export class Cast implements Provider {
   async complete(request: ModelRequest, signal: AbortSignal, listener?: ModelListener): Promise<ModelReply> {
     const last = request.messages.at(-1);
     const scene = { who: /You are (\w+)\./.exec(request.system)?.[1] ?? '', heard: textIn(last), results: resultsIn(last), request: structuredClone(request), signal, write: (text: string) => listener?.onText?.(text) };
-    this.scenes.push(scene);
-    const line = await this.#play(scene);
+    const review = scriptedReview(request);
+    if (!review) this.scenes.push(scene);
+    const line = review ?? await this.#play(scene);
     const usage = { contextTokens: 10, outputTokens: 10 };
     if (typeof line === 'string') return { content: [{ type: 'text', text: line }], stopReason: 'end_turn', stopDetail: 'end_turn', usage, model: 'cast' };
     return { content: [{ type: 'tool_use', id: `cast_${++this.#calls}_${Date.now()}`, name: line.tool, input: line.input }], stopReason: 'tool_use', stopDetail: 'tool_use', usage, model: 'cast' };

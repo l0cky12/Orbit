@@ -16,7 +16,9 @@ import { space } from '../../ui/theme';
 import type { Category, Entry } from '../../vault/api';
 import { CATEGORIES, findEntries } from '../../vault/entries';
 import { EntryCard } from '../../vault/EntryCard';
-import { useVault } from '../../vault/use-vault';
+import { VaultLocked } from '../../vault/home';
+import { UnlockCard } from '../../vault/UnlockCard';
+import { useHomeVault, useVault } from '../../vault/use-vault';
 
 const REFRESH_MS = 20_000;
 const CARDS = 40;
@@ -26,6 +28,7 @@ const OTHER = 'other';
 export default function VaultScreen() {
   const router = useRouter();
   const vault = useVault();
+  const home = useHomeVault();
   const resource = useResource(vault.list, REFRESH_MS);
   const { data, error, reload } = resource;
   const [category, setCategory] = useState<Category>('api_key');
@@ -54,9 +57,16 @@ export default function VaultScreen() {
       </Screen>
     );
   }
+  if (home && error instanceof VaultLocked) {
+    return (
+      <Screen title="Vault" lead={lead}>
+        <UnlockCard isNew={error.isNew} unlock={home.unlock} onUnlocked={() => void reload()} />
+      </Screen>
+    );
+  }
   return (
     <Screen title="Vault" resource={resource} lead={lead} action={data && <IconButton icon="plus" label={add} onPress={() => create()} />}>
-      <Label color="textSoft">Your Bots can use what you save here right away. They never see the secret itself.</Label>
+      <Label color="textSoft">{home ? 'Only you can open this Vault, with your passphrase. Your Bots cannot use what you save here.' : 'Your Bots can use what you save here right away. They never see the secret itself.'}</Label>
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : null}
       {data && (
         <>
@@ -76,7 +86,7 @@ export default function VaultScreen() {
           )}
           {entries.length >= SEARCH_FROM && <Field testID="vault-search" label="Search" value={query} onChangeText={setQuery} autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" />}
           {entries.length === 0 && (
-            <Notice icon="lock.shield" title="Nothing here yet" text={empty}>
+            <Notice icon="lock.shield" title="Nothing here yet" text={home ? 'What you save stays encrypted in your Home.' : empty}>
               {category !== 'api_key' && <Button label={add} icon="plus" onPress={() => create()} />}
             </Notice>
           )}
@@ -88,6 +98,7 @@ export default function VaultScreen() {
             <Row icon="square.and.arrow.down" title="Import" detail="From a .env file, 1Password, Bitwarden or Chrome" onPress={() => router.push('/vault/import')} />
             <Row icon="externaldrive" title="Backup and restore" detail="Move your Vault to another computer" onPress={() => router.push('/vault/backup')} />
           </Card>
+          {home && <Button label="Lock the Vault" icon="lock.shield" kind="soft" onPress={() => void home.lock().catch(() => {}).then(reload)} />}
         </>
       )}
     </Screen>

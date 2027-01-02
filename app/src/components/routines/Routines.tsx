@@ -25,13 +25,16 @@ const NOTICES = {
   busy: "The last run is still going, so Skydocked did not start another. Wait for it to end, or stop it, then try again.",
 } satisfies Record<RunNow, string>;
 
-export const confirmDeleteRoutine = (botId: string, { id, title, updatedAt }: Routine) =>
+export const confirmDeleteRoutine = (botId: string, { id, title, updatedAt }: Routine, onDeleted?: () => void) =>
   openDialog({
     className: "dialog-small routine-delete",
     title: `Delete “${title}”`,
     body: (
       <SubmitForm confirm="Delete" busyLabel="Deleting…" danger lockFields troubleClass="routine-error"
-        submit={async () => core.deleteRoutine({ botId, routineId: id, baseUpdatedAt: updatedAt })}>
+        submit={async () => {
+          await core.deleteRoutine({ botId, routineId: id, baseUpdatedAt: updatedAt });
+          onDeleted?.();
+        }}>
         <p>This deletes the routine and its history and stops all runs. This can't be undone.</p>
       </SubmitForm>
     ),

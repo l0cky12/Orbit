@@ -16,9 +16,19 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 ### Skydocked Home
 
+See [local-first desktop parity](local-first.md), [remote deployment parity](home-parity.md), [provider accounts](home-providers.md), [custom agents](home-acp.md) and [host requirements](home-boxes.md).
+
 | Feature | Reached through | Check |
 |---|---|---|
-| Continue work on a second installation with the first one off | Settings, Account, `POST /v1/home/login`, `GET /v1/home/account`, `DELETE /v1/home/session` | `npm run verify:live -- home` |
+| Sync appearance while keeping the local daemon and device settings | Settings, Account, `POST /v1/home/sync/login`, `GET /v1/home/sync`, `PUT /v1/home/sync` | `npx vitest run test/home-sync.test.ts`, `npm run verify:home-parity` |
+| List or revoke private sync enrollments with the server stopped | `agentctl home sync-devices`, `agentctl home revoke-sync` | `npx vitest run test/home-sync.test.ts`, `npx vitest run test/cli-completions.test.ts`, `npm run verify:home-parity` |
+| Transfer one encrypted read-only chat copy | Settings, Account, `GET /v1/home/sync/history`, `PUT /v1/home/sync/history` | `node --test app/test/home-history.test.mjs`, `npm run verify:home-parity` |
+| Continue work in a remote workspace with the first installation off | Settings, Account, `POST /v1/home/login`, `GET /v1/home/account`, `DELETE /v1/home/session` | `npm run verify:live -- home` |
+| Check Home capabilities, permission edits and weekly limits | `GET /v1/home/capabilities`, Settings | `npx vitest run test/home-gateway.test.ts` |
+| Manage isolated Home Vault items and lock a session | `POST /v1/home/vault` | `npm run verify:live -- home`, `node tools/visual/home-settings.mjs "Home Vault"` |
+| Check a host and manage a private computer on Home | Settings, Boxes | `npx vitest run test/bot-computers.test.ts`, `node tools/visual/home-settings.mjs "Home Boxes"` |
+| Search providers and name accounts | Settings, Providers | `npm --prefix e2e test -- provider-directory.spec.ts`, `npm run verify:live -- provider-accounts` |
+| Review a registry entry or test a custom ACP command | Settings, Providers, Add your own agent | `npm --prefix e2e test -- acp-agent.spec.ts`, `npx vitest run test/acp-agents.test.ts` |
 | Sign in or out on a headless computer, or initialize a private test host | `agentctl home login`, `agentctl home status`, `agentctl home logout`, `agentctl home init` | `npx vitest run test/cli-home.test.ts` |
 | Load bots and tasks, check for changes and protect newer edits | `GET /v1/home/revision`, `GET /v1/home/profile`, `PUT /v1/home/profile` | `npx vitest run test/home-profile.test.ts` |
 | Generate a bot profile picture from a description with OpenAI | `POST /v1/home/avatar` | `npx vitest run test/home-profile.test.ts` |
@@ -68,7 +78,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Set private reminders from chat or the report of a call, track completion and prepare for an event | `POST /v1/sessions/:id/reminders`, `POST /v1/reminders/claim` | `npx vitest run test/reminders.test.ts`, `node --test app/test/reminders.test.mjs` |
 | An event without guests is saved without a question when the time is free | `mcp__orbit-calendar__create_event` | `npx vitest run test/google.test.ts -t "is saved without a question when the time is free"` |
 | Auto-review judges a routine by its saved instructions | `POST /v1/routines` | `npx vitest run test/unattended-approvals.test.ts -t "shows the reviewer the saved prompt of a routine"` |
-| Deleting, paying, sharing and publishing always ask in Auto-review | `GET /v1/approvals` | `npx vitest run test/unattended-approvals.test.ts -t "asks before a tool that deletes, pays, shares or publishes"` |
+| Auto-review stops payments and checks deletion, sharing and publishing even with a broad rule | `GET /v1/approvals` | `npx vitest run test/unattended-approvals.test.ts -t "checks the actual effect even for an apparently safe tool"` |
 | A routine proposes a Bot, and the user decides | `create_bot` | `npx vitest run test/unattended-approvals.test.ts -t "lets a routine propose a bot but never create one alone"` |
 | Deny a call with a note | `agentctl deny`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Two clients approve, the call runs once | `POST /v1/sessions/:id/approvals/:callId` | `npx vitest run test/approval-gate.test.ts -t "runs a call once when two clients approve it at the same time"` |
@@ -122,7 +132,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Bots do not share sign-ins | `browser_open` | `npx vitest run test/browser.test.ts -t "keeps the sign-in of a Bot from other Bots, and shares one Chromium"` |
 | Sign in with a saved login, which the Bot never sees | `browser_sign_in` | `npx vitest run test/browser-person.test.ts -t "fill in the page after approval, and the password reaches only the site"` |
 | Take a picture of the page | `browser_screenshot` | `npx vitest run test/browser-person.test.ts -t "reaches the model as a picture, without asking the user"` |
-| Download a browser for the Bots, without a restart, and recover from a failed download | Browser tab, `GET /v1/browser/setup`, `POST /v1/browser/setup` | `npm run verify:browser`, `npx vitest run test/managed-chrome.test.ts` |
+| Download a browser for the Bots, without a restart, and recover from a failed download | **Bot details** > **Browser**, `GET /v1/browser/setup`, `POST /v1/browser/setup` | `npm run verify:browser`, `npx vitest run test/managed-chrome.test.ts` |
 | Keep that browser up to date, and keep the old version if the new one does not start | `agentd`, once a day | `npx vitest run test/managed-chrome.test.ts -t "updates to a newer version"` |
 | The browser runs only while it is used | `browser.idleMs` | `npx vitest run test/browser.test.ts -t "starts with the first page, stops when idle, and stops with agentd"` |
 | Tools of MCP servers | `mcpServers` | `npm run verify:live -- stop` |
@@ -220,6 +230,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Stop and start a box | `POST /v1/boxes/hosts/:host/boxes/:box/stop`, `POST /v1/boxes/hosts/:host/boxes/:box/start` | `npm run verify:live -- boxes` |
 | Open the desktop of a box, through `ssh` when the host is remote | `POST /v1/boxes/hosts/:host/boxes/:box/connect` | `npm run verify:live -- boxes`, `npx vitest run test/boxes.test.ts -t "leads the desktop address through ssh to the port of the box"` |
 | Give a phone the address of a box | `POST /v1/boxes/hosts/:host/boxes/:box/connect` | `npx vitest run test/boxes.test.ts -t "publishes a box to the host alone unless the host names its Tailscale address"` |
+| Use hosts on your network from a managed Home | `GET /v1/boxes/network`, `agentctl home network` | `npx vitest run test/home-network.test.ts` |
 | Find Docker, VirtualBox and Hyper-V on this computer | `GET /v1/boxes/discovery` | `npm run verify:live -- boxes` |
 | Try a host before it is saved | `POST /v1/boxes/hosts/check` | `npm run verify:live -- boxes` |
 | Trust the certificate of a home server | `POST /v1/boxes/hosts/check` | `npx vitest run test/server-vm.test.ts -t "sends no secret to a server with an unknown certificate, and accepts exactly the one that the user trusted"` |
@@ -229,7 +240,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Choose the default computer, and the computer of a Bot | `GET /v1/boxes/placement`, `PUT /v1/boxes/placement/default`, `PUT /v1/boxes/placement/bots/:bot` | `npm run verify:live -- boxes`, `npx vitest run test/bot-computers.test.ts -t "who may use a computer"` |
 | Open the screen of one Bot | `POST /v1/boxes/placement/bots/:bot/screen` | `npm run verify:live -- boxes` |
 | A Bot reads, writes, runs commands and browses in its box only | `POST /v1/box/calls`, `POST /v1/box/file-version`, `PUT /v1/box/files` | `npx vitest run test/bot-computers.test.ts -t "the computer of a Bot"`, `npx vitest run test/bot-computers-live.test.ts` |
-| Delete a box and its files | `DELETE /v1/boxes/hosts/:host/boxes/:box` | `npm run verify:live -- boxes` |
+| Delete the selected box and its files, refusing stale or name-only requests | `DELETE /v1/boxes/hosts/:host/boxes/:box/instances/:instance`, `DELETE /v1/boxes/hosts/:host/boxes/:box` | `npm run verify:live -- boxes`, `npx vitest run test/boxes.test.ts -t "refuses a stale confirmation even when the replacement predates the first delete lookup"` |
 | Detach a host | `DELETE /v1/boxes/hosts/:host` | `npm run verify:live -- boxes` |
 
 ### Skydocked Cloud
@@ -243,13 +254,14 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | Save, edit and delete API keys, logins, contacts and cards | `GET /v1/vault`, `POST /v1/vault/entries`, `PATCH /v1/vault/entries/:id`, `DELETE /v1/vault/entries/:id`, Settings, Vault | `npx vitest run test/vault.test.ts -t "adds, lists, edits and deletes an entry of every category"` |
-| Bots use an entry with no approval, and it shows who used it | `{{secret:NAME}}` | `npm run verify:live -- vault`, `npx vitest run test/vault.test.ts -t "uses an entry that was saved during the chat with no approval"` |
-| Bots see what is saved, without the secrets | `vault_list` | `npx vitest run test/vault.test.ts -t "lists entries for a Bot with names to use and no secret"` |
+| Lock Vault and Website Logins across restarts | `PUT /v1/vault/lock` | `npm run verify:live -- vault`, `npx vitest run test/vault.test.ts -t "keeps the lock after restart"` |
+| Block secret references in tool arguments | `agentd` | `npx vitest run test/vault.test.ts -t "never sends a Vault value to a file"` |
+| Bots see what is saved, without the secrets | `vault_list` | `npx vitest run test/vault.test.ts -t "lists entries for a Bot with field names and no secret"` |
 | The current 2FA code of a login | `GET /v1/vault/entries/:id/code` | `npm run verify:live -- vault`, `npx vitest run test/vault-parsing.test.ts -t "match RFC 6238"` |
 | Test a key with its provider | `POST /v1/vault/entries/:id/test` | `npx vitest run test/vault.test.ts -t "once, with the key only in a header"` |
 | Import a `.env` file, or an export of 1Password, Bitwarden or Chrome | `POST /v1/vault/import/preview`, `POST /v1/vault/import` | `npm run verify:live -- vault`, `npx vitest run test/vault-parsing.test.ts` |
 | Encrypted backup, and restore on another computer | `POST /v1/vault/backup`, `POST /v1/vault/restore` | `npm run verify:live -- vault`, `npx vitest run test/vault.test.ts -t "refuses a wrong passphrase"` |
-| Secrets in `secrets.json` move to the Vault | `agentd` | `npx vitest run test/vault.test.ts -t "moves them to API keys without changing how Bots use them"` |
+| Secrets in `secrets.json` move to the Vault | `agentd` | `npx vitest run test/vault.test.ts -t "preserves moved API keys across restarts and keeps provider credentials separate"` |
 | Secrets of the Vault stay out of the model, storage, API and logs | `agentd` | `npx vitest run test/vault.test.ts -t "keeps every secret out of the model"` |
 
 ### Workspace files
@@ -354,6 +366,8 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Change, pause or resume a routine | `PATCH /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "does not run while paused, and plans from now when resumed"` |
 | Delete a routine and stop its active run | `DELETE /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "stops the active run and its commands when the routine is deleted"` |
 | Run a routine now | `POST /v1/routines/:id/run` | `npm run verify:live -- routines` |
+| Run a routine in the background and show only its result in the chat | **Bot details** > **Routines** > **Run now** | `node --test app/test/routine-results.test.mjs`, `npm --prefix e2e test -- bot-details.spec.ts` |
+| Change, pause or delete a routine with a message | **Bot details** > **Routines** > **Change**, then the message box | `node --test app/test/routine-change.test.mjs`, `npm --prefix e2e test -- bot-details.spec.ts` |
 | List the runs of a routine with their outcomes | `GET /v1/routines/:id/runs` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "records why a run failed"` |
 | List the 100 newest runs per routine for up to 16 routines at once | `GET /v1/routine-runs` | `npx vitest run test/routines.test.ts -t "batches the newest 100 runs per routine and distinguishes empty from deleted"` |
 | Restore a desktop routine’s Bot so it can use that Bot’s packs | `POST /v1/routine-owners` | `npx vitest run test/skill-packs.test.ts -t "restores a desktop routine owner"` |
@@ -425,10 +439,10 @@ To check Auto against a live model, run `npm run verify:room-routing` with a sig
 
 | Feature | Reached through | Check |
 |---|---|---|
-| Claude | `provider.kind`: `anthropic` | `npx vitest run test/secret-redaction.test.ts -t "keeps secrets out of the database, the wire, the API and the logs while tools receive them"` |
+| Claude | `provider.kind`: `anthropic` | `npx vitest run test/secret-redaction.test.ts -t "keeps secrets out of the database, the wire, the API and the logs when tools encounter them in workspace files"` |
 | Hosted OpenAI-style providers | `provider.kind`: `openai`, `xai`, `openrouter`, `opencode`, `groq`, `mistral`, `deepseek`, `moonshot`, `zai`, `minimax`, `qwen`, `meta`, `cohere`, `perplexity`, `together`, `fireworks`, `cerebras`, `huggingface`, `nvidia`, `vercel`, `deepinfra`, `sambanova`, `nebius`, `novita`, `siliconflow`, `chutes`, `requesty`, `venice`, `poe`, `upstage`, `stepfun`, `ollama-cloud` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"`, `npx vitest run test/api-models.test.ts -t "runs a chat on every hosted provider with its own key"`, `node scripts/hosted-providers/check.mjs` |
 | Coding agents that speak ACP | Settings → Providers, `POST /v1/providers/:provider/install` | `npx vitest run test/acp-agents.test.ts`, `node scripts/acp-agents/check.mjs` |
-| Add or remove an agent of your own | **Add your own agent** in Settings → Providers, `POST /v1/providers/agents`, `DELETE /v1/providers/agents/:provider` | `npx vitest run test/acp-agents.test.ts` |
+| Add, test, edit, disable or remove an agent of your own | **Add your own agent** in Settings → Providers, `POST /v1/providers/agents`, `POST /v1/providers/agents/:provider`, `DELETE /v1/providers/agents/:provider` | `npx vitest run test/acp-agents.test.ts` |
 | Find a provider, and sign in or save a key without a name | Settings → Providers | `npm --prefix e2e test -- smoke.spec.ts` |
 | Local or custom servers | `provider.kind`: `ollama`, `openai-compatible` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"`, `npx vitest run test/providers.test.ts -t "needs no key for a local server, and says what to set when the server wants one"` |
 | Gemini | `provider.kind`: `gemini` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"` |
@@ -627,20 +641,22 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 
 | Feature | Reached through | Check |
 |---|---|---|
-| Create a Bot | New Bot, Ctrl N | `npm run verify:live -- app`, `node tools/visual/saving.mjs "a new Bot keeps its look, its question and its place after a reload"` |
+| Create a Bot | Plus button in the sidebar, Ctrl N | `npm run verify:live -- app`, `node tools/visual/saving.mjs "a new Bot keeps its look, its question and its place after a reload"` |
 | Change the shape and color of a Bot | Avatar in the details pane | `node tools/visual/saving.mjs "a new shape and color show in every place and survive a reload"` |
 | Edit a Bot and block connected apps across accounts | Bot settings | `node tools/visual/saving.mjs "Bot settings save the name and profile as they are typed"`, `npx vitest run test/bot-apps.test.ts` |
 | Give a Bot its own rules, model and reasoning level | Bot settings | `npx vitest run test/personas.test.ts -t "follow an edit on the next turn"` |
 | Delete a Bot | Bot settings, Bot menu | `node tools/visual/saving.mjs "a deleted Bot is gone after a confirmation, also after a reload"` |
-| Make a Bot the default Bot | Bot menu | `node tools/visual/saving.mjs "a Bot becomes the default Bot from its menu"` |
 | Pin or archive a Bot, or mark it unread | Bot menu for pin and archive, Ctrl Shift U for unread | `node tools/visual/saving.mjs "pinned, archived and unread Bots survive a reload"` |
 | Open the archived Bots and unarchive one | Archived, below the Bots | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "a Bot can be pinned, archived and unarchived from its menu" "pinning an archived Bot takes it out of the archive" "the Bot shortcuts reach an archived Bot only while the archive is open"` |
 | A Bot that answers in the background is unread | Notification state | `node tools/visual/saving.mjs "a Bot that answers in the background marks itself unread"` |
 | Group Bots and rooms in sections, and create, rename, move, fold and delete a section | Right-click in the sidebar, Bot menu, room menu, Ctrl K | `node tools/visual/saving.mjs "a new section and its Bots survive a reload"` |
 | Drag a Bot on a Bot or a room, and drag cards into sections or a new order | Sidebar | `npm --prefix e2e test -- sidebar-drag.spec.ts` |
 | Keep the order of Bots and rooms | Sidebar | `node --test app/test/arrangement.test.mjs` |
-| Collapse and expand the sidebar | Sidebar button, Ctrl B, Cmd B | `node tools/visual/saving.mjs "collapses and expands the sidebar" "a collapsed sidebar stays collapsed after a reload, and an expanded one expanded" "the rail of a small window opens over the chat and leaves the saved choice alone" "the drawer of a narrow window opens and closes with every toggle and gives focus back" "focus moves to the toggle when the control that has it leaves the sidebar" "the sidebar toggle works beside open Bot details"` |
-| Open pinned Bots on the [Skydocked shelf](images/sidebar-shelf.png) | Pinned, above the list of Bots | `npm --prefix e2e test -- sidebar-avatars.spec.ts` |
+| Collapse and expand the sidebar | Sidebar button, Ctrl B, Cmd B | `node tools/visual/saving.mjs "collapses and expands the sidebar" "a collapsed sidebar stays collapsed after a reload, and an expanded one expanded" "the rail of a small window opens over the chat and leaves the saved choice alone" "the drawer of a narrow window opens and closes with every toggle and gives focus back" "the focus stays on a control that stays, and moves when its sidebar leaves the window" "the sidebar toggle works beside open Bot details"` |
+| Open a pinned Bot | Top of the [sidebar](images/sidebar.png) | `npm --prefix e2e test -- sidebar-avatars.spec.ts` |
+| See which Bot is working, asks you, has an unread reply or has an unsent draft | Sidebar. A Bot moves only for one of these reasons | `npm --prefix e2e test -- sidebar.spec.ts` |
+| Jump to a Bot that asks you and is out of sight | Count at the top of the sidebar, or above the plus button when it is collapsed | `npm --prefix e2e test -- sidebar.spec.ts` |
+| Open Apps or install an update | Account menu at the bottom of the sidebar | `node tools/visual/saving.mjs "Apps lists Google and the connectors, and Settings has the installed skills" "the sidebar offers only an available desktop update and opens its details without installing"` |
 | Find a Bot or a settings page | Ctrl K | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "the palette filters, moves with arrows and opens a Bot" "the palette opens a settings page"` |
 | Find a message and open its conversation there | Ctrl K | `node tools/visual/saving.mjs "the desktop palette shows what agentd found and opens the conversation at that message" "the conversation opened from a search result is open after a reload" "a message that agentd finds before the window has it is opened when it arrives" "the desktop palette searches the loaded conversations while agentd does not answer" "the desktop palette drops an old answer when agentd stops answering" "the desktop palette marks the best message when agentd answers"` |
 | Find a skill or a routine | Ctrl K | `node tools/visual/saving.mjs "the palette finds a skill and shows it in Apps" "the palette finds a routine with its Bot and opens it" "skills that load late join the palette and leave the marked row alone"` |
@@ -650,9 +666,12 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Feature | Reached through | Check |
 |---|---|---|
 | Open and close the pane | Header button, Ctrl Alt B | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "the details pane closes and opens from the header"` |
-| Filter, search and clear the Library | Library tab | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "the library filters by type, searches and clears"` |
-| Search, preview, save and delete workspace files | Library tab in the desktop app | `node tools/visual/saving.mjs "the desktop Library lists, previews, saves and deletes workspace files" "the desktop Library shows the files that a turn left behind"` |
-| Remove and reorder Library items | Library tab | `node tools/visual/saving.mjs "an item removed from the Library stays removed" "the order of the Library survives a reload"` |
+| Open the computer, files, routines, skills and browser of a Bot | Details pane | `npm --prefix e2e test -- bot-details.spec.ts` |
+| Turn off the notifications of one Bot | Details pane > **Notifications** | `node --test app/test/notifications.test.mjs`, `npm --prefix e2e test -- bot-details.spec.ts` |
+| Give a skill to a Bot, or take it away | **Bot details** > **Skills** | `npm --prefix e2e test -- bot-details.spec.ts` |
+| Filter, search and clear the Library | **Bot details** > **Library** | `SKYDOCKED_PAGE=app/dist/index.html node tools/visual/interact.mjs "the library filters by type, searches and clears"` |
+| Search, preview, save and delete workspace files | **Bot details** > **Library** in the desktop app | `node tools/visual/saving.mjs "the desktop Library lists, previews, saves and deletes workspace files" "the desktop Library shows the files that a turn left behind"` |
+| Remove and reorder Library items | **Bot details** > **Library** | `node tools/visual/saving.mjs "an item removed from the Library stays removed" "the order of the Library survives a reload"` |
 | Add, edit and switch off routines | Routines tab | `node tools/visual/saving.mjs "routines that are added, edited and switched off survive a reload"` |
 | Choose when a routine runs, and see its next runs | New or edit routine | `node tools/visual/saving.mjs "the schedule builder shows the next runs, and a routine opens on its own schedule"` |
 | List, create, edit, pause and delete routines | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "deleting a routine during a run removes the run and what it saved"` |
@@ -664,8 +683,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See when and how each run started, how it ended and what it said, newest first, with older runs on request | Routines window | `node tools/visual/saving.mjs "the run history shows when and how each run started, how it ended and what it said, newest first"` |
 | See why Run now did not start a run, and that a paused routine waits | Routines window | `node tools/visual/saving.mjs "Run now says so when a run is still going, and a paused routine says it waits"` |
 | Filter, search and clear the Activity log | Details pane | `node tools/visual/saving.mjs "the Activity log filters by kind and by approval outcome" "the Activity log is searched and cleared, and a found tool opens its steps" "the Activity log keeps the keyboard when the opened entry leaves the list" "the Activity log of a Bot that did nothing says so and has no filters" "the Activity log says when it cannot read activity" "a filter on the desktop reads older runs before it says that nothing matches"` |
-| Watch the browser of a Bot | Browser tab in the desktop app, `GET /v1/browser/bots/:bot/stream` | `npm run verify:live -- browser`, `node tools/visual/saving.mjs "the Browser tab says what is missing, and opens an address when no page is open" "a larger view of the page works like the small one and closes" "nothing follows the browser of a Bot that nobody looks at"` |
-| Click, type, scroll and go back in the page of a Bot | Browser tab in the desktop app, `POST /v1/browser/bots/:bot/actions` | `node tools/visual/saving.mjs "the user clicks, types, scrolls and goes back in the page of a Bot" "Shift+Tab leaves the page of a Bot, and an action that fails says why"` |
+| Watch the browser of a Bot | **Bot details** > **Browser** in the desktop app, `GET /v1/browser/bots/:bot/stream` | `npm run verify:live -- browser`, `node tools/visual/saving.mjs "the Browser tab says what is missing, and opens an address when no page is open" "a larger view of the page works like the small one and closes" "nothing follows the browser of a Bot that nobody looks at"` |
+| Click, type, scroll and go back in the page of a Bot | **Bot details** > **Browser** in the desktop app, `POST /v1/browser/bots/:bot/actions` | `node tools/visual/saving.mjs "the user clicks, types, scrolls and goes back in the page of a Bot" "Shift+Tab leaves the page of a Bot, and an action that fails says why"` |
 | Choose the voice and speed of a Bot, and hear samples | Details pane, or **Change voice** in a call | `node tools/visual/saving.mjs "a sample plays without a choice, one at a time" "voice models install, cancel, retry and are removed"`, `node --test app/test/bot-voices.test.mjs` |
 
 ### Window and settings
@@ -675,6 +694,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Theme and accent | Settings | `node tools/visual/saving.mjs "theme, accent, panes and the chosen tab survive a reload"` |
 | Pick an accent from swatches, readable in light and dark | Settings | `node tools/visual/saving.mjs "arrow keys move through the accent swatches" "text on every accent is readable in light and dark"` |
 | Compact or Cozy chat density | Settings | `node tools/visual/saving.mjs "Cozy is the first density" "the desktop app keeps density and accent" "settings saved before density existed"` |
+| Find a page, a section or a setting | **Search settings** in Settings | `npm --prefix e2e test -- settings-search.spec.ts`, `node --test app/test/settings-search.test.mjs` |
 | Other settings | Settings, Ctrl , | `node tools/visual/saving.mjs "every switch in Settings keeps its new position"` |
 | Open Skydocked at login, in the desktop app | Settings | `node tools/visual/saving.mjs "Open at login shows the entry of the desktop" "Open at login keeps its position and says why"` |
 | Get a notification for a reply, an approval, a failure or a routine run, and click it to open that chat or run | Settings, Notifications | `npm run verify:live -- routines-app` for the runs, and app/test/notifications.test.mjs for the notifications |
@@ -696,13 +716,15 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Limit the tokens of a Bot or a routine for each week, and choose the local model that goes on after it | Settings, Usage, `GET /v1/usage-limits`, `PUT /v1/usage-limits` | `npx vitest run test/usage-limits.test.ts`, `npm --prefix e2e test -- usage.spec.ts` |
 | Read what each recorded model call used, and whether you, a routine or a Bot caused it | `GET /v1/usage` | `npx vitest run test/usage.test.ts` |
 | Copy a redacted report for a bug report | Settings, `agentd diagnostics` | `node tools/visual/saving.mjs "Copy Redacted Diagnostics copies the report" "a report that cannot be collected or copied"`, `npx vitest run test/diagnostics.test.ts` |
-| Save a problem report with a description and the log in one file | About Skydocked, Settings, Report a bug | `node tools/visual/saving.mjs "bug report saves the description and the log"` |
+| Send a problem report without a GitHub account, read it first, and choose whether the log goes along | About Skydocked, Settings, Report a problem | `node tools/visual/saving.mjs "bug report"`, `npm --prefix infra/report-service test` |
+| See how far your report is | About Skydocked, My reports | `node tools/visual/saving.mjs "bug report shows what it sends"` |
+| Save a problem report in one file when the build cannot send it | About Skydocked, Settings, Report a problem | `node tools/visual/saving.mjs "bug report in a build without the service"` |
 | Keep a more detailed log | Settings, General, Debug mode | `node tools/visual/saving.mjs "Debug mode turns on without a restart"` |
 | Save every conversation in one file, and import a file as read-only copies | Settings, Backup and import | `node tools/visual/saving.mjs "a backup of this Skydocked is all duplicates" "an imported copy cannot run" "a file that is not a good export" "an import that cannot be saved" "only when it is on the disk" "wait for conversations" "imported copies cannot fill" "copy that another tab saves" "the disk may hold a copy" "the import preview follows"` |
 | See your Skydocked Cloud plan and how many boxes it has left, upgrade, and create, open or delete a box | Settings, Account | `npm run verify:live -- cloud` for the page, and app/test/cloud.test.mjs for its states |
 | Save a conversation as a web page | Settings, Backup and import | `node tools/visual/saving.mjs "a conversation is saved as a web page"` |
 | See the state of this computer and agentd | Details, Computer | `node tools/visual/saving.mjs "the computer view shows this computer and a running agentd" "the computer view says when agentd is stopped"`, `npx vitest run test/diagnostics.test.ts -t "names the workspace that config.json chooses"` |
-| Open on the default Bot after the window closes or Skydocked quits, and choose that Bot | Settings, Bot | `node tools/visual/saving.mjs "closing the desktop window" "the default Bot"` |
+| Open on the last Bot after the window closes or Skydocked quits | Start of the app | `node tools/visual/saving.mjs "closing the desktop window" "the desktop app starts on the last Bot"` |
 | Chat in a small window in one of four layouts | Super Space, tray menu, `skydocked --quick-chat`; the layout is in Settings, Quick Chat | `node tools/visual/saving.mjs "the picker fits every Quick Chat window"` |
 | Choose whether to send crash and health reports | Settings | `node tools/visual/saving.mjs "crash and health reports are off until the user turns them on"` |
 | Choose the Stable or Nightly update channel, check for an update, read its notes, and update and restart | Settings, Updates | `node tools/visual/saving.mjs "the desktop Updates section shows the installed version" "notes as text and installs with progress" "an update check that fails says why" "updates apply only to the desktop app"` |
@@ -749,13 +771,18 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 
 The features of the iPhone app have their checks in `apps/mobile`. Run them there with `npm test` and `npm run test:live`:
 
-- Notifications, mutes, quiet hours and ntfy, in **Settings > Notifications**: `test/notifications.test.ts`, `test/live/notifications.test.ts`
+- The list of Bots and rooms, which is the first screen: `test/bots.test.ts`
+- **Settings > Providers**, **Usage** and **Permissions**: `test/settings.test.ts`
+- The Android app: `test/android.test.ts`
+- Make a new Bot in a Skydocked Home: `test/new-bot.test.ts`, `test/live/home.test.ts`
+- Voice calls: `test/local-call.test.ts`, and by hand with `modules/local-call/README.md`
+- Notifications, mutes, quiet hours and ntfy, in **Settings > General > Notifications**: `test/notifications.test.ts`, `test/live/notifications.test.ts`
 - Save, edit, delete, test and import Vault entries, show a 2FA code, back up and restore, in **Settings > Vault**: `test/vault.test.ts`, `test/live/daemon.test.ts`
 - `orbit://` links, and links that lead nowhere: `test/links.test.ts`, `e2e/links.yaml`
 - **Ask Skydocked** and **Send to Bot** in Siri, Shortcuts and the share sheet: `test/inbox.test.ts`
 - Edit, send and discard the draft of an email or a Slack message, in a chat: `test/draft-send.test.ts`
-- Search, preview, share and delete workspace files, in **Settings > Library**: `test/library.test.ts`
-- Group rooms from the **Chats** tab, and the pills for background workers in a chat and a room: `test/rooms.test.ts`
-- Back up chats, share a chat as a web page, and import a file as read-only copies, in **Settings > Backup and import**: `test/backup.test.ts`
+- Search, preview, share and delete workspace files, in **Settings > General > Library**: `test/library.test.ts`
+- Group rooms in the list of Bots, and the pills for background workers in a chat and a room: `test/rooms.test.ts`
+- Back up chats, share a chat as a web page, and import a file as read-only copies, in **Settings > General > Backup and import**: `test/backup.test.ts`
 - Fill in or dismiss a Vault form in the chat: `test/vault-form.test.ts`, `test/live/daemon.test.ts`
 - Open a Page from its card, below or beside the chat or in the whole screen: `test/pages.test.ts`, and `e2e/pages.yaml` in the iOS Simulator

@@ -40,8 +40,8 @@ The comparison scenes set it to 139px, because the Windows captures have caption
 
 | Token | Value | Source |
 | --- | --- | --- |
-| `--sidebar-width` | 280px | Measured, `win-activity` |
-| `--sidebar-width-compact` | 88px | Measured, `Y552` |
+| `--sidebar-width` | 228px | Chosen |
+| `--sidebar-width-compact` | 68px | Chosen |
 | `--divider-width` | 1px | Measured, `win-activity` |
 | `--header-height` | 60px | Measured, `win-activity` |
 | `--header-inset` | 12px | Measured, `win-activity` |
@@ -51,7 +51,7 @@ The comparison scenes set it to 139px, because the Windows captures have caption
 | `--share-width` | 72px | Measured, `win-activity` |
 
 The center pane takes the width that the side panes leave.
-In a 1536px window the center pane is 956px wide, and the chat column inside it is 768px.
+In a 1536px window the center pane is 1008px wide, and the chat column inside it is 768px.
 
 ## Left pane
 
@@ -60,15 +60,20 @@ In a 1536px window the center pane is 956px wide, and the chat column inside it 
 | `--primary-avatar` | 56px | Measured, `win-activity` and `Y890` |
 | `--primary-top` | 78px | Measured, `Y890` |
 | `--roster-top` | 180px | Measured, `Y890` |
-| `--row-height` | 54px | Measured, `Y890` |
+| `--row-height` | 42px | Chosen |
 | `--row-gap` | 4px | Measured, `Y890` |
-| `--row-inset` | 12px | Measured, `Y890` |
 | `--row-avatar` | 35px | Measured, `Y890` |
 | `--row-radius` | 12px | Fitted, `Y890` |
-| `--unread-size` | 9px | Measured, `Y890` |
 | `--footer-inset` | 16px | Measured, `win-activity` |
 
-In the compact rail, a selected tile is 54×54 and the tiles repeat every 58px.
+The sidebar is an original design, so its sizes are chosen and not measured.
+It has one line for each Bot and room. The open conversation sits in a notch that opens into the chat.
+A user can drag the edge of the sidebar between 200px and 460px.
+The collapsed sidebar keeps every Bot in the same column and hides the words.
+
+A Bot in the sidebar moves only when it works, asks the user, has an unread reply or has an unsent draft.
+Each of the first three also has a word or a mark. A draft is also named in the tooltip and in the accessible name.
+With reduced motion, no Bot moves.
 
 ## Messages
 
@@ -141,7 +146,7 @@ The font file and its license are in `prototype/assets/fonts/`.
 | Chat | 15px / 22px | -0.004em | Messages, question titles |
 | UI | 14px / 20px | -0.005em | Bot names, options, menu rows, composer |
 | Label | 13px / 19.5px | 0.004em | Cards, tabs, previews, the Share button |
-| Small | 12px / 16px | -0.012em | Time labels, the label under the primary Bot |
+| Small | 12px / 16px | -0.012em | Time labels, the label under a pinned Bot |
 | Title | 18px / 24px | -0.025em | The Bot name in the right pane, dialog titles |
 
 Sizes and tracking are fitted.
@@ -159,7 +164,9 @@ They render at 18px with a stroke width of 2 units.
 
 | Token | Dark | Light | Source |
 | --- | --- | --- | --- |
-| `--bg-sidebar` | `#0e0e0e` | `#f5f5f5` | Measured |
+| `--bg-sidebar` in the sidebar | `#23221f` | `#eae8e3` | Chosen |
+| `--bg-chat` | `#141413` | `#fbfbf9` | Chosen |
+| `--bg-sidebar` elsewhere | `#0e0e0e` | `#f5f5f5` | Measured |
 | `--bg-center` | `#121212` | `#fcfcfc` | Measured |
 | `--bg-details` | `#121212` | `#fcfcfc` | Measured |
 | `--divider` | `#1b1b1b` | `#ececec` | Dark measured, light chosen |
@@ -252,7 +259,7 @@ The order of events comes from the videos, and the exact timing does not.
 | --- | --- |
 | 1100px and wider | Three panes |
 | 900px to 1099px | The right pane becomes a drawer over the chat |
-| 620px to 899px | The left pane also becomes the 88px rail |
+| 620px to 899px | The left pane also becomes the 68px rail |
 | Below 620px | One pane, with both side panes as drawers |
 
 The captures show the three-pane layout and the rail.

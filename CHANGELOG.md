@@ -11,9 +11,10 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 #### Desktop app
 
+- A managed Skydocked Home can create computers on Proxmox VE, TrueNAS, vCenter, Hyper-V, VirtualBox and Docker in your own network, also while your desktop is off. A computer there runs `agentctl home network run` and decides which hosts Home may reach
 - **Set up browser** downloads Google Chrome for the Bots on Linux and keeps it up to date, so web pages work without a browser of your own
 - A log that says which step of a request, call, meeting, reminder or routine failed and why. It stays on this computer, survives a restart, takes up to 25 MB for 30 days, and leaves out messages, names, links and files. **Debug mode** in **Settings > General** keeps more details
-- **Save report** in **Report a bug**, which puts your description, facts about the computer and the log in one file that you can read first
+- **Report a problem**, which sends your description, facts about the computer and the recent log to the Skydocked team in private. You need no GitHub account, you can read everything first, and **My reports** shows how far each report is
 - Skydocked as a native Linux app, with several Bots, a details pane, search, and dark and light themes ([#11], [#13])
 - Nine accent colors as swatches in the settings, and a **Compact** chat density next to the usual **Cozy** one
 - Hands-free Computer Use keeps working while you move your mouse, waits while you click or type, and ends by itself when the task is done
@@ -27,7 +28,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Your Bot leads through setup. It thinks while Skydocked starts, works while you sign in, and celebrates when it is ready
 - An **AI accounts** page in setup that says whether Skydocked can answer, which subscription each program works with, and what to do when something fails. Open it again from **Settings > General**
 - Ideas for a first message to the Chief of Staff, which follow the topics you picked in setup. Skydocked writes the one you choose in the message field, and you send it
-- **Default bot** in **Settings > Bot**. Skydocked opens on this Bot each time, also after you close the window to the tray. It starts as the Chief of Staff
+- **Search settings** above the pages of Settings. It finds pages, sections and single settings by name, by description or by a common word such as `dark mode`, shows where each one is, and takes you to it. **Ctrl K** finds single settings too
+- Skydocked opens on the last Bot you used, also after you close the window to the tray
 - Quick Chat window in four layouts, opened with a global shortcut, the tray, or `orbit --quick-chat` ([#13])
 - Tray icon and desktop notifications ([#13])
 - Startup animation, an eclipse that turns into the Skydocked moon and opens onto your chats. It opens as soon as Skydocked is ready, and you can click and type while it opens
@@ -59,17 +61,18 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Choose **Who replies** on desktop or mobile. **Everyone** lets each Bot answer separately. **Speaker** lets one Bot combine the others’ answers. You can also type "only Pip respond to me" or "everyone respond"
 - Drag and drop in the sidebar. Drop a Bot on another Bot to make a room, on a room to add it, or between cards and on a section to move it. The Bot's menu does the same from the keyboard
 - Sections in the sidebar for Bots and rooms, which you create, rename, move, fold and delete with a right-click
+- A sidebar with one line for each Bot, where the open chat sits in a notch. It says which Bot works or asks you something, also when it is collapsed, and a Bot moves only when it has a reason
 - Pills above the message field for the background workers of a Bot, with their state, their result, approvals, and **Stop**
 - Search results that open the conversation at the message ([#22])
-- Tell a Bot "make this my default Bot" or "use the dark theme", and it changes the setting and offers **Undo**. A Bot can change the default Bot, pins, the look, the send key and the sound. It asks first to change notifications or a Bot's name, or when its chat read something from outside. It cannot change permissions
+- Tell a Bot "pin yourself" or "use the dark theme", and it changes the setting and offers **Undo**. A Bot can change pins, the look, the send key and the sound. It asks first to change notifications or a Bot's name, or when its chat read something from outside. It cannot change permissions
 - Tell a Bot "connect my Hetzner account" or "create a cloud computer". Skydocked shows its own masked form for the key and checks it, and the Bot learns only whether it works. A card always shows the price before anything is created
 - Tell a Bot "use my cloud computer dev", and its chat moves there and goes on while your computer is off. A masked form asks for the API key of the model there. **Bring back** in the menu of the Bot undoes it
-- **Make default bot** in the menu of a Bot. A routine that has no Bot goes to the default Bot
+- A routine that has no Bot shows on the first Bot of the sidebar
 - Masked forms in the chat for a password, an API key, or a sign-in that a Bot needs, which save it in the keychain and tell the Bot only its name
 - The Ctrl K palette opens skills in Connect apps or in Settings, and routines in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])
 - **Preview** on HTML and SVG code blocks, which shows the result in a sandboxed panel beside the chat, with its source, **Copy**, and **Download**
-- Instructions and a default model for each Bot in **Manage**, and facts that a Bot saves in its own chat stay with that Bot
+- Instructions and a model for each Bot in **Manage**, and facts that a Bot saves in its own chat stay with that Bot
 - **BYO Cloud** in **Settings > Boxes**: create, start, stop, connect to, and destroy a Skydocked box in your own Fly.io or Hetzner account, with its state and cost. The API tokens stay in the keychain of the computer. The image of the box is public, so **Create box** works without any setup
 - **Backup and import** in the settings: save a conversation as a web page, save every conversation in one file, and keep an imported file as read-only copies ([#70])
 - Select, find duplicates, export, and import in the settings, under **Memory**. An import shows which facts are new before it adds them
@@ -104,8 +107,12 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 #### iPhone app
 
-- **Skills** tab in the iPhone app, to search, read, write, edit, and delete skills
-- Edit a saved memory, and show one kind of memory at a time on the **Memory** tab
+- The phone app builds for Android, with the same screens as on the iPhone. Voice calls need Android 13 or later and keep the audio on the phone
+- **New Bot** in the phone app, under **+**, when you are signed in to a Skydocked Home
+- The phone app opens on a list of your Bots and rooms. Settings has seven pages: General, Providers, Voice, Account, Usage, Permissions, and Vault
+- The Vault of Skydocked Cloud in the phone app, behind a passphrase that you choose
+- **Skills** in the iPhone app, to search, read, write, edit, and delete skills
+- Edit a saved memory, and show one kind of memory at a time on the **Memory** screen
 - Group rooms and the pills for background workers on the iPhone
 - Hold a message in a chat to open **Copy**, **Copy as Markdown**, **Send again**, and **Ask again**
 - Create, edit, and delete routines on the iPhone, with a schedule builder that shows the next five runs
@@ -168,6 +175,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 ### Fixed
 
 - **Apps** lists GitHub, Google, Slack, Tailscale and all other apps when you are signed in to Skydocked Home, and you can connect them there. Before, it showed "No such Home endpoint." three times. Custom apps and command-line sign-ins stay on the computer that runs Home
+- Tailscale connects on Skydocked Home and in other boxes. Before, their image did not have the part that it needs, and Skydocked told you to build it. An existing Home gets it with its next image
 - The sign-in of an app finishes by itself when Skydocked Home runs on another computer. Before, the last page did not load and you had to paste its address
 - When you go back and forth between topics in one chat, the Bot knows which one you mean, also while it still works on the last answer. Before, "will it work there?" could get an answer about the wrong topic
 - Gemini, OpenRouter and every other API key work on a private Skydocked Home whose owner allows it. Before, only Claude, Codex and Grok did, and the others ended with "No such Home endpoint"

@@ -32,7 +32,7 @@ describe.concurrent('tool rules', () => {
 
     const session = await Session.create(api);
     expect((await session.send(call('read_file', { path: 'a.txt' }))).approvals).toEqual([]);
-    expect((await session.send(call('write_file', { path: 'b.txt', content: 'x' }))).approvals).toMatchObject([{ tool: 'write_file', reason: 'I could not verify this action.' }]);
+    expect((await session.send(call('write_file', { path: 'b.txt', content: 'x' }))).approvals).toMatchObject([{ tool: 'write_file', reason: expect.stringContaining('I could not verify this action.') }]);
     expect(await history(api)).toEqual([]);
   });
 
@@ -56,10 +56,10 @@ describe.concurrent('tool rules', () => {
     writeFileSync(home.file('a.txt'), 'hello');
     await api.call('PUT', '/v1/permissions', { ...defaults, certs: [], askFirst: ['Ask before reading a.txt'] });
     const session = await Session.create(api);
-    expect((await session.send(call('read_file', { path: 'a.txt' }))).approvals).toMatchObject([{ tool: 'read_file', reason: 'I could not verify this action.' }]);
+    expect((await session.send(call('read_file', { path: 'a.txt' }))).approvals).toMatchObject([{ tool: 'read_file', reason: expect.stringContaining('I could not verify this action.') }]);
     await session.decideNext('approve', 'fine');
     expect(await session.results()).toEqual([{ status: 'ok', output: 'hello' }]);
-    expect(await history(api)).toMatchObject([{ tool: 'read_file', decision: 'approve', decidedBy: 'user', reason: 'I could not verify this action.', note: 'fine' }]);
+    expect(await history(api)).toMatchObject([{ tool: 'read_file', decision: 'approve', decidedBy: 'user', reason: expect.stringContaining('I could not verify this action.'), note: 'fine' }]);
   });
 
   it('deny never runs a tool, tells the model so, and the history says a rule denied it', async ({ expect }) => {
@@ -180,13 +180,44 @@ describe.concurrent('tool rules', () => {
     const { api } = await startInProcess(home);
     await runEverything(api);
     const session = await Session.create(api);
-    expect((await session.send(call('write_file', { path: 'b.txt', content: '{{secret:DEMO}}' }))).approvals).toHaveLength(1);
+    expect((await session.send(call('write_file', { path: 'b.txt', content: '{{secret:DEMO}}' }))).approvals).toHaveLength(0);
     await session.approveAll();
-    expect(home.read('b.txt')).toBe('demo-secret-value');
+    expect(home.read('b.txt')).toBeNull();
+    expect(await session.results()).toMatchObject([{ status: 'denied' }]);
     await expect(setRule(api, 'run_command_with_network', 'allow')).rejects.toThrow(/run_command_with_network cannot be set to allow\. .*saved secret/);
     expect((await listTools(api)).find(({ name }) => name === 'run_command_with_network')).toMatchObject({ rule: null, default: 'ask', allowRefused: expect.stringContaining('saved secret') });
     expect((await setRule(api, 'run_command_with_network', 'deny')).tool).toMatchObject({ rule: 'deny' });
+    const signIn = await session.send(call('browser_sign_in', { site: 'shop.example.com', password: { element: 1, label: 'Password' } }));
+    expect(signIn.approvals).toMatchObject([{ tool: 'browser_sign_in' }]);
+    await session.decideNext('deny');
     await expect(setRule(api, 'browser_sign_in', 'allow')).rejects.toThrow(/browser_sign_in cannot be set to allow\. Asks by default/);
+  });
+
+  it('saves only confirmed app actions, checks the whole batch and enforces the choice at dispatch', async ({ expect }) => {
+    const home = makeHome({ mcpServers: { everything: { command: process.execPath, args: [everythingServer] } } });
+    const name = 'mcp__everything__echo';
+    writeFileSync(join(home.path, 'tool-rules.json'), JSON.stringify({ rules: { [name]: 'allow' } }));
+    const first = await startInProcess(home);
+    const echo = (await listTools(first.api)).find(tool => tool.name === name)!;
+    expect(echo.rule).toBeNull();
+    const action = { name, readOnly: echo.readOnly, previous: null };
+    const save = (api: ApiClient, actions: unknown[], rule: string | null) => api.call('PUT', '/v1/permissions', { actions, rule });
+    await expect(save(first.api, [{ ...action, name: 'write_file' }], 'allow')).rejects.toThrow(/400/);
+    await expect(save(first.api, [action, { ...action, name: 'mcp__everything__missing' }], 'allow')).rejects.toThrow(/409/);
+    await expect(save(first.api, [{ ...action, readOnly: !echo.readOnly }], 'allow')).rejects.toThrow(/409/);
+    await save(first.api, [action], 'allow');
+    await first.daemon.stop();
+    const { api } = await startInProcess(home);
+    expect((await listTools(api)).filter(tool => tool.rule === 'allow').map(tool => tool.name)).toEqual([name]);
+    await expect(save(api, [action], 'deny')).rejects.toThrow(/409/);
+    const session = await Session.create(api);
+    expect((await session.send(call(name, { message: 'hi' }))).approvals).toEqual([]);
+    expect(await session.results()).toEqual([{ status: 'ok', output: 'Echo: hi' }]);
+    await save(api, [{ ...action, previous: 'allow' }], 'deny');
+    await session.send(call(name, { message: 'blocked' }));
+    expect((await session.results()).at(-1)?.status).toBe('denied');
+    await save(api, [{ ...action, previous: 'deny' }], null);
+    expect((await session.send(call(name, { message: 'default' }))).approvals).toHaveLength(1);
   });
 
   it('Run everything runs an MCP tool that the connector does not mark as safe', async ({ expect }) => {
@@ -246,7 +277,7 @@ describe.concurrent('tool rules', () => {
     await session.send(call('write_file', { path: 'b.txt', content: 'x' }));
     await session.decideNext('deny', '=HYPERLINK("x"), said demo-secret-value\nno');
     const [entry] = await history(api);
-    expect(entry).toMatchObject({ tool: 'write_file', decision: 'deny', decidedBy: 'user', reason: 'I could not verify this action.' });
+    expect(entry).toMatchObject({ tool: 'write_file', decision: 'deny', decidedBy: 'user', reason: expect.stringContaining('I could not verify this action.') });
     expect(entry?.note).not.toContain('demo-secret-value');
 
     const csv = await fetchCsv(daemon);
@@ -254,7 +285,7 @@ describe.concurrent('tool rules', () => {
     expect(csv.text).not.toContain('demo-secret-value');
     const [header, row] = csv.text.split('\r\n');
     expect(header).toBe('at,sessionId,callId,tool,decision,decidedBy,reason,note');
-    expect(row).toBe(`${entry?.at},${session.id},${entry?.callId},write_file,deny,user,I could not verify this action.,"'${entry?.note.replaceAll('"', '""')}"`);
+    expect(row).toBe(`${entry?.at},${session.id},${entry?.callId},write_file,deny,user,writes a file. I could not verify this action.,"'${entry?.note.replaceAll('"', '""')}"`);
     expect(entry?.note).toContain('[redacted:DEMO]');
   });
 });

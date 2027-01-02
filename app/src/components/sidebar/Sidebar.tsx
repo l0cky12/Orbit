@@ -1,92 +1,44 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { emptyLayout, groupsOf, isPinned } from "../../core/arrangement";
-import type { Bot } from "../../core/types";
+import type { Bot, Mood } from "../../core/types";
+import { calm } from "../../lib/calm";
 import { useAccountName } from "../../ui/account";
 import { selectBot, toggleSidebar } from "../../ui/actions";
 import { keepSections, titleOf, toggleSection } from "../../ui/arrange";
-import { core, home, useCurrentBot, useLayout, useMood, useStatus, useView, useWorld } from "../../ui/session";
+import { core, useAskingBots, useAsks, useCurrentBot, useLayout, useMood, useStatus, useView, useWorld } from "../../ui/session";
 import { Avatar } from "../Avatar";
-import { openApps } from "../dialogs/apps";
 import { openPalette } from "../dialogs/palette";
-import { openUpdates, useUpdateAvailable } from "../dialogs/updates";
+import { useUpdateAvailable } from "../dialogs/updates";
 import { Icon } from "../Icon";
-import { RoomPolling, RoomRow } from "../multi-agent/Rooms";
+import { memberAsks, roomAsks, RoomPolling, RoomRow } from "../multi-agent/Rooms";
 import { roomsWork, team, useTeam } from "../multi-agent/state";
 import { startDrag } from "./drag";
-import { openAccountMenu, openBotMenu, openRoomMenu, openSectionMenu } from "./menus";
+import { Entry } from "./Entry";
+import { openAccountMenu, openBotMenu, openCreateMenu, openRoomMenu, openSectionMenu } from "./menus";
 
-interface EntryProps {
-  bot: Bot;
-  selected: boolean;
-}
+const BUSY: ReadonlySet<Mood> = new Set(["thinking", "working", "speaking"]);
 
-// Observe the stationary buttons, not the floating avatars inside them.
-let visibility: IntersectionObserver | undefined;
-
-function observeAvatar(button: HTMLButtonElement | null) {
-  if (!button || typeof IntersectionObserver === "undefined") return;
-  const observer = (visibility ??= new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      entry.target.toggleAttribute("data-offscreen", !entry.isIntersecting);
-    }
-  }));
-  observer.observe(button);
-  return () => observer.unobserve(button);
-}
-
-function Pin({ bot, selected }: EntryProps) {
-  const mood = useMood(bot);
-  return (
-    <button
-      className="pin avatar-host"
-      ref={observeAvatar}
-      data-key={bot.id}
-      data-action="select-bot"
-      data-bot={bot.id}
-      title={bot.name}
-      aria-label={bot.primary ? `${bot.name}, Default bot` : bot.name}
-      aria-current={selected || undefined}
-      onClick={() => selectBot(bot.id)}
-    >
-      <span className="pin-face">
-        <Avatar bot={bot} size="var(--pin-size)" state={mood} track />
-        {bot.primary && (
-          <span className="badge-primary" title="Default bot">
-            <Icon name="star" size={11} />
-          </span>
-        )}
-      </span>
-      <span className="pin-name">{bot.name}</span>
-    </button>
-  );
-}
-
-function Row({ bot, selected }: EntryProps) {
+function Row({ bot, selected }: { bot: Bot; selected: boolean }) {
   const mood = useMood(bot);
   const status = useStatus(bot.id);
-  // Keep status and unsent draft information accessible without adding a second line.
-  const draft = useView((v) => (home ? v.drafts[bot.id]?.trim() : "") ?? "");
+  const asks = useAsks(bot.id);
+  const draft = useView((v) => v.drafts[bot.id]?.trim() ?? "");
   return (
-    <button
-      className="row avatar-host"
-      ref={observeAvatar}
-      data-key={bot.id}
-      data-action="select-bot"
-      data-bot={bot.id}
-      title={status?.label ?? (draft ? `Draft on this device: ${draft}` : bot.name)}
-      aria-current={selected || undefined}
-      onClick={() => selectBot(bot.id)}
-    >
-      <span className="row-face">
-        <Avatar bot={bot} size="var(--row-avatar)" state={mood} />
-      </span>
-      <span className="row-text">
-        <span className="row-name">
-          {bot.name}
-          {bot.shared && <Icon name="people" size={14} />}
-        </span>
-      </span>
-    </button>
+    <Entry
+      kind="bot"
+      id={bot.id}
+      name={bot.name}
+      detail={status?.label}
+      selected={selected}
+      face={<Avatar bot={bot} size="var(--row-avatar)" state={mood} />}
+      badge={bot.shared && <Icon name="people" size={14} />}
+      asleep={mood === "sleeping"}
+      asks={asks}
+      busy={BUSY.has(mood)}
+      unread={bot.unread ?? false}
+      draft={draft}
+      onSelect={() => selectBot(bot.id)}
+    />
   );
 }
 
@@ -105,21 +57,22 @@ function openMenuAtPointer(event: MouseEvent) {
 function SectionHead({ name, open }: { name: string; open: boolean }) {
   return (
     <h3 className="roster-section" data-key={`section-${name}`} data-section={name}>
-      <button data-action="toggle-section" aria-expanded={open} onClick={() => toggleSection(name)}>
-        <Icon name="chevronRight" size={12} />
+      <button data-action="toggle-section" title={titleOf(name)} aria-expanded={open} onClick={() => toggleSection(name)}>
         <span>{titleOf(name)}</span>
+        <Icon name="chevronRight" size={18} />
       </button>
     </h3>
   );
 }
 
-function Archived({ bots, selected, compact }: { bots: readonly Bot[]; selected: string | undefined; compact: boolean }) {
+function Archived({ bots, selected }: { bots: readonly Bot[]; selected: string | undefined }) {
   const [open, setOpen] = useState(false);
+  const label = `Archived (${bots.length})`;
   return (
     <details className="archived" id="archived" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary title={compact ? `Archived (${bots.length})` : undefined}>
-        <Icon name="chevronRight" size={14} />
-        <span>{compact ? "Archived" : `Archived (${bots.length})`}</span>
+      <summary title={label}>
+        <span>{label}</span>
+        <Icon name="chevronRight" size={18} />
       </summary>
       {/* The keyboard shortcuts step through every row on the page, so closed rows must not be on it. */}
       {open && (
@@ -138,43 +91,121 @@ function Bots() {
   const visible = bots.filter((bot) => !bot.hidden);
   const archived = bots.filter((bot) => bot.hidden);
   const currentBot = useCurrentBot();
-  const { compact } = useLayout();
   const pinned = visible.filter(isPinned);
   const rooms = useTeam((value) => value.rooms);
   const openRoom = useTeam((value) => value.open);
   const selected = openRoom ? undefined : currentBot?.id;
   const layout = useView((v) => v.sidebar) ?? emptyLayout;
   const groups = groupsOf(bots, rooms.map(({ id }) => id), layout);
+  const asking = new Set(useAskingBots().split("\n"));
+  const scroller = useRef<HTMLDivElement>(null);
   useEffect(keepSections, [bots]);
   const botById = new Map(bots.map((bot) => [bot.id, bot]));
   const roomById = new Map(rooms.map((room) => [room.id, room]));
-  // The narrow rail has no room for the headings, so nothing is folded away there.
-  const isOpen = (name: string) => compact || groups.length === 1 || !layout.collapsed.includes(name);
+  const isOpen = (name: string) => groups.length === 1 || !layout.collapsed.includes(name);
   return (
-    <div className="sidebar-scroll" onContextMenu={openMenuAtPointer} onPointerDown={({ nativeEvent }) => startDrag(nativeEvent)}>
-      {roomsWork() && <RoomPolling />}
-      {pinned.length > 0 && <h3 className="pin-heading"><Icon name="pin" size={14} />Pinned</h3>}
-      <div className="pinned" id="pinned" role="group" aria-label="Pinned bots">
-        {pinned.map((bot) => (
-          <Pin key={bot.id} bot={bot} selected={bot.id === selected} />
-        ))}
+    <>
+      <div className="sidebar-scroll" ref={scroller} onContextMenu={openMenuAtPointer} onPointerDown={({ nativeEvent }) => startDrag(nativeEvent)}>
+        {roomsWork() && <RoomPolling />}
+        <div className="sidebar-list">
+          <div className="pinned" id="pinned" role="group" aria-label="Pinned bots">
+            {pinned.map((bot) => (
+              <Row key={bot.id} bot={bot} selected={bot.id === selected} />
+            ))}
+          </div>
+          <nav className="roster" id="roster" aria-label="All Bots">
+            {groups.flatMap(({ name, entries }) => [
+              groups.length > 1 && (
+                <SectionHead key={`section-${name}`} name={name} open={isOpen(name)} />
+              ),
+              groups.length > 1 && entries.length === 0 && isOpen(name) && <p key={`empty-${name}`} className="roster-empty">Drag Bots or rooms here</p>,
+              ...entries.map(({ kind, id }) => {
+                const bot = kind === "bot" ? botById.get(id) : undefined;
+                const room = kind === "room" ? roomById.get(id) : undefined;
+                const current = id === (kind === "bot" ? selected : openRoom);
+                // A folded section still shows who needs the user, and the chat that is open.
+                if (!isOpen(name) && !current && !(room ? roomAsks(room) : asking.has(id))) return null;
+                if (bot) return <Row key={id} bot={bot} selected={current} />;
+                return room && <RoomRow key={`room-${id}`} room={room} selected={current} />;
+              }),
+            ])}
+          </nav>
+          {archived.length > 0 && <Archived bots={archived} selected={selected} />}
+        </div>
       </div>
-      <nav className="roster" id="roster" aria-label="All Bots">
-        {groups.flatMap(({ name, entries }) => [
-          groups.length > 1 && (
-            <SectionHead key={`section-${name}`} name={name} open={isOpen(name)} />
-          ),
-          groups.length > 1 && entries.length === 0 && isOpen(name) && <p key={`empty-${name}`} className="roster-empty">Drag Bots or rooms here</p>,
-          ...(isOpen(name) ? entries : []).map(({ kind, id }) => {
-            const bot = kind === "bot" ? botById.get(id) : undefined;
-            const room = kind === "room" ? roomById.get(id) : undefined;
-            if (bot) return <Row key={id} bot={bot} selected={id === selected} />;
-            return room && <RoomRow key={`room-${id}`} room={room} selected={id === openRoom} compact={compact} />;
-          }),
-        ])}
-      </nav>
-      {archived.length > 0 && <Archived bots={archived} selected={selected} compact={compact} />}
-    </div>
+      <Away scroller={scroller} />
+    </>
+  );
+}
+
+interface OutOfSight {
+  readonly id: string;
+  readonly name: string;
+  readonly count: number;
+  readonly above: boolean;
+}
+
+/** Less of a row than this in view does not count as seen. */
+const IN_VIEW = 48;
+/** What the button covers of a collapsed list: `--away-above` and `--away-below` in the styles. */
+const COVERED = 56;
+
+/** Fades the ends of the list that hide more rows, and offers the way to a row that asks for the user out of sight. */
+function Away({ scroller }: { scroller: RefObject<HTMLDivElement | null> }) {
+  const { compact } = useLayout();
+  const [away, setAway] = useState<OutOfSight | null>(null);
+  const row = useRef<HTMLElement | null>(null);
+  const room = useTeam((value) => value.rooms.find(({ id }) => id === away?.id));
+  const face = room?.members.find(memberAsks)?.id ?? away?.id;
+  const bot = useWorld((world) => world.bots.find(({ id }) => id === face));
+  useLayoutEffect(() => {
+    const list = scroller.current;
+    if (!list) return;
+    const check = () => {
+      list.toggleAttribute("data-above", list.scrollTop > 2);
+      list.toggleAttribute("data-below", list.scrollTop + list.clientHeight < list.scrollHeight - 2);
+      const { top, bottom } = list.getBoundingClientRect();
+      const asking = [...list.querySelectorAll<HTMLElement>(".row[data-asks]")].map((el) => ({ el, box: el.getBoundingClientRect() }));
+      const outside = (from: number, to: number) => asking.filter(({ box }) => box.top > to - IN_VIEW || box.bottom < from + IN_VIEW);
+      let hidden = outside(top, bottom);
+      if (compact && hidden[0]) hidden = hidden[0].box.top < top ? outside(top + COVERED, bottom) : outside(top, bottom - COVERED);
+      const first = row.current = hidden[0]?.el ?? null;
+      const next = first && { id: first.dataset.bot ?? first.dataset.room ?? "", name: first.querySelector(".row-name")?.textContent ?? "", count: hidden.length, above: first.getBoundingClientRect().top < top };
+      setAway((last) => (last?.id === next?.id && last?.name === next?.name && last?.count === next?.count && last?.above === next?.above ? last : next));
+    };
+    check();
+    const sizes = new ResizeObserver(check);
+    sizes.observe(list);
+    for (const child of list.children) sizes.observe(child);
+    const marks = new MutationObserver(check);
+    marks.observe(list, { subtree: true, childList: true, attributeFilter: ["data-asks"] });
+    list.addEventListener("scroll", check, { passive: true });
+    return () => {
+      sizes.disconnect();
+      marks.disconnect();
+      list.removeEventListener("scroll", check);
+    };
+  }, [scroller, compact]);
+  if (!away) return null;
+  const label = away.count === 1 ? "1 needs you" : `${away.count} need you`;
+  return (
+    <button
+      className="sidebar-away"
+      data-above={away.above ? "" : undefined}
+      aria-label={`${label}. Show ${away.name}`}
+      title={`${label}. Show ${away.name}`}
+      onClick={() => {
+        row.current?.scrollIntoView({ block: "center", behavior: calm() ? "auto" : "smooth" });
+        row.current?.focus({ preventScroll: true });
+      }}
+    >
+      <span className="sidebar-away-label">{label}</span>
+      {bot && <Avatar bot={bot} size="24px" still />}
+      <b className="sidebar-away-jump" aria-hidden="true">
+        <Icon name={away.above ? "chevronUp" : "chevronDown"} size={16} />
+        {away.count > 1 ? away.count : ""}?
+      </b>
+    </button>
   );
 }
 
@@ -196,35 +227,21 @@ function Toggle() {
   );
 }
 
-function UpdateButton() {
-  const available = useUpdateAvailable();
-  if (!available) return null;
-  const label = "Update ready";
-  return (
-    <button
-      className="round update"
-      data-action="open-update"
-      aria-label={label}
-      data-tip={label}
-      data-tip-end=""
-      onClick={openUpdates}
-    >
-      <Icon name="update" size={18} />
-    </button>
-  );
-}
-
 function AccountButton() {
   const name = useAccountName();
+  const update = useUpdateAvailable();
+  const label = `Account menu, ${name}${update ? ", update ready" : ""}`;
   return (
     <button
       className="account"
       data-action="account-menu"
-      aria-label={`Account menu, ${name}`}
+      aria-label={label}
       aria-haspopup="menu"
-      onClick={(event) => openAccountMenu(event.currentTarget)}
+      title={update ? `${name}\nUpdate ready` : name}
+      onClick={(event) => openAccountMenu(event.currentTarget, update)}
     >
       <span className="skydocked-mark" aria-hidden="true" />
+      {update && <span className="account-update" aria-hidden="true"><Icon name="chevronDown" size={12} /></span>}
       <span className="sidebar-account-name">{name}</span>
     </button>
   );
@@ -232,27 +249,25 @@ function AccountButton() {
 
 export const Sidebar = () => (
   <>
-    <Toggle />
     <div className="sidebar-top">
-      <strong className="sidebar-brand"><span className="skydocked-mark" aria-hidden="true" />Skydocked</strong>
-      <div className="only-full">
-        <button className="round" data-action="open-palette" aria-label="Search" data-tip="Search  Ctrl K" data-tip-end="" onClick={openPalette}>
-          <Icon name="search" size={18} />
-          <span>Search</span><kbd>Ctrl K</kbd>
-        </button>
-      </div>
-      <button className="round only-compact" data-action="open-palette" aria-label="Search" onClick={openPalette}>
+      <Toggle />
+      <button className="round" data-action="open-palette" aria-label="Search" title="Search  Ctrl K" onClick={openPalette}>
         <Icon name="search" size={18} />
       </button>
     </div>
     <Bots />
     <div className="sidebar-foot">
-      <button className="rail-button" data-action="open-apps" aria-label="Apps" title="Apps" onClick={openApps}>
-        <Icon name="apps" size={18} />
-        <span className="only-full">Apps</span>
-      </button>
-      <UpdateButton />
       <AccountButton />
+      <button
+        className="round"
+        data-action="create-menu"
+        aria-label="Create new"
+        aria-haspopup="menu"
+        title="Create new"
+        onClick={(event) => openCreateMenu(event.currentTarget)}
+      >
+        <Icon name="plus" size={18} />
+      </button>
     </div>
   </>
 );

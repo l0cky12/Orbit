@@ -68,3 +68,13 @@ test("permissions use the settings route and send the full settings object", asy
     { path: "/v1/permissions", method: "PUT", body: JSON.stringify(change) },
   ]);
 });
+
+test("removing a demo app clears its grants and retains its blocks", async () => {
+  const rules = sampleRules();
+  const app = { server: "gmail" };
+  const [read, other] = await rules.list(app);
+  await rules.setPermissions({ actions: [read], rule: "allow" });
+  await rules.setPermissions({ actions: [other], rule: "deny" });
+  rules.clearGrants(app.server);
+  assert.deepEqual((await rules.list(app)).map(tool => tool.rule), [null, "deny", null, null]);
+});

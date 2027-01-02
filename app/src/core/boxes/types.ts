@@ -1,6 +1,9 @@
 export type BoxState = "starting" | "running" | "unhealthy" | "stopped";
 export interface Box {
   readonly name: string;
+  /** Older servers cannot safely assign or delete a computer by name. */
+  readonly instanceId?: string;
+  readonly conflict?: boolean;
   readonly state: BoxState;
   /** The Bot that this computer is kept for. Without it, Bots can share the computer. */
   readonly privateBot?: string;
@@ -40,6 +43,10 @@ export interface Target {
   readonly box: string;
 }
 
+export interface ReviewedTarget extends Target {
+  readonly instanceId: string;
+}
+
 interface Assignment {
   readonly bot: string;
   readonly target: Target;
@@ -49,6 +56,12 @@ export interface Placement {
   readonly defaultBox: Target | null;
   readonly assignments: readonly Assignment[];
   readonly privateBoxes: readonly Assignment[];
+}
+
+/** How a Home in the cloud reaches the network of its owner. */
+export interface BoxNetwork {
+  readonly connected: boolean;
+  readonly sshKey: string;
 }
 
 export interface Detection {

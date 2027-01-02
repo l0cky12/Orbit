@@ -38,7 +38,8 @@ export const SORT = {
   group: ["Time", "Type", "None"],
 } as const;
 
-export const TABS = ["activity", "library", "browser"] as const;
+/** The pages of the details panel. "activity" is the overview that the others open from. */
+export const TABS = ["activity", "library", "browser", "routines", "skills"] as const;
 export type Tab = (typeof TABS)[number];
 
 export type Filter = "all" | "files" | "pages" | "media";
@@ -106,7 +107,33 @@ export interface RoomPick {
   readonly id: string;
 }
 
+/** What a routine left in the chat of its Bot. It is shown there only, so it is no part of what the model reads. */
+export interface ChatNote {
+  readonly id: string;
+  /** The message it follows, or "" at the start of the chat. */
+  readonly after: string;
+  readonly routineId: string;
+  readonly title: string;
+  readonly lead: string;
+  readonly text: string;
+  readonly runId?: string;
+  /** What the user typed to change the routine. */
+  readonly ask?: string;
+}
+
+/** A run that the user started with Run now, until its result is in the chat. */
+export interface StartedRun {
+  readonly botId: string;
+  readonly routineId: string;
+  readonly runId: string;
+  readonly title: string;
+}
+
 export interface SavedView {
+  readonly chatNotes?: Readonly<Record<string, readonly ChatNote[]>>;
+  readonly startedRuns?: readonly StartedRun[];
+  /** The Bots that send no notifications on this computer. */
+  readonly mutedBots?: readonly string[];
   /** Local transcript only. No frames, in-flight requests or permissions survive a reload. */
   readonly desktopReports?: Readonly<Record<string, readonly { id: string; after: string; task: string; answer: string }[]>>;
   readonly theme: Theme;
@@ -136,7 +163,6 @@ export interface Find {
 
 export interface RoutineSetupState {
   readonly id: string;
-  readonly edit?: { id: string; prefix: string };
   readonly request?: string;
   readonly saving?: boolean;
   readonly saved?: { title: string; when: string; settlement: Settlement };
@@ -194,10 +220,14 @@ export const freshChat = {
 } satisfies Partial<View>;
 
 export const savedPart = ({
-  theme, compact, details, selected, tab, sort, drafts, replyTargets, roomPicks, roomDrafts, roomOutbox, followUpAttempts, hiddenSuggestions, sidebar, appliedChanges, prefs, desktopReports,
+  theme, compact, details, selected, tab, sort, drafts, replyTargets, roomPicks, roomDrafts, roomOutbox, followUpAttempts, hiddenSuggestions, sidebar, appliedChanges, prefs, desktopReports, chatNotes, startedRuns, mutedBots,
 }: View): SavedView => ({
-  theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs,
+  // An older Skydocked refuses the whole file when it does not know the page.
+  theme, compact, details, selected, tab: tab === "routines" || tab === "skills" ? "activity" : tab, sort, drafts, hiddenSuggestions, prefs,
   ...(desktopReports && { desktopReports }),
+  ...(chatNotes && Object.keys(chatNotes).length && { chatNotes }),
+  ...(startedRuns?.length && { startedRuns }),
+  ...(mutedBots?.length && { mutedBots }),
   ...(sidebar && { sidebar }), ...(appliedChanges && { appliedChanges }), ...(followUpAttempts && { followUpAttempts }),
   ...(Object.keys(replyTargets).length && { replyTargets }),
   ...(roomPicks && Object.keys(roomPicks).length && { roomPicks }),
@@ -254,6 +284,9 @@ export const parseView: Parse<SavedView> = object<SavedView>({
   }, {}),
   appliedChanges: list(text),
   desktopReports: record(list(object({ id: text, after: text, task: text, answer: text }, {}))),
+  chatNotes: record(list(object<ChatNote>({ id: text, after: text, routineId: text, title: text, lead: text, text }, { runId: text, ask: text }))),
+  startedRuns: list(object<StartedRun>({ botId: text, routineId: text, runId: text, title: text }, {})),
+  mutedBots: list(text),
   replyTargets: record(text),
   roomPicks: record(list(object<RoomPick>({ start: number, token: text, id: text }, {}))),
   roomDrafts: record(text),

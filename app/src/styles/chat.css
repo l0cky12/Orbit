@@ -416,7 +416,7 @@ textarea.draft-text { margin: 8px -9px 0; width: calc(100% + 18px); padding: 7px
 .reply-bar button:hover { background: var(--option-hover); }
 .pending-files { display: flex; gap: 8px; margin: 0 14px; padding: 8px; list-style: none; overflow-x: auto; scrollbar-width: thin; border: 1px solid var(--composer-border); border-bottom: 0; border-radius: 13px 13px 0 0; background: var(--bg-center); }
 .reply-bar:not([hidden]) + .pending-files { border-radius: 0; }
-body:has(.pending-files) .toast { bottom: 154px; }
+body[data-pending-files] .toast { bottom: 154px; }
 .pending-files li { position: relative; flex: none; }
 .pending-files .attached-file { padding-right: 30px; }
 .pending-files .attached-image { width: 72px; height: 52px; }
@@ -464,7 +464,7 @@ body:has(.pending-files) .toast { bottom: 154px; }
 .composer-note { flex: none; margin-right: 10px; color: var(--text-faint); font-size: var(--small-size); }
 .wave { display: flex; align-items: center; justify-content: center; flex: 1; gap: 3px; min-width: 0; height: 24px; margin: 0 12px; overflow: hidden; }
 .wave i { flex: none; width: 2.5px; border-radius: 2px; }
-.chat:has(.dictation-status) .chat-column { --status-slot: 108px; }
+.chat.is-dictating .chat-column { --status-slot: 108px; }
 .dictation-status {
   position: absolute;
   bottom: calc(100% + var(--status-slot));
@@ -550,3 +550,7 @@ body:has(.pending-files) .toast { bottom: 154px; }
 .card.approval .link-button { color: var(--nav-blue); }
 .card.approval .pill:hover { filter: brightness(1.12); box-shadow: 0 0 0 1px var(--nav-dim); }
 .card.approval :focus-visible { outline-color: var(--nav-blue); }
+
+.msg-routine { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; margin-left: 5px; border-radius: 6px; color: var(--text); font-weight: var(--weight-medium); }
+.msg-routine span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-routine:hover span { text-decoration: underline; }

@@ -10,7 +10,7 @@ import { unknownCertificate } from '../src/boxes/server-vm-tls.js';
 import { BoxError } from '../src/boxes/types.js';
 import { DEBIAN } from '../src/boxes/vm-image.js';
 import { setTrustedCAs } from '../src/trusted-ca.js';
-import { makeHome } from './helpers.js';
+import { makeHome, until } from './helpers.js';
 import { trustedCertificate } from './vm-https.js';
 
 const ID = 'orbit-0123abcd';
@@ -51,6 +51,7 @@ async function listen(answer: (call: Call) => Answer): Promise<{ server: Server;
       for (const [name, value] of form) body[name] = typeof value === 'string' ? value : { name: value.name, text: await value.text() };
     } else if (bytes.length > 0) body = JSON.parse(bytes.toString());
     const { status = 200, body: out, text } = answer({ method: request.method!, path: url.pathname, query: url.searchParams, headers: request.headers, body });
+    if (status === 0) return void request.socket.destroy();
     response.writeHead(status, { 'content-type': 'application/json' }).end(text ?? (out === undefined ? '' : JSON.stringify(out)));
   });
   server.on('upgrade', () => void requests++);
@@ -184,7 +185,7 @@ async function fakeProxmox(): Promise<Fake & PveServer> {
 
 type NasVm = { id: number; name: string; description: string; command_line_args: string; status: { state: string } };
 
-async function fakeTrueNas(): Promise<Fake & { vms: Map<number, NasVm>; datasets: Map<string, { type: string; comments: string }>; localIp: string }> {
+async function fakeTrueNas(): Promise<Fake & { vms: Map<number, NasVm>; datasets: Map<string, { type: string; comments: string }>; localIp: string; signIns: number; drop(): void }> {
   const token = '1-nas-secret';
   const vms = new Map<number, NasVm>();
   const datasets = new Map([['tank/boxes', { type: 'FILESYSTEM', comments: '' }]]);
@@ -192,7 +193,8 @@ async function fakeTrueNas(): Promise<Fake & { vms: Map<number, NasVm>; datasets
   const changes = new Changes();
   const reads = /^(auth\.|core\.|filesystem\.stat|interface\.|vm\.query|vm\.virtualization|pool\.dataset\.query)/;
   let last = 0;
-  const fake = { localIp: '10.0.0.5' };
+  const sockets = new WebSocketServer({ noServer: true });
+  const fake = { localIp: '10.0.0.5', signIns: 0, drop: () => { for (const socket of sockets.clients) socket.terminate(); } };
   const guest = { hostname: '10.0.0.5', port: 0 };
   const matches = (value: string, [filter]: [[string, string, string]?]) => !filter || (filter[1] === '=' ? value === filter[2] : value.startsWith(filter[2]));
 
@@ -203,7 +205,7 @@ async function fakeTrueNas(): Promise<Fake & { vms: Map<number, NasVm>; datasets
       case 'interface.websocket_local_ip': return fake.localIp;
       case 'vm.virtualization_details': return { supported: true, error: null };
       case 'vm.query': return [...vms.values()].filter(({ name }) => matches(name, [first?.[0]]));
-      case 'pool.dataset.query': return [...datasets].filter(([id]) => matches(id, first)).map(([id, { type, comments }]) => ({ id, type, mountpoint: `/mnt/${id}`, comments: { value: comments } }));
+      case 'pool.dataset.query': return [...datasets].filter(([id]) => matches(id, first)).map(([id, { type, comments }]) => ({ id, type, mountpoint: `/mnt/${id}`, comments: null, user_properties: { comments: { value: comments } } }));
       case 'pool.dataset.create': return (datasets.set(first.name, { type: first.type, comments: first.comments }), { mountpoint: `/mnt/${first.name}` });
       case 'pool.dataset.delete':
         for (const name of datasets.keys()) if (name === first || name.startsWith(`${first}/`)) datasets.delete(name);
@@ -219,7 +221,11 @@ async function fakeTrueNas(): Promise<Fake & { vms: Map<number, NasVm>; datasets
         if (first.attributes.create_zvol) datasets.set(first.attributes.zvol_name, { type: 'VOLUME', comments: '' });
         return first.attributes.dtype === 'CDROM' && !files.has(first.attributes.path) ? undefined : { id: 1 };
       case 'vm.import_disk_image': return datasets.get(first.zvol)?.type === 'VOLUME' ? 7 : undefined;
-      case 'vm.start': return (vms.get(first)!.status.state = 'RUNNING', null);
+      case 'vm.start': {
+        const vm = vms.get(first)!;
+        /* Like the real one, which gives the first free slot to its display. */
+        return vm.command_line_args.includes(',addr=') ? ((vm.status.state = 'RUNNING'), null) : undefined;
+      }
       case 'vm.stop': return second.force_after_timeout ? (vms.get(first)!.status.state = 'STOPPED', 8) : undefined;
       case 'vm.poweroff': return (vms.get(first)!.status.state = 'STOPPED', null);
       case 'vm.delete': return second.zvols ? undefined : vms.delete(first);
@@ -235,13 +241,20 @@ async function fakeTrueNas(): Promise<Fake & { vms: Map<number, NasVm>; datasets
     files.set(params[0], (body.file as { text: string }).text);
     return { body: { job_id: 6 } };
   });
-  new WebSocketServer({ server, path: '/api/v25.10.0' }).on('connection', (socket) => {
+  server.on('upgrade', (request, socket, head) => {
+    if (request.url !== '/api/current') return void socket.destroy();
+    sockets.handleUpgrade(request, socket, head, (client) => void sockets.emit('connection', client));
+  });
+  sockets.on('connection', (socket) => {
     let isSignedIn = false;
     socket.on('message', (data) => {
       const { id, method, params } = JSON.parse(String(data));
       const reply = (answer: object) => socket.send(JSON.stringify({ jsonrpc: '2.0', id, ...answer }));
       const refuse = (error: number) => reply({ error: { code: -32001, message: 'Method call error', data: { error, reason: RAW_BODY } } });
-      if (method === 'auth.login_with_api_key') return reply({ result: (isSignedIn = params[0] === token) });
+      if (method === 'auth.login_with_api_key') {
+        fake.signIns++;
+        return reply({ result: (isSignedIn = params[0] === token) });
+      }
       if (!isSignedIn) return refuse(207);
       if (!reads.test(method) && changes.isBroken()) return refuse(14);
       const result = run(method, params);
@@ -262,7 +275,7 @@ async function fakeTrueNas(): Promise<Fake & { vms: Map<number, NasVm>; datasets
 
 type VcVm = { name: string; power_state: string; disks: Record<string, { backing: { vmdk_file: string } }> };
 
-async function fakeVCenter(): Promise<Fake & { vms: Map<string, VcVm>; tags: Map<string, { name: string; description: string; vms: string[] }>; cloning: number }> {
+async function fakeVCenter(): Promise<Fake & { vms: Map<string, VcVm>; tags: Map<string, { name: string; description: string; vms: string[] }>; cloning: number; cloneAnswer: number; finishClone(): void }> {
   const token = 'vc-secret';
   const disk = (file: string) => ({ backing: { vmdk_file: file } });
   const vms = new Map<string, VcVm>([['vm-1', { name: 'template', power_state: 'POWERED_OFF', disks: { 2000: disk('[ds] template/template.vmdk') } }]]);
@@ -273,7 +286,7 @@ async function fakeVCenter(): Promise<Fake & { vms: Map<string, VcVm>; tags: Map
   let seed = '';
   let last = 1;
   const sessions = new Set<string>();
-  const fake = { cloning: 0 };
+  const fake = { cloning: 0, cloneAnswer: 202, finishClone: () => void clone(ID) };
   const ok = (body?: unknown) => ({ body });
   const clone = (name: string) => {
     const id = `vm-${++last}`;
@@ -339,6 +352,7 @@ async function fakeVCenter(): Promise<Fake & { vms: Map<string, VcVm>; tags: Map
       }
       case 'POST /vcenter/vm':
         if (body.source !== 'vm-1' || body.power_on !== false || query.get('vmw-task') !== 'true') return REFUSED;
+        if (fake.cloneAnswer !== 202) return { status: fake.cloneAnswer };
         clone(body.name as string);
         return { status: 202, body: 'task-1' };
       case 'GET /cis/tagging/category': return ok([...categories.keys()]);
@@ -596,6 +610,16 @@ describe('TrueNAS', () => {
     expect(fake.datasets.has(`tank/boxes/${ID}/photos`)).toBe(true);
   });
 
+  it('signs in once for many questions, and again when the connection broke', async () => {
+    const fake = await fakeTrueNas();
+    const vm = connect('nas', fake);
+    for (let asked = 0; asked < 25; asked++) await vm.status(ID);
+    expect(fake.signIns).toBe(1);
+    fake.drop();
+    await until('the broken connection', () => vm.status(ID).then(() => true, () => false));
+    expect(fake.signIns).toBe(2);
+  });
+
   it('needs an IPv4 management address for the SSH port', async () => {
     const fake = await fakeTrueNas();
     fake.localIp = 'fd00::5';
@@ -607,11 +631,22 @@ describe('vCenter', () => {
   it('waits for a clone that outlived its caller, then removes the VM', async () => {
     const fake = await fakeVCenter();
     const vm = connect('vs', fake);
-    fake.changes.breakAt = 3;
+    fake.changes.breakAt = 4;
     await refusal(vm.create(ID, USER_DATA), fake);
     expect([...fake.tags.values()]).toMatchObject([{ name: ID, vms: [] }]);
-    fake.tags.get('tag-1')!.description += '\ntask-1';
+    fake.tags.get('tag-1')!.description += 'task-1';
     fake.cloning = 2;
+    await vm.destroy(ID);
+    expect(fake.leftovers()).toEqual([]);
+  });
+
+  it.each([0, 504])('keeps track of a VM when the connection broke before vCenter named its task (%i)', async (status) => {
+    const fake = await fakeVCenter();
+    const vm = connect('vs', fake);
+    fake.cloneAnswer = status;
+    expect((await refusal(vm.create(ID, USER_DATA), fake)).kind).toBe('host_unreachable');
+    expect((await refusal(vm.destroy(ID), fake)).message).toMatch(/may still be copying/);
+    fake.finishClone();
     await vm.destroy(ID);
     expect(fake.leftovers()).toEqual([]);
   });

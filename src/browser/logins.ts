@@ -24,14 +24,23 @@ export type LoginOverview = { store: KeychainKind; logins: { site: string; usern
 export class SiteLogins {
   readonly #open: () => Promise<Keychain>;
   readonly #secrets: Secrets;
+  readonly #requireUnlocked: () => void;
 
-  constructor(open: () => Promise<Keychain>, secrets: Secrets) {
+  constructor(open: () => Promise<Keychain>, secrets: Secrets, requireUnlocked: () => void) {
+    this.#requireUnlocked = requireUnlocked;
     this.#open = open;
     this.#secrets = secrets;
   }
 
+  async #keychain(): Promise<Keychain> {
+    this.#requireUnlocked();
+    const store = await this.#open();
+    this.#requireUnlocked();
+    return store;
+  }
+
   async list(): Promise<LoginOverview> {
-    const keychain = await this.#open();
+    const keychain = await this.#keychain();
     const names = (await keychain.list()).filter((name) => name.startsWith(PREFIX));
     const logins = await Promise.all(
       names.map(async (name) => {
@@ -40,12 +49,14 @@ export class SiteLogins {
         return login ? [{ site, username: login.username }] : [];
       }),
     );
+    this.#requireUnlocked();
     return { store: keychain.kind, logins: logins.flat() };
   }
 
   async find(site: string): Promise<SiteLogin | null> {
     const name = PREFIX + site;
-    const saved = await (await this.#open()).get(name);
+    const saved = await (await this.#keychain()).get(name);
+    this.#requireUnlocked();
     if (saved === null) return null;
     const login = readLogin(saved);
     if (!login) throw new Error(`the login for ${site} cannot be read. Save it again in Settings.`);
@@ -56,13 +67,14 @@ export class SiteLogins {
   async save(site: string, login: SiteLogin): Promise<void> {
     const name = PREFIX + site;
     this.#secrets.hideRotating(name, [login.password]);
-    await (await this.#open()).set(name, JSON.stringify(login));
+    await (await this.#keychain()).set(name, JSON.stringify(login));
   }
 
   async remove(site: string): Promise<boolean> {
     const name = PREFIX + site;
-    const keychain = await this.#open();
+    const keychain = await this.#keychain();
     if ((await keychain.get(name)) === null) return false;
+    this.#requireUnlocked();
     await keychain.delete(name);
     return true;
   }

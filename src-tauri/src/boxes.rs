@@ -67,6 +67,10 @@ enum HostStatus {
 #[serde(rename_all = "camelCase")]
 struct SkydockedBox {
     name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    instance_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conflict: Option<bool>,
     state: BoxState,
     #[serde(skip_serializing_if = "Option::is_none")]
     private_bot: Option<String>,
@@ -112,6 +116,14 @@ pub struct Target {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+pub struct ReviewedTarget {
+    #[serde(flatten)]
+    target: Target,
+    #[serde(rename = "instanceId")]
+    instance_id: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 struct Assignment {
     bot: String,
     target: Target,
@@ -129,6 +141,19 @@ impl Placement {
     pub(crate) fn runs_locally(&self, bot: &str) -> bool {
         self.default_box.is_none() && !self.assignments.iter().any(|entry| entry.bot == bot)
     }
+}
+
+/// The connector in the network of the owner, when Home runs in the cloud.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoxNetwork {
+    connected: bool,
+    ssh_key: String,
+}
+
+#[derive(Deserialize)]
+struct Networked {
+    network: Option<BoxNetwork>,
 }
 
 #[derive(Deserialize)]
@@ -162,6 +187,10 @@ impl Client {
         Ok(understood::<Overview>(self.call_within(OVERVIEW_WITHIN, Method::GET, "/v1/boxes", None).await?)?.hosts)
     }
 
+    pub async fn box_network(&self) -> Result<Option<BoxNetwork>, ApiError> {
+        Ok(understood::<Networked>(self.call_within(OVERVIEW_WITHIN, Method::GET, "/v1/boxes/network", None).await?)?.network)
+    }
+
     pub async fn discover_box_hosts(&self) -> Result<Vec<Detection>, ApiError> {
         Ok(understood::<Discovered>(self.call_within(OVERVIEW_WITHIN, Method::GET, "/v1/boxes/discovery", None).await?)?.detected)
     }
@@ -170,11 +199,11 @@ impl Client {
         Ok(understood::<Placed>(self.call_within(OVERVIEW_WITHIN, Method::GET, "/v1/boxes/placement", None).await?)?.placement)
     }
 
-    pub async fn set_default_box(&self, target: Option<Target>) -> Result<(), ApiError> {
+    pub async fn set_default_box(&self, target: Option<ReviewedTarget>) -> Result<(), ApiError> {
         self.call_within(CHANGE_WITHIN, Method::PUT, "/v1/boxes/placement/default", Some(json!({ "target": target }))).await.map(drop)
     }
 
-    pub async fn assign_box(&self, bot: &str, target: Option<Target>) -> Result<(), ApiError> {
+    pub async fn assign_box(&self, bot: &str, target: Option<ReviewedTarget>) -> Result<(), ApiError> {
         let path = path_of(&["boxes", "placement", "bots", bot]);
         self.call_within(CHANGE_WITHIN, Method::PUT, &path, Some(json!({ "target": target }))).await.map(drop)
     }
@@ -213,8 +242,9 @@ impl Client {
         self.ask_box(host, name, "stop").await.map(drop)
     }
 
-    pub async fn destroy_box(&self, host: &str, name: &str) -> Result<(), ApiError> {
-        gone(self.call_within(CHANGE_WITHIN, Method::DELETE, &path_of(&["boxes", "hosts", host, "boxes", name]), None).await)
+    pub async fn destroy_box(&self, host: &str, name: &str, instance_id: &str) -> Result<(), ApiError> {
+        let path = path_of(&["boxes", "hosts", host, "boxes", name, "instances", instance_id]);
+        self.call_within(CHANGE_WITHIN, Method::DELETE, &path, None).await.map(drop)
     }
 
     pub async fn connect_box(&self, host: &str, name: &str) -> Result<BoxConnection, ApiError> {

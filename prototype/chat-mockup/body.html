@@ -1,0 +1,58 @@
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><radialGradient id="sheen" cx="36%" cy="22%" r="85%"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".12"/></radialGradient></defs></svg>
+<div id="root">
+  <div id="controls" role="toolbar" aria-label="Mock-up controls"></div>
+  <div id="stage"><div id="app">
+    <aside id="side" aria-label="Bots">
+      <svg id="cut" aria-hidden="true"><path/></svg>
+      <div class="side-head">
+        <button class="ib" id="search-open" aria-label="Search" data-tip="Search"><i data-icon="search"></i></button>
+        <div id="search-box" hidden><i data-icon="search"></i><input id="search" type="text" placeholder="Search bots and chats" aria-label="Search bots and chats" autocomplete="off"><button class="ib sm" id="search-close" aria-label="Close search"><i data-icon="close"></i></button></div>
+        <button id="peek" hidden></button>
+        <button class="ib" id="fold" aria-label="Collapse sidebar" data-tip="Collapse sidebar"><i data-icon="sidebar"></i></button>
+      </div>
+      <nav id="list" aria-label="Chats"></nav>
+      <div class="side-foot">
+        <button id="account" aria-haspopup="menu"><span class="logo"><svg viewBox="0 0 100 100"><path fill="var(--brand)" fill-rule="evenodd" d="M75 13.75A44 44 0 1 0 94 50V27L78 39Q69 36 60 39L43 28V51Q43 62 54 68C26 73 20 49 31 32Q44 14 75 13.75Z"/></svg><b id="update-badge"><svg viewBox="0 0 24 24"><path d="M12 5v13M6.5 12.5 12 18l5.5-5.5"/></svg></b></span><span class="who">Sam Okafor</span></button>
+        <button class="ib" id="new" aria-label="New bot or group" aria-haspopup="menu" data-tip="New bot or group"><i data-icon="plus"></i></button>
+      </div>
+    </aside>
+    <main id="main">
+      <header id="head">
+        <button class="ib" id="back" aria-label="Show all chats"><i data-icon="chevronLeft"></i></button>
+        <button id="identity" aria-controls="panel" aria-expanded="false"></button>
+        <div class="head-right">
+          <button class="ib" id="find-open" aria-label="Find in this chat" data-tip="Find in chat"><i data-icon="search"></i></button>
+          <button class="ib" id="files-open" aria-label="Library" data-tip="Library"><i data-icon="folder"></i></button>
+        </div>
+        <div id="find" role="search" hidden><i data-icon="search"></i><input id="find-input" type="text" placeholder="Find in this chat" aria-label="Find in this chat" autocomplete="off"><span id="find-count" role="status"></span><button class="ib sm" id="find-up" aria-label="Previous match"><i data-icon="chevronUp"></i></button><button class="ib sm" id="find-down" aria-label="Next match"><i data-icon="chevronDown"></i></button><button class="ib sm" id="find-close" aria-label="Close find"><i data-icon="close"></i></button></div>
+      </header>
+      <div id="scroll" tabindex="0" aria-label="Messages" role="region"><div id="log"></div></div>
+      <div id="dock">
+        <button id="jump" hidden><i data-icon="arrowDown"></i><span>Latest</span></button>
+        <form id="composer" autocomplete="off">
+          <svg id="edge" aria-hidden="true"><path/></svg>
+          <div id="shelf"></div>
+          <div id="box">
+            <div id="chips"></div>
+            <textarea id="input" rows="1" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false" role="combobox"></textarea>
+            <div id="tools">
+              <button type="button" class="ib" id="plus" aria-label="Add files and tools" aria-haspopup="menu" data-tip="Add files and tools"><i data-icon="plus"></i></button>
+              <span class="grow"></span>
+              <button type="button" id="model" aria-haspopup="dialog"></button>
+              <button type="button" class="ib" id="mic" aria-label="Dictate" data-tip="Dictate  Ctrl D"><i data-icon="mic"></i></button>
+              <button type="button" class="ib go" id="go"></button>
+            </div>
+            <div id="dictate" hidden><button type="button" class="ib" id="dictate-no" aria-label="Cancel dictation"><i data-icon="close"></i></button><div class="wave" aria-hidden="true"></div><span id="dictate-time">0:00</span><button type="button" class="ib go" id="dictate-yes" aria-label="Use this text"><i data-icon="check"></i></button></div>
+          </div>
+          <div id="suggest" role="listbox" hidden></div>
+        </form>
+        <input type="file" id="file" multiple hidden>
+      </div>
+      <div id="drop" hidden><p>Drop files to add them to your message</p></div>
+    </main>
+    <aside id="panel" hidden></aside>
+    <div id="toast" role="status"></div>
+  </div></div>
+</div>
+<div id="pop" hidden></div><div id="tip" hidden></div><div id="sr" class="sr" role="status"></div>
+<dialog id="dialog"></dialog>

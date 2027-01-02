@@ -1,17 +1,19 @@
 import { useSyncExternalStore } from "react";
-import { defaultBot } from "../core/default-bot";
+import { firstBot } from "../core/first-bot";
 import { CHIEF_OF_STAFF, freshWorld } from "../core/fresh";
 import { createMock, type Mock, type SavedCopy } from "../core/mock";
 import { parseCachedWorld, parseWorld, type SavedWorld } from "../core/saved";
 import type { Bot, Item, Mood, Status, World } from "../core/types";
+import { isWaiting } from "../core/routines";
 import { newAnnouncements } from "../core/text";
-import { number, object } from "../lib/parse";
+import { flag, number, object } from "../lib/parse";
 import { movedKey, openDocument, type StorageTrouble } from "../lib/storage";
 import { createStore, useStore } from "../lib/store";
 import { firstVoice } from "../core/voice/config";
 import { isNative, isWindows, shell, troubleOf } from "../native/bridge";
 import { createNative, type News, withoutMessage } from "../native/core";
 import { isMainWindow, openShellStorage } from "../native/documents";
+import { appearanceOf, PREFERENCE_CHECKPOINT, preferenceSync } from "../native/preference-sync";
 import { createHomeSync, type HomeStatus } from "../native/home";
 import { createRoutineSuggestions } from "../native/routine-suggestions";
 import { announce, toast } from "./overlay-state";
@@ -33,6 +35,7 @@ interface Saved {
   world?: SavedWorld;
   view: SavedView;
   draftRevision?: number;
+  recoveredPreferences?: boolean;
 }
 
 let encodedWorld: { world: SavedWorld; text: string } | undefined;
@@ -85,7 +88,7 @@ const appDocument = params.frozen || mode.kind === "error"
       storage: uiStorage,
       key: APP_KEY,
       version: 1,
-      parse: object<Saved>({ view: parseView }, { world: shared ? parseCachedWorld : parseWorld, draftRevision: number }),
+      parse: object<Saved>({ view: parseView }, { world: shared ? parseCachedWorld : parseWorld, draftRevision: number, recoveredPreferences: flag }),
       onTrouble,
       ...(!isNative && { serialize: serializeForBrowser }),
     });
@@ -97,6 +100,7 @@ let world = ownsProfile || mode.kind === "error" || (shared && !saved?.world)
   ? { ...(saved?.world ?? freshWorld()), bots: [] }
   : saved?.world ?? (showsSample ? undefined : freshWorld());
 
+let hasOpened = false;
 export const home = ownsProfile ? createHomeSync(shell, (bots, replaced) => {
   const device = new Map((core.snapshot().bots.length ? core.snapshot().bots : saved?.world?.bots ?? []).map((bot) => [bot.id, bot]));
   native?.adopt({
@@ -111,9 +115,11 @@ export const home = ownsProfile ? createHomeSync(shell, (bots, replaced) => {
     const replyTargets = { ...view.get().replyTargets };
     for (const id of replaced) delete replyTargets[id];
     view.set({ replyTargets });
+    forgetNotes(replaced);
   }
-  const bot = currentBot();
+  const bot = hasOpened ? currentBot() : openingBot(core.snapshot().bots);
   if (bot) {
+    hasOpened = true;
     if (bot.id !== view.get().selected || replaced.includes(bot.id)) view.set({ ...freshChat, selected: bot.id });
     core.open(bot.id);
   }
@@ -165,6 +171,15 @@ export const routineSuggestions = isNative && isMainWindow && params.point === n
   ? createRoutineSuggestions(shell, () => !document.hidden && document.hasFocus())
   : null;
 
+/** The notes of a chat follow its messages, so they go with them. */
+export function forgetNotes(botIds: readonly string[]) {
+  const { chatNotes = {}, startedRuns = [] } = view.get();
+  view.set({
+    chatNotes: Object.fromEntries(Object.entries(chatNotes).filter(([id]) => !botIds.includes(id))),
+    startedRuns: startedRuns.filter(({ botId }) => !botIds.includes(botId)),
+  });
+}
+
 export interface Place {
   readonly cloud: string;
   readonly box: string;
@@ -186,7 +201,7 @@ export const native = isNative
   ? createNative({
       shell,
       saved: savedCopy,
-      opensFirst: (bots) => pick(bots, view.get().selected)?.id,
+      opensFirst: (bots) => openingBot(bots)?.id,
       ...(routineSuggestions && { routineSuggestions }),
       ...(shared && { hasSession: (id: string) => home?.knows(id) ?? true }),
       onRefused({ botId, text, replyTo }, error) {
@@ -233,15 +248,40 @@ export const view = createStore<View>({
   ...NO_CALL,
   replyTargets: savedView.replyTargets ?? {},
   theme: THEMES.find((theme) => theme === params.theme) ?? savedView.theme,
-  // Without a choice, the main window of the desktop app starts on the default Bot, once the Bots are known.
-  selected: params.bot ?? (isNative && isMainWindow && params.point === null ? "" : savedView.selected),
+  selected: params.bot ?? savedView.selected,
 });
+
+// Keep the recovery flag with any defaults saved while disconnected. Clear
+// it only once the old checkpoint can no longer publish those defaults.
+function recoveryRequired() {
+  if (saved) return !!saved.recoveredPreferences;
+  if (shellStorage && !shared && appDocument) {
+    try { return shellStorage.getItem(PREFERENCE_CHECKPOINT) !== null; }
+    catch { return true; }
+  }
+  return false;
+}
+let recoveredPreferences = recoveryRequired();
 
 function content(): Saved {
   const draftRevision = home?.draftRevision();
-  return { ...(world && { world }), view: savedPart(view.get()), ...(draftRevision !== undefined && { draftRevision }) };
+  return { ...(recoveredPreferences && { recoveredPreferences }), ...(world && { world }), view: savedPart(view.get()), ...(draftRevision !== undefined && { draftRevision }) };
 }
 export const saveViewToDisk = async () => Boolean(appDocument?.write(content())) && await savedToDisk(APP_KEY);
+export const preferences = preferenceSync({
+  missingSettings: recoveredPreferences,
+  recovered: () => { recoveredPreferences = false; },
+  settled: () => savedToDisk(APP_KEY),
+  api: shell,
+  read: () => appearanceOf(view.get()),
+  apply: ({ theme, ...changes }) => view.set({ theme, prefs: { ...view.get().prefs, ...changes } }),
+  save: saveViewToDisk,
+  checkpoint: (key) => uiStorage().getItem(key),
+  persist: async (key, value) => {
+    uiStorage().setItem(key, value);
+    return savedToDisk(key);
+  },
+});
 appDocument?.markCurrent(content());
 let saving = false;
 function save() {
@@ -345,7 +385,13 @@ export function useTheme(): "light" | "dark" {
 export const useWorld = <S>(select: (world: World) => S): S => useStore({ get: core.snapshot, subscribe: core.subscribe }, select);
 export const useView = <S>(select: (value: View) => S): S => useStore(view, select);
 
-const pick = (bots: readonly Bot[], selected: string) => bots.find((bot) => bot.id === selected) ?? defaultBot(bots);
+const pick = (bots: readonly Bot[], selected: string) => bots.find((bot) => bot.id === selected) ?? firstBot(bots);
+
+/** The Bot that the window opens on: the last one, unless it is gone or archived. An address can name an archived one. */
+export function openingBot(bots: readonly Bot[]): Bot | undefined {
+  const bot = pick(bots, view.get().selected);
+  return bot?.hidden && bot.id !== params.bot ? firstBot(bots) : bot;
+}
 
 export const hasChief = () => core.snapshot().bots.some(({ id }) => id === CHIEF_OF_STAFF.id);
 
@@ -365,6 +411,19 @@ export function pendingClarification(items: readonly Item[]) {
   const last = items.findLast(item => item.kind === "text" && (item.from === "user" || item.clarification));
   return last?.kind === "text" && last.clarification ? last.id : undefined;
 }
+
+/** A question card stays open until it is answered or skipped, whatever the user writes in between. */
+export const hasOpenQuestion = (items: readonly Item[]) =>
+  pendingClarification(items) !== undefined || items.some((item) => item.kind === "question" && item.state === "open");
+
+/** In the app, agentd knows which approvals still count. The sample has only its messages. */
+const asksUser = (world: World, id: string) => {
+  const items = itemsIn(world, id);
+  return (native ? world.status[id]?.waiting === true : isWaiting(items)) || hasOpenQuestion(items);
+};
+export const useAsks = (id: string) => useWorld((world) => asksUser(world, id));
+/** Joined, so that the list draws again only when another Bot asks. */
+export const useAskingBots = () => useWorld((world) => world.bots.flatMap(({ id }) => (asksUser(world, id) ? id : [])).join("\n"));
 
 export const itemsOf = (id: string) => itemsIn(core.snapshot(), id);
 export const useItems = (id: string) => useWorld((world) => itemsIn(world, id));
@@ -391,7 +450,33 @@ export async function start() {
   for (const size of Object.values(sizes)) size.subscribe(() => view.set({ drawer: null }));
   await core.load();
   if (home) return home.refresh();
-  const bot = currentBot();
+  if (isNative && isMainWindow && params.point === null && mode.kind === "local" && appDocument) {
+    void preferences.connect();
+    const update = () => {
+      const { phase } = preferences.status.get();
+      if (phase === "current" || phase === "pending" || phase === "offline") void preferences.poll();
+    };
+    let poll: ReturnType<typeof setInterval> | undefined;
+    preferences.status.subscribe(() => {
+      if (preferences.status.get().account) {
+        poll ??= setInterval(update, 15000);
+      } else {
+        clearInterval(poll);
+        poll = undefined;
+      }
+    });
+    addEventListener("online", update);
+    let last = JSON.stringify(appearanceOf(view.get()));
+    let timer: ReturnType<typeof setTimeout>;
+    view.subscribe(() => {
+      const next = JSON.stringify(appearanceOf(view.get()));
+      if (next === last) return;
+      last = next;
+      clearTimeout(timer);
+      timer = setTimeout(update, 750);
+    });
+  }
+  const bot = openingBot(core.snapshot().bots);
   if (!bot) return;
   view.set({ selected: bot.id });
   appDocument?.markCurrent(content());

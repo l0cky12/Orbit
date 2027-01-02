@@ -57,13 +57,13 @@ const LISTS = [
     secrets: { OPENROUTER_API_KEY: KEY },
     reply: {
       data: [
-        { id: 'z-ai/glm-5', name: 'Z.ai: GLM 5', architecture: { output_modalities: ['text'] }, reasoning: { supported_efforts: null, default_effort: 'medium' } },
+        { id: 'z-ai/glm-5', name: 'Z.ai: GLM 5', pricing: { prompt: '0.000001', completion: '0.0000045' }, architecture: { output_modalities: ['text'] }, reasoning: { supported_efforts: null, default_effort: 'medium' } },
         { id: 'black-forest/flux', name: 'Flux', architecture: { output_modalities: ['image'] } },
         { id: 'qwen/qwen3:free', name: 'Qwen3 (free)', architecture: { output_modalities: ['text'] } },
       ],
     },
     asked: '/v1/models/user',
-    models: [{ id: 'z-ai/glm-5', name: 'Z.ai: GLM 5', efforts: ALL, defaultEffort: 'medium' }, plain('qwen/qwen3:free', 'Qwen3 (free)')],
+    models: [{ id: 'z-ai/glm-5', name: 'Z.ai: GLM 5', rates: { input: 1, output: 4.5 }, efforts: ALL, defaultEffort: 'medium' }, plain('qwen/qwen3:free', 'Qwen3 (free)')],
   },
   {
     kind: 'together',

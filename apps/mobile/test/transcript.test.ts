@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { AgentEvent } from '../src/api/schema';
-import { addEvents, callsOf, chatEntries, emptyTranscript, statusOf } from '../src/state/transcript';
+import { addEvents, callsOf, chatEntries, emptyTranscript, spokenTurn, statusOf } from '../src/state/transcript';
 
 const events = (...bodies: Record<string, unknown>[]) =>
   bodies.map((body, index) => AgentEvent.parse({ turnId: 't1', at: new Date(1_000 * (index + 1)).toISOString(), ...body, seq: index + 1 }));
@@ -159,4 +159,16 @@ test('shows review progress and a short reason for a blocked action in chat', ()
   const done = addEvents(pending, replay.slice(2));
   expect(statusOf(done)).not.toBe('Checking…');
   expect(chatEntries(done).at(-1)).toMatchObject({ state: 'blocked', reason: 'Your rule blocks this action.' });
+});
+
+test('the words of a voice call stay out of the chat, and an approval from it does not', () => {
+  const turnId = spokenTurn('1');
+  const ask = { kind: 'tool_call', callId: 'c', tool: 'write_file', input: { path: 'a.txt' }, access: 'needs_approval' };
+  const answer = (text: string) => ({ kind: 'assistant_message', content: [{ type: 'text', text }], model: 'm' });
+  const chat = addEvents(emptyTranscript, events(
+    { kind: 'turn_started', text: 'Typed' }, answer('Written'), { kind: 'turn_ended', status: 'completed', reason: '' },
+    { kind: 'turn_started', turnId, text: 'Hello' }, { ...answer('Hi there'), turnId }, { ...ask, turnId }, { kind: 'turn_ended', turnId, status: 'failed', reason: 'offline' },
+  ));
+  expect(chatEntries(chat).map((entry) => (entry.kind === 'call' ? entry.tool : 'text' in entry && entry.text))).toEqual(['Typed', 'Written', 'write_file']);
+  expect(chat.entries).toContainEqual(expect.objectContaining({ kind: 'assistant', turnId, text: 'Hi there' }));
 });

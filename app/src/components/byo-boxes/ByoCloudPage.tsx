@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { costOf, hasToken, type BoxState, type Cloud, type CloudBox } from "../../core/byo-boxes";
+import { useHomeCapabilities } from "../../ui/home-capabilities";
+import { mode } from "../../ui/session";
 import { isSimulated, troubleOf } from "../../native/bridge";
 import { toast } from "../../ui/overlay-state";
 import { ask, textIn } from "../dialogs/form";
@@ -88,7 +90,7 @@ function TokenForm({ cloud: { id, label, tokenHelp, tokenUrl } }: { cloud: Cloud
         <button className="pill is-solid" disabled={busy}>{busy ? "Checking" : "Save token"}</button>
       </form>
       {trouble && <p className="byo-trouble" role="alert">{trouble}</p>}
-      <p>Skydocked checks the token, then stores it encrypted on this computer.</p>
+      <p>Skydocked checks the token, then stores it in the keychain on {mode.kind === "home" ? "the Home server" : "this computer"}.</p>
     </div>
   );
 }
@@ -126,9 +128,11 @@ export function ByoCloudPage() {
 }
 
 export function StoredCloudTokens() {
+  const access = useHomeCapabilities();
+  const allowed = access.kind === "local" || (access.kind === "home" && access.byoBoxes);
   const stored = useClouds()?.filter(hasToken) ?? [];
-  useEffect(() => void refresh(), []);
-  if (stored.length === 0) return null;
+  useEffect(() => { if (allowed) void refresh(); }, [allowed]);
+  if (!allowed || stored.length === 0) return null;
   return (
     <Section title="Used by Skydocked itself">
       {stored.map(({ id, label }) => <Fact key={id} label={`${label} API token`} value="Stored" note="Remove it in Boxes, under BYO Cloud." />)}

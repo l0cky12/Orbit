@@ -112,7 +112,7 @@ test.describe("with room for every card", () => {
     await expect(popup).toHaveCount(0);
     expect(calls).toHaveLength(1);
 
-    const pin = page.locator("#pinned .pin").first();
+    const pin = page.locator("#pinned .row").first();
     await pin.click();
     await expect(pin).toHaveAttribute("aria-current", "true");
     await roomCard(page, "made-1").click();
@@ -201,10 +201,11 @@ test.describe("with room for every card", () => {
     expect(await order(page)).toEqual(["[Work]", "#trip", one, "[Rooms]", "[Ungrouped]", ...others]);
 
     await section(page, "Work").getByRole("button").click();
-    expect(await order(page)).toEqual(["[Work]", "[Rooms]", "[Ungrouped]", ...others]);
+    // The open chat keeps its row in a folded section.
+    expect(await order(page)).toEqual(["[Work]", one, "[Rooms]", "[Ungrouped]", ...others]);
     await page.reload();
     await expect(section(page, "Work")).toBeVisible();
-    expect(await order(page)).toEqual(["[Work]", "[Rooms]", "[Ungrouped]", ...others]);
+    expect(await order(page)).toEqual(["[Work]", one, "[Rooms]", "[Ungrouped]", ...others]);
     await drag(page, bot(page, two!), section(page, "Work"));
     await section(page, "Work").getByRole("button").click();
     expect((await order(page)).slice(0, 4)).toEqual(["[Work]", two, "#trip", one]);
@@ -256,19 +257,43 @@ test.describe("with room for every card", () => {
     expect((await order(page)).slice(0, 2)).toEqual(["[Work]", one]);
   });
 
-  test("the primary Bot makes rooms and never leaves the top", async ({ page }) => {
+  test("a pinned Bot makes rooms and stays at the top", async ({ page }) => {
     await fakeRooms(page);
     await openApp(page, "/?demo&agentd");
-    const primary = page.locator("#pinned .pin", { has: page.locator(".badge-primary") });
+    const pinned = page.locator("#pinned .row").first();
     const [one] = await rowsOf(page);
     const before = await order(page);
-    await hold(page, primary, bot(page, one!), 0.02);
+    await hold(page, pinned, bot(page, one!), 0.02);
     await expect(page.locator(".drop-line")).toBeHidden();
     await page.mouse.up();
     expect(await order(page)).toEqual(before);
-    await drag(page, primary, bot(page, one!));
+    await drag(page, pinned, bot(page, one!));
     await expect(page.getByRole("dialog", { name: /^Create a room with/ })).toBeVisible();
-    await expect(primary).toBeVisible();
+    await expect(pinned).toBeVisible();
+  });
+
+  test("the last Bot in sight cannot be archived or deleted, and a disabled item opens no submenu", async ({ page }) => {
+    await fakeRooms(page);
+    await openApp(page, "/?demo&agentd");
+    const shown = page.locator("#pinned [data-bot], #roster [data-bot]");
+    const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
+    await shown.last().click({ button: "right" });
+    await item("Create room with").hover();
+    await expect(page.locator(".menu")).toHaveCount(2);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".menu")).toHaveCount(0);
+    for (let left = await shown.count() - 1; left > 0; left--) {
+      await shown.last().click({ button: "right" });
+      await item("Archive").click();
+      await expect(shown).toHaveCount(left);
+    }
+    await shown.click({ button: "right" });
+    await expect(item("Archive")).toBeDisabled();
+    await expect(item("Delete")).toBeDisabled();
+    await expect(item("Unpin")).toBeEnabled();
+    await item("Create room with").hover({ force: true });
+    await expect(page.locator(".menu")).toHaveCount(1);
   });
 
   test("the keyboard does all of it", async ({ page }) => {
@@ -285,6 +310,8 @@ test.describe("with room for every card", () => {
         await page.keyboard.press(at < labels.length - 1 ? "ArrowRight" : "Enter");
       }
     };
+    // A folded section keeps the row of the open chat, and this test folds the section of the first Bot.
+    await bot(page, plain[2]!).click();
     await bot(page, plain[0]!).focus();
     await choose("Move down");
     expect((await order(page)).slice(0, 2)).toEqual([plain[1], plain[0]]);

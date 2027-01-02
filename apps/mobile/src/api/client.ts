@@ -8,6 +8,7 @@ import { nonceFrom, proofOf } from './identity';
 import { Agents, Posted, RoomReply, Rooms, StoppedSubagent, Subagents, type ReplyChoice } from '../rooms/schema';
 import { sseReader } from './sse';
 import { DraftCardAnswer, type Changes, type Draft } from '../cards/draft-send/schema';
+import { PHONE } from '../lib/phone';
 
 const REQUEST_MS = 15_000;
 /** agentd asks each CLI for its status and its models, which can take a while. */
@@ -153,7 +154,8 @@ export class DaemonClient {
   subagents = async (sessionId: string) => (await this.#call(`/v1/subagents?session=${seg(sessionId)}`, Subagents)).subagents;
   stopSubagent = async (id: string) => (await this.#call(`/v1/subagents/${seg(id)}/stop`, StoppedSubagent, { method: 'POST', body: {} })).subagent;
 
-  overview = () => this.#call('/v1/providers', Overview, { timeoutMs: OVERVIEW_MS });
+  /** `configuredOnly` leaves out every other provider, so the answer comes sooner. */
+  overview = (configuredOnly = false) => this.#call(configuredOnly ? '/v1/providers?configured=1' : '/v1/providers', Overview, { timeoutMs: OVERVIEW_MS });
 
   routines = async () => (await this.#call('/v1/routines', Routines)).routines;
   routine = (id: string) => this.#call(`/v1/routines/${seg(id)}`, Routine);
@@ -286,7 +288,7 @@ export class DaemonClient {
     if (this.url.startsWith('http:') && !this.account) await this.#checkIdentity(init.signal);
     const headers = { ...init.headers, authorization: `Bearer ${this.#token}`, ...(this.account && { 'cache-control': 'no-cache, no-store' }) };
     const reply = await this.#request(path, { ...init, headers });
-    if (this.account && reply.status === 401) throw new DaemonError('refused', 'Your Skydocked Cloud session ended. Sign out in Settings and sign in again. Messages you have not sent stay on this iPhone.', 401);
+    if (this.account && reply.status === 401) throw new DaemonError('refused', `Your Skydocked Cloud session ended. Sign out in Settings and sign in again. Messages you have not sent stay on this ${PHONE}.`, 401);
     if (reply.status === 409 && path.startsWith('/v1/routines/') && (init.method === 'PATCH' || init.method === 'DELETE')) {
       throw new DaemonError('rejected', 'This routine changed on another device. Reopen it to see the latest version.', 409);
     }

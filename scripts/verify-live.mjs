@@ -70,7 +70,7 @@ const { entry, chosen } = readArguments();
 rmSync(artifacts, { recursive: true, force: true });
 mkdirSync(artifacts, { recursive: true });
 
-await Promise.all([npm('run', 'build'), chosen.some((flow) => pageFlows.includes(flow)) ? buildApp() : null, chosen.includes(tailscaleFlow) ? buildTailnet() : null]);
+await Promise.all([npm('run', 'build'), chosen.some((flow) => pageFlows.includes(flow)) ? buildApp() : null, chosen.some((flow) => [tailscaleFlow, homeFlow].includes(flow)) ? buildTailnet() : null]);
 
 // Starting every browser and daemon at once can starve daemon restarts on small CI runners.
 const concurrency = Math.min(8, availableParallelism());

@@ -20,11 +20,12 @@ import { haptics } from '../ui/haptics';
 import { Label } from '../ui/Label';
 import { Notice, Screen, Trouble } from '../ui/Screen';
 import { space, useTheme } from '../ui/theme';
+import { IS_ANDROID, PHONE } from '../lib/phone';
 
 const ROUTES: Record<Channel, string> = {
   apns: 'Your computer sends them through Apple, so they arrive at once.',
   webhook: 'Your computer sends them through the ntfy app, so they arrive at once.',
-  local: 'This app asks your computer for them. In the background iOS decides when, so they can be hours late. Set up ntfy below to get them at once.',
+  local: `This app asks your computer for them. In the background ${IS_ANDROID ? 'Android' : 'iOS'} decides when, so they can be hours late. Set up ntfy below to get them at once.`,
 };
 
 type Change = (change: Partial<NotificationSettings>) => void;
@@ -62,7 +63,7 @@ function Settings({ client, token }: { client: DaemonClient; token: string }) {
       const device = await alerts.turnOn({ url, token, account });
       if (device) show(device);
       else
-        Alert.alert('iOS blocks notifications from Skydocked', 'Allow them in the iPhone settings, then turn them on here.', [
+        Alert.alert(`${IS_ANDROID ? 'Android' : 'iOS'} blocks notifications from Skydocked`, `Allow them in the ${PHONE} settings, then turn them on here.`, [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Open settings', onPress: () => void Linking.openSettings() },
         ]);
@@ -79,7 +80,7 @@ function Settings({ client, token }: { client: DaemonClient; token: string }) {
     });
 
   return (
-    <Screen title="Notifications" lead={<BackButton fallback="/settings" />}>
+    <Screen title="Notifications" lead={<BackButton fallback="/settings/general" />}>
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : !data && <ActivityIndicator />}
       {data && !data.device && (
         <Notice icon="bell" title="Know when Skydocked needs you" text="Get a notification when a Bot replies, a routine finishes, or a card needs your approval.">

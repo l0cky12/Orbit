@@ -377,7 +377,7 @@ it('runs only the reviewed read without a prompt in Run everything', async ({ ex
   const revoked = await run(routine);
   expect((await revoked.settled()).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('denied by your tool rule') });
   expect(google.requests).toHaveLength(count + 1);
-  expect(reader.reviewed()).toEqual([{ secret: false, name: TASKS, input: taskInput() }]);
+  expect(reader.reviewed()).toMatchObject([{ secret: false, name: TASKS, input: taskInput() }]);
   expect(reader.reviews[0]).toMatchObject({ allowTools: false, tools: [] });
   expect(JSON.stringify(reader.reviews)).not.toContain(PRIVATE_RESULT);
 });
@@ -481,7 +481,7 @@ it('requires a fresh review for an API key change and refuses to rebind a pendin
   expect(google.requests).toHaveLength(2);
   expect(reader.restricted).toHaveLength(1);
   const scheduled = { secret: false, name: TASKS, input: { ...taskInput(), limit: 10 } };
-  expect(reader.reviewed()).toEqual([{ secret: false, name: TASKS, input: taskInput() }, scheduled, scheduled]);
+  expect(reader.reviewed()).toMatchObject([{ secret: false, name: TASKS, input: taskInput() }, scheduled, scheduled]);
 });
 
 it('keeps moved routines paused and refuses to use a source Home read on the destination', async ({ expect }) => {
@@ -592,7 +592,7 @@ it.for(['new', 'waiting'])('keeps a %s run to its reviewed read when a saved sec
   expect(home.read('unreviewed.txt')).toBeNull();
   expect(reader.restricted).toHaveLength(1);
   const scheduled = { secret: false, name: TASKS, input: { ...taskInput(), limit: 10 } };
-  expect(reader.reviewed()).toEqual([{ secret: false, name: TASKS, input: taskInput() }, scheduled]);
+  expect(reader.reviewed()).toMatchObject([{ secret: false, name: TASKS, input: taskInput() }, scheduled]);
   await expect(chat.post('Another message')).rejects.toThrow('Start a Bot chat');
   await expect(api.call('PATCH', `/v1/routines/${routine.id}`, { schedule: { kind: 'event', topics: ['file:*'] } })).rejects.toThrow();
 });

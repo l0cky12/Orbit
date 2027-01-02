@@ -53,6 +53,8 @@ pub struct Overview {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Account {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    endpoint: Option<String>,
     provider: String,
     id: String,
     label: String,
@@ -67,6 +69,8 @@ struct Account {
 pub struct AccountAnswer {
     id: String,
     login: Option<Login>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    models: Option<Vec<Model>>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -135,6 +139,32 @@ struct AgentAbout {
     website: Option<String>,
     is_custom: bool,
     key_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    configuration: Option<AgentConfiguration>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentConfiguration {
+    name: String,
+    command: String,
+    args: Vec<String>,
+    disabled: bool,
+    environment: std::collections::BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    directory: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    accent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    key_variable: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct AgentResult {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    models: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    images: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -155,6 +185,14 @@ struct Model {
     name: String,
     efforts: Vec<Effort>,
     default_effort: Option<Effort>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rates: Option<TokenRates>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct TokenRates {
+    input: f64,
+    output: f64,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

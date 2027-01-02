@@ -1,6 +1,6 @@
 import { requireOptionalNativeModule } from 'expo';
 import { useCallback, useState } from 'react';
-import { Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, AppState, Platform, Pressable, StyleSheet, View } from 'react-native';
 import type { Chat } from '../state/chat';
 import { createStore } from '../state/store';
 import { useFocusedEffect } from '../state/use-focused-effect';
@@ -10,8 +10,11 @@ import { Label } from '../ui/Label';
 import { radius, space, TOUCH, useTheme } from '../ui/theme';
 import { createCall, type CallAudio } from './call';
 import { speech } from './speech';
+import { IS_ANDROID, PHONE } from '../lib/phone';
 
 const audio = requireOptionalNativeModule<CallAudio>('LocalCall');
+/** False where the native call module is missing, and on an Android that cannot give the audio of a call to a recognizer on the phone. */
+export const canCall = audio !== null && speech !== null && (!IS_ANDROID || Number(Platform.Version) >= 33);
 const idle = createStore({ active: false, status: '', notice: null as string | null });
 
 export function useLocalCall(chat: Chat) {
@@ -19,7 +22,7 @@ export function useLocalCall(chat: Chat) {
   const state = useStore(call?.store ?? idle);
   useFocusedEffect(useCallback(() => {
     const listener = AppState.addEventListener('change', next => {
-      if (next === 'background') call?.end();
+      if (next === 'background') call?.background();
     });
     return () => { listener.remove(); call?.end(); };
   }, [call]));
@@ -30,7 +33,7 @@ export function CallButton({ start, disabled }: { start: (test: boolean) => void
   const theme = useTheme();
   const choose = () => Alert.alert(
     'Start a voice call?',
-    'Audio stays on this iPhone. A call automatically sends recognized text to this chat and its selected model. Replies play aloud. The local test sends nothing.',
+    `Audio stays on this ${PHONE}. A call automatically sends recognized text to this chat and its selected model. Replies play aloud. The local test sends nothing.`,
     [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Local audio test', onPress: () => start(true) },

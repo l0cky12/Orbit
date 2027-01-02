@@ -1,4 +1,4 @@
-import type { ReportDetails } from "../../core/bug-report";
+import { PROVIDER, type ReportDetails } from "../../core/bug-report";
 import { troubleOf, type AgentdState } from "../../native/bridge";
 
 type Json = Readonly<Record<string, unknown>>;
@@ -89,23 +89,16 @@ export async function readDiagnostics(collect: () => Promise<string>): Promise<D
   }
 }
 
-const numericVersion = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
-
-export function publicDetails(version: string, diagnostics: Diagnostics): ReportDetails {
-  const app = numericVersion.test(version) ? { version } : {};
-  if (!diagnostics.ok) return app;
-  const { nodeVersion, os, daemon, bwrap, log, hasLog } = diagnostics.report;
-  const node = nodeVersion.replace(/^v/, "");
-  const { platform, arch } = os;
+/** The facts that only agentd knows. They stay out of a report when agentd gives none, as in Skydocked Home. */
+export function serviceDetails(diagnostics: Diagnostics): ReportDetails {
+  if (!diagnostics.ok) return {};
+  const { os, daemon } = diagnostics.report;
+  const windows = os.platform === "win32" && /^[\d.]{1,40}$/.test(os.kernel);
   return {
-    ...app,
-    ...(numericVersion.test(node) && { node }),
-    ...((platform === "linux" || platform === "darwin" || platform === "win32") && { platform }),
-    ...((arch === "x64" || arch === "arm64" || arch === "arm" || arch === "ia32") && { arch }),
+    ...(windows && { system: `Windows ${os.kernel}` }),
+    ...(daemon.provider ? PROVIDER.test(daemon.provider) && { provider: daemon.provider } : daemon.config !== "invalid" && { provider: "built-in" }),
     daemon: daemon.state,
     config: daemon.config,
-    sandbox: bwrap.available,
-    ...(hasLog && { errors: log.slice(-100).filter((entry) => entry.level === "error" || entry.error).length }),
   };
 }
 

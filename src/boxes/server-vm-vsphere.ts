@@ -6,6 +6,9 @@ import { BoxError, type BoxState } from './types.js';
 const ID = /^[A-Za-z0-9:_-]+$/;
 const CATEGORY = 'Skydocked';
 const SHUTDOWN_WITHIN_MS = 60_000;
+const CLONE_WITHIN_MS = 60 * 60_000;
+/* Stands in the tag where the task goes, until vCenter names the task. */
+const ASKED = 'asked ';
 
 const Id = z.string().regex(ID);
 const Ids = z.array(z.string());
@@ -73,9 +76,15 @@ export async function vsphere(server: Server, settings: Record<string, string>, 
   }
 
   async function clone(id: string, tag: string): Promise<string> {
-    const task = z.string().parse(await call('POST', '/vcenter/vm?action=clone&vmw-task=true', { source: template, name: id, power_on: false }));
-    /* vCenter lists the VM only when the clone is done, so an early deletion has to know what to wait for. */
-    await call('PATCH', `/cis/tagging/tag/${encoded(tag)}`, { description: `${markerOf(id)}\n${task}` });
+    const note = (text: string) => call('PATCH', `/cis/tagging/tag/${encoded(tag)}`, { description: `${markerOf(id)}\n${text}` });
+    /* vCenter lists the VM only when the clone is done, so an early deletion has to know what to wait for. The answer with the task can get lost. */
+    await note(`${ASKED}${Date.now()}`);
+    const answer = await call('POST', '/vcenter/vm?action=clone&vmw-task=true', { source: template, name: id, power_on: false }).catch(async (error: unknown) => {
+      if (error instanceof BoxError && error.kind !== 'host_unreachable') await note('');
+      throw error;
+    });
+    const task = z.string().parse(answer);
+    await note(task);
     const result = await finish(task);
     if (result?.status !== 'SUCCEEDED') throw new BoxError('engine_failed', 'vCenter could not clone the template. Open its recent tasks for the reason.');
     return Id.parse(result.result);
@@ -147,7 +156,9 @@ export async function vsphere(server: Server, settings: Record<string, string>, 
           ...unfinished,
           async remove() {
             /* vCenter forgets old tasks. Their clone is done, or it never was. */
-            if (task) await finish(task).catch((error: unknown) => { if (!(error instanceof BoxError) || error.kind !== 'engine_failed') throw error; });
+            if (task?.startsWith(ASKED)) {
+              if (Date.now() - Number(task.slice(ASKED.length)) < CLONE_WITHIN_MS && (await named(id)).length === 0) throw new BoxError('in_use', 'vCenter may still be copying this VM, because the connection broke while Skydocked asked for it. Delete this computer again in an hour.');
+            } else if (task) await finish(task).catch((error: unknown) => { if (!(error instanceof BoxError) || error.kind !== 'engine_failed') throw error; });
             const late = (await named(id)).length > 0 ? await api.find(id) : undefined;
             await (late ? late.remove() : removeTag());
           },

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, fork, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import Database from 'better-sqlite3';
 import { cloudSource, installCloud } from './cloud-flow.mjs';
 import { Agent, listen, root, until } from './harness.mjs';
+import { startControl } from './tailscale-flow.mjs';
 
 const profile = '/v1/home/profile';
 const task = { title: 'Plan the workshop', step: 'Check dates', progress: 0.25 };
@@ -31,7 +32,7 @@ async function container(home, url, env, image) {
   // Mount over the image's private home. A runner with a different UID cannot traverse it to reach a nested mount.
   const boxHome = '/home/orbit';
   // The control plane and the container use loopback for the signing keys and API.
-  await docker('create', '--name', name, '--network', 'host', '--user', process.getuid() + ':' + process.getgid(),
+  await docker('create', '--name', name, '--network', 'host', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--user', process.getuid() + ':' + process.getgid(),
     '--volume', home + ':' + boxHome, '--env', 'HOME=' + boxHome, '--env', 'AGENTD_HOME=' + boxHome,
     ...Object.keys(env).flatMap((key) => ['--env', key]), image);
   const agent = {
@@ -229,6 +230,46 @@ async function roundTrip(context, cloud) {
     assert.deepEqual(await first.call('GET', '/v1/home/revision'), { revision: 0 });
     assert.deepEqual((await first.call('GET', profile)).bots, []);
   });
+  await step('managed Home reaches private hosts only through a connector that signs in through Cloud', async () => {
+    const check = (host) => first.call('POST', '/v1/boxes/hosts/check', { name: 'lab', ...host });
+    const network = async () => (await first.call('GET', '/v1/boxes/network')).network;
+    const unlisted = { platform: 'pve', address: 'https://192.0.2.1:8006' };
+    assert.deepEqual(await first.call('GET', '/v1/boxes'), { hosts: [] });
+    await assert.rejects(check({ address: 'unix:///var/run/docker.sock' }), /Home runs in the cloud/);
+    assert.equal((await network()).connected, false);
+    await assert.rejects(check(unlisted), /Start the connector/);
+    const { runConnector } = await import('../../dist/home/network.js');
+    const lines = [];
+    const stop = new AbortController();
+    const running = runConnector({ folder: desktop.home, server: cloud.server, token, signal: stop.signal, log: (line) => lines.push(line) });
+    try {
+      await until('the connector', async () => (await network()).connected);
+      await assert.rejects(check(unlisted));
+      assert.ok(lines.includes('Refused: 192.0.2.1:8006 is not allowed on this computer.'), lines.join(' '));
+    } finally {
+      stop.abort();
+      await running;
+    }
+  });
+  const vaultPath = '/v1/home/vault';
+  const clientId = crypto.randomUUID();
+  const vault = (api, input, client = clientId) => api.call('POST', vaultPath, { client, input });
+  const unlock = { action: 'unlock', passphrase: 'synthetic vault passphrase' };
+  let grant;
+  await step('managed Home identifies its placement and keeps the encrypted Vault separate from Bots', async () => {
+    const access = await first.call('GET', '/v1/home/capabilities');
+    assert.equal(access.deployment, 'managed');
+    assert.equal(access.boxes, true);
+    assert.equal(access.byoBoxes, true);
+    assert.equal(access.vault, true);
+    assert.ok(Array.isArray((await first.call('GET', '/v1/byo-boxes')).clouds));
+    grant = await vault(first, unlock);
+    await vault(first, { ...grant, action: 'add', entry: { category: 'login', title: 'Travel', password: 'synthetic-login-only' } });
+    await assert.rejects(vault(first, { ...grant, action: 'list' }, crypto.randomUUID()), /403/);
+    const overview = await vault(first, { ...grant, action: 'list' });
+    assert.equal(overview.entries[0].title, 'Travel');
+    assert.ok(!JSON.stringify(overview).includes('synthetic-login-only'));
+  });
   const realSlot = process.env.SKYDOCKED_HOME_TEST_REAL_SLOT === '1';
   const marker = 'overnight-' + crypto.randomUUID();
   let chat, plan, event, previous;
@@ -258,6 +299,20 @@ async function roundTrip(context, cloud) {
     assert.equal(saved.key.configured, true);
     assert.equal(saved.models[0].id, 'gpt-5.5');
     assert.equal(JSON.stringify(saved).includes(testKey), false);
+  });
+  const tailscale = async (api) => (await api.call('GET', '/v1/connectors')).connectors.find(({ name }) => name === 'tailscale');
+  const tailnetFolders = () => readdirSync(join(box.agent.home, 'tailscale'));
+  await step('Tailscale connects on the box, after a sign-in on the device', async () => {
+    await first.call('POST', '/v1/connectors', { preset: 'tailscale', values: {} });
+    const { connector } = await first.call('POST', '/v1/connectors/tailscale/login', {});
+    assert.equal((await fetch(connector.login.url)).status, 200);
+    const { server, tools } = await until('the box to join the tailnet', async () => {
+      const seen = await tailscale(first);
+      return seen.status === 'connected' && seen;
+    });
+    assert.deepEqual(server.accounts.map(({ status, tailnet }) => [status, tailnet]), [['connected', 'skydocked-test.ts.net']]);
+    assert.ok(tools.length > 0);
+    assert.equal(tailnetFolders().length, 1);
   });
   const history = '/v1/routines/' + plan.id + '/runs';
   const mobile = process.env.SKYDOCKED_HOME_TEST_MOBILE === '1' && await step('pair the iPhone client before the slot', () => pairPhone(cloud.server, email));
@@ -336,6 +391,10 @@ async function roundTrip(context, cloud) {
       await delay(500);
       return false;
     }));
+    await assert.rejects(vault(back, { ...grant, action: 'list' }), /403/);
+    grant = await vault(back, unlock);
+    assert.equal((await vault(back, { ...grant, action: 'list' })).entries[0].title, 'Travel');
+    await until('the box to join the tailnet again without a sign-in', async () => (await tailscale(back)).status === 'connected');
     assert.equal(current.bots[0].name, 'Pip on the laptop');
     assert.deepEqual(current.bots[0].profile.tasks, [{ ...task, step: 'Send invitations', progress: 0.75 }]);
     assert.deepEqual((await back.call('GET', '/v1/routines/' + event.id)).schedule, plan.schedule);
@@ -370,8 +429,15 @@ async function roundTrip(context, cloud) {
     await terminal.cli('home', 'logout');
     assert.equal((await first.call('GET', profile)).byBot.pip, chat);
   });
+  await step('removing the Tailscale account on the device signs the box out of the tailnet', async () => {
+    const [{ id }] = (await tailscale(first)).server.accounts;
+    await first.call('DELETE', '/v1/connectors/tailscale/accounts/' + id);
+    await until('the keys to go', () => tailnetFolders().length === 0);
+  });
   await step('another account sees no chat, bots, memory or routines', async () => {
     const { api } = await device(new Agent(context), other);
+    await assert.rejects(vault(api, { ...grant, action: 'list' }), /403/);
+    assert.deepEqual(await vault(api, { action: 'status' }), { initialized: false });
     assert.equal(await configured(api), false);
     assert.deepEqual((await api.call('GET', profile)).bots, []);
     assert.deepEqual((await api.call('GET', '/v1/memories')).memories, []);
@@ -392,13 +458,15 @@ export const homeFlow = {
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'gpt-5.5' }] }));
     });
     const config = { providers: [{ kind: 'openai', baseURL: provider.url + '/v1' }] };
-    let cloud;
+    let control, cloud;
     try {
-      cloud = await testCloud({ ...context, config });
+      control = await context.step('Tailscale control server starts', startControl);
+      cloud = await testCloud({ ...context, config: { ...config, tailscaleControlUrl: control.address } });
       await roundTrip({ ...context, config }, cloud);
     } finally {
       provider.close();
       await cloud?.stop();
+      await control?.close();
     }
   },
 };

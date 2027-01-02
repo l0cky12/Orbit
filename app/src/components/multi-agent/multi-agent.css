@@ -4,7 +4,8 @@
 .room-face > .avatar:not(:first-child) { right: 0; bottom: 0; }
 .room-face > .icon { position: absolute; inset: 0; margin: auto; color: var(--text-soft); }
 
-.app:has(> .room-pane) .details { display: none; }
+.room-pane { --bg-center: var(--bg-chat); }
+.app > .room-pane ~ .details { display: none; }
 .room-identity { margin: 0; font-weight: inherit; cursor: default; }
 .room-identity:hover { background: var(--control); }
 .room-identity:active { transform: translateX(-50%); }

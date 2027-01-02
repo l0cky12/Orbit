@@ -6,6 +6,7 @@ import type { Resource } from '../state/use-resource';
 import { Button } from './Button';
 import { Card } from './Glass';
 import { Icon, type IconName } from './Icon';
+import { KeyboardRoom } from './KeyboardRoom';
 import { Label } from './Label';
 import { Sky } from './Sky';
 import { space, useTheme } from './theme';
@@ -17,6 +18,7 @@ export function Screen({ title, children, lead, action, resource }: ScreenProps)
   return (
     <SafeAreaProvider>
       <Sky>
+        <KeyboardRoom>
         {/* React Native scrolls a page that is under the status bar up by its height when the keyboard opens, so the page starts below it. */}
         <SafeAreaView edges={['top']} style={styles.fill}>
           <ScrollView
@@ -37,6 +39,7 @@ export function Screen({ title, children, lead, action, resource }: ScreenProps)
             {children}
           </ScrollView>
         </SafeAreaView>
+        </KeyboardRoom>
       </Sky>
     </SafeAreaProvider>
   );

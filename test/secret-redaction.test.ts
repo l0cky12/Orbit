@@ -68,22 +68,23 @@ async function startStubAnthropic(replies: Reply[]) {
 }
 
 /* As text, as base64 and as hexadecimal on stdout, and once more on stderr. */
-const PRINT_DEMO = 'printf %s "$DEMO" > received.txt; printf "%s\\n" "$DEMO"; printf %s "$DEMO" | base64; printf %s "$DEMO" | od -An -tx1 | tr -d " \\n"; echo "$DEMO" >&2';
+const PRINT_DEMO = 'DEMO=$(cat fixture.txt); printf %s "$DEMO" > received.txt; printf "%s\\n" "$DEMO"; printf %s "$DEMO" | base64; printf %s "$DEMO" | od -An -tx1 | tr -d " \\n"; echo "$DEMO" >&2';
 
 describe.concurrent('secret redaction', () => {
-  it('keeps secrets out of the database, the wire, the API and the logs while tools receive them', async ({ expect }) => {
-    const env = { DEMO: '{{secret:DEMO}}' };
+  it('keeps secrets out of the database, the wire, the API and the logs when tools encounter them in workspace files', async ({ expect }) => {
     const stub = await startStubAnthropic([
-      { tool: 'run_command', input: { ...scripted({ sh: PRINT_DEMO, js: "const demo = process.env.DEMO; fs.writeFileSync('received.txt', demo); console.log([demo, Buffer.from(demo).toString('base64'), Buffer.from(demo).toString('hex')].join('\\n')); console.error(demo);" }), env } },
+      { tool: 'run_command', input: { ...scripted({ sh: PRINT_DEMO, js: "const demo = fs.readFileSync('fixture.txt','utf8'); fs.writeFileSync('received.txt', demo); console.log([demo, Buffer.from(demo).toString('base64'), Buffer.from(demo).toString('hex')].join('\\n')); console.error(demo);" }) } },
       { tool: 'write_file', input: { path: 'config.ini', content: 'key={{secret:DEMO}}' } },
       { tool: 'read_file', input: { path: 'config.ini' } },
       { tool: 'run_command', input: { program: '{{secret:DEMO}}' } },
       { tool: 'remember', input: { fact: `the key is ${SECRET}` } },
-      { tool: 'remember', input: { fact: 'injected {{secret:DEMO}}' } },
+      { tool: 'remember', input: { fact: 'another key is safe' } },
       { text: `the key was ${SECRET}` },
     ]);
     const home = makeHome({ provider: { kind: 'anthropic', baseURL: stub.url } }, { DEMO: SECRET });
     const daemon = await spawnDaemon(home, { env: { ANTHROPIC_API_KEY: API_KEY, ANTHROPIC_AUTH_TOKEN: '' } });
+    writeFileSync(home.file('fixture.txt'), SECRET);
+    writeFileSync(home.file('config.ini'), `key=${SECRET}`);
     const session = await Session.create(daemon.api);
     await daemon.api.call('POST', `/v1/sessions/${session.id}/messages`, { text: `my key is ${SECRET}, use it. The other one is ${API_KEY}.`, persona: { id: 'pip', instructions: '' } });
     expect(await session.approveAll()).toMatchObject({ status: 'idle', lastTurn: { status: 'completed' } });
@@ -91,7 +92,7 @@ describe.concurrent('secret redaction', () => {
     expect(home.read('received.txt')).toBe(SECRET);
     expect(home.read('config.ini')).toBe(`key=${SECRET}`);
     const results = await session.results();
-    expect(results.map((result) => result.status)).toEqual(['ok', 'ok', 'ok', 'error', 'ok', 'ok']);
+    expect(results.map((result) => result.status)).toEqual(['ok', 'denied', 'ok', 'denied', 'ok', 'ok']);
     expect(results[0]?.output.match(/\[redacted:DEMO\]/g)).toHaveLength(4);
     expect(results[2]?.output).toBe('key=[redacted:DEMO]');
 
@@ -259,13 +260,19 @@ describe.concurrent('secret redaction', () => {
   });
 });
 
+it('resolves credentials only in values of owner-configured MCP environment variables', () => {
+  const secrets = new Secrets({ TOKEN: SECRET });
+  const env = { TOKEN: '{{secret:TOKEN}}', '{{secret:TOKEN}}': 'literal name' };
+  expect(secrets.mcpEnvironment(env)).toEqual({ TOKEN: SECRET, '{{secret:TOKEN}}': 'literal name' });
+  expect(env.TOKEN).toBe('{{secret:TOKEN}}');
+});
+
 it('shares only unchanged branches of stored events and checks them again after rotation', () => {
   const secrets = new Secrets({});
   const content = Object.freeze([Object.freeze({ text: 'next-token' })]);
   const input = Object.freeze([Object.freeze({ content, nested: Object.freeze([['first-token']]) })]);
   expect(secrets.redactStoredEvents(input)).toBe(input);
   expect(secrets.redactDeep(input)[0]?.content).not.toBe(content);
-  expect(secrets.inject(input)[0]?.content).not.toBe(content);
 
   secrets.hideRotating('KEY', ['first-token']);
   const clean = secrets.redactStoredEvents(input);

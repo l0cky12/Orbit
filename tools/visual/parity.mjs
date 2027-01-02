@@ -83,7 +83,7 @@ for (const [name, steps, pane] of dialogs) {
   for (const look of [{}, { theme: "light" }]) add(`dialog ${name}`, OVERLAY, steps, look);
   add(`dialog ${name}`, OVERLAY, pane ? [act(pane), ...steps] : steps, { width: 500 });
 }
-for (const page of ["usage", "bots", "permissions"]) add(`dialog settings ${page}`, OVERLAY, [run(`Skydocked.openSettings(${JSON.stringify(page)})`)]);
+for (const page of ["usage", "permissions"]) add(`dialog settings ${page}`, OVERLAY, [run(`Skydocked.openSettings(${JSON.stringify(page)})`)]);
 add("dialog settings picker", OVERLAY, [run("Skydocked.openSettings()"), (t) => t.click('[data-pick="theme"]')]);
 add("dialog settings scrolled", OVERLAY, [run(`Skydocked.openSettings(); document.querySelector(".settings-page").scrollTop = 600`)]);
 add("dialog palette query", OVERLAY, [run(`Skydocked.actions["open-palette"]()`), type("se")]);

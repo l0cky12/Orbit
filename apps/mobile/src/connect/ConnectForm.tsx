@@ -10,6 +10,7 @@ import { haptics } from '../ui/haptics';
 import { Icon } from '../ui/Icon';
 import { Label } from '../ui/Label';
 import { space, useTheme } from '../ui/theme';
+import { PHONE } from '../lib/phone';
 
 const TYPING_MS = 600;
 const DOT = '•';
@@ -73,7 +74,7 @@ export function ConnectForm({ address: firstAddress = '', submit, onConnected }:
     } catch (error) {
       if (error instanceof CleanupError) {
         setSaving('idle');
-        Alert.alert('Previous data still on this iPhone', error.message);
+        Alert.alert(`Previous data still on this ${PHONE}`, error.message);
       } else setSaving('failed');
     }
   };
@@ -112,7 +113,7 @@ export function ConnectForm({ address: firstAddress = '', submit, onConnected }:
       <HealthLine health={health} />
       {saving === 'failed' && (
         <Label variant="small" color="danger">
-          The iPhone could not save the token in its keychain. Unlock the phone and try again.
+          The {PHONE} could not save the token in its keychain. Unlock the phone and try again.
         </Label>
       )}
       <Button label={isHealthy || 'state' in health ? submit : 'Check again'} disabled={'state' in health} isBusy={saving === 'busy'} onPress={() => void connect()} />

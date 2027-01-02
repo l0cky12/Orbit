@@ -91,13 +91,12 @@ function EmptyHome({ sync }: { sync: NonNullable<typeof home> }) {
   );
 }
 
-function useSidebarFocus({ single, compact, sidebarOpen }: ReturnType<typeof useLayout>) {
+function useSidebarFocus({ single, sidebarOpen }: ReturnType<typeof useLayout>) {
   useLayoutEffect(() => {
-    const collapsed = `#menu-button, .sidebar ${compact ? ".only-full" : ".only-compact"}`;
-    const drawer = sidebarOpen ? "#chat" : "#sidebar";
-    if (!document.activeElement?.closest(single ? drawer : collapsed)) return;
+    const hidden = single ? (sidebarOpen ? "#chat" : "#sidebar") : "#menu-button";
+    if (!document.activeElement?.closest(hidden)) return;
     document.getElementById(single && !sidebarOpen ? "menu-button" : "sidebar-toggle")?.focus();
-  }, [single, compact, sidebarOpen]);
+  }, [single, sidebarOpen]);
 }
 
 /** Closing the details pane around the focus gives it back to the control that had it before the pane opened. */
@@ -110,7 +109,7 @@ function useDetailsFocus(open: boolean, narrow: boolean) {
     const here = document.activeElement;
     if (open) {
       opener.current = here instanceof HTMLElement && here !== document.body && !here.closest("#details") ? here : null;
-      if (narrow) document.querySelector<HTMLElement>('#details [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+      if (narrow) document.querySelector<HTMLElement>("#details-back, #details-close")?.focus({ preventScroll: true });
       return;
     }
     if (!here?.closest("#details")) return;

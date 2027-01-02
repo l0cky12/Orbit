@@ -41,6 +41,8 @@ test('local test speaks without sending, rejects echo, and stops on sustained sp
   expect(audio.interrupt).not.toHaveBeenCalled();
   expect(audio.speak).toHaveBeenCalledOnce();
   [0.05, 0.06, 0.07, 0.05].forEach(x => level(x));
+  expect(audio.interrupt).not.toHaveBeenCalled();
+  say('Please', false);
   expect(audio.interrupt).toHaveBeenCalledOnce();
   say('Please stop');
   expect(audio.speak).toHaveBeenCalledTimes(2);
@@ -143,6 +145,21 @@ test('a recognizer restart without a final discards previous voice activity', as
   call.end();
 });
 
+test('a loud impact without words does not cut off playback or send a turn', async () => {
+  const { call, level, say, audio, noSpeech, sendSpoken } = fixture();
+  await call.start();
+  [0.45, 0.25, 0.12, 0.08, 0.04, 0.01].forEach(x => level(x));
+  say('...', false);
+  noSpeech();
+  expect(audio.interrupt).not.toHaveBeenCalled();
+  expect(sendSpoken).not.toHaveBeenCalled();
+  for (let i = 0; i < 3; i++) level(0.06);
+  say('Stop');
+  expect(audio.interrupt).toHaveBeenCalledOnce();
+  expect(sendSpoken).toHaveBeenCalledWith('Stop');
+  call.end();
+});
+
 test('a single spike after a final cannot interrupt the next reply', async () => {
   const { call, level, say, audio } = fixture();
   await call.start(true);
@@ -181,6 +198,33 @@ test('echo is matched at capture even when the final arrives late, then a fresh 
     now.mockRestore();
     call.end();
   }
+});
+
+test('a microphone without any sound says so until it gives sound', async () => {
+  const { call, level } = fixture();
+  await call.start();
+  for (let i = 0; i < 249; i++) level(0, false);
+  expect(call.store.get().status).toBe('Listening');
+  level(0, false);
+  expect(call.store.get().status).toBe('No sound from your microphone');
+  level(0.004, false);
+  expect(call.store.get().status).toBe('Listening');
+  for (let i = 0; i < 300; i++) level(0.004, false);
+  expect(call.store.get().status).toBe('Listening');
+});
+
+test('the background ends a call, but not while the phone asks for permission', async () => {
+  let allow!: () => void;
+  const { call, audio } = fixture('ready', () => new Promise(resolve => { allow = () => resolve(true); }));
+  const opening = call.start();
+  call.background();
+  allow();
+  await opening;
+  expect(audio.start).toHaveBeenCalledOnce();
+  expect(call.store.get().status).toBe('Listening');
+  call.background();
+  expect(audio.stop).toHaveBeenCalledOnce();
+  expect(call.store.get().active).toBe(false);
 });
 
 test('hang-up while native startup is pending discards its completion and removes listeners', async () => {

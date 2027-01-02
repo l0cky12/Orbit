@@ -38,8 +38,13 @@ const USAGE = `Usage: agentctl <command>
   skill review <id>                    print a provider skill
   skill on <slug> | skill off <slug>   let Bots use a provider skill, or not
   home init <email> [port]             set up a private Home on this host
+  home sync-devices                    list sync devices on this stopped private Home server
+  home revoke-sync <device ID>         revoke one sync device on this stopped server
   home login <server> <email>          sign in using the prompt or standard input
   home status | home logout            check or end this device's session
+  home network allow <host:port>       let a managed Home reach one host on this network
+  home network list | home network forget <host:port>
+  home network run                     connect a managed Home to the allowed hosts
   home restore --server-retired        reopen the paused original after retiring the server
   doctor [--json]                      check the setup, and print a fix for each problem
   status [--json]                      show whether the daemon runs, and what it holds

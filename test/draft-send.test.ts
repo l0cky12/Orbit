@@ -97,7 +97,7 @@ describe('the tool draft_external_message', () => {
     for (const input of [{}, { gmail: mail, slack: { target: '#team', body: 'Hi' } }, { gmail: { ...mail, subject: 'Hi\r\nBcc: eve@example.com' } }, { gmail: { ...mail, send: true } }]) {
       await expect(draftIn(api, input)).rejects.toThrow('Not run');
     }
-    await expect(draftIn(api, { gmail: { ...mail, body: 'The code is {{secret:DOOR_CODE}}' } })).rejects.toThrow('a draft cannot contain a secret');
+    await expect(draftIn(api, { gmail: { ...mail, body: 'The code is {{secret:DOOR_CODE}}' } })).rejects.toThrow('Vault values cannot be inserted into tool arguments');
   });
 
   it('answers the same card when a crash makes the call run again', ({ expect }) => {

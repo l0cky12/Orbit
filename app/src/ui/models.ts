@@ -29,12 +29,18 @@ function choiceOf(prefs: Prefs, overview: Overview | null): ModelChoice | undefi
 
 export const automaticOf = ({ fitsPlan, plans, setUp }: Prefs): Automatic | undefined => (fitsPlan ? { plans, setUp } : undefined);
 
+/** What answers in the chat of a Bot without a model of its own. */
+export function useCommonChoice() {
+  const prefs = useView((v) => v.prefs);
+  return choiceOf(prefs, knownIn(useProviders()));
+}
+
 export function useChoice() {
   const prefs = useView((v) => v.prefs);
-  const known = knownIn(useProviders());
+  const common = useCommonChoice();
   const own = useCurrentBot()?.selection;
   if (own && (prefs.picksModel || !prefs.model)) return { ...own, name: own.model };
-  return choiceOf(prefs, known);
+  return common;
 }
 /** A Bot's own model comes before the one that Skydocked picks, but not before the one that the user picked. */
 export const currentChoice = (own?: Selection) =>

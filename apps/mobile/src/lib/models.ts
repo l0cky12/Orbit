@@ -39,8 +39,8 @@ export function providerGroups({ api, cli, agents, connected }: Overview): Provi
   return [...clis, ...apis].filter(({ provider }) => connected?.includes(provider) ?? true).sort((one, other) => Number(one.problem !== null) - Number(other.problem !== null));
 }
 
-export function selectionText(selection: Selection | null, groups: readonly ProviderGroup[] = []): string {
-  if (!selection) return 'Default model';
+export function selectionText(selection: Pick<Selection, 'provider'> & { model?: string | null | undefined } | null, groups: readonly ProviderGroup[] = []): string {
+  if (!selection) return 'Model';
   const known = groups.find(({ provider }) => provider === selection.provider)?.models.find(({ id }) => id === selection.model);
   return known?.name ?? selection.model ?? providerName(selection.provider);
 }

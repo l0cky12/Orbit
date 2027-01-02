@@ -236,15 +236,6 @@ check("pinned, archived and unread Bots survive a reload", async (t) => {
   await reload(t);
   equal([await has(t, '#roster [data-bot="fern"]'), await has(t, "#archived")], [true, false], "the Bot in the main list and an Archived list");
 });
-check("a Bot becomes the default Bot from its menu", async (t) => {
-  await botMenu(t, "juno", "Make default bot");
-  await reload(t);
-  await t.until(`document.querySelector('#pinned [data-bot="juno"] .badge-primary')`);
-  equal(await primaryBot(t), ["juno"], "the default Bot");
-  await botMenu(t, "pip", "Make default bot");
-  await reload(t);
-  await t.until(`document.querySelector('#pinned [data-bot="pip"] .badge-primary')`);
-});
 check("a new section and its Bots survive a reload", async (t) => {
   await botMenu(t, "juno", "Move to new section");
   await fill(t, "name", "Travel");
@@ -280,8 +271,8 @@ check("routines that are added, edited and switched off survive a reload", async
   await fill(t, "title", "Battery digest");
   await submit(t);
   await t.click('.routine [role="switch"]');
-  const routines = `[...document.querySelectorAll(".routine")].map((el) => [el.innerText.trim(), el.querySelector("[role=switch]").ariaChecked])`;
-  const expected = [["Battery digest\nPaused", "false"], ["Reading list\nSundays at 10:00 AM", "true"]];
+  const routines = `[...document.querySelectorAll(".routine")].map((el) => [el.querySelector(".routine-text").innerText.trim(), el.querySelector("dd").innerText === "Paused", el.querySelector("[role=switch]").ariaChecked])`;
+  const expected = [["Battery digest\nEvery weekday at 8:00 AM", true, "false"], ["Reading list\nSundays at 10:00 AM", false, "true"]];
   equal(await t.evaluate(routines), expected, "routines");
   await reload(t);
   await t.reveal(".routine-text");
@@ -576,7 +567,7 @@ check("theme, accent, panes and the chosen tab survive a reload", async (t) => {
   equal(await t.evaluate(`document.documentElement.dataset.theme`), "light", "theme");
   equal(await t.evaluate(BUBBLE), color, "accent");
   await t.until(`document.getElementById("app").matches(".is-compact.has-details")`);
-  await t.until(`document.querySelector("#tab-library").ariaSelected === "true"`);
+  await t.until(`document.querySelector("#tab-panel").dataset.tab === "library"`);
   await t.act("toggle-details");
   await reload(t);
   await t.until(`!document.getElementById("app").matches(".has-details")`);
@@ -663,7 +654,7 @@ check("the desktop app keeps density and accent after a restart", async (t) => {
   await openDesktopSettings(t);
   await t.key("Escape");
   const look = `[document.documentElement.dataset.density, getComputedStyle(document.querySelector("#sidebar")).getPropertyValue("--row-height"), getComputedStyle(document.querySelector(".composer-button.is-fill")).backgroundColor]`;
-  equal(await t.evaluate(look), ["compact", "44px", TEAL], "after a restart");
+  equal(await t.evaluate(look), ["compact", "38px", TEAL], "after a restart");
 });
 check("settings saved before density existed open as Cozy, with their theme and accent", async (t) => {
   await t.key(",", { ctrl: true });
@@ -764,7 +755,7 @@ check("the order of the Library survives a reload", async (t) => {
 });
 const servicesShown = (t) => t.evaluate(`[...document.querySelectorAll('dialog[open] [data-google-service]')].map((el) => el.dataset.googleService)`);
 const presetsShown = (t) => t.evaluate(`[...document.querySelectorAll('dialog[open] [data-preset]')].map((el) => el.dataset.preset)`);
-const PRESETS = ["github", "tailscale", "vercel"];
+const PRESETS = ["cloudflare", "github", "tailscale", "vercel"];
 check("Apps lists Google and the connectors, and Settings has the installed skills", async (t) => {
   await t.key("M", { ctrl: true, shift: true });
   await t.see(OPEN_DIALOG, "Google Sites");
@@ -779,7 +770,7 @@ check("Apps lists Google and the connectors, and Settings has the installed skil
   equal(await has(t, '[data-page="skills"]'), true, "Skills page in Settings");
 });
 check("the search in Apps filters Google and the connectors", async (t) => {
-  await t.act("open-apps");
+  await t.open_apps();
   await t.see(OPEN_DIALOG, "Google Sites");
   await t.type("sheets");
   await t.until(`document.querySelectorAll('dialog[open] [data-google-service]').length === 1`);
@@ -793,7 +784,7 @@ check("the search in Apps filters Google and the connectors", async (t) => {
   await t.see(OPEN_DIALOG, "No apps match that search.");
 });
 check("the search in Apps finds Gmail by its connected account", async (t) => {
-  await t.act("open-apps");
+  await t.open_apps();
   await connectGmail(t);
   await t.until(`document.querySelector('dialog[open] [data-google-service="gmail"] [aria-label="Manage Gmail"]')`, 10_000);
   await t.click(`${OPEN_DIALOG} [aria-label="Search apps"]`);
@@ -808,7 +799,7 @@ async function connectGmail(t) {
 check("the search in Apps keeps a Google sign-in that is not finished", async (t) => {
   await beforeLoad(t, `{ const later = window.setTimeout; window.setTimeout = (run, ms, ...rest) => later(run, ms === 2500 ? 60_000 : ms, ...rest); }`);
   await reload(t);
-  await t.act("open-apps");
+  await t.open_apps();
   await connectGmail(t);
   await t.until(`document.querySelector("dialog[open] [data-google-cancel]")`);
   await t.click(`${OPEN_DIALOG} [aria-label="Search apps"]`);
@@ -1581,28 +1572,6 @@ check("a running task stays out of chat and its steps open in the Activity log",
   await t.until(`document.querySelector(".log-entry")?.innerText.includes("4s")`, 6000);
   await t.gone("#messages .tool, .log .steps");
 });
-check("a disabled menu item opens no submenu", async (t) => {
-  await botMenu(t, "marlow", "Move to new section");
-  await fill(t, "name", "Work");
-  await submit(t);
-  await botMenu(t, "pip");
-  await t.until(`document.querySelector(".menu")`);
-  const at = (label) => t.evaluate(`(() => {
-    const box = [...document.querySelectorAll(".menu-item")].find((el) => el.innerText.trim().startsWith(${js(label)})).getBoundingClientRect();
-    return [box.x + 30, box.y + box.height / 2];
-  })()`);
-  const hover = async (label) => {
-    await t.mouse("mouseMoved", ...(await at(label)));
-    await t.settle();
-  };
-  await hover("Move to section");
-  equal(await t.evaluate(`document.querySelectorAll(".menu").length`), 1, "menus for Pip");
-  await t.key("Escape");
-  await botMenu(t, "quill");
-  await t.until(`document.querySelector(".menu")`);
-  await hover("Move to section");
-  equal(await t.evaluate(`document.querySelectorAll(".menu").length`), 2, "menus for Quill");
-});
 check("find marks a capital letter that has no plain small letter", async (t) => {
   await t.send("\u0130zmir");
   await t.see(".chat", "\u0130zmir");
@@ -1655,7 +1624,7 @@ async function openProviders(t) {
 
 const skillNames = (t) => t.evaluate(`[...document.querySelectorAll(".skills [data-skill]")].map((el) => el.dataset.skill)`);
 async function openSkills(t) {
-  await t.act("open-apps");
+  await t.open_apps();
   await press(t, '[data-action="app-categories"]');
   await t.pick("Skills");
   await t.until(`document.querySelector('.skills[aria-busy="false"] [data-skill]')`);
@@ -1906,7 +1875,7 @@ check("the palette shows a provider skill in Settings, and an Obsidian skill on 
   equal(await t.evaluate(`[...document.querySelectorAll(".skill-rows [data-skill]")].map((el) => el.dataset.skill)`), ["slide-deck"], "the skill on the page");
   await t.key("Escape");
   await t.gone("dialog[open]");
-  await t.act("open-apps");
+  await t.open_apps();
   await press(t, '[aria-label="Connect Obsidian"]');
   await t.until(`document.querySelector('.apps-detail-page .switch[aria-label="knap"]')`);
   await t.key("Escape");
@@ -2146,16 +2115,14 @@ check("the model picker stays over its trigger with both side panels closed", as
   await t.until('document.activeElement.matches(".picker-trigger")');
 });
 
-check("the details tabs and Library keep each Bot's search separate", async (t) => {
+check("the details pages and Library keep each Bot's search separate", async (t) => {
   await t.select_bot("sprocket");
   await t.see(".pending", "Waiting for your approval");
-  await t.click("#tab-activity");
-  await t.key("ArrowRight");
-  await t.until('document.activeElement.id === "tab-library"');
+  await t.click('[data-tab="library"]');
   await t.click("#library-search");
   await t.type("tide");
-  await t.click("#tab-browser");
-  await t.key("ArrowLeft");
+  await t.click("#details-back");
+  await t.click('[data-tab="library"]');
   await t.until('document.querySelector("#library-search")?.value === "tide"');
   await t.select_bot("quill");
   await t.until('document.querySelector("#library-search")?.value === ""');
@@ -2172,7 +2139,7 @@ check("a Bot keeps the draft and reading position through a trip to another Bot"
   await t.evaluate('document.querySelector("#chat-scroll").scrollTop = 70');
   await t.wait(100);
   await t.click("#identity");
-  await t.click("#tab-library");
+  await t.click('#tab-panel [data-tab="library"]');
   await t.select_bot("quill");
   await t.select_bot("sprocket");
   await t.click('#details [data-action="toggle-details"]');
@@ -2183,7 +2150,7 @@ check("a Bot keeps the draft and reading position through a trip to another Bot"
 
 check("phone details give the keyboard back to the Bot name", async (t) => {
   await t.click("#identity");
-  await t.until('document.activeElement.id === "tab-activity" && document.querySelector("#chat").inert');
+  await t.until('document.activeElement.id === "details-close" && document.querySelector("#chat").inert');
   await t.key("Escape");
   await t.until('document.activeElement.id === "identity" && document.querySelector("#details").inert');
 }, { width: 390, height: 844 });
@@ -3215,6 +3182,7 @@ check("provider accounts keep the Bot pin through a default change and offer a c
   await press(t, '[data-model="anthropic:claude-opus-5-6"]');
   await press(t, '[data-setting="model"]');
   await selectOption(t, ".account-select select", studio);
+  await press(t, '[data-model="anthropic:claude-opus-5-6"]');
   await t.until(`Skydocked.current().selection?.account === ${js(studio)}`);
   await press(t, '.bot-bar [data-action="close-dialog"]');
   await t.gone(OPEN_DIALOG);
@@ -3230,6 +3198,7 @@ check("provider accounts keep the Bot pin through a default change and offer a c
   await selectOption(t, ".account-select select", "");
   equal(await t.evaluate('document.querySelector(".account-select select").value'), "", "override the pin with the provider default");
   await selectOption(t, ".account-select select", "primary");
+  await press(t, '[data-model="anthropic:claude-opus-5-6"]');
   await press(t, effort("high"));
   await t.key("Escape");
   await reload(t);
@@ -4370,7 +4339,7 @@ check("the notice in Quick Chat leads to the Provider settings of the main windo
   await t.until("globalThis.openProviderSettings");
   for (let times = 0; times < 2; times++) {
     await t.evaluate("openProviderSettings()");
-    await t.see(`${OPEN_DIALOG} h2, ${OPEN_DIALOG} h3`, "API key providers");
+    await t.see(`${OPEN_DIALOG} h2`, "Providers");
   }
   equal(await t.evaluate(`document.querySelectorAll("dialog[open]").length`), 1, "open dialogs");
 });
@@ -4533,7 +4502,7 @@ async function updatesApp(t) {
 const channelShown = (t) => t.evaluate(`document.querySelector('[data-pick="update-channel"]').innerText.trim()`);
 
 check("the sidebar offers only an available desktop update and opens its details without installing", async (t) => {
-  const button = '[data-action="open-update"]';
+  const button = ".account-update";
   equal(await has(t, '[aria-label="Update ready"]'), false, "no release in the demo");
   await updatesApp(t);
   equal(await has(t, button), false, "before checking");
@@ -4545,7 +4514,8 @@ check("the sidebar offers only an available desktop update and opens its details
   await t.see(OPEN_DIALOG, "Skydocked 0.3.0 is available");
   await t.key("Escape");
   await dialogsGone(t);
-  await t.act("open-update");
+  await t.act("account-menu");
+  await t.pick("Update ready");
   await t.see(OPEN_DIALOG, "Skydocked 0.3.0 is available");
   equal(await t.evaluate("installs"), [], "review before install");
   await t.select("Channel", "Nightly");
@@ -4592,7 +4562,7 @@ check("an update check that fails says why", async (t) => {
   await t.evaluate(`refusal = { kind: "unconfigured", message: "this build has no public key for update signatures" }`);
   await t.act("check-for-update");
   await t.see(".update-trouble", "without the key that verifies them");
-  equal(await has(t, '[data-action="open-update"]'), false, "a failed check has no offer");
+  equal(await has(t, ".account-update"), false, "a failed check has no offer");
 });
 check("the browser build says that updates apply only to the desktop app", async (t) => {
   await t.key(",", { ctrl: true });
@@ -4631,30 +4601,40 @@ function computerShell(report, agentd) {
 const CONNECTED = { state: "connected", url: "http://127.0.0.1:7717" };
 const UNAVAILABLE = { state: "unavailable", reason: "agentd stopped" };
 const textOf = (t, selector) => t.evaluate(`document.querySelector(${js(selector)}).innerText`);
-function reportShell(enabled, slow, unavailable) {
+const FACTS = { version: "0.2.2-nightly.20261231.115", package: "appimage", platform: "linux", system: "Ubuntu 26.04 LTS", desktop: "GNOME", session: "wayland", home: false };
+const LOG = "System\nSkydocked: 0.2.0\n\nLog\nmeeting failed step=opening\n";
+function reportShell({ enabled, slow, unavailable }, facts, log) {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   globalThis.reports = [];
   globalThis.lookups = [];
   globalThis.outcome = { status: "sent", number: 42 };
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
-    if (slow && command === "collect_diagnostics") await new Promise((resolve) => { globalThis.finishChecks = resolve; });
     if (command === "bug_reporting_enabled") return enabled;
-    if (command === "problem_report") return "System\nSkydocked: 0.2.0\n\nLog\nmeeting failed step=opening\n";
+    if (command === "report_facts") return facts;
+    if (command === "check_sandbox") {
+      if (unavailable) throw { kind: "refused", message: "private path" };
+      return true;
+    }
+    if (command === "problem_report") {
+      if (slow) await new Promise((resolve) => { globalThis.finishLog = resolve; });
+      if (unavailable) throw { kind: "refused", message: "private path" };
+      return log;
+    }
     if (command === "debug_logging") return globalThis.debugMode ?? false;
     if (command === "set_debug_logging") {
       if (globalThis.refusesDebug) throw "the disk is full";
       globalThis.debugMode = args.on;
       return null;
     }
-    if (command === "installed_version") return unavailable ? "" : "0.2.0";
+    if (command === "installed_version") return "0.2.0";
     if (command === "collect_diagnostics" && unavailable) throw { kind: "refused", message: "private path" };
     if (command === "submit_bug_report") {
       globalThis.reports.push(args.report);
       return globalThis.outcome;
     }
     if (command === "bug_report_status") {
-      globalThis.lookups.push(args.number);
-      return "closed";
+      globalThis.lookups.push(args.id);
+      return "accepted";
     }
     return invoke(command, args);
   };
@@ -4664,20 +4644,27 @@ async function openAbout(t) {
   await t.act("account-menu");
   await t.pick("More");
   await t.pick("About Skydocked");
-  await t.see(".dialog-about", "Report a bug");
+  await t.see(".dialog-about", "Report a problem");
 }
+
+const PREVIEW = ".report-preview pre";
+const LOG_SWITCH = '.dialog-report [role="switch"]';
+/** The preview is closed at first, so this reads its text and not what shows. */
+const previewHas = (t, text) => t.until(`document.querySelector(${js(PREVIEW)})?.textContent.includes(${js(text)})`);
 
 async function openReport(t, { enabled = true, slow = false, unavailable = false } = {}) {
   const report = runningReport();
   report.log.entries.push({ level: "error", message: "personal conversation", error: "token=private" });
   await beforeLoad(t, `
     localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}');
-    (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(CONNECTED)}); (${reportShell})(${enabled}, ${slow}, ${unavailable});
+    (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(CONNECTED)}); (${reportShell})(${js({ enabled, slow, unavailable })}, ${js(FACTS)}, ${js(LOG)});
   `);
   await t.open(installed);
   await openAbout(t);
   await t.act("report-bug");
-  await t.see(".dialog-report", slow ? "Checking this device" : unavailable ? "Diagnostics are unavailable" : "Recent errors: 1");
+  await previewHas(t, unavailable ? "Service: not available" : "Sandbox: works");
+  await previewHas(t, "Ubuntu 26.04 LTS");
+  if (!slow && !unavailable) await previewHas(t, "step=opening");
 }
 
 async function reopenReport(t) {
@@ -4685,156 +4672,157 @@ async function reopenReport(t) {
   await t.act("report-bug");
 }
 
-const postReport = (t) => t.click('.dialog-report [type="submit"]');
-check("bug report previews safe details, posts once and keeps only an issue number through a reload", async (t) => {
+const sendReport = (t) => t.click('.dialog-report [type="submit"]');
+/** The facts arrive in any order. */
+const sorted = (report) => ({ ...report, diagnostics: Object.fromEntries(Object.entries(report.diagnostics).sort()) });
+const DIAGNOSTICS = { ...FACTS, provider: "claude-cli", daemon: "running", config: "readable", sandbox: "works" };
+
+check("bug report shows what it sends, sends it once and keeps a receipt through a reload", async (t) => {
   await openReport(t);
-  equal(await t.evaluate("reports.length"), 0, "posts before consent");
-  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "empty report blocked");
+  await sendReport(t);
+  await t.see(".dialog-report [role=alert]", "Describe what went wrong.");
+  await t.until('document.activeElement?.name === "description"');
+  equal(await t.evaluate("reports.length"), 0, "nothing sent without words");
   await fill(t, "description", "The tray icon disappears after waking my computer.");
-  await postReport(t);
-  await t.see(".dialog-report", "Issue #42");
+  await t.click(".report-preview summary");
+  await t.see(PREVIEW, "The tray icon disappears");
+  await t.see(PREVIEW, "Skydocked: 0.2.2-nightly.20261231.115, AppImage");
+  await t.see(PREVIEW, "meeting failed step=opening");
+  await sendReport(t);
+  await t.see(".dialog-report", "Report 42 was received");
   const posted = await t.evaluate("reports");
-  equal(posted.length, 1, "posts");
+  equal(posted.length, 1, "reports");
   if (!/^[a-f0-9-]{36}$/.test(posted[0].id)) throw new Error("Missing retry id");
-  equal(posted[0], {
-    id: posted[0].id, description: "The tray icon disappears after waking my computer.",
-    diagnostics: { version: "0.2.0", node: "24.24.0", platform: "linux", arch: "x64", daemon: "running", config: "readable", sandbox: true, errors: 1 },
-  }, "only visible diagnostics");
-  equal(await t.evaluate('JSON.parse(localStorage.getItem("shell:bug-reports"))'), { version: 1, value: [42] }, "stored receipt");
+  equal(sorted(posted[0]), sorted({ id: posted[0].id, description: "The tray icon disappears after waking my computer.", log: LOG, diagnostics: DIAGNOSTICS }), "only what the preview shows");
+  equal(JSON.stringify(posted).includes("private"), false, "no private text");
+  equal(await t.evaluate('JSON.parse(localStorage.getItem("shell:problem-reports"))'), { version: 1, value: [{ id: posted[0].id, number: 42 }] }, "stored receipt");
   await t.open(installed);
   await openAbout(t);
   await t.act("my-reports");
-  await t.see(".dialog-report", "Issue #42");
-  equal(await t.evaluate('document.querySelector(".dialog-report a").href'), "https://github.com/l0cky12/Skydocked/issues/42", "issue link");
+  await t.see(".dialog-report", "Report 42");
   equal(await t.evaluate("lookups"), [], "no background lookups");
   await t.click(".dialog-report li button");
-  await t.see(".dialog-report", "Closed");
-  equal(await t.evaluate("lookups"), [42], "check requested issue");
+  await t.see(".dialog-report", "Accepted");
+  equal(await t.evaluate("lookups"), [posted[0].id], "asks with the id that only this device has");
 });
 
-check("bug report omits diagnostics, blocks a pasted secret and reuses the id on retry", async (t) => {
+check("bug report takes steps and an email, checks both, and leaves the log out", async (t) => {
   await openReport(t);
-  await t.click('.dialog-report [role="switch"]');
+  await t.click(LOG_SWITCH);
+  await t.until(`!document.querySelector(${js(PREVIEW)}).textContent.includes("step=opening")`);
   await fill(t, "description", "token=private");
   await t.see(".dialog-report [role=alert]", "Remove passwords");
-  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "credential blocked");
+  await sendReport(t);
+  await fill(t, "description", "Start\u200f over");
+  await t.see(".dialog-report [role=alert]", "Remove hidden characters");
+  await sendReport(t);
+  equal(await t.evaluate("reports"), [], "secrets and hidden text blocked");
   await fill(t, "description", "The window went blank");
-  await t.evaluate('outcome = { status: "offline" }');
-  await postReport(t);
-  await t.see(".dialog-report [role=alert]", "Check your connection");
-  await t.evaluate('outcome = { status: "sent", number: 42 }');
-  await postReport(t);
-  await t.see(".dialog-report", "Issue #42");
-  const posted = await t.evaluate("reports");
-  equal(posted, Array(2).fill({ id: posted[0].id, description: "The window went blank" }), "identical retries without diagnostics");
+  await t.click(".dialog-report details:not(.report-preview) summary");
+  await fill(t, "steps", "Open Apps");
+  await fill(t, "email", "sam");
+  await sendReport(t);
+  await t.see(".dialog-report [role=alert]", "Enter an email address");
+  equal(await t.evaluate("reports"), [], "wrong address blocked");
+  await fill(t, "email", "sam@example.com");
+  await sendReport(t);
+  await t.see(".dialog-report", "Report 42 was received");
+  const [sent] = await t.evaluate("reports");
+  equal(sorted(sent), sorted({ id: sent.id, description: "The window went blank", steps: "Open Apps", email: "sam@example.com", diagnostics: DIAGNOSTICS }), "sent fields");
 });
 
-check("bug report survives closing after an uncertain post and keeps the same id and opt-out", async (t) => {
+check("bug report survives closing after an uncertain send and is the same on every retry", async (t) => {
   await openReport(t);
-  await fill(t, "description", "Start\u200f over");
-  await t.see(".dialog-report [role=alert]", "direction marks");
-  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "hidden text blocked");
   await fill(t, "description", "Basic functionality is broken");
-  await t.click('.dialog-report [role="switch"]');
   await t.evaluate('outcome = {status: "uncertain"}');
-  await postReport(t);
-  await t.see(".dialog-report [role=alert]", "Find this report");
+  await sendReport(t);
+  await t.see(".dialog-report [role=alert]", "won’t send it twice");
   const original = await t.evaluate("reports[0]");
+  await sendReport(t);
+  await t.until("reports.length === 2");
   await t.key("Escape");
   await reopenReport(t);
   await t.see(".dialog-report", "Discard report");
-  await t.until('document.querySelector(".dialog-report [role=switch]")');
-  equal(await t.evaluate('document.querySelector(".dialog-report [role=switch]").getAttribute("aria-checked")'), "false", "still opted out");
-  equal(await t.evaluate('document.querySelector(".dialog-report [role=alert] a").href.endsWith(reports[0].id)'), true, "search by original id");
   await t.evaluate('outcome = {status: "sent", number: 42}');
-  await postReport(t);
-  await t.see(".dialog-report", "Issue #42");
-  equal(await t.evaluate("reports"), [original, original], "retry is unchanged");
+  await sendReport(t);
+  await t.see(".dialog-report", "Report 42 was received");
+  equal(await t.evaluate("reports"), [original, original, original], "retries are unchanged");
 });
 
 check("bug report can be discarded after an error and a new report starts empty", async (t) => {
   await openReport(t);
   await fill(t, "description", "The screen flickers");
   await t.evaluate('outcome = {status: "offline"}');
-  await postReport(t);
+  await sendReport(t);
+  await t.see(".dialog-report [role=alert]", "Check your connection");
   await t.see(".dialog-report", "Discard report");
-  await t.click('.dialog-report .dialog-actions [type="button"]');
+  await t.click('.dialog-report .dialog-actions [type="button"]:not([data-action])');
   await reopenReport(t);
-  await t.see(".dialog-report", "Recent errors: 1");
+  await t.see(".dialog-report", "Send report");
   equal(await t.evaluate('document.querySelector(".dialog-report textarea").value'), "", "discarded text");
   equal(await t.evaluate("reports.length"), 1, "no automatic retry");
 });
 
-check("bug report sent before diagnostics finish never attaches them on retry", async (t) => {
+check("bug report waits for the log only while it is wanted", async (t) => {
   await openReport(t, { slow: true });
   await fill(t, "description", "The window went blank");
-  await t.evaluate('outcome = { status: "offline" }');
-  await postReport(t);
-  await t.see(".dialog-report [role=alert]", "Check your connection");
-  await t.evaluate('finishChecks(); outcome = { status: "sent", number: 42 }');
-  await t.until("collected === 1");
-  await postReport(t);
-  await t.see(".dialog-report", "Issue #42");
-  const posted = await t.evaluate("reports");
-  equal(posted, Array(2).fill({ id: posted[0].id, description: "The window went blank" }), "consent and id across retries");
+  await t.see(".dialog-report", "Reading the log");
+  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "waits for the log");
+  await t.click(LOG_SWITCH);
+  await sendReport(t);
+  await t.see(".dialog-report", "Report 42 was received");
+  equal(await t.evaluate('"log" in reports[0]'), false, "no log");
 });
 
-check("bug report pending during a dialog close can only be posted once", async (t) => {
+check("bug report pending during a dialog close can only be sent once", async (t) => {
   await openReport(t);
   await fill(t, "description", "The sidebar freezes");
   await t.evaluate('outcome = new Promise((resolve) => { globalThis.finishPost = resolve; }); void 0');
-  await postReport(t);
-  await t.see(".dialog-report", "Posting…");
+  await sendReport(t);
+  await t.see(".dialog-report", "Sending…");
   await t.key("Escape");
   await reopenReport(t);
-  await t.see(".dialog-report", "Posting…");
-  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "pending post blocked");
+  await t.see(".dialog-report", "Sending…");
+  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "pending send blocked");
   await t.evaluate('finishPost({ status: "sent", number: 42 })');
-  await t.see(".dialog-report", "Issue #42");
-  equal(await t.evaluate("reports.length"), 1, "only one post");
+  await t.see(".dialog-report", "Report 42 was received");
+  equal(await t.evaluate("reports.length"), 1, "only one send");
 });
 
-check("bug report can be filed when diagnostics fail and a full disk cannot store the receipt", async (t) => {
+check("bug report goes out without the log and agentd, keeps its id on retry, and says when a full disk loses the receipt", async (t) => {
   await openReport(t, { unavailable: true });
-  equal(await has(t, '.dialog-report [role="switch"]'), false, "no details to include");
-  await t.evaluate('globalThis.refusesDocument = "bug-reports"');
+  await t.see(".dialog-report", "The log could not be read");
+  await t.evaluate('globalThis.refusesDocument = "problem-reports"; outcome = { status: "offline" }');
   await fill(t, "description", "My disk is full.");
-  await postReport(t);
-  await t.see(".dialog-report", "Save this link");
-  await t.see(".dialog-report", "Issue #42");
+  await sendReport(t);
+  await t.see(".dialog-report [role=alert]", "Check your connection");
+  await t.evaluate('outcome = { status: "sent", number: 42 }');
+  await sendReport(t);
+  await t.see(".dialog-report", "Report 42 was received");
+  await t.see(".dialog-report", "write it down");
   const posted = await t.evaluate("reports");
-  equal(posted, [{ id: posted[0].id, description: "My disk is full." }], "description only");
-  equal(await t.evaluate('localStorage.getItem("shell:bug-reports")'), null, "no saved receipt");
-  equal(await has(t, '.dialog-report [type="submit"]'), false, "no second submission");
+  equal(posted, Array(2).fill({ id: posted[0].id, description: "My disk is full.", diagnostics: FACTS }), "the facts of the window only");
+  equal(await t.evaluate('localStorage.getItem("shell:problem-reports")'), null, "no saved receipt");
 });
 
-check("bug report in an unconfigured build offers a manual copy without sending anything", async (t) => {
+check("bug report in a build without the service saves the description and the log in one file and sends nothing", async (t) => {
   await openReport(t, { enabled: false });
-  await t.see(".dialog-report", "Copy report");
-  equal(await has(t, '.dialog-report [type="submit"]'), false, "no direct submission");
-  await t.evaluate('navigator.clipboard.writeText = async (text) => clipboard.push(text)');
-  await fill(t, "description", "The window went blank");
-  await t.click(".dialog-report .dialog-actions button");
-  await t.until('clipboard[0]?.includes("The window went blank")');
-  equal(await t.evaluate("reports"), [], "manual copy never posts");
-  equal(await t.evaluate('clipboard[0].includes("private")'), false, "no private log data");
-});
-
-check("bug report saves the description and the log in one file without posting anything", async (t) => {
-  await openReport(t);
-  await t.evaluate(`URL.createObjectURL = (blob) => { globalThis.savedFile = blob; return "blob:saved"; };
+  await t.see(".dialog-report", "can’t send reports itself");
+  equal(await has(t, '.dialog-report [type="submit"]'), false, "no direct sending");
+  await t.evaluate(`navigator.clipboard.writeText = async (text) => clipboard.push(text);
+    URL.createObjectURL = (blob) => { globalThis.savedFile = blob; return "blob:saved"; };
     HTMLAnchorElement.prototype.click = function () { globalThis.savedName = this.download; }; void 0`);
-  await t.until(`!document.querySelector('[data-action="save-report"]').disabled`);
   await fill(t, "description", "My reminder never came.");
-  await t.click(".report-file summary");
-  await t.see(".report-file pre", "My reminder never came.");
-  await t.see(".report-file pre", "meeting failed step=opening");
   await t.act("save-report");
   await t.until("globalThis.savedFile");
   const text = await t.evaluate("savedFile.text()");
-  equal(text, "Skydocked problem report\n\nWhat went wrong\nMy reminder never came.\n\nSystem\nSkydocked: 0.2.0\n\nLog\nmeeting failed step=opening\n", "saved text");
+  equal(text.startsWith("Skydocked problem report\n\nWhat went wrong\nMy reminder never came.\n\nFacts\nSkydocked: 0.2.2-nightly.20261231.115, AppImage\n"), true, "saved words and facts");
+  equal(text.endsWith(LOG), true, "saved log");
   equal(await t.evaluate("/^skydocked-report-\\d{4}-\\d\\d-\\d\\d\\.txt$/.test(savedName)"), true, "file name");
-  equal(await t.evaluate("reports"), [], "nothing posted");
+  await t.click(".dialog-report .dialog-actions button:not([data-action])");
+  await t.until('clipboard[0]?.includes("My reminder never came.")');
+  equal(await t.evaluate('clipboard[0].includes("step=opening")'), false, "the copy for GitHub has no log");
+  equal(await t.evaluate("reports"), [], "nothing sent");
 });
 
 check("Debug mode turns on without a restart, and goes back when it cannot be saved", async (t) => {
@@ -6165,28 +6153,28 @@ async function pressB(t, modifiers) {
 const TOGGLES = { "the button": (t) => t.act("toggle-sidebar"), "Ctrl B": (t) => pressB(t, 2), "Cmd B": (t) => pressB(t, 4) };
 for (const [name, toggle] of Object.entries(TOGGLES))
   check(`${name} collapses and expands the sidebar`, async (t) => {
-    await t.until(sidebarWidth(280));
+    await t.until(sidebarWidth(228));
     equal(await expanded(t), "true", "aria-expanded at the start");
     await toggle(t);
-    await t.until(sidebarWidth(88));
+    await t.until(sidebarWidth(68));
     equal(await expanded(t), "false", "aria-expanded when collapsed");
     await toggle(t);
-    await t.until(sidebarWidth(280));
+    await t.until(sidebarWidth(228));
     equal(await expanded(t), "true", "aria-expanded when expanded");
   });
 check("the sidebar passes through the widths between collapsed and expanded", async (t) => {
   await t.evaluate(`window.widths = []; new ResizeObserver(([{ target }]) => widths.push(target.offsetWidth)).observe(document.getElementById("sidebar"))`);
-  for (const width of [88, 280]) {
+  for (const width of [68, 228]) {
     await t.evaluate("widths.length = 0");
     await t.act("toggle-sidebar");
     await t.until(sidebarWidth(width));
-    equal(await t.evaluate("widths.some((width) => width > 100 && width < 270)"), true, `a width between on the way to ${width}`);
+    equal(await t.evaluate("widths.some((width) => width > 78 && width < 218)"), true, `a width between on the way to ${width}`);
   }
 });
 check("a collapsed sidebar stays collapsed after a reload, and an expanded one expanded", async (t) => {
   await beforeLoad(t, `window.motions = []; document.addEventListener("transitionrun", ({ target }) => target.closest("#sidebar") && motions.push(target.className), true)`);
   await reload(t);
-  for (const width of [88, 280]) {
+  for (const width of [68, 228]) {
     await t.act("toggle-sidebar");
     await t.until(`${sidebarWidth(width)} && motions.length > 0`);
     await reload(t);
@@ -6195,25 +6183,22 @@ check("a collapsed sidebar stays collapsed after a reload, and an expanded one e
     equal(await t.evaluate("motions"), [], `what moves on a load ${width} wide`);
   }
 });
-check("focus moves to the toggle when the control that has it leaves the sidebar", async (t) => {
-  const focused = "document.activeElement.id";
+check("the focus stays on a control that stays, and moves when its sidebar leaves the window", async (t) => {
+  const focused = "document.activeElement.id || document.activeElement.dataset.action";
   const focus = (what) => t.evaluate(`document.querySelector(${js(what)}).focus()`);
   await focus('#sidebar [data-action="open-palette"]');
-  await pressB(t, 2);
-  await t.until(sidebarWidth(88));
-  equal(await t.evaluate(focused), "sidebar-toggle", "focus after a collapse from Search");
-  await focus('#sidebar .only-compact[data-action="open-palette"]');
-  await pressB(t, 2);
-  await t.until(sidebarWidth(280));
-  equal(await t.evaluate(focused), "sidebar-toggle", "focus after an expansion from Search");
+  for (const width of [68, 228]) {
+    await pressB(t, 2);
+    await t.until(sidebarWidth(width));
+    equal(await t.evaluate(focused), "open-palette", `focus on Search at ${width}`);
+  }
   await t.resize(800, 912);
-  await t.until(sidebarWidth(88));
+  await t.until(sidebarWidth(68));
   await pressB(t, 2);
-  await t.until(sidebarWidth(280));
-  await focus('#sidebar [data-action="open-palette"]');
+  await t.until(sidebarWidth(228));
   await t.key("Escape");
-  await t.until(sidebarWidth(88));
-  equal(await t.evaluate(focused), "sidebar-toggle", "focus after Escape closes the open rail");
+  await t.until(sidebarWidth(68));
+  equal(await t.evaluate(focused), "open-palette", "focus after Escape closes the open rail");
   await t.resize(500, 912);
   await t.until(`document.getElementById("sidebar").inert`);
   equal(await t.evaluate(focused), "menu-button", "focus in a narrow window");
@@ -6221,7 +6206,7 @@ check("focus moves to the toggle when the control that has it leaves the sidebar
   await t.until(`!document.getElementById("sidebar").inert`);
   equal(await t.evaluate(focused), "sidebar-toggle", "focus back in a small window");
 });
-for (const [width, wide] of [[1000, 88], [800, 280]])
+for (const [width, wide] of [[1000, 68], [800, 228]])
   check(`the sidebar toggle works beside open Bot details at ${width} wide`, async (t) => {
     await t.act("toggle-details");
     await t.until(`!document.getElementById("details").inert`);
@@ -6232,30 +6217,30 @@ check("the sidebar changes at once with reduced motion", async (t) => {
   await t.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await t.act("toggle-sidebar");
   await t.wait(50);
-  equal(await t.evaluate(sidebarWidth(88)), true, "collapsed after 50 ms");
+  equal(await t.evaluate(sidebarWidth(68)), true, "collapsed after 50 ms");
 });
 check("the sidebar changes at once on a frozen page", async (t) => {
   await t.act("toggle-sidebar");
   equal(await t.evaluate(sidebarMotion), 0, "transitions");
-  equal(await t.evaluate(sidebarWidth(88)), true, "collapsed");
+  equal(await t.evaluate(sidebarWidth(68)), true, "collapsed");
 }, { query: "freeze" });
 check("the rail of a small window opens over the chat and leaves the saved choice alone", async (t) => {
   const chat = `(({ x, width }) => [x, width])(document.getElementById("chat").getBoundingClientRect())`;
   const before = await t.evaluate(chat);
   for (const toggle of Object.values(TOGGLES)) {
-    await t.until(sidebarWidth(88));
+    await t.until(sidebarWidth(68));
     await toggle(t);
-    await t.until(sidebarWidth(280));
+    await t.until(sidebarWidth(228));
     equal(await expanded(t), "true", "aria-expanded over the chat");
     equal(await t.evaluate(chat), before, "place of the chat");
     await toggle(t);
   }
   await t.act("toggle-sidebar");
-  await t.until(sidebarWidth(280));
+  await t.until(sidebarWidth(228));
   await t.click('#sidebar [data-bot="tally"]');
-  await t.until(sidebarWidth(88));
+  await t.until(sidebarWidth(68));
   await t.resize(1200, 912);
-  await t.until(sidebarWidth(280));
+  await t.until(sidebarWidth(228));
 }, { width: 800 });
 check("the drawer of a narrow window opens and closes with every toggle and gives focus back", async (t) => {
   const shut = `document.getElementById("sidebar").inert && document.getElementById("sidebar").getBoundingClientRect().right <= 0`;
@@ -6681,6 +6666,7 @@ function heldBrowser() {
       globalThis.browserActions.push(request);
       if (globalThis.browserTrouble) throw globalThis.browserTrouble;
     },
+    vault_overview: () => ({ locked: false, entries: [], presets: [] }),
     list_site_logins: () => ({ store: "secret-service", logins: [...logins].map(([site, username]) => ({ site, username })) }),
     save_site_login: ({ site, username, password }) => {
       if (!site.includes(".")) throw `${site} is not a website`;
@@ -6787,6 +6773,7 @@ check("the Vault saves and deletes a website login and never shows its password"
   await openUsedDesktop(t, heldBrowser);
   await t.key(",", { ctrl: true });
   await t.click('.settings-nav [data-page="vault"]');
+  await t.until(`document.querySelector(".vault-tools summary") !== null`);
   await t.click('.vault-tools summary');
   await t.see(".site-logins", "No logins saved");
   await fill(t, "site", "example");
@@ -6974,40 +6961,21 @@ async function openJunosPage(t) {
   await t.click('[data-action="open-page"]');
   await t.until(`document.querySelector(${js(SHOWN_PAGE)})`);
 }
-const pickDefault = async (t, name) => {
-  await t.key(",", { ctrl: true });
-  await t.click('.settings-nav [data-page="bots"]');
-  await t.click('[data-pick="defaultBot"]');
-  await t.pick(name);
-};
-const primaryBot = (t) => t.evaluate(`[...document.querySelectorAll("#sidebar .badge-primary")].map((el) => el.closest("[data-bot]").dataset.bot)`);
-
-check("closing the desktop window to the tray leaves the Page and goes to the default Bot", async (t) => {
+check("closing the desktop window to the tray leaves the Page and keeps the Bot", async (t) => {
   await openJunosPage(t);
   await writeDraft(t, "Half a thought");
   await t.evaluate(HIDE_MAIN);
-  await opensOn(t, "pip");
-  await t.gone(SHOWN_PAGE);
-  await openJuno(t);
-  equal([await composer(t), await has(t, SHOWN_PAGE)], ["Half a thought", false], "the draft and the Page of the other Bot");
-});
-check("closing the desktop window closes a Page of the default Bot too", async (t) => {
-  await openJunosPage(t);
-  await t.click(SHOWN_PAGE);
-  await pickDefault(t, "Juno");
-  await cancel(t);
-  await t.click('[data-action="open-page"]');
-  await t.until(`document.querySelector(${js(SHOWN_PAGE)})`);
-  await t.evaluate(HIDE_MAIN);
   await t.gone(SHOWN_PAGE);
   await opensOn(t, "juno");
+  equal([await composer(t), await has(t, SHOWN_PAGE)], ["Half a thought", false], "the draft and the Page of the other Bot");
 });
 check("closing the desktop window leaves the room", async (t) => {
   await openUsedDesktop(t, junoWorks);
+  await openJuno(t);
   await t.click('#sidebar [data-room="r1"]');
   await t.until(`document.querySelector('#sidebar [data-room="r1"][aria-current="true"]')`);
   await t.evaluate(HIDE_MAIN);
-  await opensOn(t, "pip");
+  await opensOn(t, "juno");
   equal(await has(t, '#sidebar [data-room="r1"][aria-current="true"]'), false, "the open room");
 });
 check("closing the desktop window closes Settings, the dialog over it and menus", async (t) => {
@@ -7016,13 +6984,13 @@ check("closing the desktop window closes Settings, the dialog over it and menus"
   await askForReset(t, "Start over", "Start over?");
   await t.evaluate(HIDE_MAIN);
   await dialogsGone(t);
-  await opensOn(t, "pip");
+  await opensOn(t, "juno");
   equal(await t.evaluate("document.activeElement.id"), "composer-input", "the focus");
   await botMenu(t, "juno");
   await t.until(`document.querySelector(".menu")`);
   await t.evaluate(HIDE_MAIN);
   await t.gone(".menu");
-  await opensOn(t, "pip");
+  await opensOn(t, "juno");
 });
 check("closing the desktop window halfway through setup keeps the setup wizard", async (t) => {
   await firstLaunch(t);
@@ -7038,26 +7006,36 @@ check("a notification opens its Bot after the desktop window was closed", async 
   await tell(t, "bot-opened", "quill");
   await opensOn(t, "quill");
 });
-check("the desktop app starts on the default Bot, not on the last one", async (t) => {
+check("the desktop app starts on the last Bot", async (t) => {
   await openJunosPage(t);
   await t.until(`JSON.parse(localStorage.getItem("test:skydocked"))?.value.view.selected === "juno"`);
   await t.open(installed);
-  await opensOn(t, "pip");
-  await t.see(".hero-name", "Pip");
-  equal(await has(t, SHOWN_PAGE), false, "an open Page");
-});
-check("Settings changes the default Bot, and the desktop app starts on it", async (t) => {
-  await openUsedDesktop(t, junoWorks);
-  await pickDefault(t, "Juno");
-  await t.see('[data-pick="defaultBot"]', "Juno");
-  await cancel(t);
-  equal(await primaryBot(t), ["juno"], "the primary Bot");
-  await t.until(`JSON.parse(localStorage.getItem("test:skydocked"))?.value.world.bots.find(({ id }) => id === "juno").primary`);
-  await t.open(installed);
   await opensOn(t, "juno");
-  equal(await primaryBot(t), ["juno"], "the primary Bot after a restart");
-  await botMenu(t, "pip", "Archive");
-  await t.gone('#sidebar [data-bot="pip"].pin');
+  await t.see(".hero-name", "Juno");
+  equal(await has(t, SHOWN_PAGE), false, "an open Page");
+  await botMenu(t, "juno", "Archive");
+  await t.until(`JSON.parse(localStorage.getItem("test:skydocked"))?.value.world.bots.find(({ id }) => id === "juno").hidden`);
+  await t.open(installed);
+  await opensOn(t, "pip");
+});
+check("an old default Bot stays pinned after the update, until somebody unpins it", async (t) => {
+  await openUsedDesktop(t, junoWorks);
+  await t.click('#sidebar [data-bot="quill"]');
+  await t.until(`JSON.parse(localStorage.getItem("test:skydocked"))?.value.view.selected === "quill"`);
+  await t.evaluate(`{
+    const saved = JSON.parse(localStorage.getItem("test:skydocked"));
+    for (const bot of saved.value.world.bots) { delete bot.pinned; if (bot.id === "juno") bot.primary = true; }
+    localStorage.setItem("test:skydocked", JSON.stringify(saved));
+  }`);
+  const pins = `[...document.querySelectorAll("#pinned [data-bot]")].map((el) => el.dataset.bot)`;
+  await t.open(installed);
+  await opensOn(t, "quill");
+  equal(await t.evaluate(pins), ["juno"], "the pinned Bots");
+  await botMenu(t, "juno", "Unpin");
+  await t.until(`JSON.parse(localStorage.getItem("test:skydocked"))?.value.world.bots.every(({ pinned, primary }) => !pinned && primary === undefined)`);
+  await t.open(installed);
+  await opensOn(t, "quill");
+  equal(await t.evaluate(pins), [], "the pinned Bots after a restart");
 });
 
 await run(process.argv.slice(2));

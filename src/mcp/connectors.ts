@@ -9,7 +9,7 @@ import type { Config } from '../config.js';
 import { SLACK_SERVER } from '../connectors/slack/tools.js';
 import { isGoogleServer } from '../google/services.js';
 import { errorMessage, type Logger } from '../logger.js';
-import { checkBeforeSend, openStdio, serverEnv, type ListedTool, type McpServers } from '../mcp.js';
+import { checkBeforeSend, openStdio, readOnlyNames, serverEnv, type ListedTool, type McpServers } from '../mcp.js';
 import { ownerEnv } from '../process.js';
 import { MIN_SECRET_LENGTH, OLD_HIDDEN_MS, type Secrets } from '../secrets.js';
 import { callbackAddress, CONNECTOR_CALLBACK_PATH } from './callback.js';
@@ -78,11 +78,6 @@ type Login = {
   pending: PendingLogin | null;
 };
 
-function readOnlyNames(tools: ListedTool[]): Set<string> {
-  const writes = new Set(tools.filter((tool) => !tool.readOnly).map((tool) => tool.name));
-  return new Set(tools.map((tool) => tool.name).filter((name) => !writes.has(name)));
-}
-
 function shouldRenew({ tokens, expiresAt }: OAuth): boolean {
   if (tokens?.refresh_token === undefined || tokens.expires_in === undefined || expiresAt === undefined) return false;
   return expiresAt - Date.now() < Math.min(RENEW_BEFORE_MS, tokens.expires_in * 500);
@@ -142,6 +137,7 @@ function serverView(server: Exclude<ConnectorServer, TailnetServer>) {
 export class Connectors {
   readonly #config: Config;
   readonly #store: ConnectorStore;
+  readonly #forgetGrants: ((name: string) => void) | undefined;
   readonly #mcp: McpServers;
   readonly #secrets: Secrets;
   readonly #log: Logger;
@@ -160,6 +156,7 @@ export class Connectors {
   constructor(deps: {
     config: Config;
     store: ConnectorStore;
+    forgetGrants?(name: string): void;
     mcp: McpServers;
     secrets: Secrets;
     log: Logger;
@@ -171,6 +168,7 @@ export class Connectors {
   }) {
     this.#config = deps.config;
     this.#store = deps.store;
+    this.#forgetGrants = deps.forgetGrants;
     this.#mcp = deps.mcp;
     this.#secrets = deps.secrets;
     this.#log = deps.log;
@@ -262,6 +260,8 @@ export class Connectors {
     }
     this.#refuseOpenCall(name);
     const connector = { ...(preset !== undefined && { preset }), enabled: true, safeTools: [], server };
+    // A replacement can have exactly the same tool names and a different operator.
+    this.#forgetGrants?.(name);
     this.#hide(name, secretsOf(connector));
     this.#store.put(name, connector);
     this.#renewals.delete(name);
@@ -305,6 +305,7 @@ export class Connectors {
   remove(name: string): boolean {
     const connector = this.#store.get(name);
     if (!connector) return false;
+    this.#forgetGrants?.(name);
     this.#store.remove(name);
     this.#renewals.delete(name);
     this.#toolErrors.delete(name);
@@ -316,6 +317,8 @@ export class Connectors {
   removeAccount(name: string, id: string) {
     this.#findAccount(name, id);
     this.#refuseOpenCall(name);
+    const server = this.#store.get(name)?.server;
+    if (server?.type === 'tailnet' && server.accounts.length === 1) this.#forgetGrants?.(name);
     this.#tailnets.remove(id);
     return this.view(name);
   }

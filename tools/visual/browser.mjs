@@ -23,7 +23,8 @@ const OFF_THE_BUS = { ...process.env, DBUS_SESSION_BUS_ADDRESS: "disabled:" };
 
 export async function launch() {
   const profile = mkdtempSync(join(tmpdir(), "skydocked-chromium-"));
-  const child = spawn(findChromium(), ["--headless", ...(process.platform === "win32" ? [] : ["--no-sandbox"]), "--hide-scrollbars", "--font-render-hinting=none", "--remote-debugging-pipe", "--host-resolver-rules=MAP skydocked.test 127.0.0.1", `--user-data-dir=${profile}`], {
+  const sandbox = process.platform === "win32" || process.env.SKYDOCKED_CHROME_SANDBOX === "1";
+  const child = spawn(findChromium(), ["--headless", ...(sandbox ? [] : ["--no-sandbox"]), "--hide-scrollbars", "--font-render-hinting=none", "--remote-debugging-pipe", "--host-resolver-rules=MAP skydocked.test 127.0.0.1", `--user-data-dir=${profile}`], {
     stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
     env: OFF_THE_BUS,
   });

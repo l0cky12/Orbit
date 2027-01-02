@@ -12,7 +12,7 @@ import { build } from "../../ui/build";
 import { core, native, useWorld } from "../../ui/session";
 import { artifactKind } from "./artifact";
 import { openArtifact } from "./ArtifactPanel";
-import { Avatar } from "../Avatar";
+import { Avatar, type AvatarProps } from "../Avatar";
 import { DraftSendCard } from "../cards/draft-send/DraftSendCard";
 import { openBotReview } from "../dialogs/bot-dialogs";
 import { Icon } from "../Icon";
@@ -29,6 +29,7 @@ import { CatchUpCard, MeetingCard } from "../recordings/MeetingCard";
 import { useComments } from "../reminders/Reminders";
 import { CallLine } from "./CallLine";
 import { AccessCard } from "./AccessCard";
+import { RoutineLine } from "./RoutineLine";
 import { SharedLine } from "./SharedLine";
 import { canReply } from "./resend";
 import { ReplyActions } from "./ReplyActions";
@@ -86,27 +87,43 @@ function useDrawn(count: number) {
   return drawn;
 }
 
+const BULK_LOAD_THRESHOLD = 4;
+
 export const Messages = memo(function Messages({ botId, items, after }: {
   botId: string;
   items: readonly Item[];
   after?: { itemId: string; content: ReactNode } | undefined;
 }) {
+  const bot = useWorld((world) => world.bots.find(({ id }) => id === botId));
+  const avatarBot = useMemo<AvatarProps["bot"] | undefined>(
+    () => (bot ? { id: bot.id, shape: bot.shape, color: bot.color, ...(bot.photo !== undefined && { photo: bot.photo }), ...(bot.templateId !== undefined && { templateId: bot.templateId }) } : undefined),
+    [bot?.id, bot?.shape, bot?.color, bot?.photo, bot?.templateId],
+  );
   const comments = useComments(botId, items);
   const quiet = useCapture((capture) => capture.quiet);
   const [known] = useState(() => new Set([SIMULATED.id, ...items.map(({ id }) => id)]));
-  // agentd reports on a call again after a retry. The newest card says all of it.
-  const reports = new Map(items.flatMap((item) => (item.kind === "meeting" && item.catchUp === undefined ? [[item.meeting, item.id] as const] : [])));
+  const [prevCount, setPrevCount] = useState(items.length);
+  if (items.length !== prevCount) {
+    if (items.length - prevCount > BULK_LOAD_THRESHOLD) {
+      for (const item of items) known.add(item.id);
+    }
+    setPrevCount(items.length);
+  }
   // Filter before computing gaps, but keep the full evidence for link previews.
-  const shown = items.filter((item) => {
-    if (item.kind === "meeting") return item.catchUp !== undefined || reports.get(item.meeting) === item.id;
-    if (item.kind === "tool") return hasChatCard(item) || item.shared || messageReceipt(item);
-    return item.kind !== "approval" || hasChatCard(item);
-  });
-  const list = build.simulated && !quiet ? [SIMULATED, ...shown] : shown;
+  const shown = useMemo(() => {
+    // agentd reports on a call again after a retry. The newest card says all of it.
+    const reports = new Map(items.flatMap((item) => (item.kind === "meeting" && item.catchUp === undefined ? [[item.meeting, item.id] as const] : [])));
+    return items.filter((item) => {
+      if (item.kind === "meeting") return item.catchUp !== undefined || reports.get(item.meeting) === item.id;
+      if (item.kind === "tool") return hasChatCard(item) || item.shared || messageReceipt(item);
+      return item.kind !== "approval" || hasChatCard(item);
+    });
+  }, [items]);
+  const list = useMemo(() => (build.simulated && !quiet ? [SIMULATED, ...shown] : shown), [shown, quiet]);
   const drawn = useDrawn(list.length);
   const start = Math.max(0, list.length - drawn);
   // Once the user has written again, an earlier failure is history.
-  const lastAsked = list.findLastIndex((item) => item.kind === "text" && item.from === "user");
+  const lastAsked = useMemo(() => list.findLastIndex((item) => item.kind === "text" && item.from === "user"), [list]);
   const evidence = useMemo(() => vouchedUrls(items), [items]);
   const [vouched, setVouched] = useState(evidence);
   if (evidence !== vouched && (evidence.size !== vouched.size || ![...evidence].every((url) => vouched.has(url)))) {
@@ -116,7 +133,7 @@ export const Messages = memo(function Messages({ botId, items, after }: {
     <VouchedUrls value={vouched}>
       {list.slice(start).map((item, i) => (
         <Fragment key={item.id}>
-          <Entry item={item} gap={gapBefore(item, list[start + i - 1])} isNew={!known.has(item.id)} isPast={start + i < lastAsked} botId={botId} />
+          <Entry item={item} gap={gapBefore(item, list[start + i - 1])} isNew={!known.has(item.id)} isPast={start + i < lastAsked} botId={botId} avatarBot={avatarBot} />
           {comments.beside.get(item.id)}
           {after?.itemId === item.id && after.content}
         </Fragment>
@@ -132,9 +149,10 @@ interface EntryProps {
   isNew: boolean;
   isPast: boolean;
   botId: string;
+  avatarBot: AvatarProps["bot"] | undefined;
 }
 
-const Entry = memo(function Entry({ item, gap, isNew, isPast, botId }: EntryProps) {
+const Entry = memo(function Entry({ item, gap, isNew, isPast, botId, avatarBot }: EntryProps) {
   const frame = { "data-gap": gap, "data-key": item.id };
   const entering = isNew && "is-new";
   switch (item.kind) {
@@ -145,6 +163,7 @@ const Entry = memo(function Entry({ item, gap, isNew, isPast, botId }: EntryProp
       return <div className={cx("msg-note", entering)} {...frame}>{item.label}</div>;
     case "event":
       if (item.callId) return <CallLine item={item} callId={item.callId} botId={botId} className={cx("msg-event", entering)} {...frame} />;
+      if (item.routine) return <RoutineLine item={item} routine={item.routine} botId={botId} className={cx("msg-event", entering)} {...frame} />;
       return (
         <div className={cx("msg-event", entering)} {...frame}>
           {item.lead} <Icon name={item.icon} size={13} /> <span>{item.detail}</span>
@@ -190,8 +209,8 @@ const Entry = memo(function Entry({ item, gap, isNew, isPast, botId }: EntryProp
       onContextMenu={onContextMenu}
     >
       <div className="msg-body">
-        {item.kind === "text" && item.from === "bot" && !item.author && gap !== "tight" && (
-          <ReplyAvatar botId={botId} />
+        {item.kind === "text" && item.from === "bot" && !item.author && gap !== "tight" && avatarBot && (
+          <span className="reply-avatar"><Avatar bot={avatarBot} size="var(--reply-size)" still /></span>
         )}
         <Content item={item} botId={botId} />
         {reaction && (
@@ -266,16 +285,11 @@ function previewCode({ target }: MouseEvent) {
   openArtifact({ kind, code: button.closest(".code")?.querySelector("code")?.textContent ?? "" });
 }
 
-function ReplyAvatar({ botId }: { botId: string }) {
-  const bot = useWorld((world) => world.bots.find(({ id }) => id === botId));
-  return bot && <span className="reply-avatar"><Avatar bot={bot} size="var(--reply-size)" /></span>;
-}
-
 function Byline({ authorId }: { authorId: string }) {
   const author = useWorld((world) => world.bots.find(({ id }) => id === authorId));
   return author && (
     <span className="byline">
-      <Avatar bot={author} size="18px" />
+      <Avatar bot={author} size="18px" still />
       {author.name}
     </span>
   );

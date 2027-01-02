@@ -23,7 +23,7 @@ check("composer menu opens from the plus button and Escape closes it", async (t)
 });
 check("right-click on a Bot opens its menu", async (t) => {
   await t.click('#sidebar [data-bot="fern"]', "right");
-  await t.see(".menu", "Make default bot");
+  await t.see(".menu", "Archive");
   await t.key("Escape");
   await t.gone(".menu");
 });
@@ -181,6 +181,7 @@ for (const [action, title] of [["share", "Share"], ["manage", "Skills and refere
   check(`${action} opens a dialog that Escape closes`, async (t) => {
     if (action === "open-computer") await t.reveal('[data-action="open-computer"]');
     if (action === "create-bot") await t.key("n", { ctrl: true });
+    else if (action === "open-apps") await t.open_apps();
     else await t.act(action);
     await t.see("dialog[open]", title);
     await t.key("Escape");
@@ -569,7 +570,7 @@ check("resizing across every width keeps the chat inside the window", async (t) 
 
 const FACE = `document.body.innerHTML.length + "|" + JSON.stringify([Skydocked.state, Skydocked.data.bots]) + "|" + document.querySelectorAll("dialog[open], .menu, .toast").length + document.activeElement.id + document.activeElement.className`;
 for (const bot of ["pip", "marlow", "quill", "tally", "sprocket", "juno", "fern", "launch-crew"]) {
-  for (const tab of ["activity", "library"]) {
+  for (const tab of ["activity", "library", ...(process.env.SKYDOCKED_PAGE ? ["routines", "skills"] : [])]) {
     check(`every button works for ${bot}, ${tab}`, async (t) => {
       await t.call("Page.addScriptToEvaluateOnNewDocument", { source: "localStorage.clear()" });
       const ready = `Skydocked.set({ selected: ${JSON.stringify(bot)}, tab: "${tab}" })`;

@@ -171,4 +171,10 @@ export function savedText({ added, updated, unchanged }: Saved): string {
 }
 
 export const MIN_PASSPHRASE = 8;
+
+/** What is wrong with a new passphrase that is typed twice. Nothing shows while the second one is still right so far. */
+export function passphraseHint(first: string, second: string): string | null {
+  if (first !== '' && first.length < MIN_PASSPHRASE) return `Use at least ${MIN_PASSPHRASE} characters.`;
+  return second !== '' && !first.startsWith(second) ? 'The two are not the same.' : null;
+}
 export const backupName = (now = new Date()) => `skydocked-vault-${fileTime(now)}.json`;

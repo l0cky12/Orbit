@@ -33,6 +33,7 @@ export type Tool = {
   access: 'safe' | 'needs_approval';
   owner?: object;
   readOnly?: boolean;
+  hints?: { description: string; annotations?: unknown };
   approvalReason: string;
   /** Shows a card in every mode: for each call, or once the conversation holds text from outside. */
   card?: 'always' | 'after_outside_text';
@@ -75,6 +76,7 @@ export function defineTool<Schema extends z.ZodType>(definition: {
   const { schema } = definition;
   const { $schema: _, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
   return {
+    hints: { description: definition.description },
     spec: { name: definition.name, description: definition.description, inputSchema },
     boxSpec: { name: definition.name, description: definition.boxDescription ?? definition.description, inputSchema },
     isOffered: definition.isOffered ?? true,
@@ -145,8 +147,8 @@ export class ToolRegistry {
     this.settled = Promise.all([this.settled, tools]).then(([, added]) => this.add(added));
   }
 
-  ruleFor(name: string): Rule | null {
-    return this.#rules.ruleFor(SAME_RULE_AS[name] ?? name);
+  ruleFor(name: string, current = this.find(name)): Rule | null {
+    return this.#rules.ruleFor(SAME_RULE_AS[name] ?? name, current);
   }
 
   find(name: string): Tool | null {
@@ -163,7 +165,16 @@ export class ToolRegistry {
   gate(name: string, origin: SessionOrigin, isInBox = false): Gated {
     const builtIn = this.#builtIn.get(name);
     const tool = isInBox && builtIn ? { ...builtIn, check: builtIn.validate } : this.find(name);
-    return gateFor(origin, { tool, rule: this.ruleFor(name) }, builtIn?.spec.name);
+    return gateFor(origin, { tool, rule: this.ruleFor(name, tool) }, builtIn?.spec.name);
+  }
+
+  async discover(name: string) {
+    const server = /^mcp__([A-Za-z0-9-]+)__/.exec(name)?.[1];
+    if (server && !this.find(name)?.hints) await this.#mcp.list(server);
+  }
+
+  appSpecs(server: string) {
+    return this.#mcp.list(server);
   }
 
   async specs(): Promise<ToolSpec[]> {
@@ -226,7 +237,7 @@ export function commandTools({ config, workspace, secrets, isLocal, commandProxy
         program: z.string().min(1).describe('A program on PATH, or a path relative to the working directory'),
         args: z.array(z.string()).default([]),
         cwd: path.default('.'),
-        env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string()).default({}).describe('Extra environment variables. Pass secrets here.'),
+        env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string()).default({}).describe('Extra environment variables. Do not include credentials.'),
         timeoutMs: z.number().int().positive().max(config.commandTimeoutMs).default(config.commandTimeoutMs),
       }),
       access: 'needs_approval',

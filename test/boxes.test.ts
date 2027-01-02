@@ -80,7 +80,7 @@ describe('the Docker driver', () => {
     await provider.createBox({ name: 'mail' });
     await provider.destroyBox('research');
     expect(probes()).toEqual(kept);
-    expect(await provider.listBoxes()).toEqual([{ name: 'mail', state: 'running' }]);
+    expect(await provider.listBoxes()).toMatchObject([{ name: 'mail', state: 'running' }]);
   });
 
   it.for([
@@ -100,6 +100,18 @@ describe('the Docker driver', () => {
     const result = await create(provider);
     expect(otherResult).toMatchObject(theirs);
     expect(result).toMatchObject(ours);
+    expect(engine.only().name).toBe('skydocked-box-research');
+  });
+
+  it('refuses a background setup while the direct create route is making that box', async () => {
+    let duplicate: unknown;
+    engine.before = async (request) => {
+      if (!/\/containers\/[^/]+\/json$/.test(request)) return;
+      engine.before = async () => {};
+      duplicate = await provider.provision('research').catch((error: unknown) => error);
+    };
+    await provider.createBox({ name: 'research' });
+    expect(duplicate).toMatchObject({ kind: 'exists' });
     expect(engine.only().name).toBe('skydocked-box-research');
   });
 
@@ -163,8 +175,9 @@ describe('the Docker driver', () => {
     engine.volumes.set('skydocked-box-diary-home', {}).set('skydocked-box-diary-workspace', {});
     await provider.createBox({ name: 'diary' });
     expect(engine.only().spec.HostConfig.Mounts.map(({ Source }) => Source)).not.toContain('skydocked-box-diary-home');
+    engine.volumes.set('other-profile', { 'orbit.box': 'diary' });
     await provider.destroyBox('diary');
-    expect([...engine.volumes.keys()]).toEqual(['skydocked-box-diary-home', 'skydocked-box-diary-workspace']);
+    expect([...engine.volumes.keys()]).toEqual(['skydocked-box-diary-home', 'skydocked-box-diary-workspace', 'other-profile']);
   });
 
   it('deletes what an interrupted delete left behind before it makes the box again', async () => {
@@ -176,6 +189,12 @@ describe('the Docker driver', () => {
   it('refuses a network of the same name where boxes could reach each other', async () => {
     engine.networks.set('orbit-boxes', { Driver: 'bridge', Options: {} });
     await expect(provider.createBox({ name: 'open' })).rejects.toMatchObject({ kind: 'engine_failed', message: expect.stringContaining('docker network rm orbit-boxes') });
+    expect(engine.containers.size).toBe(0);
+  });
+
+  it('explains missing network isolation without suggesting the Docker safety override', async () => {
+    engine.broken = 'cannot restrict inter-container communication: stat /proc/sys/net/bridge/bridge-nf-call-iptables: no such file or directory: set environment variable DOCKER_IGNORE_BR_NETFILTER_ERROR=1 to ignore';
+    await expect(provider.createBox({ name: 'isolated' })).rejects.toThrow('Ask the Docker host administrator to enable bridge filtering');
     expect(engine.containers.size).toBe(0);
   });
 
@@ -332,6 +351,30 @@ describe('host addresses', () => {
 describe('the boxes API', () => {
   const overview = async (api: { call<T>(method: string, path: string): Promise<T> }) => (await api.call<{ hosts: HostView[] }>('GET', '/v1/boxes')).hosts;
 
+  it('refuses a stale confirmation even when the replacement predates the first delete lookup', async () => {
+    const engine = await startEngine();
+    const first = await startInProcess(makeHome());
+    const other = await startInProcess(makeHome());
+    const host = '/v1/boxes/hosts/lab';
+    const box = host + '/boxes/research';
+    for (const { api } of [first, other]) await api.call('POST', '/v1/boxes/hosts', { name: 'lab', address: engine.address });
+    await first.api.call('POST', host + '/boxes', { name: 'research' });
+    const listed = (await overview(first.api))[0]?.boxes[0];
+    const original = engine.only().id;
+    expect(listed?.instanceId).toBe(original);
+    await other.api.call('DELETE', box + '/instances/' + original);
+    await other.api.call('POST', host + '/boxes', { name: 'research' });
+    const replacement = engine.only().id;
+    const volumes = [...engine.volumes.keys()];
+    for (const path of [box, box + '/instances/' + listed?.instanceId, box + '/instances/missing']) {
+      await expect(first.api.call('DELETE', path)).rejects.toThrow('409');
+      expect(engine.only().id).toBe(replacement);
+      expect([...engine.volumes.keys()]).toEqual(volumes);
+    }
+    await first.api.call('DELETE', box + '/instances/' + replacement);
+    expect(engine.containers.size + engine.volumes.size).toBe(0);
+  });
+
   it('attaches a host, runs a box through its life, and detaches the host', async () => {
     const engine = await startEngine();
     engine.labels = ['orbit.publish=100.101.102.103'];
@@ -359,7 +402,7 @@ describe('the boxes API', () => {
     expect(await overview(api)).toEqual([]);
     expect(engine.only().state).toBe('running');
     await api.call('POST', '/v1/boxes/hosts', { name: 'again', address: engine.address });
-    await api.call('DELETE', '/v1/boxes/hosts/again/boxes/research');
+    await api.call('DELETE', '/v1/boxes/hosts/again/boxes/research/instances/' + hosts[0]?.boxes[0]?.instanceId);
     expect(engine.volumes.size).toBe(0);
   });
 

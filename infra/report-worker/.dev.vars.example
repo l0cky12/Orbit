@@ -1,4 +1,0 @@
-# Copy to .dev.vars for `npm run dev`. These values are placeholders, so GitHub refuses them.
-GITHUB_APP_ID="0"
-GITHUB_APP_INSTALLATION_ID="0"
-GITHUB_APP_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nplaceholder\n-----END PRIVATE KEY-----"

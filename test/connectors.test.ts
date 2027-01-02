@@ -1,3 +1,4 @@
+import { ordinary } from './review-fixture.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -74,7 +75,7 @@ function reviewReads(): Provider {
   return { complete: async (request, signal) => {
     const reply = await fake.complete(request, signal);
     if (request.allowTools || !request.messages[0]?.content.some(block => block.type === 'text' && block.text.includes('"action":{"name":"mcp__notes__read_note"')) || remaining-- <= 0) return reply;
-    return { ...reply, content: [{ type: 'text', text: JSON.stringify({ match: 'none', risk: 'ordinary', reason: 'unknown' }) }] };
+    return { ...reply, content: [{ type: 'text', text: JSON.stringify(ordinary) }] };
   } };
 }
 
@@ -862,7 +863,7 @@ describe.concurrent('signing in with OAuth', () => {
     await patch(api, 'notes', { safe: { read_note: true } });
     const session = await Session.create(api);
     const waiting = await session.send(call('mcp__notes__read_note', {}));
-    expect(waiting.approvals).toMatchObject([{ reason: 'I could not verify this action.' }]);
+    expect(waiting.approvals).toMatchObject([{ reason: expect.stringContaining('I could not verify this action.') }]);
     let release = () => {};
     mock.refreshGate = new Promise((resolve) => (release = resolve));
     mock.expireAccessToken();
@@ -983,6 +984,31 @@ describe.concurrent('approval', () => {
     expect((await free.send(call('mcp__notes__read_note', {}))).approvals).toHaveLength(1);
     await free.decideNext('approve');
     expect(await free.results()).toEqual([{ status: 'ok', output: 'read_note ran' }]);
+  });
+
+  it('retires a grant when the app reports mixed access or is uninstalled, keeping saved blocks', async ({ expect }) => {
+    const mock = await MockHttpMcp.start();
+    const { api } = await startInProcess(makeHome());
+    const connection = { name: 'notes', server: { type: 'http', url: mock.url } };
+    await add(api, connection);
+    const name = 'mcp__notes__read_note';
+    const allow = () => api.call('PUT', '/v1/permissions', { actions: [{ name, readOnly: true, previous: null }], rule: 'allow' });
+    const rules = async () => (await api.call<{ tools: { name: string; rule: string | null; readOnly: boolean }[] }>('GET', '/v1/tools')).tools;
+    await allow();
+    const original = mock.tools;
+    mock.tools = withoutHint(original, 'as read-only and as a write');
+    expect((await rules()).filter(tool => tool.name === name)).toMatchObject([{ rule: null, readOnly: false }]);
+    mock.tools = original;
+    await allow();
+    await add(api, connection);
+    expect((await rules()).find(tool => tool.name === name)?.rule).toBeNull();
+    await allow();
+    await api.call('PUT', '/v1/tools/mcp__notes__write_note/rule', { rule: 'deny' });
+    await api.call('DELETE', '/v1/connectors/notes');
+    await add(api, connection);
+    const after = await rules();
+    expect(after.find(tool => tool.name === name)?.rule).toBeNull();
+    expect(after.find(tool => tool.name === 'mcp__notes__write_note')?.rule).toBe('deny');
   });
 
   it('refuses to mark a tool safe when its server does not list it as read-only', async ({ expect }) => {

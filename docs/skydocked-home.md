@@ -1,6 +1,22 @@
 # Skydocked Home
 
-Skydocked Home keeps one working copy of your Bots on a private Skydocked Cloud box. Your desktop can be off when your laptop signs in. A scheduled routine can run while both are off. When you reopen the desktop, you get the laptop's saved work.
+## Keep working on this computer
+
+Use Skydocked without signing in, or open **Settings → Account → Skydocked Home**. Use a trusted server that supports sync. Leave both workspace options unchecked. On an empty account, review your settings and choose **Upload settings**. Skydocked then synchronizes theme, accent, density, spell check and line wrapping. If settings differ, compare them before choosing. Disconnecting keeps your local work. See [ownership and recovery](local-first.md).
+
+To carry a chat to another device, open it, choose **Check for a copy** and enter a separate strong passphrase twice. On the second computer, check for a copy and import it with the same passphrase. Imported copies are read-only and remain on the computer after disconnect. Remove the encrypted copy from Home after checking the import. Each account holds one copy at a time. Use file export for larger chats. No live conversations, Bots, credentials or scheduled jobs are automatically replicated.
+
+## Remove a private sync device
+
+In **Settings → Account → Manage sync**, check the sync device ID on the computers you still use. Each sign-in has its own ID. To remove an old or lost device, stop the private Home daemon on its server. Run `agentctl home sync-devices` there with the server's original `AGENTD_HOME`. Match the 16-character IDs and expiry dates against the devices you want to keep. Use `agentctl home revoke-sync <device-ID>` for the unwanted enrollment and list devices again before restarting the server.
+
+These commands take the server's exclusive lock. Revocation ends future sync with that sign-in. It preserves local profiles, downloaded copies, settings on Home and separate remote workspace sessions. Someone with the account password can sign in again. If you suspect account compromise, also secure the server and credentials.
+
+## Existing remote workspaces
+
+The rest of this guide covers the earlier remote workspace. Choose **Open an existing remote workspace instead** to use it. This pauses local services and requires a working connection. Existing remote installations keep this selection on upgrade. Sign out to return to local operation. A prior move keeps its original local copy retired.
+
+In this mode Skydocked Home keeps one working copy of your Bots on a private Skydocked Cloud box. Your desktop can be off when your laptop signs in. A scheduled routine can run while both are off. When you reopen the desktop, you get the laptop's saved work.
 
 Local Skydocked still works without an account. To use Home, your operator must deploy Skydocked Cloud and the matching box image. Your plan needs one available box. The repository includes a [test setup](#try-the-round-trip-without-a-cloud-account) that needs no subscription.
 
@@ -11,7 +27,7 @@ Local Skydocked still works without an account. To use Home, your operator must 
 3. In Settings > Account, choose “Sign in to Skydocked Home” and enter the same email and password. Check “Move this installation to an empty Skydocked Home”. Choose “Sign in and move”. Skydocked stays open and changes to the account. The first sign-in can take a few minutes to provision the box. Retry if Skydocked says it is starting.
 4. Check your Bots, a known conversation and the routine history. In Settings > Providers, add a key for the model you want to run on the box, or [sign in to a subscription](#providers-on-a-private-home) if your operator allows it. Your computer's model logins and keys stay local. Review any scheduled work that needs a provider, local file or connected service before relying on it.
 5. Wait for “Bots saved to Skydocked Home” in Settings > Account. Check for unsent messages too. Quit the desktop and turn it off.
-6. On the laptop, open Skydocked Home, sign in and leave the move box unchecked. Open the same chat and send a reply. Wait for the reply, change a Bot, wait for the save confirmation and quit Skydocked. Reopen the first computer and check both changes.
+6. On the laptop, open Skydocked Home, select **Open an existing remote workspace instead**, leave the move box unchecked and sign in. Open the same chat and send a reply. Wait for the reply, change a Bot, wait for the save confirmation and quit Skydocked. Reopen the first computer and check both changes.
 
 You can sign in on a new device before the move. Reading an empty account leaves it empty. Once you create work in it, Skydocked refuses to replace it. There is no automatic merge of two existing installations.
 
@@ -43,7 +59,7 @@ An added account uses its own server directory. Removing it deletes that local s
 
 A signed-in device can connect, sign in to, turn off and disconnect the apps that Skydocked lists. The Home gateway marks each request that it forwards. For a marked request, the daemon refuses a local command, a server address of your choice and the sign-in of a command-line program. It also hides the connectors that you set up in those ways on the computer that runs Home. So a stolen device session cannot use **Apps** to run a command there.
 
-A box image from before this feature refuses **Apps**. The page then says that Home runs an older version. Update the image, or the Skydocked that runs a private Home.
+A box image from before this feature refuses **Apps**. The page then says that Home runs an older version. Update the image, or the Skydocked that runs a private Home. Tailscale also needs a box image that includes it.
 
 ## What moves
 
@@ -160,3 +176,13 @@ Saving a Bot list compares the account revision inside the same transaction that
 | iPhone | Expo iOS bundle export, sign-in, draft recovery, duplicate-send handling and live daemon tests under Node | Run the app on an iPhone or iOS Simulator and check Keychain and background behavior |
 | macOS | No native build run | Port Linux-specific desktop services and sandbox integration, package and test sign-in, sleep and resume |
 | Windows | No native build run | Replace Unix file modes and process controls with Windows equivalents, port desktop services and sandboxing, package and test |
+
+## Settings and execution on Home
+
+Upgrade the Home server (including the box image for managed deployments) before updating the desktop app. Restart the daemon after changing flags. If support cannot be checked, reopen Settings after reconnecting. [Deployment parity and verification](home-parity.md) lists the checks and limitations.
+
+- [Providers](home-providers.md) searches all available runtimes and accounts. [Custom commands](home-acp.md) require a local sandbox.
+- [Boxes](home-boxes.md) uses the server's network. A dedicated private Home requires `SKYDOCKED_PRIVATE_HOME_BOXES=1`. This gives every signed-in device host administration and potentially billable provisioning rights.
+- Permission rules on a private server are read-only unless its owner sets `SKYDOCKED_PRIVATE_HOME_PERMISSIONS=1`. This allows every signed-in device to change approval requirements. Enable only on a trusted, single-owner Home. Removing the flag leaves existing rules in effect.
+- All signed-in devices can set or remove weekly Bot and routine limits. These are shared workspace preferences. Enforce spending limits with the billing provider. Only the server can select its local fallback model.
+- Create a separate Home Vault with a strong, unique passphrase. Save it outside Skydocked. To transfer supported items manually, use an encrypted Vault backup. Backups containing Bot forms must be restored locally. Lock before leaving the device. See [security boundaries](../SECURITY.md#home-vault).

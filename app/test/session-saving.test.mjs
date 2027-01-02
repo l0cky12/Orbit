@@ -44,6 +44,5 @@ test("a deferred draft write can be retried unchanged after the shell rejects it
   assert.equal(await retry, true);
   before.value.view.drafts[id] = "Final";
   before.value.view.replyTargets = { [id]: "t17" };
-  before.value.view.selected = "pip"; // The desktop app starts on the default Bot.
   assert.deepEqual(JSON.parse(disk.skydocked), before);
 });

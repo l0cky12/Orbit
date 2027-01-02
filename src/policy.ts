@@ -11,7 +11,7 @@ export const Rule = z.enum(['allow', 'ask', 'deny']);
 export type Rule = z.infer<typeof Rule>;
 export const ToolName = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/, 'must be a tool name');
 
-export type ToolRules = { permissions?: PermissionStore; ruleFor(tool: string): Rule | null };
+export type ToolRules = { permissions?: PermissionStore; ruleFor(tool: string, current?: Tool | null): Rule | null };
 export const NO_RULES: ToolRules = { ruleFor: () => null };
 
 const ALLOW_REFUSALS: Record<string, string> = {
@@ -23,7 +23,13 @@ const ALLOW_REFUSALS: Record<string, string> = {
 
 export const allowRefusal = (tool: string): string | null => ALLOW_REFUSALS[tool] ?? null;
 
-const RulesFile = z.strictObject({ rules: z.record(ToolName, Rule) });
+const AppTool = ToolName.regex(/^mcp__[A-Za-z0-9-]+__[A-Za-z0-9_-]+$/);
+export const AppToolChange = z.strictObject({
+  actions: z.array(z.strictObject({ name: AppTool, readOnly: z.boolean(), previous: Rule.nullable() })).min(1),
+  rule: z.enum(['allow', 'deny']).nullable(),
+});
+// Older files may contain obsolete allow rules. Never revive them on upgrade.
+const RulesFile = z.strictObject({ rules: z.record(ToolName, Rule), appAllows: z.record(AppTool, z.enum(['read', 'write'])).default({}) });
 
 export const ASKED_BY_RULE = 'your rule asks before this tool runs';
 export const deniedByRule = (tool: string) =>
@@ -53,31 +59,63 @@ export function gateFor(origin: SessionOrigin, { tool, rule }: Gated, builtInNam
 export class ToolPolicy implements ToolRules {
   readonly permissions: PermissionStore;
   readonly #path: string;
-  #rules: ReadonlyMap<string, Rule>;
+  #denied: Set<string>;
+  #allowed: Map<string, boolean>;
 
   constructor(home: string) {
     this.permissions = new PermissionStore(home);
     this.#path = join(home, 'tool-rules.json');
-    this.#rules = new Map(existsSync(this.#path) ? Object.entries(this.#read()).filter(([, rule]) => rule === 'deny') : []);
+    const { rules, appAllows } = existsSync(this.#path) ? this.#read() : { rules: {}, appAllows: {} };
+    this.#denied = new Set(Object.entries(rules).filter(([, value]) => value === 'deny').map(([name]) => name));
+    this.#allowed = new Map(Object.entries(appAllows).map(([name, kind]) => [name, kind === 'read']));
+    for (const name of this.#denied) this.#allowed.delete(name);
   }
 
-  ruleFor = (tool: string): Rule | null => this.#rules.get(tool) ?? null;
-  entries = (): [string, Rule][] => [...this.#rules];
+  ruleFor(tool: string, current?: Tool | null): Rule | null {
+    if (this.#denied.has(tool)) return 'deny';
+    // Only a listed action of the same access class can use a saved grant.
+    if (current?.hints && this.#allowed.get(tool) === current.readOnly && current.readOnly !== undefined) return 'allow';
+    return null;
+  }
+
+  entries(): [string, Rule][] {
+    return [...Array.from(this.#denied, (name): [string, Rule] => [name, 'deny']),
+      ...Array.from(this.#allowed.keys(), (name): [string, Rule] => [name, 'allow'])];
+  }
 
   set(tool: string, rule: 'deny' | null): boolean {
-    const next = new Map(this.#rules);
-    const had = next.delete(tool);
-    if (rule === 'deny') next.set(tool, rule);
-    const content = RulesFile.parse({ rules: Object.fromEntries(next) });
-    writePrivateJson(this.#path, content);
-    this.#rules = next;
+    const had = this.#denied.has(tool) || this.#allowed.has(tool);
+    this.setMany([{ name: tool, readOnly: false }], rule);
     return had;
   }
 
-  #read(): Record<string, Rule> {
+  clearAppAllows(server: string, keep?: ReadonlyMap<string, boolean>) {
+    const actions = [...this.#allowed].filter(([name, readOnly]) => name.startsWith(`mcp__${server}__`) && keep?.get(name) !== readOnly);
+    if (actions.length) this.setMany(actions.map(([name, readOnly]) => ({ name, readOnly })), null);
+  }
+
+  setMany(actions: { name: string; readOnly: boolean }[], rule: 'allow' | 'deny' | null) {
+    const denied = new Set(this.#denied);
+    const allowed = new Map(this.#allowed);
+    for (const { name, readOnly } of actions) {
+      denied.delete(name);
+      allowed.delete(name);
+      if (rule === 'deny') denied.add(name);
+      if (rule === 'allow') allowed.set(name, readOnly);
+    }
+    const content = RulesFile.parse({
+      rules: Object.fromEntries(Array.from(denied, name => [name, 'deny'])),
+      appAllows: Object.fromEntries(Array.from(allowed, ([name, readOnly]) => [name, readOnly ? 'read' : 'write'])),
+    });
+    writePrivateJson(this.#path, content);
+    this.#denied = denied;
+    this.#allowed = allowed;
+  }
+
+  #read() {
     const parsed = RulesFile.safeParse(JSON.parse(readFileSync(this.#path, 'utf8')));
     if (!parsed.success) throw new Error(`${this.#path} is not valid. Fix or delete it, then start agentd again:\n${z.prettifyError(parsed.error)}`);
-    return parsed.data.rules;
+    return parsed.data;
   }
 }
 
@@ -104,8 +142,11 @@ const viewOf = (name: string, description: string, tool: Tool | null, rule: Rule
 });
 
 export async function toolRules(tools: ToolRegistry, policy: ToolPolicy): Promise<ToolRuleView[]> {
-  const offered = (await tools.specs()).map(({ name, description }) => viewOf(name, description, tools.find(name), policy.ruleFor(name)));
-  const names = new Set(offered.map(({ name }) => name));
-  const elsewhere = policy.entries().filter(([name]) => !names.has(name)).map(([name, rule]) => viewOf(name, '', tools.find(name), rule));
+  const names = new Map((await tools.specs()).map(({ name, description }) => [name, description]));
+  const offered = Array.from(names, ([name, description]) => {
+    const tool = tools.find(name);
+    return viewOf(name, description, tool, tools.ruleFor(name, tool));
+  });
+  const elsewhere = policy.entries().filter(([name]) => !names.has(name)).map(([name, rule]) => viewOf(name, '', null, rule));
   return [...offered, ...elsewhere];
 }

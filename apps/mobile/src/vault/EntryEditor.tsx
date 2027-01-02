@@ -71,7 +71,7 @@ export function EntryEditor({ entry, category, preset }: Props) {
         {preset && <Button label={`Get a key from ${preset.label}`} icon="arrow.up.right" kind="soft" feel="tap" onPress={() => void Linking.openURL(preset.keysPage).catch(() => {})} />}
         {category === 'login' && (
           <Label variant="small" color="textSoft">
-            The setup key is the text that a site shows under its QR code. With it, your Bots can type the 6-digit code when they sign in.
+            The setup key is the text that a site shows under its QR code. With it, Skydocked can make the 6-digit code for a sign-in.
           </Label>
         )}
         {hasTotp && <Button label={draft.dropsTotp ? 'Keep the 2FA key' : 'Remove the 2FA key'} kind="soft" feel="tap" disabled={isSaving} onPress={() => change({ dropsTotp: !draft.dropsTotp, values: { ...draft.values, totp: '' } })} />}

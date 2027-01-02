@@ -148,7 +148,7 @@ export default function BackupScreen() {
   const saved = data?.copies ?? [];
 
   return (
-    <Screen title="Backup and import" lead={<BackButton fallback="/settings" />}>
+    <Screen title="Backup and import" lead={<BackButton fallback="/settings/general" />}>
       <BackupCard />
       {data && <ImportCard saved={data.copies} onImported={reload} />}
       {error ? <Label color="danger">The imported copies on this phone could not be read.</Label> : null}

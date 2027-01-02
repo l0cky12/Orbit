@@ -1,16 +1,18 @@
-# Skydocked for iPhone
+# Skydocked for iPhone and Android
 
 Connect to Skydocked Cloud or to Skydocked on your computer. You can chat, approve or stop work, manage routines and memory, edit skills, open files, and back up chats.
 
-You do not need a Mac or a paid Apple Developer account.
+You do not need a Mac or a paid Apple Developer account. On Android, build the app yourself with the steps in [Build for Android](#4-build-for-android).
+
+The first screen lists your Bots and rooms. Tap a Bot to continue its chat, **+** to start a chat or a room, and the gear for Settings. Settings has seven pages: General, Providers, Voice, Account, Usage, Permissions and Vault.
 
 ## Sign in to Skydocked Cloud
 
 Skydocked Cloud keeps your chats, Bots, memory and scheduled work running on its own box, so you can pick them up on the iPhone, the laptop or the desktop while your other devices are off. You need a Skydocked Cloud account with a plan. You choose the plan in Skydocked on your computer, under Settings, then Account. You can skip the relay setup below.
 
-1. On the connection screen, choose Skydocked Cloud. If the phone already uses a relay, open Settings and tap Disconnect first.
+1. On the connection screen, choose Skydocked Cloud. If the phone already uses a relay, open Settings, then Account, and tap Disconnect first.
 2. Enter your email and password. Tap Sign in.
-3. In Chats, tap a bot to continue its desktop conversation. Open Memory or Routines to see the same data. When you create a routine, pick the bot that should run it.
+3. In the list of Bots, tap a Bot to continue its desktop conversation. Open Settings, then General, for Memory, Routines and Skills. When you create a routine, pick the bot that should run it.
 
 The first sign-in may start a new box, which can take a few minutes. The app then says that your box is starting. Wait a little and tap Sign in again. If your plan is missing or full, the app says where to fix it, and nothing you typed is lost.
 
@@ -24,7 +26,7 @@ What you type in a chat or a room is kept in the iPhone keychain, a moment after
 
 When a message cannot reach Skydocked, it stays in the chat as "Not sent". Send again uses the same id, so a message that did arrive is dropped by Skydocked instead of sent twice. Edit moves the text back to the message box. Before the changed text goes out, the app looks in the chat for the earlier version. If it is already there, the app does not send the change and tells you, so you decide. If the app cannot look, it waits and keeps your text.
 
-If Skydocked Cloud ends your session, the app signs you out and keeps the drafts and unsent messages of that account. Sign in again with the same account to get them back. Sign out in Settings is different: it deletes the session, the drafts and the unsent messages from this iPhone, after telling you how many there are. Your chats stay in Skydocked Cloud. Imported copies stay on this phone for the same account. If Skydocked Cloud cannot confirm that it ended the session, the app warns you that the session may still be valid on the server.
+If Skydocked Cloud ends your session, the app signs you out and keeps the drafts and unsent messages of that account. Sign in again with the same account to get them back. Sign out in Settings > Account is different: it deletes the session, the drafts and the unsent messages from this iPhone, after telling you how many there are. Your chats stay in Skydocked Cloud. Imported copies stay on this phone for the same account. If Skydocked Cloud cannot confirm that it ended the session, the app warns you that the session may still be valid on the server.
 
 ## Connect to your computer with the relay
 
@@ -121,6 +123,26 @@ npx eas-cli@latest submit --platform ios --latest
 
 `init` adds a project id to `app.json`. Increase `buildNumber` in `app.json` before each upload. `eas.json` has two more profiles: `preview` installs straight on registered iPhones, and `development` makes a debug build for the simulator.
 
+## 4. Build for Android
+
+You need JDK 17 and the Android SDK, with `JAVA_HOME` and `ANDROID_HOME` set. Use a phone with USB debugging on, or an emulator.
+
+```sh
+cd apps/mobile
+npm ci
+npx expo prebuild --platform android --no-install
+cd android && ./gradlew assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+The APK is signed with a debug key, so it is for your own devices and not for a store. Notifications have not been tested on Android.
+
+Voice calls need Android 13 or later, with speech recognition and a voice for your language on the phone. Before the first call, Android may ask to download speech recognition for your language. Start the call again when the download is done.
+
+What you say in a call, and the reply, stay out of the chat on the phone. The Bot still remembers them. An approval or a message that could not be sent does show in the chat. The desktop app shows the words of a phone call in the chat.
+
+A call that says **No sound from your microphone** gets silence from the phone. Check that no switch or other app blocks the microphone. An emulator gives silence until it gets the microphone of the computer.
+
 ## If it does not connect
 
 | The app says | What to do |
@@ -138,19 +160,20 @@ npx eas-cli@latest submit --platform ios --latest
 
 - Replies appear one message at a time, not word by word, because that is how `agentd` publishes them.
 - If your Skydocked is too old to save a memory from the app, the app offers to do it in a chat instead.
-- Skills need a Skydocked that has them. If yours is too old, the **Skills** tab asks you to update Skydocked on your computer.
+- Skills need a Skydocked that has them. If yours is too old, the **Skills** screen asks you to update Skydocked on your computer.
 - If a skill changes on the computer while you edit it on the phone, the last save wins.
 - A Page that a Bot wrote opens from its card in the chat. Its menu has the earlier versions, the export, and a link for the other devices on your tailnet.
-- **Settings > Library** shows the files in the workspace of your Skydocked. It needs a Skydocked that has the Library. If yours is too old, the screen asks you to update Skydocked on your computer.
-- **Settings > Vault** manages the keys, logins, addresses and cards on your computer. The phone keeps none of them, and a saved secret never comes back to it.
+- **Settings > General > Library** shows the files in the workspace of your Skydocked. It needs a Skydocked that has the Library. If yours is too old, the screen asks you to update Skydocked on your computer.
+- **Settings > Vault** manages the keys, logins, addresses and cards on your computer. The phone keeps none of them, and a saved secret never comes back to it. With Skydocked Cloud, the Vault has its own passphrase, which you choose the first time. The app asks for it again after 15 minutes, and when you start the app. Nobody can recover that passphrase for you.
 - Skydocked lists only the 50 latest chats, so a backup has at most those. The backup does not include imported copies.
 - The microphone button in a chat uses the speech recognition of iOS, on the iPhone when it can. It needs the real app, because Expo Go does not include speech recognition, so Expo Go shows no microphone button.
-- Group rooms and background workers need a Skydocked that has them. The **Rooms** card on the **Chats** tab has a **New room** row once Skydocked knows two Bots. A room shows what each Bot says, and asks you before a Bot changes a file. A pill above the message field shows each background worker that runs, or ended in the last 5 minutes. Tap it to see its result, to approve a call, or to stop it. If your Skydocked is too old, the card and the pills stay hidden.
-- For the relay, the address and token are in the iPhone keychain, on this device only. **Settings > Disconnect** deletes them.
+- To add a Bot, sign in to a Skydocked Home, tap **+**, then **New Bot**. Give it a name and a color, and say what it does. The Bot is in all your apps that use the same Home, and its chat opens when it is made. With a computer instead of a Home, add Bots in the desktop app.
+- Group rooms and background workers need a Skydocked that has them. Rooms are in the list with your Bots. Tap **+**, then **New room**, once Skydocked knows two Bots. A room shows what each Bot says, and asks you before a Bot changes a file. A pill above the message field shows each background worker that runs, or ended in the last 5 minutes. Tap it to see its result, to approve a call, or to stop it. If your Skydocked is too old, the rooms and the pills stay hidden.
+- For the relay, the address and token are in the iPhone keychain, on this device only. **Settings > Account > Disconnect** deletes them.
 
 ## Notifications
 
-Turn them on in **Settings > Notifications**. You then hear when a Bot replies, when a routine finishes or fails, and when a card needs your approval. A routine that has nothing to report stays silent. When quiet hours end, you get one message about everything they held back. The same screen has quiet hours, a switch for each Bot, and a test.
+Turn them on in **Settings > General > Notifications**. You then hear when a Bot replies, when a routine finishes or fails, and when a card needs your approval. A routine that has nothing to report stays silent. When quiet hours end, you get one message about everything they held back. The same screen has quiet hours, a switch for each Bot, and a test.
 
 Skydocked on your computer picks the first way that works for your phone:
 
@@ -207,7 +230,7 @@ The Swift code for the two actions is in `native/ios/Intents`, because `ios/` is
 
 ## Backup and import
 
-**Settings > Backup and import** opens the iOS share sheet for each file, so you choose where it goes.
+**Settings > General > Backup and import** opens the iOS share sheet for each file, so you choose where it goes.
 
 - **Back up all chats** writes one JSON file in the format of the desktop app (`skydocked-workspace`, version 1). The desktop app can import it.
 - **Export one chat as a web page** writes one HTML file that loads nothing from the network and runs no scripts. Skydocked cannot import it.

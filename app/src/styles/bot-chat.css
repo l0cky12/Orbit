@@ -1,7 +1,7 @@
 /* Quick Chat and rooms share the transcript and composer primitives. */
 .reply-avatar { display: none; }
 .bot-chat {
-  --bg-center: #0c111a;
+  --bg-center: var(--bg-chat);
   --chat-field: #1b2637;
   --identity-surface: #17202e;
   --chat-rule: #2b394e;
@@ -26,7 +26,6 @@
 }
 :root[data-layout="wide"] .bot-chat { --column: min(var(--chat-column), 100cqw - 36px); }
 :root[data-theme="light"] .bot-chat {
-  --bg-center: #f7f9fd;
   --chat-field: #fff;
   --identity-surface: #eaf0f9;
   --chat-rule: #c4d2e6;
@@ -157,6 +156,6 @@
 }
 
 /* Toasts are portalled outside chat. Leave the draft and its controls clickable. A toast in a dialog keeps its place, clear of the dialog's buttons. */
-body:has(.bot-chat) .toast:not(dialog .toast) {
+body[data-bot-chat] .toast:not(dialog .toast) {
   bottom: min(75dvh, var(--bot-dock-height, 120px) + 10px);
 }

@@ -53,7 +53,7 @@ test.beforeEach(async ({ page }) => {
         }
         checkQueue();
       },
-      chat_follow_ups: ({ botId, action }: { botId: string; action: { kind: string; id?: string; text?: string; paused?: boolean } }) => {
+      chat_follow_ups: ({ botId, action }: { botId: string; action: { kind: string; id?: string; text?: string; revision?: string; paused?: boolean } }) => {
         const owner = localStorage.getItem("fixture-owner");
         if (owner && owner !== botId) return null;
         const queue = load("fixture-queue", { sessionId: "chat-one", paused: false, messages: [] as { id: string; text: string }[] });
@@ -67,6 +67,7 @@ test.beforeEach(async ({ page }) => {
           if (ids.length === 1) throw { kind: "unreachable", message: "The answer was lost." };
         }
         if (action.kind === "edit") {
+          if (action.revision !== "reviewed") throw new Error("Missing queue revision");
           queue.messages = queue.messages.map((message) => message.id === action.id ? { ...message, text: action.text! } : message);
         }
         if (action.kind === "cancel") {
@@ -97,7 +98,7 @@ test("Send stays available during an approval and legacy queued messages can sti
   const draft = page.getByRole("textbox", { name: "Message", exact: true });
   const sendNext = page.getByRole("button", { name: "Send next", exact: true });
   await page.addInitScript(() => localStorage.setItem("fixture-queue", JSON.stringify({
-    sessionId: "chat-one", paused: false, messages: [{ id: "saved", text: "A queued follow-up" }],
+    sessionId: "chat-one", paused: false, messages: [{ id: "saved", text: "A queued follow-up", revision: "saved-v1" }],
   })));
   await page.goto("/");
   await draft.fill("An independent request");

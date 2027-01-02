@@ -5,7 +5,7 @@ use skydocked_desktop::agentd::ApiError;
 use stand_in::{Daemon, TOKEN};
 
 fn research() -> Value {
-    json!({ "name": "research", "state": "running" })
+    json!({ "name": "research", "instanceId": "a19c", "state": "running" })
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -22,7 +22,7 @@ async fn checking_a_host_preserves_the_optional_fingerprint() {
 async fn the_overview_shows_hosts_that_answer_and_hosts_that_do_not() {
     let hosts = json!([
         {
-            "name": "homelab", "address": "ssh://orbit@100.101.102.103", "boxes": [research()],
+            "name": "homelab", "address": "ssh://orbit@100.101.102.103", "boxes": [research(), { "name": "ledger", "state": "unhealthy", "conflict": true, "instanceId": "b293" }],
             "status": { "state": "ready", "engine": "29.0.0", "hasImage": true, "phoneReady": true },
         },
         {
@@ -53,6 +53,19 @@ async fn a_hypervisor_keeps_its_settings_and_loses_every_secret() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_network_of_a_managed_home_arrives_and_another_daemon_has_none() {
+    for network in [json!({ "connected": true, "sshKey": "ssh-ed25519 AAAA skydocked-home" }), json!(null)] {
+        let sent = network.clone();
+        let daemon = Daemon::answering(move |line| match line {
+            "GET /v1/boxes/network" => (200, json!({ "network": sent })),
+            _ => (404, json!({ "error": "not found" })),
+        })
+        .await;
+        assert_eq!(serde_json::to_value(daemon.client.box_network().await.unwrap()).unwrap(), network);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn discovery_and_placement_arrive_as_agentd_sent_them() {
     let detected = json!([{ "platform": "hv", "address": "local", "available": false, "detail": "Check administrator access." }]);
     let research = json!({ "host": "homelab", "box": "research" });
@@ -72,12 +85,12 @@ async fn discovery_and_placement_arrive_as_agentd_sent_them() {
 async fn placement_changes_name_the_bot_and_send_null_for_no_computer() {
     let daemon = Daemon::answering(|_| (200, json!({}))).await;
     let client = &daemon.client;
-    let target = || serde_json::from_value(json!({ "host": "homelab", "box": "research" })).unwrap();
+    let target = || serde_json::from_value(json!({ "host": "homelab", "box": "research", "instanceId": "a19c" })).unwrap();
     client.set_default_box(Some(target())).await.unwrap();
     client.set_default_box(None).await.unwrap();
     client.assign_box("ada", Some(target())).await.unwrap();
     client.assign_box("ada", None).await.unwrap();
-    let research = json!({ "target": { "host": "homelab", "box": "research" } });
+    let research = json!({ "target": { "host": "homelab", "box": "research", "instanceId": "a19c" } });
     let expected = [
         ("PUT /v1/boxes/placement/default", research.clone()),
         ("PUT /v1/boxes/placement/default", json!({ "target": null })),
@@ -119,7 +132,7 @@ async fn each_action_asks_its_own_route() {
     client.start_box("homelab", "research").await.unwrap();
     client.stop_box("homelab", "research").await.unwrap();
     assert_eq!(serde_json::to_value(client.connect_box("homelab", "research").await.unwrap()).unwrap(), connection);
-    client.destroy_box("homelab", "research").await.unwrap();
+    client.destroy_box("homelab", "research", "a19c").await.unwrap();
     client.detach_box_host("homelab").await.unwrap();
     let expected = [
         ("POST /v1/boxes/hosts", json!({ "name": "homelab", "address": "ssh://orbit@box" })),
@@ -129,7 +142,7 @@ async fn each_action_asks_its_own_route() {
         ("POST /v1/boxes/hosts/homelab/boxes/research/start", json!({})),
         ("POST /v1/boxes/hosts/homelab/boxes/research/stop", json!({})),
         ("POST /v1/boxes/hosts/homelab/boxes/research/connect", json!({})),
-        ("DELETE /v1/boxes/hosts/homelab/boxes/research", Value::Null),
+        ("DELETE /v1/boxes/hosts/homelab/boxes/research/instances/a19c", Value::Null),
         ("DELETE /v1/boxes/hosts/homelab", Value::Null),
     ];
     assert_eq!(daemon.asked(), expected.map(|(line, body)| (line.to_owned(), body)));
@@ -145,14 +158,14 @@ async fn a_desktop_that_is_not_on_this_computer_is_refused() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_refusal_keeps_the_reason_and_a_second_delete_is_no_failure() {
+async fn a_missing_instance_route_cannot_look_like_success_on_an_old_server() {
     let daemon = Daemon::answering(|line| match line {
         "POST /v1/boxes/hosts/homelab/provision" => (409, json!({ "error": "there is already a box named research" })),
         _ => (404, json!({ "error": "there is no such host" })),
     })
     .await;
     assert!(daemon.client.provision_box("homelab", "research", None, false).await.is_err());
-    daemon.client.destroy_box("homelab", "research").await.unwrap();
+    assert!(daemon.client.destroy_box("homelab", "research", "a19c").await.is_err());
     daemon.client.detach_box_host("homelab").await.unwrap();
     assert!(daemon.requests.lock().unwrap().iter().all(|request| request.authorization == format!("Bearer {TOKEN}")));
 }

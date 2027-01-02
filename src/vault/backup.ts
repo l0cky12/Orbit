@@ -24,7 +24,7 @@ export const BundleText = z.string().max(64_000_000, TOO_LARGE);
 
 const Contents = z.object({ entries: z.array(Entry) });
 
-const keyFrom = (passphrase: string, salt: Buffer) =>
+export const keyFrom = (passphrase: string, salt: Buffer) =>
   new Promise<Buffer>((resolve, reject) => {
     scrypt(passphrase.normalize('NFKC'), salt, KEY_BYTES, { ...COST, maxmem: MEMORY }, (error, key) => (error ? reject(error) : resolve(key)));
   });

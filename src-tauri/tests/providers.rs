@@ -404,3 +404,22 @@ async fn named_accounts_only_return_public_fields_and_carry_through_selection() 
     let selection = json!({ "provider": "openai", "model": "model", "account": id });
     assert_eq!(json!(serde_json::from_value::<Selection>(selection.clone()).unwrap()), selection);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_named_server_check_returns_its_own_public_model_list() {
+    let daemon = Daemon::answering(|_| {
+        (
+            200,
+            json!({
+                "id": "work", "login": null,
+                "models": [{ "id": "local", "name": "Local", "efforts": [], "value": TOKEN }]
+            }),
+        )
+    })
+    .await;
+    let action = json!({ "action": "check", "id": "work" });
+    let answer = json!(daemon.client.provider_account("openai-compatible", action.clone()).await.unwrap());
+    assert_eq!(daemon.asked(), [("POST /v1/providers/openai-compatible/accounts".to_owned(), action)]);
+    assert_eq!(answer["models"][0]["id"], "local");
+    assert!(!answer.to_string().contains(TOKEN));
+}

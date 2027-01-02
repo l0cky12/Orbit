@@ -1,0 +1,49 @@
+name: Report service
+
+on:
+  pull_request:
+    paths:
+      - infra/report-service/**
+      - app/src/core/bug-report.ts
+      - .github/workflows/report-service.yml
+  push:
+    branches: [main]
+    paths:
+      - infra/report-service/**
+      - app/src/core/bug-report.ts
+      - .github/workflows/report-service.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  report-service:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    services:
+      redis:
+        image: redis:8
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-retries 15
+    defaults:
+      run:
+        working-directory: infra/report-service
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: infra/report-service/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+        env:
+          TEST_REDIS_URL: redis://127.0.0.1:6379
+      - run: npm run build

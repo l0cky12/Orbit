@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { useHomeCapabilities } from "../../ui/home-capabilities";
 import { fileTime } from "../../core/export";
-import { isSimulated, selectClient, shell, troubleOf, type HistoryFormat, type PermissionSettings } from "../../native/bridge";
+import { isSimulated, troubleOf, type HistoryFormat, type PermissionSettings } from "../../native/bridge";
 import { saveFile } from "../../ui/actions";
 import { toast } from "../../ui/overlay-state";
 import { Switch } from "../Switch";
@@ -9,15 +10,11 @@ import { Icon } from "../Icon";
 import { brandOf, enabledOf, keyOf, modelsOf, shortNameOf } from "../../core/providers/catalog";
 import { providers, useDisabledModels, useProviders } from "../../ui/models";
 import { PickRow, Row, Section, type Choice } from "./setting-rows";
-import { agentdRules, sampleRules, type RulesClient } from "./tool-rules";
+import { client } from "./rules-client";
 
 const PermissionCertificates = lazy(() => import("./permission-certificates"));
 
-const client = selectClient<RulesClient>(
-  { list: shell.listToolRules, set: shell.setToolRule, exportHistory: shell.exportApprovals, getPermissions: shell.getPermissions, setPermissions: shell.setPermissions },
-  sampleRules,
-  agentdRules,
-);
+export const readPermissions = () => client.getPermissions();
 
 const MODE_CHOICES: readonly Choice<PermissionSettings["mode"]>[] = [
   { value: "auto", label: "Auto-review" },
@@ -67,7 +64,7 @@ function ExceptionRules({ title, rules, ask, busy, save, children }: {
   );
   return (
     <div className="setting-card">
-      <Row label={title} note={ask ? "Wait for my approval." : title === "Never ask" ? "Run without asking." : "Block these actions."}>
+      <Row label={title} note={ask ? "Wait for my approval." : title === "Never ask" ? "Pre-approve only what the rule covers." : "Block these actions."}>
         <button ref={add} className="pill is-quiet" aria-label={`Add ${title} rule`} disabled={busy || !!edit || rules.length >= 100} onClick={() => setEdit({ index: rules.length, value: "" })}>+ Add rule</button>
       </Row>
       {rules.map((rule, index) => (
@@ -88,7 +85,7 @@ function ExceptionRules({ title, rules, ask, busy, save, children }: {
 
 type Reviewer = PermissionSettings["reviewer"];
 /** `undefined` leaves the choice to agentd, and `null` always takes the model of the chat. */
-function ReviewerRow({ model, pick }: { model: Reviewer; pick(model: Reviewer): void }) {
+function ReviewerRow({ model, pick, locked }: { model: Reviewer; locked: boolean; pick(model: Reviewer): void }) {
   const { overview } = useProviders();
   const disabled = useDisabledModels();
   useEffect(() => void providers.load(), []);
@@ -98,7 +95,7 @@ function ReviewerRow({ model, pick }: { model: Reviewer; pick(model: Reviewer): 
   if (model && !choices.some(choice => choice.value === keyOf(model.provider, model.model))) {
     choices.push({ value: keyOf(model.provider, model.model), label: model.model });
   }
-  return <PickRow label="Reviewer model" name="reviewer-model" choices={[{value:"auto",label:"Automatic"}, {value:"",label:"Same as the chat"}, ...choices]}
+  return <PickRow disabled={locked} label="Reviewer model" name="reviewer-model" choices={[{value:"auto",label:"Automatic"}, {value:"",label:"Same as the chat"}, ...choices]}
     {...(model === undefined && { note: "Uses the model of the chat, or Sonnet for a Bot on Haiku." })}
     value={model ? keyOf(model.provider, model.model) : model === null ? "" : "auto"} onPick={key => {
       const selected = models.find(m => m.key === key)?.selection;
@@ -142,7 +139,10 @@ function usePermissions() {
 }
 
 export function Permissions() {
-  const { settings, busy, save, pending } = usePermissions();
+  const access = useHomeCapabilities();
+  const { settings, busy: saving, save, pending } = usePermissions();
+  const locked = access.kind === "home" && !access.editPermissions;
+  const busy = saving || locked || access.kind === "loading" || access.kind === "unavailable";
   const [tools, setTools] = useState<string[]>([]);
   const [error, setError] = useState("");
   const load = async () => {
@@ -171,13 +171,20 @@ export function Permissions() {
     </div>
   );
   return <div className="permissions">
+    {access.kind === "unavailable" && <p role="alert">{access.message}</p>}
+    {locked && <p className="rules-intro">Only the server owner can change these settings. To allow changes from signed-in devices, enable SKYDOCKED_PRIVATE_HOME_PERMISSIONS on Home.</p>}
     <Section title="Approvals">
       <PickRow label="Review mode" name="review-mode" choices={MODE_CHOICES} value={settings.mode} disabled={busy}
-        note={settings.mode === "auto" ? "One reviewer checks actions for all bots." : "Outside events can start actions too. Ask first and Never allow still apply."}
+        note={settings.mode === "auto" ? "One reviewer checks actions for all Bots and apps." : "Outside events can start actions too. Ask first and Never allow still apply."}
         onPick={mode => void save({ mode })} />
-      {settings.mode === "auto" && <ReviewerRow model={settings.reviewer === undefined ? settings.inheritedReviewer : settings.reviewer} pick={reviewer => void save({ reviewer })} />}
+      {settings.mode === "auto" && <ReviewerRow locked={busy} model={settings.reviewer === undefined ? settings.inheritedReviewer : settings.reviewer} pick={reviewer => void save({ reviewer })} />}
     </Section>
-    <p className="rules-intro">The reviewer’s provider can see your rules, the action and its details, and up to four recent messages.</p>
+    {settings.mode === "auto" && <ol className="rules-intro">
+      <li>Requested everyday work can run, including a single removal you can undo.</li>
+      <li>Never allow wins, then Ask first, then Never ask. Check any proposed rule before you save it.</li>
+      <li>Messages to people and serious changes need specific permission. Spending, outages and possible lockouts always need you.</li>
+    </ol>}
+    <p className="rules-intro">The reviewer’s provider can see your rules, tool details and {settings.mode === "auto" ? "the first request and recent messages" : "up to four recent messages"}.</p>
     <section aria-label="Rules">
       {lists.map(([key, title]) => (
         <ExceptionRules key={key} title={title} rules={settings[key] ?? []} ask={key === "askFirst"} busy={busy} save={rules => save({ [key]: rules })}>

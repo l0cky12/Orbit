@@ -18,6 +18,8 @@ export type Management = {
   create(id: string, userData: string): Promise<void>;
   find(id: string): Promise<Machine | undefined>;
   close?(): Promise<void>;
+  /** The connection of this session is gone, so the next call needs a new one. */
+  isLost?(): boolean;
 };
 
 export const VCPUS = 2;
@@ -62,11 +64,16 @@ export async function request({ origin, dispatcher }: Server, path: string, meth
     headers: { ...headers, ...(body && { 'content-type': form?.headers.get('content-type') ?? 'application/json' }) },
     ...(body && { body: form ? await form.arrayBuffer() : JSON.stringify(body) }),
     ...(dispatcher && { dispatcher }),
-  }).catch(() => { throw new BoxError('host_unreachable', 'Cannot reach the VM server over HTTPS. Check that it is on, and check the address.'); });
+  }).catch((error: Error) => {
+    if (error.cause instanceof BoxError) throw error.cause;
+    throw new BoxError('host_unreachable', 'Cannot reach the VM server over HTTPS. Check that it is on, and check the address.');
+  });
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
     const denied = response.status === 401 || response.status === 403;
-    throw new BoxError(denied ? 'host_denied' : 'engine_failed', denied
+    /* A gateway that lost the server says nothing about what the server did. */
+    const isLost = response.status === 502 || response.status === 504;
+    throw new BoxError(denied ? 'host_denied' : isLost ? 'host_unreachable' : 'engine_failed', denied
       ? `The VM server refused these credentials, or they lack a permission (HTTP ${response.status}).`
       : `The VM server could not do this (HTTP ${response.status}). Check the host settings and the log of the server.`);
   }
